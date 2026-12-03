@@ -7,7 +7,7 @@ dahil) gösteren OpenChamber uzantısı. Dört satır: Gemini ve Claude/GPT havu
 - **Kullanılan** yüzde gösterilir: `kullanılan = 100 − kalan`, satırda `%N` yazar (%100 = kota bitti,
   %0 = hiç kullanılmadı). Çubuk %50'de sarı, %80'de kırmızı olur.
 - Kimlik bilgisi, OAuth belirteci ya da ağ erişimi yoktur; Google ile yalnız resmi `agy` konuşur.
-- Sonuç 30 sn önbelleklenir; `agy` kasada değil `/tmp/agy-kota` içinde çalışır; her zaman `--sandbox`.
+- Sonuç 30 sn önbelleklenir; `agy` `/tmp/agy-kota` çalışma klasöründe çalışır; her zaman `--sandbox`.
 - `agy` yolu: `AGY_BIN`, sonra `~/.local/bin/agy`, sonra `PATH`.
 - Model başına sayaçlar (ör. "Gemini 4 Argon") çıktıda görünürse ek satır olarak çıkar.
 
