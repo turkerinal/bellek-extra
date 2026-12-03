@@ -1,0 +1,48 @@
+# bellek-extra
+
+Optional extra packages for the **bellek** memory engine. **Nothing in this repository is installed
+automatically.** Each package is a small, self-contained tool that an agent installs only when the user asks for
+it, by following the package's `AGENTS.md` with the user's consent.
+
+## Packages
+
+| Package | What it does |
+| --- | --- |
+| [`evren-kota`](paketler/evren-kota) | Shows EvrenLLM account daily quota on OpenChamber's Settings → Usage page. |
+| [`agy-kota`](paketler/agy-kota) | Shows Antigravity CLI (`agy`) quota — Gemini and Claude/GPT pools, 5-hour and weekly — on the Usage page. |
+
+The machine-readable index is [`katalog.json`](katalog.json): one entry per package with version, folder, a short
+summary in Turkish and English, trigger phrases, requirements and the install file name.
+
+## Getting a package
+
+With bellek:
+
+```sh
+bellek extra liste            # list available packages
+bellek extra goster <ad>      # show details of one package
+bellek extra kur <ad>         # copy the package into your projects folder
+```
+
+`bellek extra kur` clones this repository, reads `katalog.json`, copies `paketler/<ad>` into your projects folder
+and then the agent reads that package's `AGENTS.md` and follows it with your consent. Nothing is executed before
+you approve it.
+
+Without bellek: clone this repository and point an LLM (OpenCode, OpenChamber, Claude Code, ...) at
+`paketler/<ad>/AGENTS.md` with a request such as "install the extension in this folder for me".
+
+## How to add a package
+
+1. Create a folder under `paketler/` whose name matches `^[a-z0-9][a-z0-9-]*$`.
+2. Add an `AGENTS.md` written for an LLM: what the package is, how to check prerequisites, how to install, how to
+   test it, and the hard rules (never print or copy credentials, never touch personal data).
+3. Add an entry to `katalog.json` with the same schema as the existing ones; keep trigger phrases lowercase,
+   Turkish-folded ASCII so bellek can match them.
+4. Run the tests: `python3 -m unittest discover -s tests -q`.
+5. No personal data: no real names, no e-mail addresses, no absolute home paths, no API keys. The privacy test in
+   `tests/test_katalog.py` scans every tracked text file and fails on an absolute user-home path or a foreign
+   e-mail address.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

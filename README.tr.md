@@ -1,0 +1,47 @@
+# bellek-extra
+
+**bellek** bellek motoru için isteğe bağlı ek paketler. **Bu depodaki hiçbir şey kendiliğinden kurulmaz.**
+Her paket küçük ve kendi kendine yeten bir araçtır; yalnız kullanıcı istediğinde, paketin `AGENTS.md` dosyası
+kullanıcının onayıyla izlenerek kurulur.
+
+## Paketler
+
+| Paket | Ne yapar |
+| --- | --- |
+| [`evren-kota`](paketler/evren-kota) | EvrenLLM hesaplarının günlük kotasını OpenChamber'ın Ayarlar → Kullanım sayfasında gösterir. |
+| [`agy-kota`](paketler/agy-kota) | Antigravity CLI (`agy`) kotasını (Gemini ve Claude/GPT havuzları, 5 saatlik ve haftalık) Kullanım sayfasında gösterir. |
+
+Makine tarafından okunan dizin [`katalog.json`](katalog.json) dosyasıdır: her paket için sürüm, klasör, Türkçe ve
+İngilizce kısa özet, tetikleyici ifadeler, gerekenler ve kurulum dosyası adı.
+
+## Paket edinme
+
+bellek ile:
+
+```sh
+bellek extra liste            # mevcut paketleri listeler
+bellek extra goster <ad>      # bir paketin ayrıntısını gösterir
+bellek extra kur <ad>         # paketi projeler klasörüne kopyalar
+```
+
+`bellek extra kur` bu depoyu klonlar, `katalog.json` okur, `paketler/<ad>` klasörünü projeler klasörüne kopyalar;
+ardından ajan paketin `AGENTS.md` dosyasını okur ve onayınla uygular. Onaylamadan hiçbir şey çalıştırılmaz.
+
+bellek olmadan: bu depoyu klonla ve bir LLM'e (OpenCode, OpenChamber, Claude Code, ...) `paketler/<ad>/AGENTS.md`
+dosyasını göstererek "Bu klasördeki uzantıyı benim için kur" gibi bir istekte bulun.
+
+## Paket ekleme
+
+1. `paketler/` altında adı `^[a-z0-9][a-z0-9-]*$` kuralına uyan bir klasör aç.
+2. LLM için yazılmış bir `AGENTS.md` ekle: paketin ne olduğu, önkoşulların nasıl kontrol edileceği, kurulum, test
+   ve kesin kurallar (kimlik bilgisini yazdırma/kopyalama, kişisel veriye dokunma).
+3. `katalog.json` dosyasına mevcutlarla aynı şemada bir kayıt ekle; tetikleyici ifadeleri bellek eşleştirebilsin
+   diye küçük harf, Türkçe katlanmış ASCII yaz.
+4. Testleri çalıştır: `python3 -m unittest discover -s tests -q`.
+5. Kişisel veri yok: gerçek ad, e-posta adresi, mutlak ev yolu, API anahtarı yazma. `tests/test_katalog.py`
+   içindeki gizlilik testi izlenen bütün metin dosyalarını tarar; mutlak kullanıcı ev yolu ya da yabancı bir
+   e-posta adresi bulursa başarısız olur.
+
+## Lisans
+
+MIT — bkz. [LICENSE](LICENSE).

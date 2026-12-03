@@ -1,0 +1,39 @@
+{
+  "name": "agy-kota",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Antigravity CLI (agy) kotasını OpenChamber'ın Kullanım sayfasında gösterir: Gemini ve Claude/GPT havuzlarının 5 saatlik ve haftalık kalanı.",
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": {
+      "openchamber": ">=2.7.0"
+    },
+    "id": "agy-kota",
+    "name": "Antigravity (agy)",
+    "icon": "google",
+    "contributes": {
+      "service": {
+        "entry": "service/main.js",
+        "runtime": "host",
+        "provides": [
+          "quota"
+        ],
+        "permissions": {
+          "exec": [
+            "agy"
+          ]
+        }
+      },
+      "quota": {
+        "providers": []
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

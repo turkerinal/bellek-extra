@@ -1,0 +1,63 @@
+{
+  "surum": 1,
+  "depo": "https://github.com/turkerinal/bellek-extra",
+  "paketler": [
+    {
+      "ad": "evren-kota",
+      "surum": "2.1.0",
+      "yol": "paketler/evren-kota",
+      "ozet": {
+        "tr": "EvrenLLM hesaplarının günlük kotasını OpenChamber'ın Kullanım sayfasında gösterir.",
+        "en": "Shows EvrenLLM account daily quota on OpenChamber's Usage page."
+      },
+      "aciklama": {
+        "tr": "OpenChamber uzantısıdır. Her EvrenLLM hesabı için Kullanım sayfasına bir satır ekler ve günlük kotanın kullanılan yüzdesini gösterir. Kotayı OpenCode'da kayıtlı sağlayıcı anahtarıyla sağlayıcının kota uç noktasından okur; anahtarı diske yazmaz.",
+        "en": "It is an OpenChamber extension. It adds one row per EvrenLLM account to the Usage page and shows the used percentage of the daily quota. It reads the quota from the provider's quota endpoint with the provider key registered in OpenCode; it never writes the key to disk."
+      },
+      "anahtarlar": [
+        "evren kota",
+        "evren-kota",
+        "evrenllm",
+        "evren llm kota",
+        "evren quota",
+        "evrenllm quota",
+        "evren kotasi"
+      ],
+      "gerekenler": [
+        "OpenChamber >= 2.7.0",
+        "Node.js >= 18",
+        "EvrenLLM account (OpenCode provider)"
+      ],
+      "kurulum": "AGENTS.md"
+    },
+    {
+      "ad": "agy-kota",
+      "surum": "1.0.0",
+      "yol": "paketler/agy-kota",
+      "ozet": {
+        "tr": "Antigravity CLI (agy) kotasını OpenChamber'ın Kullanım sayfasında dört satır olarak gösterir.",
+        "en": "Shows Antigravity CLI (agy) quota on OpenChamber's Usage page in four rows."
+      },
+      "aciklama": {
+        "tr": "OpenChamber uzantısıdır. Gemini ve Claude/GPT havuzlarının 5 saatlik ve haftalık kullanımını Kullanım sayfasında kullanılan yüzde olarak gösterir. Kotayı yalnız resmi agy --sandbox -p \"/usage\" komutuyla okur; OAuth belirtecine dokunmaz, ağa kendisi çıkmaz.",
+        "en": "It is an OpenChamber extension. It shows the 5-hour and weekly usage of the Gemini and Claude/GPT pools on the Usage page as used percentages. It reads the quota only through the official agy --sandbox -p \"/usage\" command; it never touches OAuth tokens and makes no network calls itself."
+      },
+      "anahtarlar": [
+        "agy kota",
+        "agy-kota",
+        "agy quota",
+        "agy usage",
+        "antigravity kota",
+        "antigravity quota",
+        "agy kotasi",
+        "agy limit"
+      ],
+      "gerekenler": [
+        "OpenChamber >= 2.7.0",
+        "Node.js >= 18",
+        "Antigravity CLI (agy), logged in"
+      ],
+      "kurulum": "AGENTS.md"
+    }
+  ]
+}

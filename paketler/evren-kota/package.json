@@ -1,0 +1,34 @@
+{
+  "name": "evren-kota",
+  "version": "2.1.0",
+  "private": true,
+  "type": "module",
+  "description": "EvrenLLM hesaplarının günlük ve hız sınırı kotasını OpenChamber'ın Kullanım sayfasında yüzde olarak gösterir.",
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": {
+      "openchamber": ">=2.7.0"
+    },
+    "id": "evren-kota",
+    "name": "EvrenLLM",
+    "icon": "dashboard-3",
+    "contributes": {
+      "service": {
+        "entry": "service/main.js",
+        "runtime": "host",
+        "provides": [
+          "quota"
+        ]
+      },
+      "quota": {
+        "providers": []
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
