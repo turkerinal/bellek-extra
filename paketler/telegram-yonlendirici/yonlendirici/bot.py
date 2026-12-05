@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import secrets
+import signal
+import subprocess
 import sys
 import threading
 import time
@@ -19,6 +22,8 @@ from .telegram import Telegram, TelegramHata, telegram_duz
 YARDIM = """Ne yazarsanız yazın, karar modeli onu doğru sohbete gönderir: süren sohbet, yarım kalmış taze bir sohbet ya da yeni sohbet.
 
 Bir yanıtı belli bir sohbete göndermek için o sohbetin mesajına Telegram'da "Yanıtla" ile yazın (kesin yönlendirme).
+
+Yanıt çalıştırılacak bir komutla biterse altında ▶ Çalıştır düğmesi çıkar: komut o sohbetin klasöründe çalışır, çıktısı size ve sohbete gelir.
 
 Komutlar:
 /yeni [metin] — yeni sohbet aç (metin yoksa sonraki mesaj yeni sohbete gider)
@@ -89,7 +94,43 @@ def eslestirme_kodu_olustur(durum: A.Durum, gecerlilik_sn: int = 900) -> str:
     return kod
 
 
-_GERI_CAGRI_TURU = {"k": "karar", "a": "liste", "p": "izin", "mp": "mp", "mm": "mm", "me": "me"}
+_GERI_CAGRI_TURU = {"k": "karar", "a": "liste", "p": "izin", "mp": "mp", "mm": "mm", "me": "me", "c": "komut"}
+_KOMUT_DILLERI = ("bash", "sh", "shell", "zsh", "console")
+
+
+def son_komut(metin: str) -> str | None:
+    """Yanıt bir kabuk kod bloğuyla bitiyorsa (OpenChamber'ın "çalıştırılacak komut" kalıbı) içindeki komut."""
+    satirlar = (metin or "").rstrip().splitlines()
+    if len(satirlar) < 3 or satirlar[-1].strip() != "```":
+        return None
+    for i in range(len(satirlar) - 2, -1, -1):
+        s = satirlar[i].strip()
+        if s.startswith("```"):
+            if s[3:].strip().lower() not in _KOMUT_DILLERI:
+                return None
+            komut = "\n".join(satirlar[i + 1:-1]).strip()
+            return komut or None
+    return None
+
+
+def komut_calistir(komut: str, dizin: str, sure: float) -> tuple[int | None, str]:
+    """Komutu `dizin`de bash ile, girdisiz ve süre sınırıyla çalıştırır. Dönüş: (çıkış kodu | None=zaman aşımı,
+    birleşik stdout+stderr). Zaman aşımında tüm süreç grubu öldürülür (arka plandaki alt süreçler dahil)."""
+    try:
+        p = subprocess.Popen(["bash", "-c", komut], cwd=dizin, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
+    except OSError as e:
+        return 127, f"çalıştırılamadı: {type(e).__name__}: {e}"
+    try:
+        cikti, _ = p.communicate(timeout=sure)
+        return p.returncode, cikti or ""
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        cikti, _ = p.communicate()
+        return None, (cikti or "") + f"\n(zaman aşımı: {sure:g} sn; komut durduruldu)"
 _GERI_CAGRI_LISTESI = {"karar": "secenekler", "liste": "secenekler", "mp": "saglayicilar", "mm": "modeller",
                        "me": "secenekler"}
 
@@ -101,11 +142,18 @@ def _secim_gecerli(tur: str, kayit: dict, secim: str) -> bool:
         return False
     if ktur == "izin":
         return secim in ("once", "always", "reject")
+    if ktur == "komut":
+        return secim in ("r", "x")
     if (ktur == "karar" and secim in ("x", "y")) or (ktur in ("mp", "mm", "me") and secim == "x") or \
             (ktur == "me" and secim == "d"):
         return True
     liste = kayit.get(_GERI_CAGRI_LISTESI[ktur]) or []
     return secim.isdigit() and int(secim) < len(liste)
+
+
+def _son_kisim(s: str, n: int) -> str:
+    """Uzun çıktının sonu (hata genellikle sondadır)."""
+    return s if len(s) <= n else "…" + s[-(n - 1):]
 
 
 def _kisalt(s: str, n: int) -> str:
@@ -120,6 +168,7 @@ class Bot:
         self.izleme_aralik = izleme_aralik
         self.izleyiciler: list[threading.Thread] = []
         self.dur_istegi = threading.Event()
+        self.komut_calistir = komut_calistir
 
     # ------------------------------------------------------------------ yardımcılar
     @property
@@ -612,6 +661,19 @@ class Bot:
             self.tg.cevapla(cq["id"], "Aktif: " + _kisalt(b, 40))
             self.tg.duzenle(self.chat, mesaj["message_id"], f"⭐ Aktif sohbet: {b}")
             self.durum.esle([mesaj["message_id"]], sid)
+        elif tur == "c":
+            try:  # düğmeler kalkar: komut bir kez çalışır
+                self.tg.dugme_kaldir(self.chat, mesaj["message_id"])
+            except TelegramHata:
+                pass
+            if secim == "x":
+                self.tg.cevapla(cq["id"], "Vazgeçildi; komut çalıştırılmadı.")
+                return
+            self.tg.cevapla(cq["id"], "Çalıştırılıyor…")
+            t = threading.Thread(target=self._komutu_calistir, args=(kayit, mesaj["message_id"]), daemon=True,
+                                 name="komut")
+            t.start()
+            self.izleyiciler = [x for x in self.izleyiciler if x.is_alive()] + [t]
         elif tur == "p":
             sid, izin_id = kayit["oturum"], kayit["izin"]
             try:
@@ -667,7 +729,7 @@ class Bot:
         if not self.durum.v.get("kilitli") or not self.durum.v.get("aktif"):
             self.aktif_ayarla(sid)
         self.durum.esle([mid], sid)
-        etiket = "" if k.kaynak in ("yanıt", "seçim", "/yeni", "kısa onay", "kilit", "aday yok") else f" · {k.kaynak} %{round(k.olasilik * 100)}"
+        etiket = "" if k.kaynak in ("yanıt", "seçim", "/yeni", "kısa onay", "kilit", "aday yok", "komut") else f" · {k.kaynak} %{round(k.olasilik * 100)}"
         ok = "🆕" if hedef == YENI else "→"
         try:
             kayit["durum_mid"] = self.yaz(f"{ok} {baslik}{etiket}", yanitla=mid, oturum=sid)[0]
@@ -820,8 +882,15 @@ class Bot:
         b = self.baslik(sid)
         if not tekrar:
             ek = "" if sonu in ("", "succeeded") else f"\n\n(tur sonucu: {sonu})"
+            dugmeler = None
+            komut = son_komut(cevap)
+            if komut:  # OpenChamber'daki Çalıştır düğmesinin karşılığı; komut sunucu tarafında saklanır
+                bid = self.bekleyen_ekle({"tur": "komut", "oturum": sid, "komut": komut})
+                dugmeler = [[{"text": "▶ Çalıştır", "callback_data": f"c|{bid}|r"},
+                             {"text": "✖ Vazgeç", "callback_data": f"c|{bid}|x"}]]
             try:
-                self.yaz(f"💬 {b}\n\n{telegram_duz(cevap) or '(metin yanıtı yok)'}{ek}", yanitla=kayit["mid"], oturum=sid)
+                self.yaz(f"💬 {b}\n\n{telegram_duz(cevap) or '(metin yanıtı yok)'}{ek}", yanitla=kayit["mid"],
+                         dugmeler=dugmeler, oturum=sid)
             except TelegramHata as e:
                 gunluk("yanıt Telegram'a gönderilemedi:", e)
                 with self.durum.kilit:
@@ -835,6 +904,32 @@ class Bot:
                 pass
         self._izleme_bitti(kayit)
         return True
+
+    def _komutu_calistir(self, kayit: dict, mid: int) -> None:
+        """Düğmeyle onaylanan komutu oturumun klasöründe çalıştırır; çıktı Telegram'a ve oturuma gider (ajan
+        sonucu görüp devam eder; OpenChamber'daki Çalıştır düğmesiyle aynı akış)."""
+        sid, komut = kayit["oturum"], kayit["komut"]
+        try:
+            dizin = (self.oc.oturum(sid).get("location") or {}).get("directory") or self.ayar["dizinler"][0]
+        except OpenCodeHata:
+            dizin = self.ayar["dizinler"][0]
+        gunluk(f"komut çalıştırılıyor ({sid[-8:]}): {_kisalt(komut, 120)}")
+        try:
+            kod, cikti = self.komut_calistir(komut, dizin, float(self.ayar.get("komut_azami_sn", 300)))
+        except Exception as e:  # noqa: BLE001
+            kod, cikti = 1, f"çalıştırılamadı: {type(e).__name__}"
+        sonuc = "zaman aşımı" if kod is None else f"çıkış kodu {kod}"
+        cikti = (cikti or "").strip() or "(çıktı yok)"
+        gunluk(f"komut bitti: {sonuc}")
+        yanit_mid = mid
+        try:
+            yanit_mid = self.yaz(f"{'✅' if kod == 0 else '⚠️'} {sonuc}\n\n{_son_kisim(cikti, 3000)}", yanitla=mid,
+                                 oturum=sid)[0]
+        except TelegramHata as e:
+            gunluk("komut çıktısı Telegram'a gönderilemedi:", e)
+        metin = (f"Kullanıcı Telegram'daki Çalıştır düğmesiyle şu komutu çalıştırdı (dizin: {dizin}):\n"
+                 f"```bash\n{komut}\n```\nSonuç: {sonuc}\nÇıktı:\n```\n{_son_kisim(cikti, 6000)}\n```")
+        self.teslim(sid, metin, yanit_mid, Karar(sid, 1.0, "komut"))
 
     def _izin_sor(self, sid: str, iz: dict, mid: int) -> None:
         kaynak = ", ".join(iz.get("resources") or [])

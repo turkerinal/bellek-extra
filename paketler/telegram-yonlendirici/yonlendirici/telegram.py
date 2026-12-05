@@ -146,6 +146,13 @@ class Telegram:
             if "not modified" not in str(e):
                 raise
 
+    def dugme_kaldir(self, chat_id: int, mesaj_id: int) -> None:
+        try:
+            self.cagir("editMessageReplyMarkup", chat_id=chat_id, message_id=mesaj_id, reply_markup={"inline_keyboard": []})
+        except TelegramHata as e:
+            if "not modified" not in str(e):
+                raise
+
     def cevapla(self, callback_id: str, metin: str | None = None) -> None:
         self.cagir("answerCallbackQuery", callback_query_id=callback_id, text=metin)
 

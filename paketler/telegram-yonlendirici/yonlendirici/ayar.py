@@ -51,7 +51,11 @@ VARSAYILAN: dict = {
     "izleme_azami_sn": 6 * 3600,
     # Oturuma giden her mesajın sonuna eklenen not: yanıt telefonda okunacak. Boş dize notu kapatır.
     "telegram_notu": "\n\n[Telegram'dan geldi: yanıt telefonda okunacak. Kısa ve özet yaz; Markdown, tablo ve "
-                     "UI bloğu kullanma; bölümleri boş satırla ayır.]",
+                     "UI bloğu kullanma; bölümleri boş satırla ayır. Kullanıcının çalıştırması gereken bir komut "
+                     "varsa onu yanıtın en sonunda tek bir ```bash bloğunda ver: Telegram'da Çalıştır düğmesi çıkar, "
+                     "çıktı sana döner.]",
+    # Telegram'daki Çalıştır düğmesiyle çalışan komutun süre sınırı (sn).
+    "komut_azami_sn": 300,
 }
 
 

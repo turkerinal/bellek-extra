@@ -27,6 +27,16 @@ bir Telegram botu (@BotFather) ve bir karar modeli (EvrenLLM `clef` ya da OpenCo
    parçaları olmadan) düz metne çevirip Telegram'a yollar. İzin istekleri düğmeyle sorulur (bir kez / her zaman
    / reddet). Formlar bildirilir; bunlar OpenChamber'dan yanıtlanır.
 
+## Komut çalıştırma (Çalıştır düğmesi)
+
+Oturumun yanıtı tek bir ` ```bash ` bloğuyla biterse (OpenChamber'ın "kullanıcının çalıştıracağı komut" kalıbı,
+ör. `git push`), Telegram'daki yanıtın altında **▶ Çalıştır** ve **✖ Vazgeç** düğmeleri çıkar. Dokununca komut
+oturumun klasöründe, girdisiz ve `komut_azami_sn` (varsayılan 300) sınırıyla çalışır. Çıkış kodu ve çıktının sonu
+Telegram'a gelir; aynı çıktı oturuma da gönderilir, ajan sonucu görüp devam eder. Düğmeler bir kez çalışır.
+Komut düğme verisinde değil, bot durumunda saklanır; yalnız eşleştirilmiş hesap dokunabilir. Bu, Telegram hesabına
+erişen birinin bu makinede komut çalıştırabilmesi demektir. Bot zaten oturumlara (kabuk erişimli ajanlara) mesaj
+gönderebildiği için yeni bir yetki eklemez, ama hesabınızı iki adımlı doğrulamayla koruyun.
+
 ## Dayanıklılık
 
 - Beklenen yanıtlar `durum.json` içindeki `izlenen` listesinde durur; servis yeniden başlarsa izleme kaldığı
