@@ -56,6 +56,8 @@ VARSAYILAN: dict = {
                      "çıktı sana döner.]",
     # Telegram'daki Çalıştır düğmesiyle çalışan komutun süre sınırı (sn).
     "komut_azami_sn": 300,
+    # /kota'da gösterilen kaynaklar ve sırası; kimliği olmayan kaynak sessizce atlanır.
+    "kota_kaynaklari": ["claude", "opencode-go", "evren", "agy"],
 }
 
 

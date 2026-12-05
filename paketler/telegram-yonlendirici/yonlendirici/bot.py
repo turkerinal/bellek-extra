@@ -14,6 +14,7 @@ import time
 import traceback
 
 from . import ayar as A
+from . import kota as KOTA
 from .adaylar import Aday, adaylari_topla
 from .karar import YENI, Karar, KararHatasi, karar_ver
 from .opencode import OpenCode, OpenCodeHata, son_metin
@@ -35,7 +36,8 @@ Komutlar:
 /serbest — kilidi kaldır
 /gizle — aktif sohbeti aday listesinden çıkar
 /dur — aktif sohbetin çalışmasını durdur
-/durum — karar modelleri ve adaylar"""
+/durum — karar modelleri ve adaylar
+/kota — Claude, OpenCode Go, EvrenLLM ve agy kotaları"""
 
 
 KOMUTLAR = [
@@ -49,6 +51,7 @@ KOMUTLAR = [
     ("gizle", "Aktif sohbeti aday listesinden çıkar"),
     ("dur", "Aktif sohbetin çalışmasını durdur"),
     ("durum", "Karar modelleri ve adaylar"),
+    ("kota", "Kota göstergesi (Claude, Go, Evren, agy)"),
     ("yardim", "Yardım"),
 ]
 
@@ -169,6 +172,7 @@ class Bot:
         self.izleyiciler: list[threading.Thread] = []
         self.dur_istegi = threading.Event()
         self.komut_calistir = komut_calistir
+        self.kota_metni = lambda: KOTA.ayardan_metin(self.ayar)
 
     # ------------------------------------------------------------------ yardımcılar
     @property
@@ -374,6 +378,8 @@ class Bot:
                 self.yaz("Aktif sohbet yok.", yanitla=mid)
         elif ad == "/durum":
             self.durum_raporu(mid)
+        elif ad == "/kota":
+            self._arka_planda(self._kota_gonder, mid, None)
         else:
             return False  # tanınmayan komut: oturuma metin olarak gider (ör. OpenCode slash komutu değil, düz metin)
         return True
@@ -632,6 +638,10 @@ class Bot:
         tur, _, kalan = veri.partition("|")
         bid, _, secim = kalan.partition("|")
         mesaj = cq.get("message") or {}
+        if tur == "q":  # kota mesajındaki Yenile: kayıt tutmaz, istendiği kadar çalışır
+            self.tg.cevapla(cq["id"], "Yenileniyor…")
+            self._arka_planda(self._kota_gonder, None, mesaj.get("message_id"))
+            return
         with self.durum.kilit:
             kayit = self.durum.v["bekleyen"].get(bid)
             if kayit and not _secim_gecerli(tur, kayit, secim):
@@ -930,6 +940,32 @@ class Bot:
         metin = (f"Kullanıcı Telegram'daki Çalıştır düğmesiyle şu komutu çalıştırdı (dizin: {dizin}):\n"
                  f"```bash\n{komut}\n```\nSonuç: {sonuc}\nÇıktı:\n```\n{_son_kisim(cikti, 6000)}\n```")
         self.teslim(sid, metin, yanit_mid, Karar(sid, 1.0, "komut"))
+
+    def _arka_planda(self, hedef, *arg) -> None:
+        """Yavaş iş (ağ, alt süreç) güncelleme döngüsünü bekletmesin."""
+        t = threading.Thread(target=hedef, args=arg, daemon=True, name=hedef.__name__)
+        t.start()
+        self.izleyiciler = [x for x in self.izleyiciler if x.is_alive()] + [t]
+
+    def _kota_gonder(self, yanitla: int | None, duzenlenecek: int | None) -> None:
+        """Kota göstergesi: LLM çağrısı yok; her kaynak kendi kullanım ucundan okunur (kota.py)."""
+        try:
+            self.tg.yaziyor(self.chat)
+        except TelegramHata:
+            pass
+        try:
+            metin = self.kota_metni()
+        except Exception as e:  # noqa: BLE001
+            gunluk("kota okunamadı:\n" + traceback.format_exc(limit=5))
+            metin = f"⚠️ Kota okunamadı ({type(e).__name__}); ayrıntı servis günlüğünde."
+        dugmeler = [[{"text": "🔄 Yenile", "callback_data": "q|0|y"}]]
+        try:
+            if duzenlenecek:
+                self.tg.duzenle(self.chat, duzenlenecek, metin, dugmeler=dugmeler)
+            else:
+                self.yaz(metin, yanitla=yanitla, dugmeler=dugmeler)
+        except TelegramHata as e:
+            gunluk("kota mesajı gönderilemedi:", e)
 
     def _izin_sor(self, sid: str, iz: dict, mid: int) -> None:
         kaynak = ", ".join(iz.get("resources") or [])

@@ -27,6 +27,14 @@ bir Telegram botu (@BotFather) ve bir karar modeli (EvrenLLM `clef` ya da OpenCo
    parçaları olmadan) düz metne çevirip Telegram'a yollar. İzin istekleri düğmeyle sorulur (bir kez / her zaman
    / reddet). Formlar bildirilir; bunlar OpenChamber'dan yanıtlanır.
 
+## Kota göstergesi (/kota)
+
+`/kota` tek mesajda kullanılan kotaları gösterir: Claude (Claude Code girişi; 5 saat ve haftalık), OpenCode Go
+(5 saat, hafta, ay), EvrenLLM hesapları (günlük token) ve Antigravity CLI (`agy /usage`). 🟢 %80 altı, 🟡 %80-94,
+🔴 %95 ve üstü; yanında yenilenme süresi yazar. **🔄 Yenile** düğmesi mesajı yerinde günceller. LLM çağrısı yapmaz:
+her kaynak kendi kullanım ucundan okunur. Kimlikler yalnız okunur, yenilenmez, günlüğe yazılmaz; kimliği olmayan kaynak
+gösterilmez. Kaynakları ve sırayı `kota_kaynaklari` ayarı belirler.
+
 ## Komut çalıştırma (Çalıştır düğmesi)
 
 Oturumun yanıtı tek bir ` ```bash ` bloğuyla biterse (OpenChamber'ın "kullanıcının çalıştıracağı komut" kalıbı,
