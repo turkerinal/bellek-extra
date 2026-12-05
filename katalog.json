@@ -58,6 +58,37 @@
         "Antigravity CLI (agy), logged in"
       ],
       "kurulum": "AGENTS.md"
+    },
+    {
+      "ad": "telegram-yonlendirici",
+      "surum": "0.1.0",
+      "yol": "paketler/telegram-yonlendirici",
+      "ozet": {
+        "tr": "Tek Telegram sohbetinden birçok OpenCode/OpenChamber oturumunu yönetir; karar modeli her mesajı doğru oturuma gönderir.",
+        "en": "Manages many OpenCode/OpenChamber sessions from one Telegram chat; a decision model routes each message to the right session."
+      },
+      "aciklama": {
+        "tr": "Python standart kütüphanesiyle yazılmış bir Telegram botudur. Her mesajı kurallar ve bir karar modeli (EvrenLLM clef, yedek OpenCode Go) ile süren, yarım kalmış taze ya da yeni bir OpenCode oturumuna yönlendirir; oturumun yanıtını düz metin olarak Telegram'a getirir. İzin isteklerini düğmeyle sorar, model ve eforu Telegram'dan değiştirir, servis yeniden başlasa da bekleyen yanıtları teslim eder. Yalnız eşleştirilmiş tek Telegram hesabını dinler.",
+        "en": "A Telegram bot written with the Python standard library. It routes each message, using rules and a decision model (EvrenLLM clef, OpenCode Go as fallback), to the ongoing, a fresh unfinished or a new OpenCode session and brings the session's reply back to Telegram as plain text. It asks permission requests with buttons, changes model and effort from Telegram and still delivers pending replies after a service restart. It listens only to the one paired Telegram account."
+      },
+      "anahtarlar": [
+        "telegram",
+        "telegram bot",
+        "telegram yonlendirici",
+        "telegram-yonlendirici",
+        "telegramdan yaz",
+        "telefondan opencode",
+        "telegram opencode",
+        "telegram router"
+      ],
+      "gerekenler": [
+        "Python >= 3.10",
+        "OpenCode 2.x (opencode api)",
+        "Telegram bot token (@BotFather)",
+        "EvrenLLM account or OpenCode Go (decision model)",
+        "Linux systemd user service (optional)"
+      ],
+      "kurulum": "AGENTS.md"
     }
   ]
 }

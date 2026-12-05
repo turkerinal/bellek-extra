@@ -10,6 +10,7 @@ kullanıcının onayıyla izlenerek kurulur.
 | --- | --- |
 | [`evren-kota`](paketler/evren-kota) | EvrenLLM hesaplarının günlük kotasını OpenChamber'ın Ayarlar → Kullanım sayfasında gösterir. |
 | [`agy-kota`](paketler/agy-kota) | Antigravity CLI (`agy`) kotasını (Gemini ve Claude/GPT havuzları, 5 saatlik ve haftalık) Kullanım sayfasında gösterir. |
+| [`telegram-yonlendirici`](paketler/telegram-yonlendirici) | Tek Telegram sohbetinden birçok OpenCode/OpenChamber oturumunu yönetir: karar modeli her mesajı süren, yarım kalmış taze ya da yeni sohbete gönderir, yanıtı düz metin olarak geri getirir. İzin isteklerini düğmeyle sorar; model ve efor Telegram'dan değiştirilir. Yalnız Python standart kütüphanesi; tek eşleştirilmiş hesabı dinler. |
 
 Makine tarafından okunan dizin [`katalog.json`](katalog.json) dosyasıdır: her paket için sürüm, klasör, Türkçe ve
 İngilizce kısa özet, tetikleyici ifadeler, gerekenler ve kurulum dosyası adı.
