@@ -1,3 +1,3 @@
-"""Telegram tek kanal → OpenCode/OpenChamber oturum yönlendiricisi (karar modeliyle)."""
+"""Telegram tek kanal → kişisel asistan oturumu (OpenCode `asistan` ajanı); asistan OpenChamber oturumlarını yönetir."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

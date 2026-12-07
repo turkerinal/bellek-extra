@@ -1,25 +1,32 @@
 # telegram-yonlendirici — kurulum talimatı (LLM için)
 
-Bu klasör, tek bir Telegram sohbetinden birçok OpenCode/OpenChamber oturumunu yöneten bir bottur. Kullanıcı
-Telegram'a ne yazarsa yazsın, bir karar modeli mesajın süren sohbete mi, yarım kalmış taze bir sohbete mi, yoksa
-yeni bir sohbete mi ait olduğuna karar verir. Mesaj o oturuma gider, oturumun yanıtı Telegram'a geri gelir.
-Ayrıntılar `README.md` dosyasında.
+Bu klasör, tek bir Telegram sohbetinden kişisel bir asistanla konuşmayı sağlayan bir bottur. Bot, Telegram'dan
+gelen her mesajı tek, hiç kapanmayan bir **asistan oturumuna** (OpenCode `asistan` ajanı) verir. Asistan işi
+kendisi yapmaz: `asistan-oc` aracıyla kullanıcı adına OpenChamber'da yeni bir iş oturumu açar ya da süren bir
+oturuma yazar. `asistan-oc` her işi `~/.local/state/telegram-yonlendirici/asistan_isler.jsonl` kuyruğuna ekler;
+bot bu kuyruktan işleri izler, izin isteklerini Telegram'da düğmeyle sorar, iş bitince sonucu asistana iletir ve
+asistanın kısa özeti Telegram'a gelir. Ayrıntılar `README.md` dosyasında.
 
-Kullanıcı seni bu klasöre yönlendirdiyse görevin şu: önkoşulları denetle, testleri çalıştır, ayarı kullanıcıyla
-birlikte yaz, botu systemd kullanıcı servisi olarak kur ve Telegram eşleştirmesini tamamlat. Kullanıcıyla Türkçe
-konuş. Her adımı kullanıcının onayıyla yap.
+Kullanıcı seni bu klasöre yönlendirdiyse görevin şu: önkoşulları denetle, testleri çalıştır, asistan ajanını ve
+`asistan-oc` sarmalayıcısını kur, ayarı kullanıcıyla birlikte yaz, botu systemd kullanıcı servisi olarak kur ve
+Telegram eşleştirmesini tamamlat. İstersen sesli mesajı da kur. Kullanıcıyla Türkçe konuş. **Kurulumu yalnız
+kullanıcının onayıyla yap:** her adımdan önce ne yapacağını söyle ve onay al.
 
 ## Kesin kurallar
 
 - **Bot token'ı gizlidir.** Sohbette isteme, yazdırma, günlüğe ya da başka bir dosyaya kopyalama. Token yalnız
   `~/.config/telegram-yonlendirici/token` dosyasında, `0600` izniyle durur. Harness'in gizli bilgi kartı varsa
   (ör. OpenChamber'ın `openchamber_secret` aracı) onu kullan; yoksa kullanıcıdan dosyayı kendisinin yazmasını iste.
-- **EvrenLLM ve OpenCode anahtarlarına dokunma.** Bot anahtarı OpenCode kimlik deposundan salt okunur okur;
-  sen anahtarı okuma, yazdırma, ayar dosyasına koyma.
+- **Sağlayıcı anahtarlarına dokunma.** `/kota` göstergesi kimlikleri OpenCode kimlik deposundan ve ilgili CLI
+  girişlerinden salt okunur okur; sen anahtarı okuma, yazdırma, ayar dosyasına koyma.
 - Kullanıcıyı gizlilik konusunda uyar: bot sohbetleri uçtan uca şifreli değildir; mesajlar ve oturum yanıtları
-  Telegram sunucularından geçer.
+  Telegram sunucularından geçer. Telegram hesabına erişen biri asistan üzerinden bu makinede oturum açtırabilir ve
+  Çalıştır düğmesiyle komut çalıştırabilir; hesabı iki adımlı doğrulamayla korumasını öner.
 - Bot yalnız eşleştirilmiş tek Telegram hesabını dinler. Eşleştirme kodunu yalnız kullanıcıya göster.
-- Kodda değişiklik yapma; yalnız `~/.config/telegram-yonlendirici/` altındaki ayar ve token dosyalarını yaz.
+- Koda dokunma. Yalnız şunları yaz: `~/.config/telegram-yonlendirici/` altındaki ayar ve token dosyaları,
+  `~/.config/opencode/agents/asistan.md`, PATH'teki `asistan-oc` sarmalayıcısı ve systemd birim dosyası.
+- Asistan ajanının izin listesini genişletme: her şey kapalıdır, yalnız `asistan-oc *` ve
+  `./bellek recall/show/write/task *` açıktır. Kullanıcı açıkça istemeden bu listeyi değiştirme.
 
 ## 1. Önkoşullar
 
@@ -44,38 +51,65 @@ python3 -m unittest discover -s tests
 
 Geçmezse hatayı kullanıcıya kısa bildir ve kuruluma devam etme.
 
-## 3. Karar modeli
+## 3. Asistan ajanı ve `asistan-oc`
 
-Bot önce EvrenLLM `clef` karar modelini dener; ayarda hesap yazılmamışsa OpenCode ayarındaki EvrenLLM
-sağlayıcılarını (adresi `evren-llmapi` içeren) sırayla kullanır. Evren yoksa ya da hepsi hata verirse OpenCode
-Go karar modeline (`opencode-go/gpt-6-luna-decision`) düşer. Hiçbiri yoksa bot her mesajda kullanıcıya düğmeyle
-sorar; bu çalışır ama yorucudur. Hangisinin erişilebilir olduğunu 4. adımdan sonra `sina` komutuyla göreceksin.
+Ajan tanımı `sablon/asistan.md` dosyasındadır. Kullanıcıya göster; hitap biçimini, yanıt dilini ve "İş oturumu
+modeli" bölümündeki model tercihlerini isterse birlikte düzenleyin (izin listesine dokunmadan). Sonra kopyala:
 
-Maliyet: karar başına ~480 token. Bildirimler, düğmeler ve biçim çevirisi LLM kullanmaz. Asıl harcama mesajın
-gittiği oturumun kendi modelidir.
+```sh
+mkdir -p ~/.config/opencode/agents
+cp sablon/asistan.md ~/.config/opencode/agents/asistan.md
+```
+
+Hedefte aynı adlı bir dosya varsa önce kullanıcıya göster ve üzerine yazmak için onay al.
+
+Sarmalayıcı `sablon/asistan-oc` içindeki `@ASISTAN_OC_DIZIN@` yer tutucusu bu klasörün mutlak yoluyla değiştirilir
+ve dosya PATH'teki bir dizine kopyalanır:
+
+```sh
+ASISTAN_OC_DIZIN="$(pwd)"                           # bu klasörde çalıştır
+mkdir -p ~/.local/bin
+sed "s|@ASISTAN_OC_DIZIN@|$ASISTAN_OC_DIZIN|" sablon/asistan-oc > ~/.local/bin/asistan-oc
+chmod 755 ~/.local/bin/asistan-oc
+command -v asistan-oc && asistan-oc --help >/dev/null && echo asistan-oc-tamam
+```
+
+- `~/.local/bin` PATH'te değilse kullanıcıyla PATH'teki başka bir dizini seçin. OpenCode arka plan servisinin
+  PATH'inde de bulunmalı; yoksa ajanın `asistan-oc` çağrısı "komut bulunamadı" ile düşer.
+- Sarmalayıcı `/usr/bin/python3` kullanır; Python başka yerdeyse o satırı kullanıcıyla birlikte düzelt.
+- Klasör sonradan taşınırsa sarmalayıcıyı yeniden üret (ya da ortamda `ASISTAN_OC_DIZIN` ver).
+- `./bellek ...` komutları asistan oturumunun dizininde (ayardaki ilk dizin) çalışır. Kullanıcı bellek
+  kullanmıyorsa bu komutlar yalnız hata verir; asistan yine çalışır.
 
 ## 4. Ayar
 
-Kullanıcıya iki şey sor:
+Ayar dosyası `~/.config/telegram-yonlendirici/ayar.json`. Alanların tamamı ve varsayılanları
+`yonlendirici/ayar.py` içindeki `VARSAYILAN` sözlüğündedir; kullanıcıya şunları sor:
 
-1. **Oturumların açılacağı proje dizini** (`dizinler`). OpenChamber kenar çubuğunda görünen bir proje dizini
-   olmalı, yoksa bottan açılan sohbetler listede görünmez. bellek kullanıcısı için bu genellikle vault dizinidir.
-2. **Yeni sohbetin modeli** (`yeni_model`). Seçenekleri `opencode api get '/api/model?location[directory]=<dizin>'`
-   ile listele; boş bırakılırsa OpenCode varsayılanı kullanılır.
+1. **Proje dizini** (`dizinler`, zorunlu). Asistan oturumu ve asistanın açtığı iş oturumları ilk dizinde açılır.
+   OpenChamber kenar çubuğunda görünen bir proje dizini olmalı, yoksa oturumlar listede görünmez. bellek
+   kullanıcısı için bu genellikle vault dizinidir.
+2. **Asistanın modeli** (`asistan_model`, ör. `{"providerID": "<sağlayıcı>", "id": "<model>"}`). Asistan yalnız
+   yönlendirme ve özet yaptığı için ucuz ve hızlı bir model yeterlidir. Seçenekleri
+   `opencode api get '/api/model?location[directory]=<dizin>'` ya da kurulumdan sonra `asistan-oc modeller` ile
+   listele.
+3. İsterse `asistan_ajan` (varsayılan `asistan`; 3. adımdaki dosya adıyla aynı olmalı) ve `asistan_baslik`
+   (OpenChamber'da görünen başlık).
 
-Sonra ayar dosyasını yaz (örnek; değerleri kullanıcının cevaplarıyla değiştir):
+İş takibi alanları (`isler_aralik_sn`, `is_sonucu_azami`, `takip_saat`, `izleme_azami_sn`) için varsayılanlar
+yeterlidir. Ayarı yaz (değerleri kullanıcının cevaplarıyla değiştir):
 
 ```sh
 mkdir -p ~/.config/telegram-yonlendirici && chmod 700 ~/.config/telegram-yonlendirici
 cat > ~/.config/telegram-yonlendirici/ayar.json <<'EOF'
-{"dizinler": ["<proje dizini>"], "yeni_model": {"providerID": "<sağlayıcı>", "id": "<model>"}}
+{"dizinler": ["<proje dizini>"],
+ "asistan_model": {"providerID": "<sağlayıcı>", "id": "<model>"}}
 EOF
 chmod 600 ~/.config/telegram-yonlendirici/ayar.json
-python3 -m yonlendirici sina "deneme mesajı"
+asistan-oc liste --sinir 3
 ```
 
-`sina` adayları ve kararı yazar, Telegram'a dokunmaz. `KARAR: ... clef@<hesap>` görürsen karar modeli çalışıyor.
-`KararHatasi` görürsen hangi adımın neden düştüğünü kullanıcıya söyle. Diğer alanlar için `README.md` → Ayar.
+`asistan-oc liste` ayarı ve OpenCode bağlantısını sınar; Telegram'a dokunmaz.
 
 ## 5. Telegram botu
 
@@ -90,7 +124,25 @@ python3 -c 'import json,os,urllib.request; t=open(os.path.expanduser("~/.config/
 
 Komutun yalnız bot kullanıcı adını yazdığından emin ol; token çıktıya girmemeli.
 
-## 6. Servis
+## 6. Sesli mesaj (isteğe bağlı)
+
+Kurulmazsa bot çalışmaya devam eder: sesli mesaj çözülemez ve iletilmez, yanıtlar yalnız metin olarak gelir.
+Kullanıcı isterse:
+
+- **Gelen ses (STT):** `faster-whisper` yüklü ayrı bir Python ortamı gerekir (bot yalnız stdlib kullanır).
+  Örnek: `python3 -m venv ~/.local/share/telegram-yonlendirici/stt && ~/.local/share/telegram-yonlendirici/stt/bin/pip install faster-whisper`.
+  Ortamın Python yolunu ayardaki `stt_python` alanına yaz (varsayılan yol büyük olasılıkla kullanıcının
+  makinesinde yoktur). Model (`stt_model`, varsayılan `mobiuslabsgmbh/faster-whisper-large-v3-turbo`) ilk
+  kullanımda indirilir; CPU'da int8 çalışır. `stt_systemd_run: true` (varsayılan) işçiyi `systemd-run --user` ile
+  4 GB bellek sınırlı geçici birimde başlatır; systemd yoksa `false` yap.
+- **Giden ses (TTS):** Yalnız yerel (`127.0.0.1`) çalışan, OpenAI uyumlu bir `/v1/audio/speech` sunucusu
+  (`tts_url`, varsayılan `http://127.0.0.1:8890/v1/audio/speech`; WAV döndürmeli) ve `ffmpeg` (`ffmpeg` alanı)
+  gerekir. Sesli başlayan turların yanıtı metne ek olarak sesli mesajla da gelir. Sunucu kapalıysa metin yanıtı
+  korunur. İstemiyorsa `sesli_yanit: false`.
+
+Bu kurulumlar ağdan paket ve model indirir, disk ve bellek kullanır; başlamadan önce kullanıcıya söyle ve onay al.
+
+## 7. Servis
 
 ```sh
 python3 -m yonlendirici servis
@@ -99,23 +151,27 @@ systemctl --user is-active telegram-yonlendirici
 ```
 
 `servis` komutu birim dosyasını bu klasörün yoluyla üretir. Kullanıcının `hata-bildir@.service` birimi varsa
-çöküşte bildirim için `OnFailure` satırını da ekler. `opencode` PATH'te bulunamazsa
-komut durur; o zaman önce OpenCode'un kurulu olduğu yeri kullanıcıyla bul. Klasör sonradan taşınırsa `servis` komutunu yeniden çalıştır.
+çöküşte bildirim için `OnFailure` satırını da ekler. `opencode` PATH'te bulunamazsa komut durur; o zaman önce
+OpenCode'un kurulu olduğu yeri kullanıcıyla bul. Klasör sonradan taşınırsa `servis` komutunu yeniden çalıştır.
 
-## 7. Eşleştirme ve uçtan uca deneme
+## 8. Eşleştirme ve uçtan uca deneme
 
 ```sh
 python3 -m yonlendirici eslestir
 ```
 
 Çıkan 6 haneli kodu kullanıcıya göster: Telegram'da bota `/start <kod>` yazsın. Kod 15 dakika geçerlidir, tek
-kullanımlıktır. Bir hesap en çok 5 kez yanlış dener; toplam 20 yanlışta kod iptal olur. Sonra kullanıcıdan `/yeni 2+2 kaç?` yazmasını iste ve günlüğe bak:
+kullanımlıktır. Bir hesap en çok 5 kez yanlış dener; toplam 20 yanlışta kod iptal olur. Sonra kullanıcıdan
+Telegram'a "neler çalışıyor?" gibi bir soru yazmasını iste ve günlüğe bak:
 
 ```sh
 journalctl --user -u telegram-yonlendirici -n 20 --no-pager -o cat
+python3 -m yonlendirici durum
 ```
 
-"eşleşme tamam" görünmeli; kullanıcı Telegram'da yanıtı almalı. Komut listesi Telegram'ın "/" menüsünde görünür.
+"eşleşme tamam" görünmeli; `durum` çıktısında `asistan_sid` dolu olmalı (asistan oturumu açıldı) ve kullanıcı
+Telegram'da asistanın yanıtını almalı. Ardından küçük bir iş (ör. "/yeni 2+2 kaç, kısaca yaz") deneyin: asistan
+bir iş oturumu açar, iş bitince özet Telegram'a gelir. Komut listesi Telegram'ın "/" menüsünde görünür.
 
 ## Kaldırma
 
@@ -123,6 +179,8 @@ journalctl --user -u telegram-yonlendirici -n 20 --no-pager -o cat
 systemctl --user disable --now telegram-yonlendirici
 rm ~/.config/systemd/user/telegram-yonlendirici.service && systemctl --user daemon-reload
 rm -r ~/.config/telegram-yonlendirici ~/.local/state/telegram-yonlendirici
+rm ~/.config/opencode/agents/asistan.md ~/.local/bin/asistan-oc
 ```
 
-Kullanıcıya BotFather'dan `/deletebot` ile botu silebileceğini de söyle.
+Sesli mesaj için ayrı bir Python ortamı kurduysanız onu da silebilirsiniz. Kullanıcıya BotFather'dan
+`/deletebot` ile botu silebileceğini de söyle.

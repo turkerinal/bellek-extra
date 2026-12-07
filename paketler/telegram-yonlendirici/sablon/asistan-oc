@@ -1,0 +1,7 @@
+#!/bin/sh
+# Telegram asistanının OpenChamber oturum aracı (telegram-yonlendirici). Asistan ajanı kabukta yalnız bunu çalıştırabilir.
+# Kurulum: @ASISTAN_OC_DIZIN@ yer tutucusunu bu paketin (yonlendirici/ klasörünü içeren dizinin) mutlak yoluyla
+# değiştirip dosyayı PATH'teki bir dizine (ör. ~/.local/bin/asistan-oc) 0755 izniyle kopyalayın. Ortamdaki
+# ASISTAN_OC_DIZIN değişkeni verilirse o kullanılır.
+DIZIN="${ASISTAN_OC_DIZIN:-@ASISTAN_OC_DIZIN@}"
+exec /usr/bin/python3 -s -E -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from yonlendirici.asistan_cli import ana; sys.exit(ana(sys.argv[1:]))' "$DIZIN" "$@"

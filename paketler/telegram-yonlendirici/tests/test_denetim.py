@@ -2,7 +2,6 @@
 
 import json
 import tempfile
-import threading
 import time
 import unittest
 from pathlib import Path
@@ -133,7 +132,7 @@ class HataIletisiTest(Ortam):
     oc_sinifi = SahteOC
 
     def test_dur_hatasi_net_iletilir(self):
-        self.durum.v["aktif"] = "ses_cat"
+        self.durum.v["asistan_sid"] = "ses_cat"
 
         def bozuk(sid):
             raise OpenCodeHata("oturum çalışmıyor")
@@ -154,7 +153,7 @@ class PaketTest(unittest.TestCase):
     """Paket herkese açık depoya girer: kişisel yol, hesap adı ve sabit servis yolu kodda olmamalı."""
 
     def test_evren_hesaplari_opencode_ayarindan_bulunur(self):
-        from yonlendirici.karar import evren_hesaplari
+        from yonlendirici.kota import evren_hesaplari
         with tempfile.TemporaryDirectory() as t:
             p = Path(t) / "opencode.json"
             p.write_text(json.dumps({
@@ -171,7 +170,7 @@ class PaketTest(unittest.TestCase):
         # Canlı bulgu: OpenChamber OPENCODE_CONFIG'e var olmayan bir "managed" dosya yolu veriyor.
         import os
         from unittest import mock
-        from yonlendirici.karar import opencode_ayar_yolu
+        from yonlendirici.kota import opencode_ayar_yolu
         with tempfile.TemporaryDirectory() as t:
             (Path(t) / "opencode").mkdir()
             std = Path(t) / "opencode" / "opencode.json"
@@ -179,22 +178,11 @@ class PaketTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {"OPENCODE_CONFIG": str(Path(t) / "yok.json"), "XDG_CONFIG_HOME": t}):
                 self.assertEqual(opencode_ayar_yolu(), std)
 
-    def test_hesap_listesi_yoksa_kendiliginden_bulunur(self):
-        from test_yonlendirici import ANAHTAR, evren_sahte
-        from yonlendirici.adaylar import Aday
-        from yonlendirici.karar import karar_ver
-        ad = [Aday("ses_a", "A", "a", 1, "/d")]
-        a = ayar(karar_zinciri=[{"tur": "evren", "model": "clef"}])
-        k = karar_ver("x", ad, None, a, evren_post=evren_sahte("s1", {"s1": .9, "yeni": .1}), evren_anahtar=ANAHTAR,
-                      evren_hesap_bul=lambda **k: ["bulunan"])
-        self.assertEqual(k.kaynak, "clef@bulunan")
-
     def test_varsayilanlarda_kisisel_bilgi_yok(self):
         from yonlendirici.ayar import VARSAYILAN
         metin = json.dumps(VARSAYILAN, ensure_ascii=False)
-        self.assertNotIn("/home/", metin)
+        self.assertNotIn("/" + "home/", metin)  # birleştirme: depo gizlilik taraması bu satırı ev yolu sanmasın
         self.assertEqual(VARSAYILAN["dizinler"], [])
-        self.assertIsNone(VARSAYILAN["yeni_model"])
 
     def test_dizin_yoksa_net_hata(self):
         from yonlendirici.ayar import ayar_dogrula

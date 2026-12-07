@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import re
 import subprocess
@@ -21,9 +22,70 @@ def _ilk_json(metin: str):
     return json.JSONDecoder().raw_decode(metin)[0]
 
 
-def _maskele(metin: str) -> str:
-    """Hata iletisi Telegram'a gider: adresteki kullanıcı:parola bilgisini gizler."""
-    return re.sub(r"(\w+://)[^/\s@]+@", r"\1***@", metin)
+_PEM_BLOK_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----")
+_PEM_ACIK_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:\r?\n[A-Za-z0-9+/= \t:-]+)*")
+_URL_KIMLIK_RE = re.compile(r"(\w+://)[^/\s@]+@")
+_AUTH_BASLIK_RE = re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}")
+_BOT_TOKEN_RE = re.compile(r"\bbot\d+:[A-Za-z0-9_-]{8,}\b")
+_HAM_TG_TOKEN_RE = re.compile(r"\b\d{6,}:[A-Za-z0-9_-]{20,}\b")
+_SAGLAYICI_TOKEN_RE = re.compile(
+    r"\b(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|"
+    r"github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b"
+)
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
+# Anahtar adı: alt çizgili ya da tireli (HTTP başlığı: X-API-Key, X-Auth-Token) biçimler.
+_KV_AD = (r"""(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:API[-_]?KEY|SECRET[-_]?KEY|PRIVATE[-_]?KEY|ACCESS[-_]?TOKEN|"""
+          r"""REFRESH[-_]?TOKEN|AUTH[-_]?TOKEN|BOT[-_]?TOKEN|SECRET|PASSWORD|PASSWD|TOKEN)[A-Za-z0-9_-]*""")
+# Tırnak içi değer boşluk içerebilir (PASSWORD="iki kelime"): kapanış tırnağına kadar maskelenir.
+_KV_TIRNAK_RE = re.compile(r"""(?i)(""" + _KV_AD + r"""["']?\s*[:=]\s*)(["'])([^"'\n]{4,}?)\2""")
+_KV_GIZLI_RE = re.compile(r"""(?i)(""" + _KV_AD + r"""["']?\s*[:=]\s*["']?)([^\s"',;}{]{4,})""")
+_COOKIE_RE = re.compile(r"(?i)\b((?:set-)?cookie\s*:\s*)[^\n'\"]+")
+_SAYISAL_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
+_KV_HARIC = frozenset({"true", "false", "null", "none"})
+
+
+def _kv_maskele(m: re.Match) -> str:
+    deger = m.group(2)
+    if _SAYISAL_RE.fullmatch(deger) or deger.lower() in _KV_HARIC:
+        return m.group(0)
+    return m.group(1) + "***"
+
+
+def _kv_tirnak_maskele(m: re.Match) -> str:
+    deger = m.group(3).strip()
+    if _SAYISAL_RE.fullmatch(deger) or deger.lower() in _KV_HARIC or deger == "***":
+        return m.group(0)
+    return f"{m.group(1)}{m.group(2)}***{m.group(2)}"
+
+
+def _maskele(metin: str, ek_sirlar=()) -> str:
+    """Telegram'a veya oturuma giden metinlerdeki gizli anahtar, token, parola ve PEM bloklarını gizler."""
+    s = _PEM_BLOK_RE.sub("[PEM-MASKELENDI]", metin)
+    s = _PEM_ACIK_RE.sub("[PEM-MASKELENDI]", s)
+    s = _URL_KIMLIK_RE.sub(r"\1***@", s)
+    s = _AUTH_BASLIK_RE.sub(r"\1 ***", s)
+    s = _BOT_TOKEN_RE.sub("bot***", s)
+    s = _HAM_TG_TOKEN_RE.sub("***", s)
+    s = _SAGLAYICI_TOKEN_RE.sub("***", s)
+    s = _JWT_RE.sub("***", s)
+    s = _COOKIE_RE.sub(r"\1***", s)
+    s = _KV_TIRNAK_RE.sub(_kv_tirnak_maskele, s)
+    s = _KV_GIZLI_RE.sub(_kv_maskele, s)
+    for sir in ek_sirlar or ():
+        if isinstance(sir, str) and sir:
+            s = s.replace(sir, "***")
+    return s
+
+
+def _q(parca) -> str:
+    """Yol parçası (oturum/izin kimliği) URL'de kodlanır: "/", "?" ya da ".." başka uca gidemesin."""
+    return urllib.parse.quote(str(parca), safe="")
+
+
+def _veri(v, yol: str):
+    if not isinstance(v, dict) or "data" not in v:
+        raise OpenCodeHata(f"{yol}: beklenmeyen boş/bozuk yanıt")
+    return v["data"]
 
 
 class OpenCode:
@@ -32,7 +94,8 @@ class OpenCode:
         self._ikili = ikili
 
     def _alt_surec(self, arglar: list[str], zaman_asimi: float) -> tuple[int, str, str]:
-        p = subprocess.run([self._ikili, "api", *arglar], capture_output=True, text=True, timeout=zaman_asimi)
+        p = subprocess.run([self._ikili, "api", *arglar], capture_output=True, text=True, errors="replace",
+                           timeout=zaman_asimi)
         return p.returncode, p.stdout, p.stderr
 
     def api(self, yontem: str, yol: str, govde=None, sorgu: dict | None = None, zaman_asimi: float = 60):
@@ -45,7 +108,10 @@ class OpenCode:
             rc, out, err = self._calistir(arglar, zaman_asimi)
         except subprocess.TimeoutExpired:
             raise OpenCodeHata(f"{yontem} {yol}: zaman aşımı") from None
-        except OSError as e:  # ikili yok / çalıştırılamıyor (servis PATH'i)
+        except OSError as e:
+            if e.errno == errno.E2BIG:  # gövde komut satırı sınırını aştı (ikili yok sanılmasın)
+                raise OpenCodeHata(f"{yontem} {yol.split('?')[0]}: istek gövdesi çok büyük") from None
+            # ikili yok / çalıştırılamıyor (servis PATH'i)
             raise OpenCodeHata(f"{self._ikili} çalıştırılamadı ({type(e).__name__}); servis PATH'ini denetleyin") from None
         try:
             veri = _ilk_json(out)
@@ -61,10 +127,16 @@ class OpenCode:
     def oturumlar(self, dizin: str, sinir: int = 40) -> list[dict]:
         v = self.api("get", "/api/session", sorgu={"directory": dizin, "parentID": "null", "archived": "false",
                                                     "limit": str(sinir), "order": "desc"})
-        return v["data"]
+        d = _veri(v, "/api/session")
+        if not isinstance(d, list):
+            raise OpenCodeHata("/api/session: liste bekleniyordu")
+        return d
 
     def oturum(self, sid: str) -> dict:
-        return self.api("get", f"/api/session/{sid}")["data"]
+        d = _veri(self.api("get", f"/api/session/{_q(sid)}"), f"/api/session/{_q(sid)}")
+        if not isinstance(d, dict):
+            raise OpenCodeHata(f"/api/session/{_q(sid)}: nesne bekleniyordu")
+        return d
 
     def oturum_ac(self, dizin: str, model: dict | None, ajan: str | None) -> dict:
         govde = {"location": {"directory": dizin}}
@@ -72,59 +144,76 @@ class OpenCode:
             govde["model"] = model
         if ajan:
             govde["agent"] = ajan
-        return self.api("post", "/api/session", govde)["data"]
+        d = _veri(self.api("post", "/api/session", govde), "/api/session")
+        if not isinstance(d, dict) or not d.get("id"):
+            raise OpenCodeHata("/api/session: geçersiz oturum yanıtı")
+        return d
 
     def modeller(self, dizin: str) -> list[dict]:
         """Oturumda kullanılabilen sohbet modelleri; her birinde `variants` (efor seçenekleri) olabilir."""
-        return self.api("get", "/api/model", sorgu={"location[directory]": dizin})["data"]
+        d = _veri(self.api("get", "/api/model", sorgu={"location[directory]": dizin}), "/api/model")
+        if not isinstance(d, list):
+            raise OpenCodeHata("/api/model: liste bekleniyordu")
+        return d
 
     def model_degistir(self, sid: str, ref: dict) -> None:
         """Oturumun modelini ve eforunu (`variant`) sonraki model çağrısından itibaren değiştirir."""
-        self.api("post", f"/api/session/{sid}/model", {"model": ref})
+        self.api("post", f"/api/session/{_q(sid)}/model", {"model": ref})
 
     def baslik_ver(self, sid: str, baslik: str) -> None:
-        self.api("patch", f"/api/session/{sid}", {"title": baslik})
+        self.api("patch", f"/api/session/{_q(sid)}", {"title": baslik})
 
     def gonder(self, sid: str, metin: str, mesaj_id: str | None = None) -> dict:
         govde = {"text": metin}
         if mesaj_id:
             govde["id"] = mesaj_id
-        return self.api("post", f"/api/session/{sid}/prompt", govde)["data"]
+        d = _veri(self.api("post", f"/api/session/{_q(sid)}/prompt", govde), f"/api/session/{_q(sid)}/prompt")
+        if not isinstance(d, dict) or not d.get("id"):
+            raise OpenCodeHata(f"/api/session/{_q(sid)}/prompt: geçersiz mesaj yanıtı")
+        return d
 
     def mesajlar(self, sid: str, sinir: int = 40, tur: str | None = None, sira: str = "desc") -> list[dict]:
         """Varsayılan en yeniden eskiye; `tur` ile yalnız bir mesaj türü (user, assistant, idle…)."""
-        return self.api("get", f"/api/session/{sid}/message",
-                        sorgu={"limit": str(sinir), "order": sira, "type": tur})["data"]
+        d = _veri(self.api("get", f"/api/session/{_q(sid)}/message",
+                           sorgu={"limit": str(sinir), "order": sira, "type": tur}), f"/api/session/{_q(sid)}/message")
+        if not isinstance(d, list):
+            raise OpenCodeHata(f"/api/session/{_q(sid)}/message: liste bekleniyordu")
+        return d
 
     def mesaj_sayfasi(self, sid: str, sinir: int = 100, imlec: str | None = None) -> tuple[list[dict], str | None]:
         """En yeniden eskiye bir sayfa ve daha eski sayfanın imleci (yoksa None)."""
         sorgu = {"limit": str(sinir), "cursor": imlec} if imlec else {"limit": str(sinir), "order": "desc"}
-        v = self.api("get", f"/api/session/{sid}/message", sorgu=sorgu)
+        v = self.api("get", f"/api/session/{_q(sid)}/message", sorgu=sorgu)
+        if not isinstance(v, dict):
+            raise OpenCodeHata(f"/api/session/{_q(sid)}/message: beklenmeyen yanıt")
         veri = v.get("data") or []
+        if not isinstance(veri, list):
+            raise OpenCodeHata(f"/api/session/{_q(sid)}/message: liste bekleniyordu")
         return veri, ((v.get("cursor") or {}).get("next") if len(veri) >= sinir else None)
 
     def calisanlar(self) -> set[str]:
-        return set((self.api("get", "/api/session/active").get("data") or {}).keys())
+        v = self.api("get", "/api/session/active")
+        if not isinstance(v, dict):
+            raise OpenCodeHata("/api/session/active: beklenmeyen yanıt")
+        return set((v.get("data") or {}).keys())
 
     def gelen_kutusu(self, sid: str) -> list[dict]:
-        return self.api("get", f"/api/session/{sid}/inbox")["data"]
+        d = _veri(self.api("get", f"/api/session/{_q(sid)}/inbox"), f"/api/session/{_q(sid)}/inbox")
+        return d if isinstance(d, list) else []
 
     def izinler(self, sid: str) -> list[dict]:
-        return self.api("get", f"/api/session/{sid}/permission")["data"]
+        d = _veri(self.api("get", f"/api/session/{_q(sid)}/permission"), f"/api/session/{_q(sid)}/permission")
+        return d if isinstance(d, list) else []
 
     def izin_yanitla(self, sid: str, izin_id: str, karar: str) -> None:
-        self.api("post", f"/api/session/{sid}/permission/{izin_id}/reply", {"decision": karar})
+        self.api("post", f"/api/session/{_q(sid)}/permission/{_q(izin_id)}/reply", {"decision": karar})
 
     def formlar(self, sid: str) -> list[dict]:
-        return self.api("get", f"/api/session/{sid}/form")["data"]
+        d = _veri(self.api("get", f"/api/session/{_q(sid)}/form"), f"/api/session/{_q(sid)}/form")
+        return d if isinstance(d, list) else []
 
     def durdur(self, sid: str) -> None:
-        self.api("post", f"/api/session/{sid}/interrupt", {})
-
-    def karar(self, dizin: str, model: dict, girdi: str, sorular: list[dict]) -> dict:
-        return self.api("post", "/api/experimental/generate/decisions",
-                        {"model": model, "input": [{"type": "text", "text": girdi}], "questions": sorular},
-                        sorgu={"location[directory]": dizin})["data"]
+        self.api("post", f"/api/session/{_q(sid)}/interrupt", {})
 
 
 def son_metin(mesaj: dict) -> str:

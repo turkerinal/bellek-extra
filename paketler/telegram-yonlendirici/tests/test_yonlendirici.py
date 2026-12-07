@@ -1,7 +1,5 @@
-import base64
 import copy
 import io
-import json
 import tempfile
 import time
 import unittest
@@ -9,9 +7,8 @@ import urllib.error
 from pathlib import Path
 
 from yonlendirici import ayar as A
-from yonlendirici.adaylar import Aday, adaylari_topla, zamanlanmis_hedefler
 from yonlendirici.bot import Bot, eslestirme_kodu_olustur
-from yonlendirici.karar import YENI, KararHatasi, karar_ver, kisa_onay_mi
+from yonlendirici.karar import Karar
 from yonlendirici.opencode import OpenCode, OpenCodeHata
 from yonlendirici.telegram import Telegram, TelegramHata, bol, telegram_duz
 
@@ -34,10 +31,12 @@ class SahteOC:
         self.msj = {}
         self.izin = {}
         self.izin_yanit = []
-        self.karar_yaniti = None
 
     def oturumlar(self, dizin, sinir=40):
         return list(self.liste)
+
+    def calisanlar(self):
+        return set(getattr(self, "calisan", set()))
 
     def oturum(self, sid):
         for s in self.liste:
@@ -87,11 +86,6 @@ class SahteOC:
     def formlar(self, sid):
         return []
 
-    def karar(self, dizin, model, girdi, sorular):
-        if self.karar_yaniti is None:
-            raise OpenCodeHata("kota dolu")
-        return self.karar_yaniti
-
     MODELLER = [
         {"providerID": "claude-agent", "id": "sonnet", "name": "Sonnet 5.5", "type": "chat", "enabled": True,
          "variants": [{"id": v} for v in ("low", "medium", "high", "xhigh", "max")]},
@@ -137,120 +131,19 @@ class SahteTG:
 
 def ayar(**ek):
     a = copy.deepcopy(A.VARSAYILAN)
-    a["karar_zinciri"] = [{"tur": "evren", "model": "clef", "hesaplar": ["hesap1"]}]
     a["dizinler"] = ["/d"]  # varsayılan artık boş (kurulumda yazılır)
-    a["telegram_notu"] = ""  # eski testler gönderilen metni olduğu gibi karşılaştırır
     a.update(ek)
     return a
-
-
-def evren_sahte(secim, olas):
-    def post(hesap, govde):
-        post.govde = govde
-        return {"answers": {"hedef": {"type": "choice", "choice": secim, "probabilities": olas}}}
-    return post
-
-
-ANAHTAR = lambda h: "k"  # noqa: E731
-
-
-class KararTest(unittest.TestCase):
-    def setUp(self):
-        self.ad = [Aday("ses_a", "CatBoost", "panel", 1, "/d"), Aday("ses_b", "Midas", "api", 1, "/d")]
-
-    def test_kisa_onay(self):
-        for m in ["tamam", "Ok", "devam et", "evet!", "1", "👍", "teşekkürler", "b"]:
-            self.assertTrue(kisa_onay_mi(m), m)
-        for m in ["tamam ama önce testleri çalıştır", "yeni proje", "devam etmeden önce şunu açıkla"]:
-            self.assertFalse(kisa_onay_mi(m), m)
-
-    def test_kurallar_modelden_once(self):
-        a = ayar()
-        self.assertEqual(karar_ver("x", self.ad, "ses_a", a, yanit_oturumu="ses_b").kaynak, "yanıt")
-        self.assertEqual(karar_ver("x", self.ad, "ses_a", a, kilitli=True).hedef, "ses_a")
-        self.assertEqual(karar_ver("tamam", self.ad, "ses_b", a).hedef, "ses_b")
-        self.assertEqual(karar_ver("selam", [], None, a).hedef, YENI)
-
-    def test_kisa_onay_aktif_aday_degilse_modele_gider(self):
-        k = karar_ver("tamam", self.ad, "ses_yok", ayar(), evren_post=evren_sahte("s1", {"s1": .9, "s2": .05, "yeni": .05}),
-                      evren_anahtar=ANAHTAR)
-        self.assertEqual(k.kaynak, "clef@hesap1")
-
-    def test_model_karari_ve_durum_metni(self):
-        post = evren_sahte("s2", {"s1": .1, "s2": .85, "yeni": .05})
-        k = karar_ver("Midas API", self.ad, "ses_a", ayar(), evren_post=post, evren_anahtar=ANAHTAR)
-        self.assertEqual((k.hedef, k.belirsiz), ("ses_b", False))
-        self.assertAlmostEqual(k.olasiliklar["ses_a"], .1)
-        self.assertIn("AKTİF SOHBET: s1", post.govde["state"])
-        self.assertIn("yeni", post.govde["questions"]["hedef"]["criteria"])
-
-    def test_esik_alti_belirsiz(self):
-        k = karar_ver("x", self.ad, None, ayar(esik=0.6), evren_post=evren_sahte("yeni", {"s1": .3, "s2": .2, "yeni": .5}),
-                      evren_anahtar=ANAHTAR)
-        self.assertEqual((k.hedef, k.belirsiz), (YENI, True))
-
-    def test_zincir_yedege_gecer(self):
-        def bozuk(h, g):
-            raise TimeoutError
-        oc = SahteOC([])
-        oc.karar_yaniti = {"answers": [{"type": "choice", "name": "hedef", "choice": "s1",
-                                        "probabilities": [{"value": "s1", "probability": .8}, {"value": "yeni", "probability": .2}],
-                                        "confidence": .8}]}
-        a = ayar(karar_zinciri=[{"tur": "evren", "model": "clef", "hesaplar": ["hesap1", "hesap2"]},
-                                {"tur": "opencode", "providerID": "opencode-go", "id": "jev-1.14"}])
-        k = karar_ver("x", self.ad, None, a, oc=oc, evren_post=bozuk, evren_anahtar=ANAHTAR)
-        self.assertEqual((k.hedef, k.kaynak), ("ses_a", "opencode-go/jev-1.14"))
-
-    def test_hepsi_bozuksa_hata(self):
-        def bozuk(h, g):
-            raise TimeoutError
-        with self.assertRaises(KararHatasi):
-            karar_ver("x", self.ad, None, ayar(), evren_post=bozuk, evren_anahtar=ANAHTAR)
-
-    def test_gecersiz_etiket_hata_sayilir(self):
-        with self.assertRaises(KararHatasi):
-            karar_ver("x", self.ad, None, ayar(), evren_post=evren_sahte("s9", {}), evren_anahtar=ANAHTAR)
-
-
-class AdayTest(unittest.TestCase):
-    def test_suzme(self):
-        with tempfile.TemporaryDirectory() as t:
-            kok = Path(t)
-            ad = "path_" + base64.urlsafe_b64encode(b"/d").decode().rstrip("=")
-            (kok / f"{ad}.json").write_text(json.dumps({"scheduledTasks": [
-                {"enabled": True, "targetSessionId": "ses_zaman", "state": {"lastSessionId": "ses_zaman"}},
-                {"enabled": False, "targetSessionId": "ses_kapali"}]}))
-            self.assertEqual(zamanlanmis_hedefler("/d", kok), {"ses_zaman"})
-            oc = SahteOC([oturum("ses_taze", "Taze", 2), oturum("ses_bayat", "Bayat", 100),
-                          oturum("ses_bitti", "Bitti", 1, durum="done"), oturum("ses_zaman", "NVDA", 0.5),
-                          oturum("ses_kapali", "Kapalı iş", 3), oturum("ses_gizli", "Gizli", 1),
-                          oturum("ses_cocuk", "Alt", 1, parent="ses_taze"), oturum("ses_aktif", "Eski aktif", 500)])
-            a = ayar(dizinler=["/d"], gizli_oturumlar=["ses_gizli"])
-            ids = [x.id for x in adaylari_topla(oc, a, aktif="ses_aktif", simdi_ms=SIMDI, proje_kok=kok)]
-            self.assertEqual(ids, ["ses_aktif", "ses_gizli"][:1] + ["ses_taze", "ses_kapali"])
-
-    def test_ozet_yoksa_ilk_ve_son_istek(self):
-        # Özetsiz oturumda tanım konuyu anlatan kullanıcı isteklerinden kurulur; asistanın ara cümleleri
-        # ("21/21 test geçti") alakasız mesajları kelime benzerliğiyle çeker (canlı ölçümde %91 yanlış eşleşme).
-        oc = SahteOC([oturum("ses_x", "X", 1, recap="")])
-        oc.msj["ses_x"] = [{"type": "assistant", "content": [{"type": "text", "text": "21/21 test geçti"}]}] * 30 + [
-            {"type": "user", "text": "eşiği 0.7 yap"},
-            {"type": "assistant", "content": [{"type": "text", "text": "Panel hazır"}]},
-            {"type": "user", "text": "Telegram botu kuralım"}]
-        a = adaylari_topla(oc, ayar(dizinler=["/d"]), simdi_ms=SIMDI, proje_kok=Path("/yok"))
-        self.assertIn("Telegram botu kuralım", a[0].tanim)
-        self.assertIn("eşiği 0.7 yap", a[0].tanim)
-        self.assertNotIn("test geçti", a[0].tanim)
 
 
 class TelegramTest(unittest.TestCase):
     def test_markdown_duz_metne(self):
         # Telegram Markdown'ı işlemez: ** ` # | ham görünür. Düz metin, ayrımlar boş satırla.
         girdi = ("## Doğrulama\n**Kalın** ve `kod` metni, ses_ab_cd kimliği.\n- madde 1\n* madde 2\n\n"
-                 "| Model | Durum |\n| --- | --- |\n| clef | çalışıyor |\n\n"
+                 "| Model | Durum |\n| --- | --- |\n| model-a | çalışıyor |\n\n"
                  "```openui-lang\nroot = Stack([t])\n```\n\n```bash\nls  -l **x**\n```\n\n\n\nSon [bağlantı](https://x.y).")
         beklenen = ("Doğrulama\n\nKalın ve kod metni, ses_ab_cd kimliği.\n• madde 1\n• madde 2\n\n"
-                    "Model · Durum\nclef · çalışıyor\n\n"
+                    "Model · Durum\nmodel-a · çalışıyor\n\n"
                     "(tablo/görsel OpenChamber'da)\n\nls  -l **x**\n\nSon bağlantı (https://x.y).")
         self.assertEqual(telegram_duz(girdi), beklenen)
 
@@ -316,10 +209,10 @@ class BotTest(unittest.TestCase):
 
     def test_eslestirme(self):
         kod = eslestirme_kodu_olustur(self.durum)
-        self.bot.isle(self.msj("/start 000000" if kod != "000000" else "/start 111111"))
+        self.bot.isle(self.msj("/start 000000" if kod != "000000" else "/start 111111", mid=1))
         self.assertIsNone(self.durum.v["chat_id"])
         self.assertEqual(self.tg.giden, [])  # yanlış koda yanıt yok
-        self.bot.isle(self.msj(f"/start {kod}"))
+        self.bot.isle(self.msj(f"/start {kod}", mid=2))
         self.assertEqual((self.durum.v["chat_id"], self.durum.v["user_id"]), (42, 7))
         # kod bir kez kullanılır
         self.assertFalse(self.durum.yol.with_name("eslestirme.json").exists())
@@ -340,107 +233,81 @@ class BotTest(unittest.TestCase):
         self.assertEqual(self.oc.gonderilen, [])
 
     def test_yonlendirme_ve_yanit_aktarimi(self):
+        # Her mesaj asistan oturumuna gider; yanıt (düşünme parçası olmadan) mesaja yanıt olarak gelir.
         self.esle()
-        import yonlendirici.bot as B
-        eski = B.karar_ver
-        B.karar_ver = lambda *a, **k: eski(*a, **k, evren_post=evren_sahte("s2", {"s1": .05, "s2": .9, "yeni": .05}),
-                                            evren_anahtar=ANAHTAR)
-        try:
-            self.bot.isle(self.msj("Midas için üçüncü yol?", mid=10))
-            self.bekle()
-        finally:
-            B.karar_ver = eski
-        self.assertEqual(self.oc.gonderilen, [("ses_mid", "Midas için üçüncü yol?")])
-        self.assertEqual(self.durum.v["aktif"], "ses_mid")
-        metinler = [g["metin"] for g in self.tg.giden]
-        self.assertTrue(any(m.startswith("→ Midas · clef@hesap1 %90") for m in metinler), metinler)
-        self.assertTrue(any("💬 Midas" in m and "yanıt: Midas için üçüncü yol?" in m and "düşün" not in m for m in metinler))
-        # kısa onay modele sorulmadan aktif oturuma gider
+        self.bot.isle(self.msj("Midas için üçüncü yol?", mid=10))
+        self.bekle()
+        asid = self.durum.v["asistan_sid"]
+        self.assertEqual(self.oc.gonderilen, [(asid, "Midas için üçüncü yol?")])
+        yanit = [g for g in self.tg.giden if "yanıt: Midas için üçüncü yol?" in g["metin"]]
+        self.assertEqual(len(yanit), 1, self.tg.giden)
+        self.assertNotIn("düşün", yanit[0]["metin"])
+        self.assertEqual(yanit[0]["yanitla"], 10)
+        # ikinci mesaj aynı oturuma; iş oturumunun iletisine "yanıtla" → asistana, hangi oturum olduğu notuyla
         self.bot.isle(self.msj("tamam", mid=11))
         self.bekle()
-        self.assertEqual(self.oc.gonderilen[-1], ("ses_mid", "tamam"))
-        # bot mesajına "yanıtla" → o oturum
-        cat_mesaj = 500
-        self.durum.esle([cat_mesaj], "ses_cat")
-        self.bot.isle(self.msj("şunu da ekle", mid=12, yanit=cat_mesaj))
+        self.assertEqual(self.oc.gonderilen[-1], (asid, "tamam"))
+        self.durum.esle([500], "ses_cat")
+        self.bot.isle(self.msj("şunu da ekle", mid=12, yanit=500))
         self.bekle()
-        self.assertEqual(self.oc.gonderilen[-1], ("ses_cat", "şunu da ekle"))
+        hedef, metin = self.oc.gonderilen[-1]
+        self.assertEqual(hedef, asid)
+        self.assertTrue(metin.startswith("şunu da ekle"))
+        self.assertIn("CatBoost panel", metin)
+        self.assertEqual(len(self.oc.acilan), 1)
 
-    def test_telegram_notu_ve_duz_yanit(self):
-        # Oturuma "Telegram'dan geliyor, kısa yaz" notu eklenir; yanıt Telegram'a düz metin olarak gider;
-        # not, aday tanımına (karar modeline) karışmaz.
-        from yonlendirici.adaylar import tanim_olustur
-        self.ayar["telegram_notu"] = A.VARSAYILAN["telegram_notu"]
-        self.assertTrue(self.ayar["telegram_notu"])
+    def test_duz_yanit(self):
+        # Yanıt Telegram'a düz metin olarak gider (Markdown temizlenir); kullanıcının metni oturuma olduğu gibi gider.
         self.esle()
-        self.bot.isle(self.msj("/yeni **özet** ver", mid=60))
+        self.bot.isle(self.msj("**özet** ver", mid=60))
         self.bekle()
         sid, giden = self.oc.gonderilen[-1]
-        self.assertTrue(giden.startswith("**özet** ver"))
-        self.assertIn(self.ayar["telegram_notu"].strip(), giden)
-        yanit = [g["metin"] for g in self.tg.giden if g["metin"].startswith("💬")][-1]
-        self.assertIn("yanıt: özet ver", yanit)  # SahteOC metni geri yansıtır; ** temizlenmiş olmalı
-        self.assertNotIn("**", yanit.split("\n\n", 1)[1])  # ilk satır başlık: kullanıcının kendi metni
-        self.oc.oturum(sid)["metadata"] = {}
-        self.assertEqual(tanim_olustur(self.oc, self.oc.oturum(sid)), "Konu: **özet** ver")
+        self.assertEqual(giden, "**özet** ver")
+        yanit = [g["metin"] for g in self.tg.giden if "yanıt: özet ver" in g["metin"]]
+        self.assertEqual(len(yanit), 1, self.tg.giden)
+        self.assertNotIn("**", yanit[0])
 
-    def test_belirsizde_sorar_ve_secimi_uygular(self):
+    def test_calisan_paneli_kendiliginden_gelmez(self):
+        # Asistan kipinde her mesajdan sonra "Çalışan sohbetler" paneli gürültü olurdu: yalnız /calisan ile gelir.
         self.esle()
-        import yonlendirici.bot as B
-        eski = B.karar_ver
-        B.karar_ver = lambda *a, **k: eski(*a, **k, evren_post=evren_sahte("s1", {"s1": .45, "s2": .35, "yeni": .2}),
-                                            evren_anahtar=ANAHTAR)
-        try:
-            self.bot.isle(self.msj("şu paneli bir daha bak", mid=20))
-        finally:
-            B.karar_ver = eski
-        self.assertEqual(self.oc.gonderilen, [])
-        soru = self.tg.giden[-1]
-        self.assertIn("Emin değilim", soru["metin"])
-        yeni_dugme = [d for sat in soru["dugmeler"] for d in sat if "Yeni" in d["text"]][0]
-        self.bot.isle({"update_id": 21, "callback_query": {"id": "c", "from": {"id": 7}, "data": yeni_dugme["callback_data"],
-                                                           "message": {"message_id": soru["id"], "chat": {"id": 42}}}})
+        self.bot.isle(self.msj("bir iş başlat", mid=70))
         self.bekle()
-        self.assertEqual(len(self.oc.acilan), 1)
-        self.assertEqual(self.oc.acilan[0][1], self.ayar["yeni_model"])
-        self.assertEqual(self.oc.gonderilen[-1][1], "şu paneli bir daha bak")
-        # aynı düğmeye ikinci basış bir şey yapmaz
-        self.bot.isle({"update_id": 22, "callback_query": {"id": "c2", "from": {"id": 7}, "data": yeni_dugme["callback_data"],
-                                                           "message": {"message_id": soru["id"], "chat": {"id": 42}}}})
-        self.assertEqual(len(self.oc.acilan), 1)
-
-    def test_karar_modeli_yoksa_dugmeyle_sorar(self):
-        self.esle()
-        import yonlendirici.bot as B
-        eski = B.karar_ver
-
-        def bozuk(h, g):
-            raise TimeoutError
-        B.karar_ver = lambda *a, **k: eski(*a, **k, evren_post=bozuk, evren_anahtar=ANAHTAR)
-        try:
-            self.bot.isle(self.msj("bir şey", mid=30))
-        finally:
-            B.karar_ver = eski
-        self.assertIn("ulaşılamadı", self.tg.giden[-1]["metin"])
-        self.assertEqual(self.oc.gonderilen, [])
+        self.assertFalse(any(g["metin"].startswith("⚙️ Çalışan") for g in self.tg.giden), self.tg.giden)
+        self.bot.isle(self.msj("/calisan", mid=71))
+        self.bekle()
+        self.assertTrue(any(g["metin"].startswith("⚙️ Çalışan") for g in self.tg.giden))
 
     def test_yeni_komutu(self):
+        # /yeni <metin> asistana "açıkça yeni oturum" notuyla gider; metinsiz /yeni yalnız kullanım iletisi verir.
         self.esle()
         self.bot.isle(self.msj("/yeni sulama hatırlatıcısı yapalım", mid=40))
         self.bekle()
-        self.assertEqual(self.oc.gonderilen[-1], ("ses_yeni0", "sulama hatırlatıcısı yapalım"))
-        # API ile açılan oturum başlıksız kalıyor (canlı uçtan uca ölçüm): ilk mesajdan başlık verilir
-        self.assertEqual(self.oc.oturum("ses_yeni0")["title"], "sulama hatırlatıcısı yapalım")
+        asid = self.durum.v["asistan_sid"]
+        hedef, metin = self.oc.gonderilen[-1]
+        self.assertEqual(hedef, asid)
+        self.assertTrue(metin.startswith("sulama hatırlatıcısı yapalım"))
+        self.assertIn("açıkça YENİ bir oturum", metin)
+        self.assertEqual(len(self.oc.acilan), 1)  # oturumu bot değil asistan açar
+        n = len(self.oc.gonderilen)
         self.bot.isle(self.msj("/yeni", mid=41))
+        self.assertEqual(len(self.oc.gonderilen), n)
+        self.assertIn("Kullanım: /yeni", self.tg.giden[-1]["metin"])
         self.bot.isle(self.msj("ikinci konu", mid=42))
         self.bekle()
-        self.assertEqual(self.oc.gonderilen[-1], ("ses_yeni1", "ikinci konu"))
+        self.assertEqual(self.oc.gonderilen[-1], (asid, "ikinci konu"))
+
+    def test_kaldirilan_komutlar_asistana_metin_olarak_gider(self):
+        self.esle()
+        for i, k in enumerate(("/liste", "/kilit", "/serbest", "/gizle", "/gizliler", "/durum")):
+            self.bot.isle(self.msj(k, mid=200 + i))
+        self.bekle()
+        self.assertEqual([m for _, m in self.oc.gonderilen],
+                         ["/liste", "/kilit", "/serbest", "/gizle", "/gizliler", "/durum"])
 
     def test_izin_dugmeleri(self):
         self.esle()
         self.oc.izin["ses_cat"] = [{"id": "per_1", "action": "bash", "resources": ["rm -rf build"]}]
-        self.durum.esle([600], "ses_cat")
-        self.bot.isle(self.msj("derle", mid=50, yanit=600))
+        self.bot.teslim("ses_cat", "derle", 50, Karar("ses_cat", 1.0, "komut"))
         self.bekle()
         izin = [g for g in self.tg.giden if g["metin"].startswith("🔐")][0]
         self.assertIn("rm -rf build", izin["metin"])
@@ -471,13 +338,15 @@ class BotTest(unittest.TestCase):
         yontem, param = self.tg.cagrilar[-1]
         self.assertEqual(yontem, "setMyCommands")
         adlar = [c["command"] for c in param["commands"]]
-        for ad in ("yeni", "liste", "model", "efor", "aktif", "kilit", "serbest", "durum"):
+        for ad in ("yeni", "model", "efor", "aktif", "son", "dur", "yetki", "kota", "calisan", "oneriler", "yardim"):
             self.assertIn(ad, adlar)
+        for ad in ("liste", "kilit", "serbest", "gizle", "gizliler", "durum"):
+            self.assertNotIn(ad, adlar)
 
     def test_model_dugmelerle_secilir_sonra_efor(self):
         self.esle()
         self.oc.oturum("ses_cat")["model"] = {"providerID": "claude-agent", "id": "sonnet", "variant": "default"}
-        self.bot.aktif_ayarla("ses_cat")
+        self.durum.v["asistan_sid"] = "ses_cat"
         self.bot.isle(self.msj("/model", mid=70))
         ilk = self.tg.giden[-1]
         self.assertIn("claude-agent/sonnet", ilk["metin"])
@@ -494,7 +363,7 @@ class BotTest(unittest.TestCase):
     def test_model_ve_efor_metinle(self):
         self.esle()
         self.oc.oturum("ses_cat")["model"] = {"providerID": "claude-agent", "id": "sonnet"}
-        self.bot.aktif_ayarla("ses_cat")
+        self.durum.v["asistan_sid"] = "ses_cat"
         self.bot.isle(self.msj("/model claude-agent/opus max", mid=80))
         self.assertEqual(self.oc.degisen[-1], ("ses_cat", {"providerID": "claude-agent", "id": "opus", "variant": "max"}))
         self.bot.isle(self.msj("/efor low", mid=81))
@@ -512,7 +381,7 @@ class BotTest(unittest.TestCase):
     def test_efor_dugmeleri_ve_efor_yok(self):
         self.esle()
         self.oc.oturum("ses_cat")["model"] = {"providerID": "opencode-go", "id": "step-5"}
-        self.bot.aktif_ayarla("ses_cat")
+        self.durum.v["asistan_sid"] = "ses_cat"
         self.bot.isle(self.msj("/efor", mid=90))
         self.assertIn("efor seçeneği yok", self.tg.giden[-1]["metin"])
         self.oc.oturum("ses_cat")["model"] = {"providerID": "claude-agent", "id": "sonnet", "variant": "high"}
@@ -520,24 +389,10 @@ class BotTest(unittest.TestCase):
         self.dokun(self.tg.giden[-1], "xhigh", 92)
         self.assertEqual(self.oc.degisen[-1], ("ses_cat", {"providerID": "claude-agent", "id": "sonnet", "variant": "xhigh"}))
 
-    def test_yeni_sohbet_icin_model_secimi(self):
-        self.esle()
-        self.bot.isle(self.msj("/yeni", mid=100))
-        self.bot.isle(self.msj("/model claude-agent/opus high", mid=101))
-        self.assertIn("yeni sohbet", self.tg.giden[-1]["metin"].lower())
-        self.assertEqual(getattr(self.oc, "degisen", []), [])
-        self.bot.isle(self.msj("sulama hatırlatıcısı", mid=102))
-        self.bekle()
-        self.assertEqual(self.oc.acilan[-1][1], {"providerID": "claude-agent", "id": "opus", "variant": "high"})
-        # seçim tek kullanımlık: sonraki yeni sohbet ayardaki varsayılanla açılır
-        self.bot.isle(self.msj("/yeni ikinci", mid=103))
-        self.bekle()
-        self.assertEqual(self.oc.acilan[-1][1], self.ayar["yeni_model"])
-
     def test_aktif_model_ve_efor_gosterir(self):
         self.esle()
         self.oc.oturum("ses_cat")["model"] = {"providerID": "claude-agent", "id": "sonnet", "variant": "xhigh"}
-        self.bot.aktif_ayarla("ses_cat")
+        self.durum.v["asistan_sid"] = "ses_cat"
         self.bot.isle(self.msj("/aktif", mid=110))
         self.assertIn("claude-agent/sonnet · efor: xhigh", self.tg.giden[-1]["metin"])
 

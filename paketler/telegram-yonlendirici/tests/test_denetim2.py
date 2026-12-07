@@ -9,12 +9,13 @@ import time
 import unittest
 from pathlib import Path
 
-from test_denetim import Ortam, SessizOC
+from test_denetim import Ortam
 from test_yonlendirici import SahteOC, SahteTG, oturum
 
 from yonlendirici import ayar as A
 from yonlendirici.bot import Bot, eslestirme_kodu_olustur, servis_birimi
-from yonlendirici.karar import YENI, Karar, evren_hesaplari
+from yonlendirici.karar import Karar
+from yonlendirici.kota import evren_hesaplari
 from yonlendirici.opencode import OpenCode, OpenCodeHata
 from yonlendirici.telegram import Telegram, TelegramHata
 
@@ -98,39 +99,16 @@ class YonlendirmeTest(Ortam):
         super().setUp()
         self.oc.liste.append(oturum("ses_b", "Başka iş", 1))
 
-    def test_kilit_yanitla_ile_kaymaz(self):
-        # Bulgu 4: kilit A'dayken B'nin mesajına "Yanıtla" ile yazınca sonraki her mesaj B'ye gidiyordu.
-        self.durum.v.update(aktif="ses_cat", kilitli=True)
-        self.bot.yonlendir("B'ye yanıt", 5, yanit_oturumu="ses_b")
-        self.bot.yonlendir("düz mesaj", 6)
-        self.assertEqual([g[0] for g in self.oc.gonderilen], ["ses_b", "ses_cat"])
-
-    def test_yeni_bekliyorken_yanitla_yeni_dusmez(self):
-        # Bulgu 9: /yeni bekliyorken "Yanıtla" ile yazılınca /yeni sessizce siliniyordu.
-        self.durum.v["sonraki_yeni"] = True
-        self.bot.yonlendir("yanıt", 5, yanit_oturumu="ses_b")
-        self.assertEqual(self.oc.gonderilen[0][0], "ses_b")
-        self.assertTrue(self.durum.v.get("sonraki_yeni"))
-
-    def test_opencode_kapaliyken_yeni_ve_model_secimi_korunur(self):
-        # Bulgu 5: oturum açılamazsa /model seçimi ve /yeni bayrağı tüketiliyor, kullanıcı genel hata görüyordu.
-        self.durum.v.update(sonraki_yeni=True, sonraki_model={"providerID": "p", "id": "m"})
-
+    def test_asistan_oturumu_acilamazsa_net_iletilir_ve_gonderilmez(self):
+        # Bulgu 5 (asistan kipine uyarlandı): oturum açılamazsa kullanıcı genel hata değil net ileti görmeli,
+        # mesaj hiçbir oturuma gitmemeli ve yarım asistan kimliği kaydedilmemeli.
         def bozuk(*a):
             raise OpenCodeHata("bağlantı reddedildi")
         self.oc.oturum_ac = bozuk
         self.bot.yonlendir("yeni iş", 5)
-        self.assertTrue(self.durum.v.get("sonraki_yeni"))
-        self.assertEqual(self.durum.v.get("sonraki_model"), {"providerID": "p", "id": "m"})
-        self.assertIn("gönderilmedi", self.tg.giden[-1]["metin"])
-
-    def test_opencode_kapaliyken_aday_toplama_net_iletilir(self):
-        def bozuk(*a, **k):
-            raise OpenCodeHata("bağlantı reddedildi")
-        self.oc.oturumlar = bozuk
-        self.bot.yonlendir("merhaba", 5)
-        self.assertIn("OpenCode", self.tg.giden[-1]["metin"])
         self.assertEqual(self.oc.gonderilen, [])
+        self.assertIsNone(self.durum.v.get("asistan_sid"))
+        self.assertIn("iletilmedi", self.tg.giden[-1]["metin"])
 
 
 class GeriCagriTest(Ortam):
@@ -147,26 +125,28 @@ class GeriCagriTest(Ortam):
     def test_tur_uyusmazsa_kayit_silinmez(self):
         # Bulgu 10: callback türü kaydın türüyle karşılaştırılmıyordu.
         bid = self.bot.bekleyen_ekle({"tur": "izin", "oturum": "ses_cat", "izin": "per_1", "metin": "m"})
-        self.bot.geri_cagri(self.cq(f"k|{bid}|0"))
+        self.bot.geri_cagri(self.cq(f"mp|{bid}|0"))
         self.assertIn(bid, self.durum.v["bekleyen"])
         self.assertEqual(len(self.cevaplar), 1)
 
     def test_gecersiz_sira_hata_firlatmaz(self):
-        bid = self.bot.bekleyen_ekle({"tur": "karar", "metin": "m", "mid": 5, "secenekler": ["ses_cat"]})
-        self.bot.geri_cagri(self.cq(f"k|{bid}|9"))
-        self.bot.geri_cagri(self.cq(f"k|{bid}|abc"))
+        bid = self.bot.bekleyen_ekle({"tur": "mp", "hedef": "ses_cat", "saglayicilar": ["claude-agent"]})
+        self.bot.geri_cagri(self.cq(f"mp|{bid}|9"))
+        self.bot.geri_cagri(self.cq(f"mp|{bid}|abc"))
         self.assertIn(bid, self.durum.v["bekleyen"])
         self.assertEqual(len(self.cevaplar), 2)
-        self.assertEqual(self.oc.gonderilen, [])
+        self.assertEqual(self.tg.duzenlenen, [])
 
 
 class EslestirmeTest2(Ortam):
     def mesaj(self, kim, metin):
-        self.bot.isle({"update_id": 1, "message": {"message_id": 1, "chat": {"id": kim, "type": "private"},
-                                                   "from": {"id": kim}, "text": metin}})
+        self._uid += 1
+        self.bot.isle({"update_id": self._uid, "message": {"message_id": self._uid, "chat": {"id": kim, "type": "private"},
+                                                           "from": {"id": kim}, "text": metin}})
 
     def setUp(self):
         super().setUp()
+        self._uid = 0
         self.durum.v.update(chat_id=None, user_id=None)
         self.kod = eslestirme_kodu_olustur(self.durum)
         self.yanlis = "000000" if self.kod != "000000" else "111111"

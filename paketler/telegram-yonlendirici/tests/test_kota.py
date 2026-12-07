@@ -179,10 +179,44 @@ class KotaKomutuTest(Ortam):
         self.assertEqual([(i, t) for i, t, _ in self.tg.duzenlenen], [(m["id"], "📊 Kotalar 2"), (m["id"], "📊 Kotalar 3")])
         self.assertEqual(len(self.tg.giden), 1)  # oturuma mesaj gitmedi, karar modeli çağrılmadı
 
+    def test_calisan_komutu_ve_yenile(self):
+        from test_yonlendirici import oturum
+        a = oturum("ses_a", None)
+        a["title"] = "Çalışan iş"
+        self.bot.oc.liste.append(a)
+        self.bot.oc.calisan = {"ses_a"}
+        self.bot.isle({"message": {"message_id": 9, "text": "/calisan", "chat": {"id": 42}, "from": {"id": 7}}})
+        self.bekle()
+        m = self.tg.giden[-1]
+        self.assertIn("Çalışan iş", m["metin"])
+        self.assertIn("önce etkinlik", m["metin"])
+        self.bot.oc.calisan = set()
+        self.bot.geri_cagri({"id": "c", "data": m["dugmeler"][0][0]["callback_data"], "from": {"id": 7},
+                             "message": {"message_id": m["id"], "chat": {"id": 42}}})
+        self.bekle()
+        self.assertIn("çalışan sohbet yok", self.tg.duzenlenen[-1][1])
+
+    def test_calisan_alt_ajani_ana_sohbetin_altinda_gosterir(self):
+        from test_yonlendirici import oturum
+        ana = oturum("ses_ana", "Ana iş")
+        alt = oturum("ses_alt", "Alt görev", parent="ses_ana")
+        torun = oturum("ses_torun", "Torun görev", parent="ses_alt")
+        self.bot.oc.liste.extend([ana, alt, torun])
+        self.bot.oc.calisan = {"ses_alt", "ses_torun"}  # ana sohbet beklemede
+        metin = self.bot.calisan_metni()
+        self.assertNotIn("çalışan sohbet yok", metin)
+        self.assertIn("Ana iş", metin)
+        self.assertIn("beklemede, alt ajan çalışıyor", metin)
+        self.assertIn("↳ alt ajan: Alt görev", metin)
+        self.assertIn("↳ alt ajan: Torun görev", metin)
+        self.assertEqual(metin.count("Ana iş"), 1)
+
     def test_menude_ve_yardimda(self):
         from yonlendirici.bot import KOMUTLAR, YARDIM
         self.assertIn("kota", [k for k, _ in KOMUTLAR])
         self.assertIn("/kota", YARDIM)
+        self.assertIn("calisan", [k for k, _ in KOMUTLAR])
+        self.assertIn("/calisan", YARDIM)
 
 
 if __name__ == "__main__":

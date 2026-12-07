@@ -11,7 +11,9 @@ Kaynaklar (yapılandırılmamış olan sessizce atlanır):
 
 from __future__ import annotations
 
+import http.client
 import json
+import math
 import os
 import shutil
 import sqlite3
@@ -24,8 +26,6 @@ import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-
-from . import karar
 
 CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage"
 GO_KONSOL_URL = "https://opencode.ai/console/api/go/status"
@@ -61,7 +61,133 @@ class Kaynak:
 
 
 # ---------------------------------------------------------------- ağ ve yardımcılar
-_ACICI = urllib.request.build_opener(karar._YonlendirmeYok)
+class _YonlendirmeYok(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):  # Authorization başlığı başka adrese taşınmasın
+        return None
+
+
+_ACICI = urllib.request.build_opener(_YonlendirmeYok)
+
+
+def _opencode_db() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "opencode" / "opencode.db"
+
+
+def _yorumsuz(metin: str) -> str:
+    """jsonc → json: dize dışındaki // ve /* */ yorumlarını ve kapanıştan önceki fazla virgülü atar."""
+    return _fazla_virgulsuz(_yorumlarsiz(metin))
+
+
+def _fazla_virgulsuz(metin: str) -> str:
+    """Dize dışındaki, ardından (boşluktan sonra) } ya da ] gelen virgülü atar; dize içi ",}" korunur."""
+    cikti, i, n, dize = [], 0, len(metin), False
+    while i < n:
+        c = metin[i]
+        if dize:
+            cikti.append(c)
+            if c == "\\" and i + 1 < n:
+                cikti.append(metin[i + 1])
+                i += 1
+            elif c == '"':
+                dize = False
+        elif c == '"':
+            dize = True
+            cikti.append(c)
+        elif c == ",":
+            j = i + 1
+            while j < n and metin[j] in " \t\r\n":
+                j += 1
+            if j >= n or metin[j] not in "}]":
+                cikti.append(c)
+        else:
+            cikti.append(c)
+        i += 1
+    return "".join(cikti)
+
+
+def _yorumlarsiz(metin: str) -> str:
+    cikti, i, n, dize = [], 0, len(metin), False
+    while i < n:
+        c = metin[i]
+        if dize:
+            cikti.append(c)
+            if c == "\\" and i + 1 < n:
+                cikti.append(metin[i + 1])
+                i += 1
+            elif c == '"':
+                dize = False
+        elif c == '"':
+            dize = True
+            cikti.append(c)
+        elif metin.startswith("//", i):
+            i = metin.find("\n", i)
+            i = n if i < 0 else i
+            continue
+        elif metin.startswith("/*", i):
+            i = metin.find("*/", i + 2)
+            i = n if i < 0 else i + 2
+            continue
+        else:
+            cikti.append(c)
+        i += 1
+    return "".join(cikti)
+
+
+def opencode_ayar_yolu() -> Path:
+    ortam = os.environ.get("OPENCODE_CONFIG")
+    if ortam and Path(ortam).is_file():  # OpenChamber var olmayan bir "managed" yol verebiliyor
+        return Path(ortam)
+    kok = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
+    return next((p for p in (kok / "opencode.json", kok / "opencode.jsonc") if p.is_file()), kok / "opencode.json")
+
+
+def _sunucu(url: str) -> str:
+    try:
+        return (urllib.parse.urlsplit(url.strip()).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def evren_hesaplari(yol: Path | None = None, taban: str | None = None) -> list[str]:
+    """OpenCode ayarındaki EvrenLLM sağlayıcıları, dosyadaki sırayla. Anahtar `taban` adresine gönderileceği
+    için yalnız sunucusu `taban` ile aynı olanlar alınır (taban yoksa sunucu adı evren-llmapi ile başlamalı)."""
+    yol = yol or opencode_ayar_yolu()
+    try:
+        metin = yol.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    try:
+        veri = json.loads(_yorumsuz(metin))
+    except ValueError:
+        return []
+    bulunan = []
+    for anahtar, ayar_alani in (("providers", "settings"), ("provider", "options")):
+        for pid, p in ((veri.get(anahtar) or {}) if isinstance(veri, dict) else {}).items():
+            url = ((p or {}).get(ayar_alani) or {}).get("baseURL") or ""
+            s = _sunucu(url)
+            uygun = s == _sunucu(taban) if taban else s.startswith("evren-llmapi.")
+            if s and uygun and pid not in bulunan:
+                bulunan.append(pid)
+    return bulunan
+
+
+def evren_anahtari(hesap: str) -> str:
+    """OpenCode kimlik deposundan (salt okunur) hesabın API anahtarı; yoksa boş."""
+    db = _opencode_db()
+    if not db.is_file():
+        return ""
+    try:
+        conn = sqlite3.connect(f"file:{urllib.parse.quote(str(db))}?mode=ro", uri=True, timeout=5)
+        try:
+            row = conn.execute("SELECT value FROM credential WHERE integration_id=? AND IFNULL(active,1)=1 "
+                               "ORDER BY time_updated DESC LIMIT 1", (hesap,)).fetchone()
+        finally:
+            conn.close()
+        val = json.loads(row[0]) if (row and isinstance(row[0], str)) else {}
+    except (sqlite3.Error, ValueError, TypeError, OSError):
+        return ""
+    k = val.get("key") if isinstance(val, dict) else None
+    return k.strip() if isinstance(k, str) else ""
 
 
 def ag_get(url: str, basliklar: dict) -> tuple[int, object]:
@@ -71,8 +197,12 @@ def ag_get(url: str, basliklar: dict) -> tuple[int, object]:
             govde = r.read()
             durum = r.status
     except urllib.error.HTTPError as e:
+        try:
+            e.close()  # yanıt gövdesinin soketi sızmasın
+        except Exception:  # noqa: BLE001
+            pass
         return e.code, None
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
         raise KotaHata("bağlantı hatası" if not isinstance(e, TimeoutError) else "zaman aşımı") from None
     try:
         return durum, json.loads(govde)
@@ -90,16 +220,23 @@ def _json(ag, url: str, basliklar: dict) -> dict:
 
 
 def _sayi(v) -> float | None:
+    if isinstance(v, bool):
+        return None
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    return f if f == f and f >= 0 else None
+    return f if math.isfinite(f) and f >= 0 else None
 
 
 def _zaman(v) -> float | None:
+    if isinstance(v, bool):
+        return None
     if isinstance(v, (int, float)):
-        return v / 1000 if v > 1e11 else float(v)
+        f = float(v)
+        if not math.isfinite(f) or f <= 0:
+            return None
+        return f / 1000 if f > 1e11 else f
     if not isinstance(v, str) or not v:
         return None
     try:
@@ -159,7 +296,7 @@ def claude(ag=ag_get, yol: Path | None = None, simdi: float | None = None) -> Ka
 
 def opencode_kimligi(entegrasyon: str) -> dict | None:
     """OpenCode kimlik deposundan (salt okunur) etkin kaydın değeri."""
-    db = karar._opencode_db()
+    db = _opencode_db()
     if not db.is_file():
         return None
     try:
@@ -169,8 +306,8 @@ def opencode_kimligi(entegrasyon: str) -> dict | None:
                                "ORDER BY time_updated DESC LIMIT 1", (entegrasyon,)).fetchone()
         finally:
             conn.close()
-        val = json.loads(row[0]) if row else None
-    except (sqlite3.Error, ValueError, OSError):
+        val = json.loads(row[0]) if (row and isinstance(row[0], str)) else None
+    except (sqlite3.Error, ValueError, TypeError, OSError):
         return None
     return val if isinstance(val, dict) else None
 
@@ -227,26 +364,37 @@ def _token(n: float) -> str:
 
 def evren(ag=ag_get, hesaplar: list[str] | None = None, anahtar=None, taban: str = "",
           simdi: float | None = None) -> Kaynak:
-    anahtar = anahtar or karar.evren_anahtari
-    hesaplar = hesaplar if hesaplar is not None else karar.evren_hesaplari(taban=taban)
+    anahtar = anahtar or evren_anahtari
+    hesaplar = hesaplar if hesaplar is not None else evren_hesaplari(taban=taban)
     if not hesaplar or not taban:
         raise Yapilandirilmamis()
     url = taban.rstrip("/") + "/quota"
-    pen = []
-    for h in hesaplar:
+
+    def oku(h: str) -> Pencere:
         k = anahtar(h)
         if not k:
-            pen.append(Pencere(h, None, None, hata="anahtar yok"))
-            continue
+            return Pencere(h, None, None, hata="anahtar yok")
         try:
             q = _json(ag, url, {"Authorization": f"Bearer {k}"})
             sinir, kul = _sayi(q.get("daily_limit_tokens")), _sayi(q.get("daily_used_tokens"))
             if not sinir or kul is None:
                 raise KotaHata("kota alanı yok")
-            pen.append(Pencere(h, _sinirla(kul / sinir * 100), _zaman(q.get("daily_reset_at")),
-                               ek=f"{_token(kul)} / {_token(sinir)}"))
+            return Pencere(h, _sinirla(kul / sinir * 100), _zaman(q.get("daily_reset_at")),
+                           ek=f"{_token(kul)} / {_token(sinir)}")
         except KotaHata as e:
-            pen.append(Pencere(h, None, None, hata=str(e)))
+            return Pencere(h, None, None, hata=str(e))
+        except Exception as e:  # noqa: BLE001 — bir hesap diğerlerini düşürmesin
+            return Pencere(h, None, None, hata=f"beklenmedik {type(e).__name__}")
+
+    # Hesaplar paralel okunur: yavaş bir hesap (ZAMAN_ASIMI) diğerlerini genel süre sınırının dışına itmesin.
+    sonuc: dict[int, Pencere] = {}
+    isler = [threading.Thread(target=lambda i=i, h=h: sonuc.__setitem__(i, oku(h)), daemon=True,
+                              name=f"evren-{i}") for i, h in enumerate(hesaplar)]
+    for t in isler:
+        t.start()
+    for t in isler:
+        t.join(ZAMAN_ASIMI + 5)
+    pen = [sonuc.get(i) or Pencere(h, None, None, hata="zaman aşımı") for i, h in enumerate(hesaplar)]
     return Kaynak("EvrenLLM (günlük)", pen)
 
 
@@ -262,8 +410,8 @@ def agy_calistir(sure: float = ZAMAN_ASIMI) -> str:
         raise Yapilandirilmamis()
     from .ayar import DURUM_DIZINI
     dizin = DURUM_DIZINI / "agy"
-    dizin.mkdir(parents=True, exist_ok=True)
     try:
+        dizin.mkdir(parents=True, exist_ok=True)
         p = subprocess.run([yol, "--sandbox", "-p", "/usage"], cwd=dizin, stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, errors="replace", timeout=sure)
     except subprocess.TimeoutExpired:
@@ -271,7 +419,9 @@ def agy_calistir(sure: float = ZAMAN_ASIMI) -> str:
     except OSError as e:
         raise KotaHata(f"agy çalıştırılamadı ({type(e).__name__})") from None
     if p.returncode != 0:
-        raise KotaHata((p.stderr or p.stdout or "agy hata verdi").strip().splitlines()[0][:160])
+        msg = (p.stderr or "").strip() or (p.stdout or "").strip() or "agy hata verdi"
+        from .opencode import _maskele
+        raise KotaHata(_maskele(msg.splitlines()[0])[:160])
     return p.stdout
 
 
@@ -352,7 +502,7 @@ def kota_metni(okuyucular: dict, sira: list[str], simdi: float | None = None, su
         except Exception as e:  # noqa: BLE001 — bir kaynağın beklenmedik hatası mesajı düşürmesin
             sonuc[ad] = KotaHata(f"beklenmedik {type(e).__name__}")
 
-    adlar = [a for a in sira if a in okuyucular]
+    adlar = list(dict.fromkeys(a for a in sira if a in okuyucular))
     isler = [threading.Thread(target=oku, args=(a,), daemon=True, name=f"kota-{a}") for a in adlar]
     for t in isler:
         t.start()

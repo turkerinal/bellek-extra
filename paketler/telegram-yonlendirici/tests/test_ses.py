@@ -1,0 +1,586 @@
+"""Çift yönlü sesli mesaj testleri (STT + TTS + multipart + durum kalıcılığı; ağ ve gerçek model yok)."""
+
+import io
+import json
+import os
+import stat
+import sys
+import tempfile
+import threading
+import time
+import types
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+from test_denetim import Ortam, SessizOC
+from test_yonlendirici import SahteOC, SahteTG, ayar, oturum
+
+from yonlendirici import ayar as A
+from yonlendirici import ses as SES
+from yonlendirici import stt_isci
+from yonlendirici.bot import SES_NOTU, Bot
+from yonlendirici.telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, multipart_kodla
+
+
+class SahteYanit:
+    """urllib opener için küçük context manager yanıtı."""
+
+    def __init__(self, veri: bytes, status: int = 200, headers: dict | None = None):
+        self._buf = io.BytesIO(veri)
+        self.status = status
+        self.headers = headers or {}
+
+    def read(self, n: int = -1) -> bytes:
+        return self._buf.read(n)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class SahteSesTG(SahteTG):
+    def __init__(self):
+        super().__init__()
+        self.eylemler = []
+        self.indirilen = []
+        self.sesler = []
+        self.dosya_bayt = b"OggS-sahte-ses-verisi"
+        self.indirme_hatasi = None
+        self.ses_hatasi = None
+        self._kilit = threading.Lock()
+
+    def gonder(self, chat_id, metin, yanitla=None, dugmeler=None):
+        with self._kilit:
+            return super().gonder(chat_id, metin, yanitla=yanitla, dugmeler=dugmeler)
+
+    def eylem(self, chat_id, ad="typing"):
+        with self._kilit:
+            self.eylemler.append((chat_id, ad))
+
+    def yaziyor(self, chat_id):
+        self.eylem(chat_id, "typing")
+
+    def dugme_kaldir(self, chat_id, mesaj_id):
+        pass
+
+    def dosya_indir(self, file_id, hedef, azami_bayt=DOSYA_AZAMI_BAYT, zaman_asimi=60):
+        with self._kilit:
+            self.indirilen.append((file_id, Path(hedef), azami_bayt))
+        if self.indirme_hatasi is not None:
+            raise self.indirme_hatasi
+        if len(self.dosya_bayt) > azami_bayt:
+            raise DosyaCokBuyuk("dosya 20 MB sınırını aşıyor", kod=413)
+        Path(hedef).write_bytes(self.dosya_bayt)
+        return Path(hedef)
+
+    def ses_gonder(self, chat_id, ogg, yanitla=None, sure=None, dosya_adi="yanit.ogg"):
+        if self.ses_hatasi is not None:
+            raise self.ses_hatasi
+        with self._kilit:
+            self.n += 1
+            mid = self.n
+            self.sesler.append({"chat": chat_id, "ogg": ogg, "yanitla": yanitla, "sure": sure,
+                                "dosya_adi": dosya_adi, "id": mid})
+            return mid
+
+
+class MultipartVeTelegramSesTest(unittest.TestCase):
+    def test_multipart_bicimi_ve_ikili_veri(self):
+        ogg = b"OggS\x00\x02\x00\xff\xfe\r\n--sahte\r\n"
+        govde, tur = multipart_kodla(
+            {"chat_id": "42", "reply_parameters": '{"message_id": 5}'},
+            {"voice": ('yanit"1\r\n.ogg', ogg, "audio/ogg")},
+            sinir="SINIR123",
+        )
+        self.assertEqual(tur, "multipart/form-data; boundary=SINIR123")
+        self.assertTrue(govde.startswith(b"--SINIR123\r\n"))
+        self.assertTrue(govde.endswith(b"--SINIR123--\r\n"))
+        self.assertIn(b'Content-Disposition: form-data; name="chat_id"\r\n\r\n42\r\n', govde)
+        self.assertIn(b'Content-Disposition: form-data; name="reply_parameters"\r\n\r\n{"message_id": 5}\r\n', govde)
+        # dosya adındaki tırnak ve satır sonu enjeksiyonu temizlenir
+        self.assertIn(b'Content-Disposition: form-data; name="voice"; filename="yanit_1.ogg"\r\n'
+                      b'Content-Type: audio/ogg\r\n\r\n' + ogg + b'\r\n', govde)
+
+    def test_send_voice_retry_ve_token_gizliligi(self):
+        token = "123456789:SUPER_GIZLI_TOKEN_XYZ"
+        istekler = []
+
+        def opener(req, timeout=30):
+            istekler.append((req.full_url, req.get_header("Content-type"), req.data))
+            if len(istekler) == 1:
+                raise urllib.error.HTTPError(
+                    req.full_url, 429, "Too Many Requests",
+                    hdrs={"Retry-After": "0"},
+                    fp=io.BytesIO(b'{"ok": false, "error_code": 429, "parameters": {"retry_after": 0}}'),
+                )
+            return SahteYanit(b'{"ok": true, "result": {"message_id": 777}}')
+
+        tg = Telegram(token, opener=opener, uyku=lambda s: None)
+        mid = tg.ses_gonder(42, b"OggS-veri", yanitla=9, sure=3)
+        self.assertEqual(mid, 777)
+        self.assertEqual(len(istekler), 2)
+        self.assertTrue(istekler[0][0].endswith("/sendVoice"))
+        self.assertIn("multipart/form-data; boundary=", istekler[0][1])
+        self.assertIn(b"OggS-veri", istekler[0][2])
+        self.assertIn(b'name="duration"\r\n\r\n3\r\n', istekler[0][2])
+
+        # Ağ hatasında token hata mesajına sızmaz
+        def bozuk(req, timeout=30):
+            raise urllib.error.URLError(f"bağlanamadı: {req.full_url}")
+
+        tg2 = Telegram(token, opener=bozuk, uyku=lambda s: None)
+        with self.assertRaises(TelegramHata) as c:
+            tg2.ses_gonder(42, b"OggS")
+        self.assertNotIn(token, str(c.exception))
+
+    def test_dosya_indir_ve_boyut_siniri_ve_token_gizliligi(self):
+        token = "987654321:GIZLI_DOSYA_TOKENI"
+        url_gecmisi = []
+
+        def opener(req, timeout=30):
+            url_gecmisi.append(req.full_url)
+            if req.full_url.endswith("/getFile"):
+                return SahteYanit(json.dumps({
+                    "ok": True,
+                    "result": {"file_id": "f1", "file_size": 10, "file_path": "voice/file_1.oga"},
+                }).encode())
+            if "/file/bot" in req.full_url:
+                return SahteYanit(b"0123456789", headers={"Content-Length": "10"})
+            raise AssertionError(req.full_url)
+
+        tg = Telegram(token, opener=opener, uyku=lambda s: None)
+        with tempfile.TemporaryDirectory() as td:
+            hedef = Path(td) / "a.oga"
+            tg.dosya_indir("f1", hedef, azami_bayt=100)
+            self.assertEqual(hedef.read_bytes(), b"0123456789")
+            self.assertEqual(stat.S_IMODE(hedef.stat().st_mode), 0o600)
+            self.assertIn(f"/file/bot{token}/voice/file_1.oga", url_gecmisi[-1])
+
+            # Akış sırasında sınır aşımı: yarım dosya silinir, DosyaCokBuyuk fırlatılır
+            with self.assertRaises(DosyaCokBuyuk):
+                tg.dosya_indir("f1", Path(td) / "buyuk.oga", azami_bayt=5)
+            self.assertFalse((Path(td) / "buyuk.oga").exists())
+
+        # getFile file_size eksik ama akış çok büyük
+        def buyuk_akis(req, timeout=30):
+            if req.full_url.endswith("/getFile"):
+                return SahteYanit(b'{"ok": true, "result": {"file_id": "f2", "file_path": "voice/b.oga"}}')
+            return SahteYanit(b"x" * 50)
+
+        tg_b = Telegram(token, opener=buyuk_akis, uyku=lambda s: None)
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "b.oga"
+            with self.assertRaises(DosyaCokBuyuk):
+                tg_b.dosya_indir("f2", p, azami_bayt=10)
+            self.assertFalse(p.exists())
+
+        # Yol geçişi (..) reddedilir
+        def kotu_yol(req, timeout=30):
+            return SahteYanit(b'{"ok": true, "result": {"file_id": "f3", "file_path": "../secret"}}')
+
+        tg_y = Telegram(token, opener=kotu_yol, uyku=lambda s: None)
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(TelegramHata):
+                tg_y.dosya_indir("f3", Path(td) / "c.oga")
+
+        # İndirme ağ hatası token içermez
+        def indirme_hatasi(req, timeout=30):
+            if req.full_url.endswith("/getFile"):
+                return SahteYanit(b'{"ok": true, "result": {"file_id": "f4", "file_path": "voice/x.oga"}}')
+            raise urllib.error.URLError(f"koptu {req.full_url}")
+
+        tg_h = Telegram(token, opener=indirme_hatasi, uyku=lambda s: None)
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(TelegramHata) as c:
+                tg_h.dosya_indir("f4", Path(td) / "d.oga")
+            self.assertNotIn(token, str(c.exception))
+
+
+class MetinTemizlemeTest(unittest.TestCase):
+    def test_kod_blogu_ve_sondaki_bash_dusurulur(self):
+        metin = "Değişikliği hazırladım.\n\n```python\nprint('merhaba')\n```\n\nŞimdi gönderin:\n\n```bash\ngit push\n```"
+        self.assertEqual(SES.tts_metin_temizle(metin), "Değişikliği hazırladım.\nŞimdi gönderin:")
+
+    def test_yalniz_kod_ya_da_emoji_bostur(self):
+        self.assertEqual(SES.tts_metin_temizle("```bash\nls -la\n```"), "")
+        self.assertEqual(SES.tts_metin_temizle("🎉🔥✅\n👍"), "")
+
+    def test_url_markdown_ve_emoji_satirlari_temizlenir(self):
+        metin = (
+            "## **Özet**\n"
+            "🎉🎉\n"
+            "- ✅ [Raporu aç](https://ornek.example/rapor?a=1) ve https://baska.example/test.\n"
+            "- `bot_dosyasi.py` içinde _önemli_ değişiklik yapıldı.\n"
+            "---\n"
+            "| Ad | Değer |\n"
+            "| --- | --- |\n"
+            "| Hız | 10 |\n"
+            "🔥"
+        )
+        temiz = SES.tts_metin_temizle(metin)
+        self.assertNotIn("https://", temiz)
+        self.assertNotIn("**", temiz)
+        self.assertNotIn("```", temiz)
+        self.assertNotIn("🎉", temiz)
+        self.assertNotIn("🔥", temiz)
+        self.assertNotIn("✅", temiz)
+        self.assertIn("Özet", temiz)
+        self.assertIn("Raporu aç", temiz)
+        self.assertIn("bot_dosyasi.py", temiz)
+        self.assertIn("önemli değişiklik yapıldı.", temiz)
+        self.assertIn("Hız, 10", temiz)
+
+    def test_uzun_metin_cumle_sonundan_kesilir(self):
+        cumle = "Bu Türkçe bir test cümlesidir ve nokta ile biter. "
+        uzun = cumle * 50  # ~2500 karakter
+        sonuc = SES.tts_metin_temizle(uzun, azami=1500)
+        self.assertLessEqual(len(sonuc), 1500)
+        self.assertTrue(sonuc.endswith("."), sonuc[-20:])
+        self.assertGreater(len(sonuc), 1000)
+
+
+class SttVeTtsAltSistemTest(unittest.TestCase):
+    def test_stt_komutu_systemd_run_ve_duz(self):
+        a = ayar(stt_python="/ozel/venv/bin/python", stt_systemd_run=True)
+        cmd = SES.stt_komutu("/yol/ses.oga", a, systemd_var=True)
+        self.assertEqual(
+            cmd,
+            ["systemd-run", "--user", "--quiet", "--wait", "--pipe", "--collect",
+             "-p", "MemoryMax=4G", "/ozel/venv/bin/python", "-I", str(SES.STT_ISCI), "/yol/ses.oga"],
+        )
+        cmd_duz = SES.stt_komutu("/yol/ses.oga", a, systemd_var=False)
+        self.assertEqual(cmd_duz, ["/ozel/venv/bin/python", "-I", str(SES.STT_ISCI), "/yol/ses.oga"])
+
+        a_kapali = ayar(stt_python="~/proj/venv/bin/python", stt_systemd_run=False)
+        cmd_kapali = SES.stt_komutu("/yol/ses.oga", a_kapali, systemd_var=True)
+        self.assertEqual(cmd_kapali[0], os.path.expanduser("~/proj/venv/bin/python"))
+
+    def test_stt_coz_json_ve_zaman_asimi(self):
+        # Mock alt süreç: önde uyarı satırı olsa da JSON'u okur
+        a = ayar(stt_systemd_run=False, stt_azami_sn=10)
+        sonuc = SES.stt_coz(
+            "/yol/a.oga", a,
+            calistir=lambda cmd, sure, dur: (0, 'uyari\n{"text": "  merhaba dünya ", "duration": 2.5}\n', ""),
+        )
+        self.assertEqual(sonuc, {"text": "merhaba dünya", "duration": 2.5})
+
+        # Sıfır dışı çıkış → SesHatasi
+        with self.assertRaises(SES.SesHatasi):
+            SES.stt_coz("/yol/a.oga", a, calistir=lambda cmd, sure, dur: (1, "", "model bulunamadı"))
+
+        # Gerçek alt süreç zaman aşımı öldürülür
+        with self.assertRaises(SES.SesHatasi) as c:
+            SES._alt_surec_calistir([sys.executable, "-c", "import time; time.sleep(10)"], sure=0.2)
+        self.assertIn("zaman aşımı", str(c.exception))
+
+    def test_stt_isci_sahte_model_ve_ffmpeg(self):
+        cagrilar = {}
+
+        class SahteSegment:
+            def __init__(self, text):
+                self.text = text
+
+        class SahteModel:
+            def __init__(self, model_adi, device=None, compute_type=None):
+                cagrilar["init"] = (model_adi, device, compute_type)
+
+            def transcribe(self, ses, language=None, vad_filter=None, beam_size=None):
+                cagrilar["transcribe"] = (len(ses), language, vad_filter, beam_size)
+                return [SahteSegment("  Testleri "), SahteSegment("çalıştır. ")], types.SimpleNamespace(duration=1.25)
+
+        class SahteDizi(list):
+            def astype(self, _):
+                return self
+
+            def __truediv__(self, _):
+                return self
+
+        sahte_np = types.SimpleNamespace(int16="i2", float32="f4", frombuffer=lambda buf, dtype=None: SahteDizi([0] * (len(buf) // 2)))
+        sahte_fw = types.SimpleNamespace(WhisperModel=SahteModel)
+
+        pcm = b"\x00\x01" * 1600  # 0.1 sn
+        with mock.patch.object(stt_isci, "pcm_coz", return_value=pcm), \
+                mock.patch.dict(sys.modules, {"numpy": sahte_np, "faster_whisper": sahte_fw}):
+            sonuc = stt_isci.ses_coz("/sahte/ses.oga")
+
+        self.assertEqual(sonuc, {"text": "Testleri çalıştır.", "duration": 1.25})
+        self.assertEqual(cagrilar["init"], ("mobiuslabsgmbh/faster-whisper-large-v3-turbo", "cpu", "int8"))
+        self.assertEqual(cagrilar["transcribe"], (1600, "tr", True, 5))
+
+    def test_tts_wav_ve_yerel_kisiti(self):
+        with self.assertRaises(SES.SesHatasi):
+            SES.tts_wav_uret("merhaba", url="https://dis-sunucu.example/v1/audio/speech")
+
+        istekler = []
+
+        def opener(req, timeout=30):
+            istekler.append((req.full_url, json.loads(req.data.decode("utf-8"))))
+            return SahteYanit(b"RIFFsahtewav", status=200)
+
+        wav = SES.tts_wav_uret("Merhaba dünya.", opener=opener)
+        self.assertEqual(wav, b"RIFFsahtewav")
+        self.assertEqual(istekler[0][0], "http://127.0.0.1:8890/v1/audio/speech")
+        self.assertEqual(istekler[0][1], {"input": "Merhaba dünya.", "speed": 1.0, "response_format": "wav"})
+
+        # Non-200 HTTP
+        def hata_503(req, timeout=30):
+            raise urllib.error.HTTPError(req.full_url, 503, "Unavailable", hdrs={}, fp=io.BytesIO(b""))
+
+        with self.assertRaises(SES.SesHatasi):
+            SES.tts_wav_uret("Merhaba", opener=hata_503)
+
+    def test_wav_opus_cevir_gecici_dosyalari_siler(self):
+        ffmpeg_cmd = []
+
+        def sahte_run(cmd, **k):
+            ffmpeg_cmd.append(cmd)
+            Path(cmd[-1]).write_bytes(b"OggS-donusturuldu")
+            return types.SimpleNamespace(returncode=0, stderr=b"")
+
+        with tempfile.TemporaryDirectory() as td:
+            kok = SES.gecici_dizin_hazirla(Path(td))
+            self.assertEqual(stat.S_IMODE(kok.stat().st_mode), 0o700)
+            with mock.patch("yonlendirici.ses.subprocess.run", side_effect=sahte_run):
+                ogg = SES.wav_opus_cevir(b"RIFFwav", kok)
+            self.assertEqual(ogg, b"OggS-donusturuldu")
+            self.assertEqual(list(kok.iterdir()), [])  # geçici dizin temizlendi
+            self.assertIn("-c:a", ffmpeg_cmd[0])
+            self.assertIn("libopus", ffmpeg_cmd[0])
+            self.assertIn("32k", ffmpeg_cmd[0])
+            self.assertIn("-ac", ffmpeg_cmd[0])
+            self.assertIn("1", ffmpeg_cmd[0])
+
+
+class BotSesAkisiTest(Ortam):
+    oc_sinifi = SahteOC
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        A.AYAR_DIZINI = Path(self.tmp.name) / "ayar"
+        self.yol = Path(self.tmp.name) / "durum.json"
+        self.durum = A.Durum(self.yol)
+        self.durum.v.update(chat_id=42, user_id=7, asistan_sid="ses_cat")
+        self.oc = self.oc_sinifi([oturum("ses_cat", "#12 CatBoost panel", 1), oturum("ses_mid", "#34 Midas API", 1)])
+        self.tg = SahteSesTG()
+        self.ayar = ayar(dizinler=["/d"], izleme_azami_sn=1.5)
+        self.botlar = []
+        self.bot = self.yeni_bot()
+        self.stt_sonucu = {"text": "testleri çalıştır", "duration": 2.0}
+        self.stt_hatasi = None
+        self.stt_dosyalar = []
+        self.tts_cagrilar = []
+        self.tts_hatasi = None
+        self.tts_donus = b"OggS-sesli-yanit"
+        self._kancala(self.bot)
+
+    def _kancala(self, b: Bot):
+        def _stt(dosya):
+            self.stt_dosyalar.append(Path(dosya))
+            if self.stt_hatasi is not None:
+                raise self.stt_hatasi
+            return self.stt_sonucu
+
+        def _tts(metin):
+            self.tts_cagrilar.append(metin)
+            if self.tts_hatasi is not None:
+                raise self.tts_hatasi
+            return self.tts_donus
+
+        b.stt_coz = _stt
+        b.tts_uret = _tts
+
+    def bekle_hepsi(self, bot: Bot | None = None, sure: float = 5.0):
+        b = bot or self.bot
+        son = time.time() + sure
+        while time.time() < son:
+            canli = [t for t in list(b.izleyiciler) if t.is_alive()]
+            if not canli:
+                return
+            for t in canli:
+                t.join(0.1)
+        self.fail("arka plan iş parçacıkları zamanında bitmedi")
+
+    def ses_guncelleme(self, uid=1, mid=10, alan="voice", file_id="f_ses1", file_size=2048,
+                       caption=None, reply_to=None):
+        msg = {
+            "message_id": mid,
+            "chat": {"id": 42, "type": "private"},
+            "from": {"id": 7},
+            alan: {"file_id": file_id, "file_size": file_size, "duration": 2},
+        }
+        if caption is not None:
+            msg["caption"] = caption
+        if reply_to is not None:
+            msg["reply_to_message"] = {"message_id": reply_to}
+        return {"update_id": uid, "message": msg}
+
+    def test_sesli_mesaj_indirilir_cozulur_yankilanir_yonlendirilir_ve_sesli_yanitlanir(self):
+        self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
+        self.bekle_hepsi()
+
+        # İndirme özel durum dizini altındaki ses_tmp klasörüne yapıldı ve ardından silindi
+        self.assertEqual(len(self.stt_dosyalar), 1)
+        self.assertTrue(str(self.stt_dosyalar[0]).startswith(str(self.yol.parent / "ses_tmp")))
+        self.assertFalse(self.stt_dosyalar[0].exists())
+        self.assertEqual(list((self.yol.parent / "ses_tmp").iterdir()), [])
+
+        # Önce typing eylemi gönderildi, sonra 🎤 yankı, sonra asistanın metin yanıtı, sonra sendVoice
+        self.assertIn((42, "typing"), self.tg.eylemler)
+        self.assertIn((42, "record_voice"), self.tg.eylemler)
+        metinler = [g["metin"] for g in self.tg.giden]
+        yanki_i = next(i for i, m in enumerate(metinler) if m == "🎤 testleri çalıştır")
+        yanit_i = next(i for i, m in enumerate(metinler) if m.startswith("yanıt:"))
+        self.assertLess(yanki_i, yanit_i)
+
+        # Oturuma giden metin sesli mesaj notunu taşır
+        self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
+        self.assertIn("testleri çalıştır", self.oc.gonderilen[-1][1])
+        self.assertIn(SES_NOTU.strip(), self.oc.gonderilen[-1][1])
+
+        # Metin yanıtından sonra sendVoice ile sesli yanıt da gönderildi ve oturumla eşlendi
+        self.assertEqual(len(self.tg.sesler), 1)
+        self.assertEqual(self.tg.sesler[0]["ogg"], b"OggS-sesli-yanit")
+        self.assertEqual(self.tg.sesler[0]["yanitla"], 10)
+        self.assertEqual(self.durum.v["mesaj_oturum"].get(str(self.tg.sesler[0]["id"])), "ses_cat")
+
+    def test_audio_ve_video_note_ve_caption_eklenir(self):
+        self.stt_sonucu = {"text": "ekranı kontrol et", "duration": 3.0}
+        self.bot.isle(self.ses_guncelleme(uid=2, mid=11, alan="audio", caption="özellikle loglara bak"))
+        self.bekle_hepsi()
+        self.assertTrue(any(g["metin"] == "🎤 ekranı kontrol et" for g in self.tg.giden))
+        self.assertIn("ekranı kontrol et\n\nözellikle loglara bak", self.oc.gonderilen[-1][1])
+
+        self.stt_sonucu = {"text": "video notu deneme", "duration": 1.5}
+        self.bot.isle(self.ses_guncelleme(uid=3, mid=12, alan="video_note"))
+        self.bekle_hepsi()
+        self.assertIn("video notu deneme", self.oc.gonderilen[-1][1])
+
+    def test_egik_cizgi_ile_baslayan_transkript_komut_calistirmaz(self):
+        self.stt_sonucu = {"text": "/serbest", "duration": 1.0}
+        self.bot.isle(self.ses_guncelleme(uid=4, mid=13))
+        self.bekle_hepsi()
+        # /serbest komut olarak çalışmaz; metin olduğu gibi asistan oturumuna gider
+        self.assertEqual(self.durum.v["asistan_sid"], "ses_cat")
+        self.assertEqual(len(self.oc.gonderilen), 1)
+        self.assertTrue(self.oc.gonderilen[0][1].startswith("/serbest"))
+
+    def test_sesli_yonlendirme_kurallari_yanitla_ve_etiket(self):
+        # Yanıtla ile yönlendirme
+        self.durum.esle([500], "ses_mid")
+        self.stt_sonucu = {"text": "midasa git", "duration": 1.0}
+        self.bot.isle(self.ses_guncelleme(uid=5, mid=14, reply_to=500))
+        self.bekle_hepsi()
+        # Asistan kipi: yanıtlanan iş oturumu doğrudan hedef olmaz; mesaj asistana o oturumun notuyla gider
+        sid, metin = self.oc.gonderilen[-1]
+        self.assertEqual(sid, "ses_cat")
+        self.assertTrue(metin.startswith("midasa git"))
+        self.assertIn("Midas API", metin)
+        self.assertIn(SES_NOTU.strip(), metin)
+
+    def test_stt_hatasi_ve_bos_transkript_yonlendirilmez(self):
+        self.stt_hatasi = SES.SesHatasi("model yüklenemedi")
+        self.bot.isle(self.ses_guncelleme(uid=7, mid=16))
+        self.bekle_hepsi()
+        self.assertEqual(self.oc.gonderilen, [])
+        self.assertEqual(self.tg.sesler, [])
+        self.assertTrue(any("çözülemedi" in g["metin"] for g in self.tg.giden))
+
+        self.tg.giden.clear()
+        self.stt_hatasi = None
+        self.stt_sonucu = {"text": "   ", "duration": 0.5}
+        self.bot.isle(self.ses_guncelleme(uid=8, mid=17))
+        self.bekle_hepsi()
+        self.assertEqual(self.oc.gonderilen, [])
+        self.assertTrue(any("anlaşılamadı" in g["metin"] for g in self.tg.giden))
+
+    def test_yirmi_mb_ustu_ses_reddedilir(self):
+        self.bot.isle(self.ses_guncelleme(uid=9, mid=18, file_size=DOSYA_AZAMI_BAYT + 1))
+        self.bekle_hepsi()
+        self.assertEqual(self.tg.indirilen, [])
+        self.assertEqual(self.oc.gonderilen, [])
+        self.assertTrue(any("20 MB" in g["metin"] for g in self.tg.giden))
+
+    def test_yazili_mesajda_send_voice_gonderilmez(self):
+        self.bot.isle({
+            "update_id": 10,
+            "message": {"message_id": 19, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, "text": "merhaba"},
+        })
+        self.bekle_hepsi()
+        self.assertTrue(any(g["metin"].startswith("yanıt:") for g in self.tg.giden))
+        self.assertEqual(self.tg.sesler, [])
+        self.assertEqual(self.tts_cagrilar, [])
+
+    def test_tts_hatasinda_metin_korunur_gurultu_olmaz(self):
+        self.tts_hatasi = SES.SesHatasi("TTS bağlantı hatası (ConnectionRefusedError)")
+        self.bot.isle(self.ses_guncelleme(uid=11, mid=20))
+        self.bekle_hepsi()
+        # Metin yanıtı gönderildi, sendVoice yok, ekstra hata mesajı yok
+        yanitlar = [g["metin"] for g in self.tg.giden if g["metin"].startswith("yanıt:")]
+        self.assertEqual(len(yanitlar), 1)
+        self.assertEqual(self.tg.sesler, [])
+        self.assertFalse(any("üretilemedi" in g["metin"] for g in self.tg.giden))
+
+    def test_sesli_yanit_kapaliysa_tts_calismaz(self):
+        self.ayar["sesli_yanit"] = False
+        self.bot.isle(self.ses_guncelleme(uid=12, mid=21))
+        self.bekle_hepsi()
+        self.assertTrue(any(g["metin"].startswith("yanıt:") for g in self.tg.giden))
+        self.assertEqual(self.tg.sesler, [])
+        self.assertEqual(self.tts_cagrilar, [])
+
+    def test_yeniden_baslatmada_sesli_tur_kaliciligi(self):
+        self.oc = SessizOC([oturum("ses_cat", "CatBoost", 1)])
+        self.bot = self.yeni_bot()
+        self._kancala(self.bot)
+        self.bot.isle(self.ses_guncelleme(uid=13, mid=22))
+        # Mesaj oturuma gidip izlenen kaydı diske yazılana kadar bekle
+        son = time.time() + 5
+        while time.time() < son and not self.durum.v.get("izlenen"):
+            time.sleep(0.01)
+        self.assertTrue(self.durum.v.get("izlenen"))
+        iz_kayit = next(iter(self.durum.v["izlenen"].values()))
+        self.assertTrue(iz_kayit.get("sesli"))
+
+        # Servis durdu, yanıt bu sırada geldi, yeni süreç diskteki durum.json'dan sürdürdü
+        self.bot.dur_istegi.set()
+        self.bekle_hepsi(self.bot)
+        self.oc.yanitla("ses_cat", 1, "Sesli turun cevabı hazır.")
+
+        yeni = self.yeni_bot(A.Durum(self.yol))
+        self._kancala(yeni)
+        yeni.izlemeleri_surdur()
+        self.bekle_hepsi(yeni)
+        self.assertTrue(any("Sesli turun cevabı hazır." in g["metin"] for g in self.tg.giden))
+        self.assertEqual(len(self.tg.sesler), 1)
+
+    def test_yalniz_kod_yanitinda_send_voice_gonderilmez(self):
+        # Gerçek tts_uret temizliği boş dönerse (ör. yalnız bash bloğu) sendVoice çağrılmaz, gürültü olmaz
+        self.oc = SessizOC([oturum("ses_cat", "CatBoost", 1)])
+        self.bot = self.yeni_bot()
+        self._kancala(self.bot)
+        self.bot.tts_uret = lambda metin: SES.tts_uret(metin, self.ayar, self.yol.parent)
+        self.bot.isle(self.ses_guncelleme(uid=17, mid=25))
+        son = time.time() + 5
+        while time.time() < son and not self.durum.v.get("izlenen"):
+            time.sleep(0.01)
+        self.oc.yanitla("ses_cat", 1, "```bash\ngit status\n```")
+        self.bekle_hepsi()
+        self.assertTrue(any("git status" in g["metin"] for g in self.tg.giden))
+        self.assertEqual(self.tg.sesler, [])
+
+    def test_diger_ekler_eski_davranisini_korur(self):
+        self.bot.isle({
+            "update_id": 16,
+            "message": {"message_id": 24, "chat": {"id": 42, "type": "private"}, "from": {"id": 7},
+                        "photo": [{"file_id": "p1"}]},
+        })
+        self.assertIn("ekler aktarılmıyor", self.tg.giden[-1]["metin"])
+        self.assertEqual(self.oc.gonderilen, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

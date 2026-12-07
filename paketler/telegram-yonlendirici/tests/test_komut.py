@@ -9,7 +9,6 @@ from test_denetim import Ortam
 from test_yonlendirici import SahteOC
 
 from yonlendirici.bot import komut_calistir, son_komut
-from yonlendirici.karar import Karar
 
 
 class SonKomutTest(unittest.TestCase):
@@ -48,12 +47,14 @@ class DugmeTest(Ortam):
     def setUp(self):
         super().setUp()
         self.calisan = []
-        self.bot.komut_calistir = lambda komut, dizin, sure: (self.calisan.append((komut, dizin)), (0, "Everything up-to-date"))[1]
+        self.bot.komut_calistir = lambda komut, dizin, sure, **k: (self.calisan.append((komut, dizin)), (0, "Everything up-to-date"))[1]
         self.cevaplar = []
         self.tg.cevapla = lambda cid, metin=None: self.cevaplar.append(metin)
         self.tg.dugme_kaldir = lambda chat, mid: self.kaldirilan.append(mid)
         self.kaldirilan = []
-        self.oc.oturum("ses_cat")["location"] = {"directory": "/proje"}
+        self.proje = Path(self.tmp.name) / "proje"
+        self.proje.mkdir()
+        self.oc.oturum("ses_cat")["location"] = {"directory": str(self.proje)}
 
     def yanit_al(self, cevap):
         kayit = {"sid": "ses_cat", "mesaj_id": "m1", "metin": "x", "mid": 5, "durum_mid": None,
@@ -81,8 +82,9 @@ class DugmeTest(Ortam):
 
     def test_calistir_ciktiyi_gosterir_ve_oturuma_gonderir(self):
         m = self.yanit_al("Push sizde.\n\n```bash\ngit push origin main\n```")
+        self.assertIn("(proje)", m["dugmeler"][0][0]["text"])
         self.bas(m, "r")
-        self.assertEqual(self.calisan, [("git push origin main", "/proje")])
+        self.assertEqual(self.calisan, [("git push origin main", str(self.proje))])
         self.assertTrue(any("Everything up-to-date" in g["metin"] and "çıkış kodu 0" in g["metin"]
                             for g in self.tg.giden), self.tg.giden)
         self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
