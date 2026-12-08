@@ -95,7 +95,7 @@ class OpenCode:
 
     def _alt_surec(self, arglar: list[str], zaman_asimi: float) -> tuple[int, str, str]:
         p = subprocess.run([self._ikili, "api", *arglar], capture_output=True, text=True, errors="replace",
-                           timeout=zaman_asimi)
+                           timeout=zaman_asimi, stdin=subprocess.DEVNULL)
         return p.returncode, p.stdout, p.stderr
 
     def api(self, yontem: str, yol: str, govde=None, sorgu: dict | None = None, zaman_asimi: float = 60):
@@ -120,7 +120,9 @@ class OpenCode:
         if rc != 0:
             etiket = veri.get("_tag", "") if isinstance(veri, dict) else ""
             msj = veri.get("message", "") if isinstance(veri, dict) else ""
-            raise OpenCodeHata(f"{yontem} {yol.split('?')[0]}: {_maskele(msj or err.strip()[:200] or 'hata')}", etiket)
+            ham = msj or err.strip() or out.strip() or "hata"
+            # Önce maskele, sonra kısalt: sınırda bölünen bir anahtar desenden kaçmasın.
+            raise OpenCodeHata(f"{yontem} {yol.split('?')[0]}: {_maskele(ham)[:200]}", etiket)
         return veri
 
     # --- oturumlar ---
@@ -193,9 +195,10 @@ class OpenCode:
 
     def calisanlar(self) -> set[str]:
         v = self.api("get", "/api/session/active")
-        if not isinstance(v, dict):
+        d = v.get("data") if isinstance(v, dict) else None
+        if not isinstance(d, dict):
             raise OpenCodeHata("/api/session/active: beklenmeyen yanıt")
-        return set((v.get("data") or {}).keys())
+        return set(d.keys())
 
     def gelen_kutusu(self, sid: str) -> list[dict]:
         d = _veri(self.api("get", f"/api/session/{_q(sid)}/inbox"), f"/api/session/{_q(sid)}/inbox")
@@ -212,8 +215,13 @@ class OpenCode:
         d = _veri(self.api("get", f"/api/session/{_q(sid)}/form"), f"/api/session/{_q(sid)}/form")
         return d if isinstance(d, list) else []
 
-    def durdur(self, sid: str) -> None:
-        self.api("post", f"/api/session/{_q(sid)}/interrupt", {})
+    def durdur(self, sid: str) -> bool:
+        """Oturumun çalışan turunu keser (session.interrupt). True: bir tur gerçekten durduruldu; False: çalışan
+        bir şey yoktu. Yanıt beklenen biçimde değilse OpenCodeHata (sessizce "durdu" sanılmasın)."""
+        v = self.api("post", f"/api/session/{_q(sid)}/interrupt", {})
+        if not isinstance(v, dict) or not isinstance(v.get("interrupted"), bool):
+            raise OpenCodeHata(f"/api/session/{_q(sid)}/interrupt: beklenmeyen yanıt")
+        return v["interrupted"]
 
 
 def son_metin(mesaj: dict) -> str:

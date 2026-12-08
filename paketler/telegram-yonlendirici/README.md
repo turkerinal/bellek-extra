@@ -31,13 +31,29 @@ Asistan ajanı kabukta yalnız `asistan-oc` aracını (`yonlendirici/asistan_cli
   başlık, özet).
 - `asistan-oc durum <oturum> [--uzunluk N]` — durum (çalışıyor / boşta / yanıt bekliyor), model, özet, bekleyen
   izin/form, son yanıt.
-- `asistan-oc modeller [--ara KELİME]` — kullanılabilir modeller ve efor seçenekleri.
+- `asistan-oc modeller [--ara KELİME] [--ham]` — açık sohbet modelleri hesap gruplarıyla, varsayılan dağıtım
+  sırasıyla (1 Claude, 2 OpenCode Go, 3 agy, 4 EvrenLLM — `evren_hesaplari` ayarı ya da `/kota` ile aynı kural,
+  5 diğer) ve işe göre önerilerle (`← …`). agy bir OpenCode sağlayıcısı değildir: bölümünde izinli modeller
+  (`agy_modelleri` ayarı) ve `./bellek devret --to agy` ile nasıl kullanılacağı yazar. `--ham` gruplamasız düz liste.
 - `asistan-oc ac --baslik "<başlık>" --model <sağlayıcı/model[#efor]> --metin "<iş>"` — sizin adınıza yeni oturum
-  açar ve işi başlatır.
+  açar ve işi başlatır. Model ve efor oturum açılmadan doğrulanır (geçersizse seçenekler hata iletisinde); ajan
+  `asistan` olamaz, dizin ayardaki `dizinler`den biri olmalıdır.
 - `asistan-oc gonder <oturum> --metin "<mesaj>"` — süren bir oturuma sizin adınıza yazar.
+- `--kullanici-mesaji` (`ac`, `gonder`): kullanıcının asistanın o anki turundaki mesajı (botun `izlenen` kaydındaki
+  `ham` alanı) kabuk tırnağından geçmeden, değiştirilmeden iletilir; `--metin` verilirse önüne bağlam notu olarak
+  yazılır. `$`, ters tırnak, `<`/`>` (ajan izinlerinde yasak) ve çok satırlı metinler böyle taşınır.
+- `asistan-oc durdur <oturum>` — çalışan turu `POST /api/session/:id/interrupt` ile keser; oturum çalışmıyorsa
+  (ya da kesme anında tur bitmişse, `interrupted: false`) açık hata verir. Asistan kendi oturumunu durduramaz
+  (`/dur` kullanıcıdadır). Çıktı tek satır. Kuyruğa bir `durdur` satırı yazar: bot o işi izlemeden düşürür, kesilen
+  turun sonucu asistana iletilmez.
+- `asistan-oc model <oturum> <sağlayıcı/model[#efor]>` — süren iş oturumunun modelini/eforunu değiştirir (doğrulanır;
+  asistanın kendi oturumu hariç).
+- `asistan-oc kota` — `/kota` ile aynı salt okunur kota özeti.
 
 `asistan-oc` `durum.json`a yazmaz (botla yarışmasın); yalnız okur. `ac` ve `gonder` her işi
-`~/.local/state/telegram-yonlendirici/asistan_isler.jsonl` kuyruğuna bir satır olarak ekler (dosya kilidiyle).
+`~/.local/state/telegram-yonlendirici/asistan_isler.jsonl` kuyruğuna (izin 0600) bir satır olarak ekler (dosya
+kilidiyle; bot paylaşımlı kilitle okur). Satır, işi isteyen Telegram iletisini (`mid`) asistanın o anki turundan
+taşır. Kuyruğa yazılamazsa ya da `ac` oturumu açıp işi gönderemezse hata oturum kimliğini söyler.
 Sarmalayıcı betik (`sablon/asistan-oc`, kurulumda ör. `~/.local/bin/asistan-oc`), bu paketin dizinini
 (kurulumda `@ASISTAN_OC_DIZIN@` yerine yazılır; ortamda `ASISTAN_OC_DIZIN` ile değiştirilebilir) `sys.path`e ekleyip
 `yonlendirici.asistan_cli.ana`yı çağırır.
@@ -53,14 +69,28 @@ her işi `durum.json`daki `isler` listesinde izler:
   kullanıcı yazmadı]" başlığıyla asistana iletilir; asistanın özeti Telegram'a gelir.
 - Sonuç iletildikten sonra iş `takip_saat` boyunca izlenir: arka plan işi bitince kendiliğinden açılan tur da
   asistana iletilir. `izleme_azami_sn` içinde bitmeyen iş için "izleme süresi doldu" bildirilir.
+- Aynı oturuma ikinci iş, birincinin sonucu beklenirken gelirse üzerine yazılmaz, sıraya girer (`sonraki`).
+- `bekleme_uyari_sn` aşılınca bir kez "hâlâ çalışıyor" bildirilir. Kesilen (`interrupted`) tur bir kez iletilir,
+  takibe alınmaz. Asistan sonucu art arda 3 kez alamazsa (kota, OpenCode hatası) sonuç Telegram'a doğrudan gelir.
+- Takipteki arka plan turu sayfa sayfa okunur (100 mesajı aşan araç turları kaybolmaz).
+- Asistanın kendi yanıtında Çalıştır / Tam yetki düğmesi çıkmaz; iş sonucu özetinde bu düğmeler ve Telegram yanıt
+  eşlemesi işin oturumuna bağlanır (özete yanıt olarak yazılan `/dur` o işi durdurur).
+- Her işin (ve takipteki her oturumun) yoklaması ayrı ele alınır: silinmiş bir oturum (`SessionNotFoundError`)
+  izlemeden düşer ve bir kez bildirilir, geçici bir OpenCode hatası yalnız o işi o tur atlatır; öteki işler kilitlenmez.
 
 ### `asistan` ajanı
 
 Ajan tanımı `sablon/asistan.md` dosyasındadır; kurulumda `~/.config/opencode/agents/asistan.md` olarak kopyalanır
 (`mode: primary`, `hidden: true`). Hitap, yanıt dili ve iş oturumu model tercihleri kullanıcıya göre düzenlenebilir. İzinler:
 her şey kapalıdır (`action: "*"`, `resource: "*"`, `effect: deny`); yalnız şu kabuk komutları açıktır:
-`asistan-oc *`, `./bellek recall *`, `./bellek show *`, `./bellek write *`, `./bellek task *`. Ajan dosya okumaz,
-düzenlemez, kod yazmaz; işi açtığı oturumlara yaptırır, iş oturumunun modelini işe göre seçer.
+`asistan-oc *`, `./bellek recall *`, `./bellek show *`, `./bellek write *`, `./bellek task *`, `./bellek recap *`,
+`./bellek dispute *`, `./bellek konu`, `./bellek konu listele*`, `./bellek projects list*`,
+`./bellek proposals list*`, `./bellek proposals show *`. En sonda `*>*` ve `*<*` yasaktır: OpenCode'un eşleştiricisi
+yönlendirmeyi komut metninden ayrı tutar ve izinli bir komuta eklenen `> dosya` geçiyordu (canlı sınandı); yasak
+tırnak içindeki `<`/`>`'yi de kapsar (kullanıcı metni için `--kullanici-mesaji`). `&&`, `;`, `|`, `$(...)`
+eşleştiricide zaten reddedilir. "[İŞ SONUCU …]" gövdesi ajan için güvenilmez veridir: o mesaja yanıtta yazma ve iş
+başlatma komutları çalıştırmaz. Ajan dosya okumaz, düzenlemez, kod yazmaz; işi açtığı oturumlara yaptırır, iş
+oturumunun modelini işe göre seçer.
 
 ## Kota göstergesi (/kota)
 
@@ -201,8 +231,8 @@ yer tutucusu doldurulmuş olarak `PATH`te (ör. `~/.local/bin/asistan-oc`) kurun
 gösterir.
 
 Komutlar: `/yeni <metin>`, `/aktif` (asistan oturumu, modeli, eforu), `/model` (sağlayıcı → model → efor düğmeleri ya
-da `/model <sağlayıcı>/<model> <efor>`), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır; `/kota`,
-`/calisan`, `/oneriler`, `/yardim`. Başka `/` ile başlayan metinler komut sayılmaz, asistana mesaj olarak gider.
+da `/model <sağlayıcı>/<model> <efor>`), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır (bir iş iletisine yanıt olarak yazılan
+`/dur` o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum açmaz); `/kota`, `/calisan`, `/oneriler`, `/yardim`. Başka `/` ile başlayan metinler komut sayılmaz, asistana mesaj olarak gider.
 
 ## Ayar (`~/.config/telegram-yonlendirici/ayar.json`)
 
@@ -216,6 +246,8 @@ da `/model <sağlayıcı>/<model> <efor>`), `/efor`, `/son`, `/dur`, `/yetki` �
 | `takip_saat`, `takip_aralik_sn` | yanıt sonrası takip süresi (6 sa; 0 kapatır) ve aralığı (20 sn) |
 | `tam_yetki_saat`, `komut_azami_sn` | tam yetki süresi (6 sa) ve Çalıştır düğmesi süre sınırı (300 sn) |
 | `kota_kaynaklari` | `/kota`da gösterilen kaynaklar ve sırası |
+| `agy_modelleri` | `asistan-oc modeller`in agy bölümünde izinli Antigravity modelleri (yoksa koddaki `AGY_MODELLERI`) |
+| `evren_hesaplari` | EvrenLLM sağlayıcı adları (`modeller` gruplaması); yoksa `/kota` ile aynı kuralla OpenCode ayarından |
 | `evren_base` | `/kota`daki EvrenLLM kotasının adresi (kuruma özgü). Anahtar yalnız bu sunucuyu gösteren sağlayıcılardan alınır |
 | `stt_python` | `stt_isci.py` için `faster-whisper` yüklü Python yolu; kurulumda kendi ortamınızın yolunu yazın (varsayılan yol geliştiricinin düzenidir) |
 | `stt_systemd_run` | `true` ise STT işçisini `systemd-run --user` (`MemoryMax=4G`) geçici biriminde çalıştırır |

@@ -141,6 +141,29 @@ class HataIletisiTest(Ortam):
                                                    "from": {"id": 7}, "text": "/dur"}})
         self.assertIn("Durdurulamadı", self.tg.giden[-1]["metin"])
 
+    def test_dur_calisan_tur_yoksa_durduruldu_demez(self):
+        self.durum.v["asistan_sid"] = "ses_cat"
+        self.oc.durdur = lambda sid: False
+        self.bot.isle({"update_id": 1, "message": {"message_id": 1, "chat": {"id": 42, "type": "private"},
+                                                   "from": {"id": 7}, "text": "/dur"}})
+        self.assertNotIn("⏹ Durduruldu", self.tg.giden[-1]["metin"])
+        self.assertIn("çalışan tur yoktu", self.tg.giden[-1]["metin"])
+
+    def test_opencode_durdur_yaniti_denetlenir(self):
+        from yonlendirici.opencode import OpenCode
+        cagri = []
+
+        def calistir(yanit):
+            def f(arglar, sure):
+                cagri.append(arglar)
+                return 0, yanit, ""
+            return f
+        self.assertTrue(OpenCode(calistir('{"interrupted": true}')).durdur("ses_a/b"))
+        self.assertEqual(cagri[-1][:2], ["post", "/api/session/ses_a%2Fb/interrupt"])
+        self.assertFalse(OpenCode(calistir('{"interrupted": false}')).durdur("ses_a"))
+        with self.assertRaises(OpenCodeHata):
+            OpenCode(calistir('{}')).durdur("ses_a")
+
     def test_gonderim_hatasi_net_iletilir(self):
         def bozuk(sid, metin, mesaj_id=None):
             raise OpenCodeHata("SessionNotFoundError")

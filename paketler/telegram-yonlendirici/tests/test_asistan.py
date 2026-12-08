@@ -204,6 +204,44 @@ class IsTakibiTest(AsistanOrtam):
         self.assertEqual(hedef, asid)
         self.assertIn("22/22", metin)
 
+    def test_silinen_is_oturumu_diger_isleri_kilitlemez(self):
+        """Silinmiş bir iş oturumu (SessionNotFoundError) yoklama döngüsünü kırmamalı; sıradaki işin sonucu gelir,
+        silinen iş izlemeden düşer ve kullanıcıya bir kez bildirilir."""
+        asid = self._asistan_kur()
+        self.oc.liste.append(oturum("ses_silinecek", "Silinecek iş", 1))
+        self.cli("gonder", "ses_silinecek", "--metin", "uzun iş")
+        self.cli("gonder", "ses_eski", "--metin", "kısa iş")
+        self.oc.liste = [s for s in self.oc.liste if s["id"] != "ses_silinecek"]
+        gercek_izinler = self.oc.izinler
+
+        def izinler(sid):
+            if sid == "ses_silinecek":
+                raise OpenCodeHata(f"Session not found: {sid}", "SessionNotFoundError")
+            return gercek_izinler(sid)
+        self.oc.izinler = izinler
+        self.bot._isleri_yokla()
+        self.bekle()
+        self.assertTrue(any(h == asid and "yanıt: kısa iş" in m for h, m in self.oc.gonderilen), self.oc.gonderilen)
+        self.assertNotIn("ses_silinecek", self.durum.v.get("isler") or {})
+        self.assertEqual(sum("Silinecek iş" in g["metin"] for g in self.tg.giden), 1, self.tg.giden)
+
+    def test_gecici_hata_veren_is_atlanir_izlemede_kalir(self):
+        self._asistan_kur()
+        self.oc.liste.append(oturum("ses_gecici", "Geçici", 1))
+        self.cli("gonder", "ses_gecici", "--metin", "a")
+        self.cli("gonder", "ses_eski", "--metin", "b")
+        gercek_izinler = self.oc.izinler
+
+        def izinler(sid):
+            if sid == "ses_gecici":
+                raise OpenCodeHata("zaman aşımı")
+            return gercek_izinler(sid)
+        self.oc.izinler = izinler
+        self.bot._isleri_yokla()
+        self.bekle()
+        self.assertTrue(any("yanıt: b" in m for _, m in self.oc.gonderilen))
+        self.assertIn("ses_gecici", self.durum.v["isler"])
+
     def test_kuyruk_yeniden_okunmaz(self):
         self._asistan_kur()
         self.cli("gonder", "ses_eski", "--metin", "x")
@@ -231,6 +269,232 @@ class CliTest(AsistanOrtam):
     def test_bos_metin_reddedilir(self):
         self.assertEqual(self.cli("ac", "--baslik", "x", "--metin", "  "), 1)
         self.assertEqual(self.oc.acilan, [])
+
+
+class DurdurOC(BulunamazOC):
+    """session.interrupt gibi: yalnız çalışan oturumda interrupted=True döner."""
+
+    def __init__(self, oturumlar):
+        super().__init__(oturumlar)
+        self.calisan = set()
+        self.durdurulan = []
+
+    def durdur(self, sid):
+        self.durdurulan.append(sid)
+        if sid in self.calisan:
+            self.calisan.discard(sid)
+            return True
+        return False
+
+
+class DurdurTest(AsistanOrtam):
+    def setUp(self):
+        super().setUp()
+        self.oc = DurdurOC([oturum("ses_is", "Uzun iş", 1), oturum("ses_bos", "Boşta iş", 2)])
+        self.durum.v["asistan_sid"] = "ses_asistan"
+        self.durum.kaydet()
+
+    def calistir(self, *argv):
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = self.cli(*argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_calisan_turu_durdurur_tek_satir(self):
+        self.oc.calisan = {"ses_is"}
+        rc, out, err = self.calistir("durdur", "ses_is")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.oc.durdurulan, ["ses_is"])
+        self.assertEqual(out.count("\n"), 1)
+        self.assertIn("durduruldu: ses_is", out)
+        self.assertIn("Uzun iş", out)
+
+    def test_calismayan_oturumda_acik_hata_ve_api_cagrilmaz(self):
+        rc, out, err = self.calistir("durdur", "ses_bos")
+        self.assertEqual(rc, 1)
+        self.assertEqual(out, "")
+        self.assertIn("çalışmıyor", err)
+        self.assertEqual(err.count("\n"), 1)
+        self.assertEqual(self.oc.durdurulan, [])
+
+    def test_yaris_interrupted_false_hata(self):
+        """Etkin listesinde görünüp kesme anında bitmiş tur: interrupted=false → durduruldu denmez."""
+        self.oc.calisan = {"ses_is"}
+        self.oc.durdur = lambda sid: False
+        rc, out, err = self.calistir("durdur", "ses_is")
+        self.assertEqual(rc, 1)
+        self.assertIn("çalışan tur yoktu", err)
+
+    def test_asistan_kendini_durduramaz(self):
+        self.oc.calisan = {"ses_asistan"}
+        rc, out, err = self.calistir("durdur", "ses_asistan")
+        self.assertEqual(rc, 1)
+        self.assertIn("asistan oturumu", err)
+        self.assertEqual(self.oc.durdurulan, [])
+
+    def test_olmayan_oturum_hata(self):
+        rc, out, err = self.calistir("durdur", "ses_yok")
+        self.assertEqual(rc, 1)
+        self.assertIn("hata:", err)
+        self.assertEqual(self.oc.durdurulan, [])
+
+    def test_yardim_metninde_durdur(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            C.ana(["--help"], oc=self.oc)
+        self.assertIn("durdur", out.getvalue())
+
+
+class ModelDogrulamaTest(AsistanOrtam):
+    """ac/model: geçersiz model, efor, ajan ya da dizin oturum AÇILMADAN reddedilir (yetim oturum kalmaz)."""
+
+    def setUp(self):
+        super().setUp()
+        self.durum.v["asistan_sid"] = "ses_asistan"
+        self.durum.kaydet()
+
+    def sessiz(self, *argv):
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = self.cli(*argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_model_ref_kirpar_ve_bos_parcayi_reddeder(self):
+        self.assertEqual(C.model_ref(" a / b # high "), {"providerID": "a", "id": "b", "variant": "high"})
+        for kotu in ("a/ ", " /b", "a/b# "):
+            with self.assertRaises(ValueError):
+                C.model_ref(kotu)
+
+    def test_olmayan_model_acmadan_reddedilir(self):
+        rc, _, err = self.sessiz("ac", "--baslik", "x", "--model", "claude-agent/yok", "--metin", "iş")
+        self.assertEqual(rc, 1)
+        self.assertIn("model yok", err)
+        self.assertEqual(self.oc.acilan, [])
+
+    def test_gecersiz_efor_acmadan_reddedilir(self):
+        rc, _, err = self.sessiz("ac", "--baslik", "x", "--model", "claude-agent/sonnet#ultra", "--metin", "iş")
+        self.assertEqual(rc, 1)
+        self.assertIn("efor", err)
+        self.assertIn("high", err)  # geçerli seçenekler hata iletisinde
+        self.assertEqual(self.oc.acilan, [])
+
+    def test_asistan_ajani_ile_oturum_acilamaz(self):
+        rc, _, err = self.sessiz("ac", "--baslik", "x", "--ajan", "asistan", "--metin", "iş")
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.oc.acilan, [])
+
+    def test_ayar_disi_dizin_reddedilir(self):
+        rc, _, err = self.sessiz("ac", "--baslik", "x", "--dizin", "/etc", "--metin", "iş")
+        self.assertEqual(rc, 1)
+        self.assertIn("dizin", err)
+        self.assertEqual(self.oc.acilan, [])
+
+    def test_gecerli_model_acilir(self):
+        rc, out, err = self.sessiz("ac", "--baslik", "x", "--model", "claude-agent/opus#max", "--metin", "iş")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.oc.acilan[-1][1], {"providerID": "claude-agent", "id": "opus", "variant": "max"})
+
+    def test_model_degistir_suren_oturum(self):
+        rc, out, err = self.sessiz("model", "ses_eski", "claude-agent/opus#high")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.oc.degisen[-1], ("ses_eski", {"providerID": "claude-agent", "id": "opus", "variant": "high"}))
+        self.assertEqual(out.count("\n"), 1)
+
+    def test_model_degistir_asistan_kendine_yapamaz_ve_dogrular(self):
+        rc, _, err = self.sessiz("model", "ses_asistan", "claude-agent/opus")
+        self.assertEqual(rc, 1)
+        rc, _, err = self.sessiz("model", "ses_eski", "claude-agent/yok")
+        self.assertEqual(rc, 1)
+        self.assertFalse(getattr(self.oc, "degisen", []))
+
+    def test_durum_eforu_gosterir(self):
+        self.oc.oturum("ses_eski")["model"] = {"providerID": "claude-agent", "id": "sonnet", "variant": "high"}
+        rc, out, err = self.sessiz("durum", "ses_eski")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("model: claude-agent/sonnet#high", out)
+
+    def test_kota_komutu(self):
+        eski = C.kota_metni
+        C.kota_metni = lambda ayar: "🟢 Claude 5 sa: %12"
+        try:
+            rc, out, err = self.sessiz("kota")
+        finally:
+            C.kota_metni = eski
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Claude", out)
+
+
+class ModellerTest(AsistanOrtam):
+    def setUp(self):
+        super().setUp()
+        self.oc.MODELLER = [
+            {"providerID": "claude-agent", "id": "sonnet", "variants": [{"id": "high"}]},
+            {"providerID": "claude-agent", "id": "claude-sonnet-4-6"},
+            {"providerID": "opencode-go", "id": "deepseek-v4.1-flash"},
+            {"providerID": "evren-a", "id": "deepseek-v4.1-flash"},
+            {"providerID": "evren-b", "id": "qwen3.8-flash-next"},
+            {"providerID": "baska", "id": "m1"},
+        ]
+        self.eski_evren = C.evren_saglayicilari
+        C.evren_saglayicilari = lambda ayar: {"evren-a", "evren-b", "evren-c"}
+
+    def tearDown(self):
+        C.evren_saglayicilari = self.eski_evren
+        super().tearDown()
+
+    def calistir(self, *argv):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = self.cli("modeller", *argv)
+        self.assertEqual(rc, 0)
+        return out.getvalue()
+
+    def test_hesap_gruplari_sirasi_ve_agy(self):
+        out = self.calistir()
+        claude, go, agy, evren = (out.index(b) for b in ("# 1. Claude", "# 2. OpenCode Go", "# 3. agy", "# 4. Evren"))
+        self.assertLess(claude, go)
+        self.assertLess(go, agy)
+        self.assertLess(agy, evren)
+        self.assertIn("yalnız gerektiğinde", out[evren:])
+        for m in ("gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-argon-medium", "gemini-4-hydrogen-high",
+                  "gemini-3.8-flash-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh"):
+            self.assertIn(m, out[agy:evren])
+        bolum = out[agy:evren]
+        self.assertIn("indirme", next(s for s in bolum.splitlines() if s.startswith("agy gemini-4-neon-high ")))
+        self.assertIn("geliştirme", next(s for s in bolum.splitlines() if s.startswith("agy gemini-4-neon-xhigh")))
+        self.assertIn("evren-a/deepseek-v4.1-flash", out[evren:])
+        self.assertIn("baska/m1", out)  # bilinmeyen sağlayıcı kaybolmaz
+
+    def test_oneri_isaretleri(self):
+        out = self.calistir()
+        satir = next(s for s in out.splitlines() if s.startswith("claude-agent/sonnet"))
+        self.assertIn("günlük kod", satir)
+        self.assertIn("efor: high", satir)
+
+    def test_kapali_ve_sohbet_disi_modeller_gizlenir(self):
+        self.oc.MODELLER = self.oc.MODELLER + [
+            {"providerID": "opencode-go", "id": "kapali-model", "enabled": False},
+            {"providerID": "opencode-go", "id": "gomme-model", "type": "embedding"},
+        ]
+        out = self.calistir()
+        self.assertNotIn("kapali-model", out)
+        self.assertNotIn("gomme-model", out)
+
+    def test_ara_filtre_ve_ham(self):
+        out = self.calistir("--ara", "qwen")
+        self.assertIn("evren-b/qwen3.8-flash-next", out)
+        self.assertNotIn("claude-agent/sonnet", out)
+        ham = self.calistir("--ham")
+        self.assertNotIn("#", ham)
+        self.assertIn("baska/m1", ham)
 
 
 if __name__ == "__main__":

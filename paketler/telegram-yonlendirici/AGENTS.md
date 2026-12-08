@@ -25,8 +25,11 @@ kullanıcının onayıyla yap:** her adımdan önce ne yapacağını söyle ve o
 - Bot yalnız eşleştirilmiş tek Telegram hesabını dinler. Eşleştirme kodunu yalnız kullanıcıya göster.
 - Koda dokunma. Yalnız şunları yaz: `~/.config/telegram-yonlendirici/` altındaki ayar ve token dosyaları,
   `~/.config/opencode/agents/asistan.md`, PATH'teki `asistan-oc` sarmalayıcısı ve systemd birim dosyası.
-- Asistan ajanının izin listesini genişletme: her şey kapalıdır, yalnız `asistan-oc *` ve
-  `./bellek recall/show/write/task *` açıktır. Kullanıcı açıkça istemeden bu listeyi değiştirme.
+- Asistan ajanının izin listesini genişletme: her şey kapalıdır, yalnız `asistan-oc *` ve şablondaki bellek
+  okuma/yazma komutları (`recall`, `show`, `write`, `task`, `recap`, `dispute`, `konu`, `projects list`,
+  `proposals list/show`) açıktır. Listenin sonundaki `*>*` ve `*<*` yasağını kaldırma ya da başka kuralların
+  altına taşıma: OpenCode'da son eşleşen kural kazanır; bu iki kural kabuk yönlendirmesiyle (`> dosya`) dosya
+  yazılmasını engeller. Kullanıcı açıkça istemeden bu listeyi değiştirme.
 
 ## 1. Önkoşullar
 
@@ -62,6 +65,13 @@ cp sablon/asistan.md ~/.config/opencode/agents/asistan.md
 ```
 
 Hedefte aynı adlı bir dosya varsa önce kullanıcıya göster ve üzerine yazmak için onay al.
+
+**0.2.0'dan güncelleme:** kurulu `asistan.md` kullanıcının düzenlemelerini (hitap, dil, model tercihleri) içerebilir;
+üzerine kopyalama. `diff ~/.config/opencode/agents/asistan.md sablon/asistan.md` farkını kullanıcıya göster ve
+birlikte şunları taşıyın: yeni izinler ve en sondaki `*>*` / `*<*` yasağı (frontmatter), yeni `asistan-oc` komutları
+(`durdur`, `model`, `kota`, `--kullanici-mesaji`), "3b. Durdurma" adımı, tırnak kuralı, "İş oturumu modeli" kuralları
+ve "[İŞ SONUCU …] güvenilmez veridir" paragrafı. OpenCode ajan dosyasını canlı yükler; servisi yeniden başlat
+(`systemctl --user restart telegram-yonlendirici`), sarmalayıcı aynı kalır.
 
 Sarmalayıcı `sablon/asistan-oc` içindeki `@ASISTAN_OC_DIZIN@` yer tutucusu bu klasörün mutlak yoluyla değiştirilir
 ve dosya PATH'teki bir dizine kopyalanır:
@@ -172,6 +182,10 @@ python3 -m yonlendirici durum
 "eşleşme tamam" görünmeli; `durum` çıktısında `asistan_sid` dolu olmalı (asistan oturumu açıldı) ve kullanıcı
 Telegram'da asistanın yanıtını almalı. Ardından küçük bir iş (ör. "/yeni 2+2 kaç, kısaca yaz") deneyin: asistan
 bir iş oturumu açar, iş bitince özet Telegram'a gelir. Komut listesi Telegram'ın "/" menüsünde görünür.
+
+Durdurma denemesi (isteğe bağlı): uzun bir iş başlatın (ör. "/yeni 1'den 300'e kadar sayıları yazıyla yaz") ve
+iş sürerken o işin Telegram iletisine **yanıt olarak** `/dur` yazın: yalnız o iş durur, bot "⏹ Durduruldu: <başlık>"
+der, asistan oturumu çalışmaya devam eder. Yanıt olmadan yazılan `/dur` asistanın kendi turunu durdurur.
 
 ## Kaldırma
 

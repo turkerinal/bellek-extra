@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+import fcntl
 import hashlib
 import hmac
 import json
@@ -878,11 +879,11 @@ class Bot:
             self.yaz(YARDIM)
         elif ad == "/yeni":
             if arg:
-                self._asistana_ilet(arg + YENI_NOTU, mid)
+                self._asistana_ilet(arg + YENI_NOTU, mid, ham=arg)
             else:
                 self.yaz("Kullanım: /yeni <metin> — asistan bu iş için yeni bir oturum açar.", yanitla=mid)
         elif ad == "/aktif":
-            sid = self._asistan_oturumu(mid)
+            sid = self._asistan_oturumu(mid, ac=False)
             if sid:
                 try:
                     ref = self.oc.oturum(sid).get("model")
@@ -898,11 +899,19 @@ class Bot:
         elif ad == "/son":
             self.son_yanit(mid)
         elif ad == "/dur":
-            sid = self._asistan_oturumu(mid)
+            # Bir iş oturumunun iletisine yanıt olarak yazılan /dur o işi durdurur; değilse asistanı.
+            rt = msg.get("reply_to_message") or {}
+            sid = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id"))) if rt else None
+            if not sid:
+                sid = self._asistan_oturumu(mid, ac=False)
             if sid:
                 try:
-                    self.oc.durdur(sid)
-                    self.yaz(f"⏹ Durduruldu: {self.baslik(sid)}", yanitla=mid, oturum=sid)
+                    if self.oc.durdur(sid) is False:
+                        self.yaz(f"ℹ️ Durdurulacak bir şey yok, çalışan tur yoktu: {self.baslik(sid)}", yanitla=mid, oturum=sid)
+                    else:
+                        if not self._asistan_mi(sid):
+                            self._is_bitir(sid, takip=True)  # kesilen turun sonucu asistana iletilmez
+                        self.yaz(f"⏹ Durduruldu: {self.baslik(sid)}", yanitla=mid, oturum=sid)
                 except OpenCodeHata as e:
                     self.yaz(f"⚠️ Durdurulamadı: {_kisalt(str(e), 200)}", yanitla=mid, oturum=sid)
         elif ad == "/kota":
@@ -1083,7 +1092,7 @@ class Bot:
 
     def son_yanit(self, mid: int) -> None:
         """/son: asistan oturumunun son yanıtı ve çalışıp çalışmadığı."""
-        aktif = self._asistan_oturumu(mid)
+        aktif = self._asistan_oturumu(mid, ac=False)
         if not aktif:
             return
         try:
@@ -1092,8 +1101,12 @@ class Bot:
         except OpenCodeHata as e:
             self.yaz(f"⚠️ OpenCode'a erişilemiyor: {_kisalt(str(e), 200)}", yanitla=mid)
             return
-        durum = "⚙️ şu an çalışıyor; bitince yanıt gelmez (bot bu turu izlemiyor), /son ile yeniden bakın" \
-            if calisiyor else "beklemede"
+        if not calisiyor:
+            durum = "beklemede"
+        elif self._izleniyor(aktif):
+            durum = "⚙️ şu an çalışıyor; bitince yanıt gelecek"
+        else:
+            durum = "⚙️ şu an çalışıyor; bitince yanıt gelmez (bot bu turu izlemiyor), /son ile yeniden bakın"
         self.yaz(f"💬 {self.baslik(aktif)} · son yanıt ({durum})\n\n{telegram_duz(son) or '(metin yanıtı yok)'}",
                  yanitla=mid, oturum=aktif)
 
@@ -1103,15 +1116,17 @@ class Bot:
         sid = self._asistan_oturumu(mid)
         if not sid:
             return
+        ham = metin
         if yanit_oturumu and yanit_oturumu != sid:
             metin += (f"\n\n[Kullanıcı bu mesajı '{self.baslik(yanit_oturumu)}' ({yanit_oturumu}) oturumuyla ilgili "
                       "bir Telegram iletisine yanıt olarak yazdı.]")
-        self._asistana_ilet(metin, mid, sesli=sesli)
+        self._asistana_ilet(metin, mid, sesli=sesli, ham=ham)
 
     # ------------------------------------------------------------------ asistan kipi
-    def _asistan_oturumu(self, mid: int | None = None) -> str | None:
+    def _asistan_oturumu(self, mid: int | None = None, ac: bool = True, uyar: bool = True) -> str | None:
         """Asistan oturumunun kimliği; yoksa, silinmiş ya da arşivlenmişse yenisini açar ve kullanıcıya söyler.
-        OpenCode'a ulaşılamazsa None (kullanıcıya söylenir; yeni oturum açılmaz)."""
+        OpenCode'a ulaşılamazsa None (uyar=True ise kullanıcıya söylenir; yeni oturum açılmaz).
+        ac=False: yalnız bakan komutlar (/dur, /son, /aktif) için; oturum yoksa açmaz, kullanıcıya söyler."""
         with self.durum.kilit:
             sid = self.durum.v.get("asistan_sid")
         neden = "ilk kez"
@@ -1123,9 +1138,14 @@ class Bot:
                 neden = "önceki oturum arşivlenmişti"
             except OpenCodeHata as e:
                 if "notfound" not in (e.etiket or "").lower().replace("_", ""):
-                    self._yaz_sessiz(f"⚠️ OpenCode'a erişilemiyor; mesaj asistana iletilmedi: {_kisalt(str(e), 200)}", mid)
+                    if uyar:
+                        self._yaz_sessiz(f"⚠️ OpenCode'a erişilemiyor; mesaj asistana iletilmedi: {_kisalt(str(e), 200)}", mid)
                     return None
                 neden = "önceki oturum bulunamadı"
+        if not ac:
+            if uyar:
+                self._yaz_sessiz(f"ℹ️ Asistan oturumu yok ({neden if sid else 'henüz açılmadı'}); bir mesaj yazınca açılır.", mid)
+            return None
         try:
             s = self.oc.oturum_ac(self.ayar["dizinler"][0], self.ayar.get("asistan_model"), self.ayar.get("asistan_ajan"))
         except OpenCodeHata as e:
@@ -1147,9 +1167,12 @@ class Bot:
     def _asistan_mi(self, sid: str | None) -> bool:
         return bool(sid) and sid == self.durum.v.get("asistan_sid")
 
-    def _asistana_ilet(self, metin: str, mid: int | None, sesli: bool = False, sessiz: bool = False) -> bool:
-        """Metni asistan oturumuna yollar ve yanıtını izler (yanıt Telegram'a gelir). Gidemezse False."""
-        sid = self._asistan_oturumu(mid)
+    def _asistana_ilet(self, metin: str, mid: int | None, sesli: bool = False, sessiz: bool = False,
+                       ham: str | None = None, kaynak_is: str | None = None) -> bool:
+        """Metni asistan oturumuna yollar ve yanıtını izler (yanıt Telegram'a gelir). Gidemezse False.
+        ham: kullanıcının değiştirilmemiş metni (asistan-oc --kullanici-mesaji bunu taşır; C6).
+        kaynak_is: iş sonucu iletiliyorsa işin oturumu; yanıttaki düğmeler ve Telegram yanıt eşlemesi ona bağlanır."""
+        sid = self._asistan_oturumu(mid, uyar=not sessiz)
         if not sid:
             return False
         if sesli:
@@ -1165,6 +1188,10 @@ class Bot:
                  "gonderim_ms": time.time() * 1000, "basla": time.time()}
         if sesli:
             kayit["sesli"] = True
+        if ham is not None:
+            kayit["ham"] = ham
+        if kaynak_is:
+            kayit["kaynak_is"] = kaynak_is
         with self.durum.kilit:
             self.durum.v.setdefault("izlenen", {})[kayit["mesaj_id"]] = kayit
             if mid is not None and not sessiz:
@@ -1190,26 +1217,50 @@ class Bot:
             ofset = 0
         if boyut == ofset:
             return 0
-        with open(yol, "rb") as f:
-            f.seek(ofset)
-            veri = f.read()
+        try:
+            with open(yol, "rb") as f:
+                try:  # asistan-oc yazarken yarım satır okunmasın diye paylaşımlı kilit (yazan LOCK_EX alır)
+                    fcntl.flock(f, fcntl.LOCK_SH)
+                except OSError:
+                    pass
+                f.seek(ofset)
+                veri = f.read()
+        except OSError as e:
+            gunluk("iş kuyruğu okunamadı:", e)
+            return 0
         son = veri.rfind(b"\n")
         if son < 0:
             return 0
         n = 0
         with self.durum.kilit:
             isler = self.durum.v.setdefault("isler", {})
+            takip = self.durum.v.get("takip") if isinstance(self.durum.v.get("takip"), dict) else {}
             for satir in veri[:son + 1].splitlines():
                 try:
                     k = json.loads(satir)
                 except ValueError:
                     continue
-                if not (isinstance(k, dict) and isinstance(k.get("sid"), str) and isinstance(k.get("mesaj_id"), str)):
+                if not (isinstance(k, dict) and isinstance(k.get("sid"), str)):
                     continue
-                isler[k["sid"]] = {
+                if k.get("tur") == "durdur":  # asistan-oc durdur: kesilen işin sonucu asistana iletilmez (B6)
+                    isler.pop(k["sid"], None)
+                    takip.pop(k["sid"], None)
+                    continue
+                if not isinstance(k.get("mesaj_id"), str):
+                    continue
+                kmid = k.get("mid")
+                yeni = {
                     "sid": k["sid"], "baslik": str(k.get("baslik") or ""), "mesaj_id": k["mesaj_id"],
                     "metin": str(k.get("metin") or ""), "gonderim_ms": float(k.get("gonderim_ms") or 0),
-                    "basla": time.time(), "mid": self.durum.v.get("asistan_mid"), "evre": "bekliyor"}
+                    "basla": time.time(), "evre": "bekliyor",
+                    # İşi isteyen Telegram iletisi asistanın o anki turundan gelir (asistan_mid yarışı).
+                    "mid": kmid if isinstance(kmid, int) and not isinstance(kmid, bool) else self.durum.v.get("asistan_mid")}
+                eski = isler.get(k["sid"])
+                if isinstance(eski, dict) and eski.get("evre") != "takip":
+                    # Aynı oturuma ikinci iş: öncekinin sonucu beklenirken üzerine yazılmaz, sıraya girer.
+                    eski.setdefault("sonraki", []).append(yeni)
+                else:
+                    isler[k["sid"]] = yeni
                 n += 1
             self.durum.v["isler_ofset"] = ofset + son + 1
             self.durum.kaydet()
@@ -1222,10 +1273,71 @@ class Bot:
                 g.update(alanlar)
                 self.durum.kaydet()
 
-    def _is_bitir(self, sid: str) -> None:
+    def _is_bitir(self, sid: str, takip: bool = False) -> None:
+        """İşi izlemeden düşürür; takip=True ise devam yanıtı takibinden de (durdurulan iş: B6)."""
         with self.durum.kilit:
-            if (self.durum.v.get("isler") or {}).pop(sid, None) is not None:
+            a = (self.durum.v.get("isler") or {}).pop(sid, None) is not None
+            b = takip and isinstance(self.durum.v.get("takip"), dict) and self.durum.v["takip"].pop(sid, None) is not None
+            if a or b:
                 self.durum.kaydet()
+
+    ILET_DENEME = 3  # asistana iletilemeyen iş sonucu bu kadar denemeden sonra Telegram'a doğrudan gelir
+
+    def _is_sonucu_gonder(self, sid: str, iz: dict, cevap: str, sonu: str) -> bool:
+        """Sonucu asistana iletir; asistan (kota, model hatası, OpenCode) art arda ILET_DENEME kez alamazsa sonuç
+        kaybolmasın diye Telegram'a doğrudan yazılır. Teslim edildiyse (iki yoldan biriyle) True."""
+        if self._is_sonucu_ilet(iz, cevap, sonu):
+            return True
+        n = int(iz.get("ilet_hata") or 0) + 1
+        self._is_guncelle(sid, ilet_hata=n)
+        if n < self.ILET_DENEME:
+            return False
+        ek = "" if sonu in ("", "succeeded") else f"\n\n(tur sonucu: {sonu})"
+        try:
+            self.yaz(f"💬 {iz.get('baslik') or sid} (asistana iletilemedi; iş sonucu doğrudan)\n\n"
+                     f"{telegram_duz(cevap) or '(metin yanıtı yok)'}{ek}", yanitla=iz.get("mid"), oturum=sid)
+        except TelegramHata as e:
+            gunluk("iş sonucu Telegram'a da gönderilemedi:", e)
+            return False
+        return True
+
+    def _is_tamam(self, sid: str, sonu: str, iid: str | None = None) -> None:
+        """Sonucu iletilen iş: sırada bekleyen ikinci iş varsa o başlar; yoksa takip evresine geçer (kesilen tur
+        ve takip_saat=0 doğrudan biter)."""
+        saat = float(self.ayar.get("takip_saat", 6) or 0)
+        with self.durum.kilit:
+            g = (self.durum.v.get("isler") or {}).get(sid)
+            if not isinstance(g, dict):
+                return
+            sonraki = [s for s in (g.get("sonraki") or []) if isinstance(s, dict)]
+            if sonraki:
+                yeni = dict(sonraki[0], sonraki=sonraki[1:], basla=time.time())
+                self.durum.v["isler"][sid] = yeni
+            elif sonu == "interrupted" or saat <= 0:
+                self.durum.v["isler"].pop(sid, None)
+            else:
+                g.update(evre="takip", takip_bitis=time.time() + saat * 3600, ilet_hata=0, bakilan_idle=iid)
+                g.pop("sonraki", None)
+            self.durum.kaydet()
+
+    def _tur_mesajlari(self, sid: str, iid: str) -> list[dict] | None:
+        """`iid` idle'ı ile bir önceki idle arasındaki mesajlar (en yeniden eskiye); idle görünmüyorsa None.
+        Sayfa sayfa okunur: araç kullanan uzun bir arka plan turu 100 mesajı aşabilir."""
+        toplanan: list[dict] = []
+        imlec = None
+        for _ in range(SAYFA_AZAMI):
+            sayfa, imlec = self.oc.mesaj_sayfasi(sid, SAYFA_BOYU, imlec)
+            toplanan += sayfa
+            i = next((n for n, m in enumerate(toplanan) if m.get("id") == iid), None)
+            if i is None and not imlec:
+                return None
+            if i is not None:
+                j = next((n for n in range(i + 1, len(toplanan)) if toplanan[n].get("type") == "idle"), None)
+                if j is not None or not imlec:
+                    return toplanan[i + 1:j if j is not None else len(toplanan)]
+            if not imlec:
+                return None
+        return None
 
     def _is_sonucu_ilet(self, iz: dict, cevap: str, sonu: str) -> bool:
         azami = int(self.ayar.get("is_sonucu_azami", 6000) or 6000)
@@ -1235,7 +1347,16 @@ class Bot:
         metin = (f"[İŞ SONUCU — bunu bot iletti, kullanıcı yazmadı]\nOturum: {iz.get('baslik') or '?'} ({iz['sid']})\n"
                  f"Tur sonucu: {sonu or 'succeeded'}\n\n{govde}\n\n[Kullanıcıya kısa özetle bildir; kullanıcıdan "
                  "beklenen bir şey varsa açıkça söyle.]")
-        return self._asistana_ilet(metin, iz.get("mid"), sessiz=True)
+        return self._asistana_ilet(metin, iz.get("mid"), sessiz=True, kaynak_is=iz["sid"])
+
+    def _is_yoklama_hatasi(self, sid: str, iz: dict, e: OpenCodeHata) -> None:
+        """Silinen iş oturumu izlemeden düşer ve bir kez bildirilir; geçici hatada iş izlemede kalır (sonraki
+        yoklamada yeniden denenir, en geç izleme_azami_sn ile düşer)."""
+        if e.etiket == "SessionNotFoundError":
+            self._is_bitir(sid)
+            self._yaz_sessiz(f"🗑 '{iz.get('baslik')}' oturumu artık yok (silinmiş); izleme bırakıldı.", iz.get("mid"))
+        else:
+            gunluk("iş yoklaması:", sid, e)
 
     def _isleri_yokla(self) -> None:
         self._isler_oku()
@@ -1245,63 +1366,64 @@ class Bot:
         for sid, iz in isler.items():
             if self.dur_istegi.is_set():
                 return
-            mid = iz.get("mid")
-            if iz.get("evre") == "takip" and simdi > float(iz.get("takip_bitis") or 0):
-                self._is_bitir(sid)
-                continue
-            if iz.get("evre") != "takip" and simdi - float(iz.get("basla") or simdi) > float(self.ayar["izleme_azami_sn"]):
-                self._yaz_sessiz(f"⌛ '{iz.get('baslik')}' için izleme süresi doldu; sonucu OpenChamber'dan okuyun.", mid)
-                self._is_bitir(sid)
-                continue
-            for p in self.oc.izinler(sid) or []:
-                if self._ilk_kez(sid, p["id"]):
-                    if self.tam_yetki_bitis(sid):
-                        self._izin_otomatik(sid, p, mid)
+            try:
+                mid = iz.get("mid")
+                if iz.get("evre") == "takip" and simdi > float(iz.get("takip_bitis") or 0):
+                    self._is_bitir(sid)
+                    continue
+                if iz.get("evre") != "takip" and simdi - float(iz.get("basla") or simdi) > float(self.ayar["izleme_azami_sn"]):
+                    self._yaz_sessiz(f"⌛ '{iz.get('baslik')}' için izleme süresi doldu; sonucu OpenChamber'dan okuyun.", mid)
+                    self._is_bitir(sid)
+                    continue
+                for p in self.oc.izinler(sid) or []:
+                    if self._ilk_kez(sid, p["id"]):
+                        if self.tam_yetki_bitis(sid):
+                            self._izin_otomatik(sid, p, mid)
+                            continue
+                        try:
+                            self._izin_sor(sid, p, mid)
+                        except TelegramHata:
+                            self._ilk_kez(sid, p["id"], unut=True)
+                            raise
+                for f in self.oc.formlar(sid) or []:
+                    if self._ilk_kez(sid, f["id"]):
+                        try:
+                            self.yaz(f"❓ '{iz.get('baslik')}' sizden yanıt bekliyor: {f.get('title', 'form')}\n"
+                                     "Bu soruyu OpenChamber'da yanıtlayın.", yanitla=mid, oturum=sid)
+                        except TelegramHata:
+                            self._ilk_kez(sid, f["id"], unut=True)
+                            raise
+                if (iz.get("evre") != "takip" and not iz.get("uyarildi")
+                        and simdi - float(iz.get("basla") or simdi) > float(self.ayar["bekleme_uyari_sn"])):
+                    self._is_guncelle(sid, uyarildi=True)  # önce işaretle: Telegram hatasında uyarı yağmasın
+                    self._yaz_sessiz(f"⏳ '{iz.get('baslik')}' hâlâ çalışıyor; bitince sonucu ileteceğim.", mid, sid)
+                son_idle = self.oc.mesajlar(sid, 1, tur="idle")
+                iid = son_idle[0].get("id") if son_idle else None
+                if not iid or iid == iz.get("bakilan_idle"):
+                    continue
+                if iz.get("evre") != "takip":
+                    sonuc = self._yanit_bul(iz)
+                    if sonuc is None:
+                        self._is_guncelle(sid, bakilan_idle=iid)  # bu idle bizim turumuzun sonu değil
                         continue
-                    try:
-                        self._izin_sor(sid, p, mid)
-                    except TelegramHata:
-                        self._ilk_kez(sid, p["id"], unut=True)
-                        raise
-            for f in self.oc.formlar(sid) or []:
-                if self._ilk_kez(sid, f["id"]):
-                    try:
-                        self.yaz(f"❓ '{iz.get('baslik')}' sizden yanıt bekliyor: {f.get('title', 'form')}\n"
-                                 "Bu soruyu OpenChamber'da yanıtlayın.", yanitla=mid, oturum=sid)
-                    except TelegramHata:
-                        self._ilk_kez(sid, f["id"], unut=True)
-                        raise
-            son_idle = self.oc.mesajlar(sid, 1, tur="idle")
-            iid = son_idle[0].get("id") if son_idle else None
-            if not iid or iid == iz.get("bakilan_idle"):
-                continue
-            if iz.get("evre") != "takip":
-                sonuc = self._yanit_bul(iz)
-                if sonuc is None:
-                    self._is_guncelle(sid, bakilan_idle=iid)  # bu idle bizim turumuzun sonu değil
+                    cevap, sonu, _aid, _idle = sonuc
+                    if self._is_sonucu_gonder(sid, iz, cevap, sonu):
+                        self._is_tamam(sid, sonu, iid)
                     continue
-                cevap, sonu, _aid, _idle = sonuc
-                if self._is_sonucu_ilet(iz, cevap, sonu):
-                    saat = float(self.ayar.get("takip_saat", 6) or 0)
-                    if saat > 0:
-                        self._is_guncelle(sid, evre="takip", bakilan_idle=iid, takip_bitis=time.time() + saat * 3600)
-                    else:
-                        self._is_bitir(sid)
-                continue
-            # takip evresi: OpenChamber'dan yazılmadan kendiliğinden açılan tur (arka plan işi sonucu) da iletilir
-            msjlar = self.oc.mesajlar(sid, 100)
-            i = next((n for n, m in enumerate(msjlar) if m.get("id") == iid), None)
-            if i is None:
-                continue
-            j = next((n for n in range(i + 1, len(msjlar)) if msjlar[n].get("type") == "idle"), len(msjlar))
-            tur = msjlar[i + 1:j]
-            asistan = next((m for m in tur if m.get("type") == "assistant" and son_metin(m)), None)
-            kendiliginden = (any(m.get("type") == "synthetic" for m in tur)
-                             and not any(m.get("type") == "user" for m in tur))
-            if kendiliginden and asistan is not None:
-                if not self._is_sonucu_ilet(iz, son_metin(asistan), son_idle[0].get("outcome") or ""):
+                # takip evresi: OpenChamber'dan yazılmadan kendiliğinden açılan tur (arka plan işi sonucu) da iletilir
+                tur = self._tur_mesajlari(sid, iid)
+                if tur is None:
                     continue
-            self._is_guncelle(sid, bakilan_idle=iid)
+                asistan = next((m for m in tur if m.get("type") == "assistant" and son_metin(m)), None)
+                kendiliginden = (any(m.get("type") == "synthetic" for m in tur)
+                                 and not any(m.get("type") == "user" for m in tur))
+                if kendiliginden and asistan is not None:
+                    if not self._is_sonucu_gonder(sid, iz, son_metin(asistan), son_idle[0].get("outcome") or ""):
+                        continue
+                self._is_guncelle(sid, bakilan_idle=iid, ilet_hata=0)
+            except OpenCodeHata as e:  # bir iş oturumunun hatası öteki işleri kilitlemesin
+                self._is_yoklama_hatasi(sid, iz, e)
+                continue
 
     def _isler_dongusu(self) -> None:
         hata = 0
@@ -1609,32 +1731,38 @@ class Bot:
                 break
             if self._izleniyor(sid):  # Telegram'dan yeni mesaj beklenirken o izleyici iletir
                 continue
-            son_idle = self.oc.mesajlar(sid, 1, tur="idle")
-            iid = son_idle[0].get("id") if son_idle else None
-            if not iid or iid == t.get("idle"):
+            try:
+                son_idle = self.oc.mesajlar(sid, 1, tur="idle")
+                iid = son_idle[0].get("id") if son_idle else None
+                if not iid or iid == t.get("idle"):
+                    continue
+                tur = self._tur_mesajlari(sid, iid)
+                if tur is None:
+                    continue
+                asistan = next((m for m in tur if m.get("type") == "assistant" and son_metin(m)), None)
+                kendiliginden = (any(m.get("type") == "synthetic" for m in tur)
+                                 and not any(m.get("type") == "user" for m in tur))
+                teslim = True
+                if kendiliginden and asistan is not None:
+                    kayit = {"sid": sid, "mid": t.get("mid"), "mesaj_id": f"takip:{iid}", "durum_mid": None,
+                             "sesli": bool(t.get("sesli"))}
+                    teslim = self._yanit_teslim(kayit, son_metin(asistan), son_idle[0].get("outcome") or "",
+                                                asistan.get("id"), iid)
+                    iletildi = iletildi or teslim
+                if teslim:  # iletilemediyse idle işaretlenmez: sonraki yoklamada yeniden denenir
+                    with self.durum.kilit:
+                        g = (self.durum.v.get("takip") or {}).get(sid)
+                        if isinstance(g, dict):
+                            g["idle"] = iid
+                            self.durum.kaydet()
+            except OpenCodeHata as e:  # silinen/hatalı oturum öteki takipleri kilitlemesin
+                if e.etiket == "SessionNotFoundError":
+                    with self.durum.kilit:
+                        if (self.durum.v.get("takip") or {}).pop(sid, None) is not None:
+                            self.durum.kaydet()
+                else:
+                    gunluk("devam takibi:", sid, e)
                 continue
-            msjlar = self.oc.mesajlar(sid, 100)
-            i = next((n for n, m in enumerate(msjlar) if m.get("id") == iid), None)
-            if i is None:
-                continue
-            j = next((n for n in range(i + 1, len(msjlar)) if msjlar[n].get("type") == "idle"), len(msjlar))
-            tur = msjlar[i + 1:j]
-            asistan = next((m for m in tur if m.get("type") == "assistant" and son_metin(m)), None)
-            kendiliginden = (any(m.get("type") == "synthetic" for m in tur)
-                             and not any(m.get("type") == "user" for m in tur))
-            teslim = True
-            if kendiliginden and asistan is not None:
-                kayit = {"sid": sid, "mid": t.get("mid"), "mesaj_id": f"takip:{iid}", "durum_mid": None,
-                         "sesli": bool(t.get("sesli"))}
-                teslim = self._yanit_teslim(kayit, son_metin(asistan), son_idle[0].get("outcome") or "",
-                                            asistan.get("id"), iid)
-                iletildi = iletildi or teslim
-            if teslim:  # iletilemediyse idle işaretlenmez: sonraki yoklamada yeniden denenir
-                with self.durum.kilit:
-                    g = (self.durum.v.get("takip") or {}).get(sid)
-                    if isinstance(g, dict):
-                        g["idle"] = iid
-                        self.durum.kaydet()
         return iletildi
 
     def _takip_dongusu(self) -> None:
@@ -1710,24 +1838,29 @@ class Bot:
             if not tekrar:
                 ek = "" if sonu in ("", "succeeded") else f"\n\n(tur sonucu: {sonu})"
                 dugmeler = None
-                komut = son_komut(cevap)
+                # Asistanın kendi yanıtındaki komut/tam yetki isteği düğmeye dönüşmez (asistanın kabuk ve izin
+                # yetkisi yok; düğme yanlış oturuma bağlanırdı). İş sonucu özetinde düğmeler işin oturumuna bağlanır.
+                kaynak = kayit.get("kaynak_is") if isinstance(kayit.get("kaynak_is"), str) else None
+                hedef = kaynak or sid
+                dugme_izinli = bool(kaynak) or not self._asistan_mi(sid)
+                komut = son_komut(cevap) if dugme_izinli else None
                 if komut:  # OpenChamber'daki Çalıştır düğmesinin karşılığı; komut ve dizin düğme anında sabitlenir
                     dizin = None
                     try:
-                        ham_dizin = (self.oc.oturum(sid).get("location") or {}).get("directory")
+                        ham_dizin = (self.oc.oturum(hedef).get("location") or {}).get("directory")
                         if isinstance(ham_dizin, str) and ham_dizin.strip():
                             dizin = ham_dizin.strip()
                     except OpenCodeHata:
                         dizin = None
-                    bid = self.bekleyen_ekle({"tur": "komut", "oturum": sid, "komut": komut, "dizin": dizin})
+                    bid = self.bekleyen_ekle({"tur": "komut", "oturum": hedef, "komut": komut, "dizin": dizin})
                     dizin_adi = (os.path.basename(dizin.rstrip("/\\")) or dizin) if dizin else ""
                     dugme_etiket = f"▶ Çalıştır ({_kisalt(dizin_adi, 24)})" if dizin_adi else "▶ Çalıştır"
                     dugmeler = [[{"text": dugme_etiket, "callback_data": f"c|{bid}|r"},
                                  {"text": "✖ Vazgeç", "callback_data": f"c|{bid}|x"}]]
                 ty_bid = None
                 # Komutla biten yanıtta Çalıştır önceliklidir (Çalıştır dokunuşu mesajdaki tüm düğmeleri kaldırır).
-                if not komut and tam_yetki_istegi(cevap) and not self.tam_yetki_bitis(sid):
-                    ty_bid = self.bekleyen_ekle({"tur": "tam_yetki", "oturum": sid, "kaynak": "istek"})
+                if dugme_izinli and not komut and tam_yetki_istegi(cevap) and not self.tam_yetki_bitis(hedef):
+                    ty_bid = self.bekleyen_ekle({"tur": "tam_yetki", "oturum": hedef, "kaynak": "istek"})
                     dugmeler = [[
                         {"text": f"🔓 Tam yetki ver ({self._tam_yetki_saat():g} sa)", "callback_data": f"ty|{ty_bid}|v"},
                         {"text": "✖ Verme", "callback_data": f"ty|{ty_bid}|x"}]]
@@ -1739,7 +1872,7 @@ class Bot:
                 try:
                     bas = "" if self._asistan_mi(sid) else f"💬 {b}\n\n"
                     self.yaz(f"{bas}{telegram_duz(cevap) or '(metin yanıtı yok)'}{ek}",
-                             yanitla=kayit["mid"], dugmeler=dugmeler, oturum=sid, bidler=bidler)
+                             yanitla=kayit["mid"], dugmeler=dugmeler, oturum=hedef, bidler=bidler)
                 except TelegramHata as e:
                     gunluk("yanıt Telegram'a gönderilemedi:", e)
                     return False

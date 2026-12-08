@@ -1,0 +1,381 @@
+"""2026-12-08 asistan denetiminin açık maddeleri (docs/denetim-2026-12-08-birlesik.md): B4-B6 /dur ve durdurulan
+işin yaşam döngüsü, C6 güvenli metin taşıma, D hata yolları (düğme bağlama, kuyruk yarışları, ileti hataları,
+takip penceresi, liste, opencode.py, durum şeması)."""
+
+import contextlib
+import io
+import json
+import os
+import time
+import unittest
+
+from test_asistan import AsistanOrtam, DurdurOC
+from test_yonlendirici import oturum
+
+from yonlendirici import asistan_cli as C
+from yonlendirici import ayar as A
+from yonlendirici.opencode import OpenCode, OpenCodeHata
+
+KOMUTLU = "İş hazır; yayınlamak için:\n\n```bash\ngit push\n```"
+TAM_YETKI = "Hazırım.\n\nDevam etmek için tam yetki verir misiniz?"
+
+
+class SabitOC(DurdurOC):
+    """Asistan oturumu test için belirlenen sabit yanıtı verir; diğer oturumlar SahteOC gibi yankılar."""
+
+    def __init__(self, oturumlar):
+        super().__init__(oturumlar)
+        self.sabit = {}
+
+    def gonder(self, sid, metin, mesaj_id=None):
+        r = super().gonder(sid, metin, mesaj_id)
+        if sid in self.sabit:
+            self.msj[sid][1]["content"] = [{"type": "text", "text": self.sabit[sid]}]
+        return r
+
+
+class Ortam6(AsistanOrtam):
+    def setUp(self):
+        super().setUp()
+        self.oc = SabitOC([oturum("ses_eski", "Eski iş", 1), oturum("ses_is", "Uzun iş", 2)])
+        self.oc.oturum("ses_is")["location"] = {"directory": "/proje/is"}
+        self.bot.oc = self.oc
+
+    def cli_sessiz(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = self.cli(*argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def dur(self, yanit=None, mid=50):
+        m = {"message_id": mid, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, "text": "/dur"}
+        if yanit is not None:
+            m["reply_to_message"] = {"message_id": yanit}
+        self.bot.isle({"update_id": mid, "message": m})
+        self.bekle()
+
+    def asistan_kur(self):
+        self.msj("selam", mid=1)
+        return self.durum.v["asistan_sid"]
+
+
+# ---------------------------------------------------------------- B4-B6 /dur
+class DurTest(Ortam6):
+    def test_b4_is_oturumu_iletisine_yanit_dur_o_isi_durdurur(self):
+        asid = self.asistan_kur()
+        self.oc.calisan = {"ses_is", asid}
+        self.durum.esle([30], "ses_is")
+        self.dur(yanit=30)
+        self.assertEqual(self.oc.durdurulan, ["ses_is"])
+        self.assertIn("Uzun iş", self.tg.giden[-1]["metin"])
+        self.assertIn("Durduruldu", self.tg.giden[-1]["metin"])
+
+    def test_b4_asistan_iletisine_yanit_dur_asistani_durdurur(self):
+        asid = self.asistan_kur()
+        self.oc.calisan = {asid}
+        self.durum.esle([31], asid)
+        self.dur(yanit=31)
+        self.assertEqual(self.oc.durdurulan, [asid])
+
+    def test_b5_asistan_oturumu_yokken_dur_son_aktif_oturum_acmaz(self):
+        for komut in ("/dur", "/son", "/aktif"):
+            self.bot.isle({"update_id": 1, "message": {"message_id": 1, "chat": {"id": 42, "type": "private"},
+                                                       "from": {"id": 7}, "text": komut}})
+            self.assertEqual(self.oc.acilan, [], komut)
+            self.assertIn("oturumu yok", self.tg.giden[-1]["metin"], komut)
+
+    def test_b6_son_izlenen_turda_yanit_gelecek_der(self):
+        asid = self.asistan_kur()
+        self.oc.calisan = {asid}
+        self.bot.son_yanit(60)
+        self.assertIn("izlemiyor", self.tg.giden[-1]["metin"])  # bot bu turu izlemiyor: doğru
+        with self.durum.kilit:
+            self.durum.v["izlenen"]["m_x"] = {"sid": asid, "mid": 61, "mesaj_id": "m_x", "basla": time.time()}
+        self.bot.son_yanit(62)
+        self.assertNotIn("izlemiyor", self.tg.giden[-1]["metin"])
+        self.assertIn("bitince yanıt gelecek", self.tg.giden[-1]["metin"])
+
+    def test_b6_dur_ile_durdurulan_is_kuyruktan_duser_sonuc_iletilmez_tek_bildirim(self):
+        asid = self.asistan_kur()
+        self.cli_sessiz("gonder", "ses_is", "--metin", "uzun iş")
+        self.bot._isler_oku()
+        self.oc.calisan = {"ses_is"}
+        self.durum.esle([30], "ses_is")
+        n_tg, n_oc = len(self.tg.giden), len(self.oc.gonderilen)
+        self.dur(yanit=30)
+        self.assertNotIn("ses_is", self.durum.v.get("isler") or {})
+        self.assertNotIn("ses_is", self.durum.v.get("takip") or {})
+        self.oc.msj["ses_is"].insert(0, {"id": "idle_kes", "type": "idle", "outcome": "interrupted"})
+        self.bot._isleri_yokla()
+        self.bot._takip_yokla()
+        self.bekle()
+        self.assertEqual(len(self.oc.gonderilen), n_oc)  # İŞ SONUCU asistana gitmedi
+        self.assertEqual(len(self.tg.giden), n_tg + 1)  # yalnız "Durduruldu"
+        self.assertFalse(any(h == asid and "İŞ SONUCU" in m for h, m in self.oc.gonderilen[n_oc - 0:]))
+
+    def test_b6_asistan_oc_durdur_kuyruga_yazar_bot_isi_kapatir_bildirim_yapmaz(self):
+        self.asistan_kur()
+        self.cli_sessiz("gonder", "ses_is", "--metin", "uzun iş")
+        self.bot._isler_oku()
+        self.oc.calisan = {"ses_is"}
+        rc, out, err = self.cli_sessiz("durdur", "ses_is")
+        self.assertEqual(rc, 0, err)
+        n_tg, n_oc = len(self.tg.giden), len(self.oc.gonderilen)
+        self.oc.msj["ses_is"].insert(0, {"id": "idle_kes", "type": "idle", "outcome": "interrupted"})
+        self.bot._isleri_yokla()
+        self.bekle()
+        self.assertNotIn("ses_is", self.durum.v.get("isler") or {})
+        self.assertEqual(len(self.oc.gonderilen), n_oc)
+        self.assertEqual(len(self.tg.giden), n_tg)  # durdurmayı asistan bildirir, bot değil
+
+    def test_b6_baska_yerden_kesilen_is_bir_kez_iletilir_takibe_alinmaz(self):
+        self.asistan_kur()
+        self.cli_sessiz("gonder", "ses_is", "--metin", "uzun iş")
+        self.oc.msj["ses_is"][0]["outcome"] = "interrupted"
+        self.bot._isleri_yokla()
+        self.bekle()
+        self.assertTrue(any("İŞ SONUCU" in m and "interrupted" in m for _, m in self.oc.gonderilen))
+        self.assertNotIn("ses_is", self.durum.v.get("isler") or {})
+
+
+# ---------------------------------------------------------------- C6 güvenli metin taşıma
+class MetinTasimaTest(Ortam6):
+    HAM = "Şunu düzelt: if a > b && $(x) then echo 'tırnak' \"çift\" `ters` \\ son"
+
+    def test_bot_kullanici_metnini_ham_saklar(self):
+        self.asistan_kur()
+        self.bot._izleyici_baslat = lambda kayit: None  # yanıt izlenmesin: tur sürüyor gibi
+        self.msj(self.HAM, mid=9, yanit=None)
+        iz = [k for k in self.durum.v["izlenen"].values() if k.get("mid") == 9]
+        self.assertEqual(iz[0].get("ham"), self.HAM)
+
+    def test_kullanici_mesaji_degistirmeden_iletilir(self):
+        asid = self.asistan_kur()
+        self.bot._izleyici_baslat = lambda kayit: None
+        self.msj(self.HAM, mid=9)
+        rc, out, err = self.cli_sessiz("ac", "--baslik", "Düzelt", "--kullanici-mesaji", "--metin", "Proje: /p")
+        self.assertEqual(rc, 0, err)
+        gonderilen = self.oc.gonderilen[-1][1]
+        self.assertIn(self.HAM, gonderilen)
+        self.assertIn("Proje: /p", gonderilen)
+        rc, out, err = self.cli_sessiz("gonder", "ses_eski", "--kullanici-mesaji")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.oc.gonderilen[-1], ("ses_eski", self.HAM))
+        self.assertNotEqual(asid, "ses_eski")
+
+    def test_bekleyen_kullanici_mesaji_yoksa_hata(self):
+        self.asistan_kur()
+        rc, out, err = self.cli_sessiz("ac", "--baslik", "x", "--kullanici-mesaji")
+        self.assertEqual(rc, 1)
+        self.assertIn("kullanıcı mesajı", err)
+        self.assertEqual(self.oc.acilan[1:], [])
+
+
+# ---------------------------------------------------------------- D: düğmeler yanlış oturuma bağlanmasın
+class DugmeBaglamaTest(Ortam6):
+    def _bekleyen(self, tur):
+        return [v for v in self.durum.v["bekleyen"].values() if v.get("tur") == tur]
+
+    def test_asistanin_kendi_yanitinda_calistir_ve_tam_yetki_dugmesi_yok(self):
+        asid = self.asistan_kur()
+        for metin in (KOMUTLU, TAM_YETKI):
+            self.oc.sabit[asid] = metin
+            self.msj("ne yapayım", mid=11)
+            son = self.tg.giden[-1]
+            self.assertFalse(son["dugmeler"] and any(d["callback_data"].startswith(("c|", "ty|"))
+                                                     for satir in son["dugmeler"] for d in satir), son)
+        self.assertEqual(self._bekleyen("komut") + self._bekleyen("tam_yetki"), [])
+
+    def test_is_ozetinde_dugmeler_ve_yanit_eslemesi_is_oturumuna_baglanir(self):
+        asid = self.asistan_kur()
+        self.oc.sabit[asid] = KOMUTLU
+        self.cli_sessiz("gonder", "ses_is", "--metin", "hazırla")
+        self.bot._isleri_yokla()
+        self.bekle()
+        k = self._bekleyen("komut")
+        self.assertEqual(len(k), 1, self.durum.v["bekleyen"])
+        self.assertEqual(k[0]["oturum"], "ses_is")
+        self.assertEqual(k[0]["dizin"], "/proje/is")
+        son = self.tg.giden[-1]
+        self.assertEqual(self.durum.v["mesaj_oturum"][str(son["id"])], "ses_is")
+
+    def test_is_ozetinde_tam_yetki_is_oturumuna(self):
+        asid = self.asistan_kur()
+        self.oc.sabit[asid] = TAM_YETKI
+        self.cli_sessiz("gonder", "ses_is", "--metin", "hazırla")
+        self.bot._isleri_yokla()
+        self.bekle()
+        ty = self._bekleyen("tam_yetki")
+        self.assertEqual([t["oturum"] for t in ty], ["ses_is"])
+
+
+# ---------------------------------------------------------------- D: kuyruk yarışları
+class KuyrukTest(Ortam6):
+    def test_is_mid_asistanin_o_anki_turundan_alinir(self):
+        asid = self.asistan_kur()
+        with self.durum.kilit:
+            self.durum.v["izlenen"]["m_tur"] = {"sid": asid, "mid": 7, "mesaj_id": "m_tur", "basla": time.time() - 5,
+                                                "metin": "x", "gonderim_ms": 0, "ham": "x"}
+            self.durum.v["asistan_mid"] = 99  # kullanıcı bu arada yeni mesaj yazdı
+            self.durum.kaydet()
+        self.cli_sessiz("gonder", "ses_is", "--metin", "iş")
+        self.bot._isler_oku()
+        self.assertEqual(self.durum.v["isler"]["ses_is"]["mid"], 7)
+
+    def test_ayni_oturuma_iki_gonder_iki_sonuc(self):
+        asid = self.asistan_kur()
+        self.cli_sessiz("gonder", "ses_is", "--metin", "birinci")
+        self.cli_sessiz("gonder", "ses_is", "--metin", "ikinci")
+        for _ in range(3):
+            self.bot._isleri_yokla()
+            self.bekle()
+        sonuclar = [m for h, m in self.oc.gonderilen if h == asid and "İŞ SONUCU" in m]
+        self.assertTrue(any("yanıt: birinci" in m for m in sonuclar), sonuclar)
+        self.assertTrue(any("yanıt: ikinci" in m for m in sonuclar), sonuclar)
+
+    def test_kuyruk_dosyasi_0600(self):
+        C.kuyruga_ekle({"sid": "s", "mesaj_id": "m"})
+        self.assertEqual(os.stat(C.kuyruk_yolu()).st_mode & 0o777, 0o600)
+
+    def test_kuyruga_yazilamazsa_oturum_kimligi_bildirilir(self):
+        self.asistan_kur()
+        eski = C.kuyruga_ekle
+
+        def bozuk(k):
+            raise OSError(28, "No space left on device")
+        C.kuyruga_ekle = bozuk
+        try:
+            rc, out, err = self.cli_sessiz("gonder", "ses_is", "--metin", "x")
+        finally:
+            C.kuyruga_ekle = eski
+        self.assertEqual(rc, 1)
+        self.assertIn("ses_is", err)
+        self.assertIn("izlenmeyecek", err)
+
+    def test_ac_gonderim_hatasinda_acilan_oturum_bildirilir(self):
+        self.asistan_kur()
+
+        def bozuk(sid, metin, mesaj_id=None):
+            raise OpenCodeHata("kota doldu")
+        self.oc.gonder = bozuk
+        rc, out, err = self.cli_sessiz("ac", "--baslik", "x", "--metin", "iş")
+        self.assertEqual(rc, 1)
+        self.assertIn(self.oc.liste[0]["id"], err)
+
+
+# ---------------------------------------------------------------- D: sonuç iletim hataları, bekleme uyarısı
+class IletimTest(Ortam6):
+    def test_asistana_iletilemeyen_sonuc_birkac_denemeden_sonra_dogrudan_gelir(self):
+        asid = self.asistan_kur()
+        self.cli_sessiz("gonder", "ses_is", "--metin", "rapor")
+        gercek = self.oc.gonder
+
+        def gonder(sid, metin, mesaj_id=None):
+            if sid == asid:
+                raise OpenCodeHata("asistan modeli kotası doldu")
+            return gercek(sid, metin, mesaj_id)
+        self.oc.gonder = gonder
+        n = len(self.tg.giden)
+        for _ in range(C_DENEME + 1):
+            self.bot._isleri_yokla()
+            self.bekle()
+        yeni = self.tg.giden[n:]
+        self.assertEqual(len(yeni), 1, yeni)
+        self.assertIn("yanıt: rapor", yeni[0]["metin"])
+        self.assertEqual(self.durum.v["isler"]["ses_is"]["evre"], "takip")  # teslim edildi; arka plan sonucu izlenir
+
+    def test_asistan_oturumuna_erisilemezse_her_yoklamada_uyari_yagmaz(self):
+        asid = self.asistan_kur()
+        self.cli_sessiz("gonder", "ses_is", "--metin", "rapor")
+        gercek = self.oc.oturum
+
+        def oturum_(sid):
+            if sid == asid:
+                raise OpenCodeHata("bağlantı reddedildi")
+            return gercek(sid)
+        self.oc.oturum = oturum_
+        n = len(self.tg.giden)
+        for _ in range(2):
+            self.bot._isleri_yokla()
+            self.bekle()
+        self.assertFalse(any("erişilemiyor" in g["metin"] for g in self.tg.giden[n:]), self.tg.giden[n:])
+
+    def test_uzun_suren_is_icin_bir_kez_hala_calisiyor(self):
+        self.asistan_kur()
+        self.cli_sessiz("gonder", "ses_is", "--metin", "uzun")
+        self.ayar["izleme_azami_sn"] = 10 ** 6
+        del self.oc.msj["ses_is"][:2]  # idle ve yanıt yok: tur sürüyor
+        self.bot._isler_oku()
+        self.durum.v["isler"]["ses_is"]["basla"] = time.time() - self.ayar["bekleme_uyari_sn"] - 5
+        n = len(self.tg.giden)
+        self.bot._isleri_yokla()
+        self.bot._isleri_yokla()
+        uyari = [g for g in self.tg.giden[n:] if "hâlâ çalışıyor" in g["metin"]]
+        self.assertEqual(len(uyari), 1, self.tg.giden[n:])
+
+
+C_DENEME = 3
+
+
+# ---------------------------------------------------------------- D: takip penceresi
+class TakipPenceresiTest(Ortam6):
+    def test_100_mesajdan_uzun_arka_plan_turu_kaybolmaz(self):
+        asid = self.asistan_kur()
+        self.cli_sessiz("gonder", "ses_is", "--metin", "sınav")
+        self.bot._isleri_yokla()
+        self.bekle()
+        n = len(self.oc.gonderilen)
+        araclar = [{"id": f"t{i}", "type": "assistant", "content": [{"type": "tool", "name": "bash"}]} for i in range(150)]
+        self.oc.msj["ses_is"][:0] = ([{"id": "idle_bg", "type": "idle", "outcome": "succeeded"},
+                                      {"id": "a_bg", "type": "assistant", "content": [{"type": "text", "text": "Sınav bitti 9/9"}]}]
+                                     + araclar + [{"id": "syn_bg", "type": "synthetic", "text": "<background-result>"}])
+        self.bot._isleri_yokla()
+        self.bekle()
+        self.assertTrue(any("9/9" in m for _, m in self.oc.gonderilen[n:]), self.oc.gonderilen[n:])
+
+
+# ---------------------------------------------------------------- D: liste
+class ListeTest(Ortam6):
+    def test_ara_sinirdan_once_suzer(self):
+        self.oc.liste = [oturum(f"ses_{i:02d}", f"iş {i}", i) for i in range(20)] + [oturum("ses_hedef", "Aranan iş", 30)]
+        self.oc.oturumlar = lambda dizin, sinir=40: list(self.oc.liste)[:sinir]
+        rc, out, err = self.cli_sessiz("liste", "--ara", "aranan", "--sinir", "5")
+        self.assertIn("ses_hedef", out)
+
+    def test_calisan_alt_ajanin_ana_oturumu_calisiyor_gorunur(self):
+        cocuk = oturum("ses_cocuk", "alt", 1, parent="ses_eski")
+        self.oc.liste.append(cocuk)
+        self.oc.oturumlar = lambda dizin, sinir=40: [s for s in self.oc.liste if not s.get("parentID")]
+        self.oc.calisan = {"ses_cocuk"}
+        rc, out, err = self.cli_sessiz("liste", "--calisan")
+        self.assertIn("ses_eski | çalışıyor", out)
+
+
+# ---------------------------------------------------------------- D: opencode.py
+class OpenCodeHataYoluTest(unittest.TestCase):
+    def test_once_maskele_sonra_kisalt(self):
+        sir = "sk-ant-" + "A" * 40
+        err = "x" * 183 + " " + sir  # 200. karakterde kesilince "sk-ant-" + 9 harf kalır: desen tutmaz
+
+        def calistir(arglar, sure):
+            return 1, "", err
+        with self.assertRaises(OpenCodeHata) as c:
+            OpenCode(calistir).api("get", "/api/x")
+        self.assertNotIn("A" * 9, str(c.exception))
+
+    def test_calisanlar_bozuk_veri(self):
+        with self.assertRaises(OpenCodeHata):
+            OpenCode(lambda a, s: (0, '{"data": []}', "")).calisanlar()
+
+
+# ---------------------------------------------------------------- D: durum şeması
+class DurumSemaTest(unittest.TestCase):
+    def test_isler_takip_bozuksa_dogrulama_yakalar(self):
+        for alan, deger in (("isler", []), ("takip", {"s": 3}), ("isler_ofset", "x"), ("asistan_mid", "x")):
+            with self.assertRaises(TypeError, msg=alan):
+                A._durum_dogrula({alan: deger})
+        A._durum_dogrula({"isler": {"s": {}}, "takip": {"s": {}}, "isler_ofset": 3, "asistan_mid": None})
+
+
+if __name__ == "__main__":
+    unittest.main()

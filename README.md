@@ -10,7 +10,7 @@ it, by following the package's `AGENTS.md` with the user's consent.
 | --- | --- |
 | [`evren-kota`](paketler/evren-kota) | Shows EvrenLLM account daily quota on OpenChamber's Settings → Usage page. |
 | [`agy-kota`](paketler/agy-kota) | Shows Antigravity CLI (`agy`) quota — Gemini and Claude/GPT pools, 5-hour and weekly — on the Usage page. |
-| [`telegram-yonlendirici`](paketler/telegram-yonlendirici) | A personal assistant in one Telegram chat: every message goes to a single, never-ending assistant session, which opens OpenCode/OpenChamber work sessions on your behalf or writes to ongoing ones. The bot tracks those jobs, asks permission requests with buttons and brings the assistant's short summary back. Optional local voice messages. Python standard library only; listens to one paired account. |
+| [`telegram-yonlendirici`](paketler/telegram-yonlendirici) | A personal assistant in one Telegram chat: every message goes to a single, never-ending assistant session, which opens OpenCode/OpenChamber work sessions on your behalf or writes to ongoing ones. The bot tracks those jobs, asks permission requests with buttons and brings the assistant's short summary back; `/dur` as a reply to a job's message stops that job. Optional local voice messages. Python standard library only; listens to one paired account. |
 
 The machine-readable index is [`katalog.json`](katalog.json): one entry per package with version, folder, a short
 summary in Turkish and English, trigger phrases, requirements and the install file name.

@@ -167,7 +167,11 @@ def _durum_dogrula(veri) -> dict:
             for k, v in m.items()
         ):
             raise TypeError("durum alanı bozuk: mesaj_oturum")
-    for alan in ("bekleyen", "izlenen"):
+    if "isler_ofset" in veri and not _tam_sayi(veri["isler_ofset"]):
+        raise TypeError("durum alanı bozuk: isler_ofset")
+    if "asistan_mid" in veri and veri["asistan_mid"] is not None and not _tam_sayi(veri["asistan_mid"]):
+        raise TypeError("durum alanı bozuk: asistan_mid")
+    for alan in ("bekleyen", "izlenen", "isler", "takip"):
         if alan in veri:
             d = veri[alan]
             if not isinstance(d, dict) or not all(isinstance(k, str) and isinstance(v, dict) for k, v in d.items()):

@@ -32,7 +32,9 @@ def kuyruga_ekle(kayit: dict) -> None:
     yol = kuyruk_yolu()
     yol.parent.mkdir(parents=True, exist_ok=True)
     satir = json.dumps(kayit, ensure_ascii=False) + "\n"
-    with open(yol, "a", encoding="utf-8") as f:
+    fd = os.open(yol, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)  # iş metinleri: yalnız sahibi okur
+    os.fchmod(fd, 0o600)  # önceki sürümün umask'la açtığı dosya da daralsın
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         try:
             f.write(satir)
@@ -42,25 +44,62 @@ def kuyruga_ekle(kayit: dict) -> None:
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
-def asistan_sid() -> str | None:
-    p = A.DURUM_DIZINI / "durum.json"
+def _durum_oku() -> dict:
     try:
-        v = json.loads(p.read_text(encoding="utf-8"))
+        v = json.loads((A.DURUM_DIZINI / "durum.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
-    s = v.get("asistan_sid") if isinstance(v, dict) else None
+        return {}
+    return v if isinstance(v, dict) else {}
+
+
+def asistan_sid() -> str | None:
+    s = _durum_oku().get("asistan_sid")
     return s if isinstance(s, str) and s else None
+
+
+def su_anki_tur() -> dict | None:
+    """Asistanın şu an işlediği tur: botun asistana gönderip yanıtını henüz teslim etmediği EN ESKİ ileti
+    (OpenCode iletileri sırayla işler). `mid` (Telegram iletisi) ve kullanıcı iletisiyse `ham` (değişmemiş metin)
+    taşır. Bot asistana yeni ileti yazsa da bu turun kimliği değişmez (asistan_mid yarışı)."""
+    v = _durum_oku()
+    asid = v.get("asistan_sid")
+    izlenen = v.get("izlenen") if isinstance(v.get("izlenen"), dict) else {}
+    turlar = [k for k in izlenen.values() if isinstance(k, dict) and asid and k.get("sid") == asid]
+    return min(turlar, key=lambda k: float(k.get("basla") or 0)) if turlar else None
 
 
 def model_ref(metin: str) -> dict:
     """"saglayici/model" ya da "saglayici/model#efor" → OpenCode model başvurusu."""
-    govde, _, efor = metin.strip().partition("#")
-    saglayici, _, model = govde.partition("/")
-    if not saglayici or not model:
-        raise ValueError(f"model 'sağlayıcı/model' biçiminde olmalı: {metin!r}")
+    govde, diyez, efor = metin.strip().partition("#")
+    saglayici, _, model = (x.strip() for x in govde.partition("/"))
+    efor = efor.strip()
+    if not saglayici or not model or (diyez and not efor):
+        raise ValueError(f"model 'sağlayıcı/model[#efor]' biçiminde olmalı: {metin!r}")
     ref = {"providerID": saglayici, "id": model}
     if efor:
         ref["variant"] = efor
+    return ref
+
+
+def _sohbet_modelleri(oc: OpenCode, ayar: dict) -> list[dict]:
+    """Botun /model'iyle aynı süzgeç: yalnız açık sohbet modelleri."""
+    dizin = (ayar.get("dizinler") or [os.getcwd()])[0]
+    return [m for m in oc.modeller(dizin)
+            if m.get("type", "chat") == "chat" and m.get("enabled", True) is not False]
+
+
+def model_dogrula(oc: OpenCode, ayar: dict, metin: str) -> dict:
+    """Başvuruyu kullanılabilir modeller ve eforlarına karşı doğrular; oturum açmadan ÖNCE çağrılır."""
+    ref = model_ref(metin)
+    m = next((m for m in _sohbet_modelleri(oc, ayar)
+              if m.get("providerID") == ref["providerID"] and m.get("id") == ref["id"]), None)
+    if m is None:
+        raise ValueError(f"böyle bir model yok: {ref['providerID']}/{ref['id']} (asistan-oc modeller ile bak)")
+    if "variant" in ref:
+        var = _efor(m)
+        if ref["variant"] not in var:
+            secenek = ", ".join(var) if var else "bu modelde efor seçeneği yok"
+            raise ValueError(f"geçersiz efor {ref['variant']!r}; seçenekler: {secenek}")
     return ref
 
 
@@ -88,7 +127,14 @@ def _durum_adi(sid: str, calisan: set[str], oc: OpenCode) -> str:
 
 def _metin_al(args) -> str:
     metin = args.metin
-    if metin is None and not sys.stdin.isatty():
+    if getattr(args, "kullanici_mesaji", False):
+        tur = su_anki_tur()
+        ham = (tur or {}).get("ham")
+        if not isinstance(ham, str) or not ham.strip():
+            raise ValueError("bu turda iletilecek kullanıcı mesajı yok (--kullanici-mesaji yalnız kullanıcının "
+                             "yazdığı iletiyi işlerken kullanılır)")
+        metin = f"{metin.strip()}\n\nKullanıcının mesajı (değiştirilmeden):\n{ham}" if (metin or "").strip() else ham
+    elif metin is None and not sys.stdin.isatty():
         metin = sys.stdin.read()
     metin = (metin or "").strip()
     if not metin:
@@ -103,12 +149,31 @@ def _son_idle(oc: OpenCode, sid: str) -> str | None:
     return son[0].get("id") if son else None
 
 
+def _calisan_kokler(oc: OpenCode, calisan: set[str]) -> set[str]:
+    """Çalışan oturumlar + çalışan alt ajanların ana oturumları (liste yalnız ana oturumları gösterir)."""
+    sonuc = set(calisan)
+    for sid in calisan:
+        cur = sid
+        for _ in range(5):
+            try:
+                ust = oc.oturum(cur).get("parentID")
+            except OpenCodeHata:
+                break
+            if not ust:
+                break
+            sonuc.add(ust)
+            cur = ust
+    return sonuc
+
+
 def k_liste(oc: OpenCode, ayar: dict, args) -> int:
     kendi = asistan_sid()
-    calisan = oc.calisanlar()
+    calisan = _calisan_kokler(oc, oc.calisanlar())
     satirlar = []
+    # Süzgeç varsa sınır süzgeçten SONRA uygulanır: daha geniş pencere çekilir.
+    pencere = max(args.sinir, 200) if (args.ara or args.calisan) else args.sinir
     for d in ayar.get("dizinler") or []:
-        for s in oc.oturumlar(d, args.sinir):
+        for s in oc.oturumlar(d, pencere):
             sid = s.get("id")
             if not sid or sid == kendi:
                 continue
@@ -137,7 +202,8 @@ def k_durum(oc: OpenCode, ayar: dict, args) -> int:
     print(f"durum: {_durum_adi(args.sid, calisan, oc)}")
     model = s.get("model") or {}
     if model:
-        print(f"model: {model.get('providerID')}/{model.get('id') or model.get('modelID')}")
+        efor = f"#{model['variant']}" if model.get("variant") else ""
+        print(f"model: {model.get('providerID')}/{model.get('id') or model.get('modelID')}{efor}")
     print(f"son etkinlik: {_zaman(son_etkinlik(s))}")
     o = ozet(s)
     if o:
@@ -154,47 +220,182 @@ def k_durum(oc: OpenCode, ayar: dict, args) -> int:
     return 0
 
 
+# Hesap grupları varsayılan dağıtım sırasıyla: önce Claude, OpenCode Go, agy; Evren yalnız
+# gerektiğinde. Öneriler yalnız işin zorluğuna göre kaba yönlendirmedir; listede olmayan modele öneri yazılmaz.
+CLAUDE, GO = "claude-agent", "opencode-go"
+MODEL_ONERI = {
+    f"{CLAUDE}/haiku": "basit/kısa iş",
+    f"{CLAUDE}/sonnet": "günlük kod ve yazı (varsayılan)",
+    f"{CLAUDE}/opus": "zor plan, inatçı hata, büyük tasarım",
+    f"{GO}/deepseek-v4.1-flash": "basit/kısa iş, özet, durum bakma (ucuz, hızlı)",
+}
+# Varsayılan izinli agy modelleri (ayar.json'daki `agy_modelleri` listesi bunun yerine geçer).
+AGY_MODELLERI = ("gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-argon-medium", "gemini-4-hydrogen-high",
+                 "gemini-3.8-flash-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh")
+AGY_ONERI = {"gemini-4-neon-low": "varsayılan (dengeli)", "gemini-3.8-flash-medium": "kısa/hızlı iş",
+             "gemini-4-neon-medium": "genel iş", "gemini-4-argon-medium": "genel iş",
+             "gemini-4-hydrogen-high": "zor iş (yüksek efor)",
+             "gemini-4-neon-high": "indirme işleri (kalıcı izinli)",
+             "gemini-4-neon-xhigh": "geliştirme ve deney (kalıcı izinli)"}
+
+
+def evren_saglayicilari(ayar: dict) -> set[str]:
+    """EvrenLLM hesapları (OpenCode sağlayıcı adları): ayardaki `evren_hesaplari`, yoksa OpenCode ayarından (/kota ile
+    aynı kural). Okunamazsa boş küme: o hesaplar "diğer" grubunda görünür, kaybolmaz."""
+    if isinstance(ayar.get("evren_hesaplari"), list):
+        return {str(h) for h in ayar["evren_hesaplari"]}
+    try:
+        from .kota import evren_hesaplari
+        return set(evren_hesaplari(taban=ayar.get("evren_base") or None))
+    except Exception:  # noqa: BLE001 — gruplama yardımcıdır; liste yine basılır
+        return set()
+
+
+def _efor(m: dict) -> list[str]:
+    var = m.get("variants") or []
+    if isinstance(var, dict):
+        var = list(var)
+    return [str(v.get("id") if isinstance(v, dict) else v) for v in var if v]
+
+
+def _model_satiri(m: dict, oneri: bool = True) -> str:
+    ad = f"{m.get('providerID')}/{m.get('id')}"
+    var = _efor(m)
+    ek = f"  efor: {', '.join(var)}" if var else ""
+    o = MODEL_ONERI.get(ad) if oneri else None
+    return ad + ek + (f"  ← {o}" if o else "")
+
+
 def k_modeller(oc: OpenCode, ayar: dict, args) -> int:
-    dizin = (ayar.get("dizinler") or [os.getcwd()])[0]
+    ara = (args.ara or "").lower()
+    modeller = [m for m in _sohbet_modelleri(oc, ayar)
+                if not ara or ara in f"{m.get('providerID')}/{m.get('id')} {m.get('name') or ''}".lower()]
+    if args.ham:
+        for m in modeller:
+            print(_model_satiri(m, oneri=False))
+        if not modeller:
+            print("eşleşen model yok")
+        return 0
+    evren = evren_saglayicilari(ayar)
+    agy = [a for a in (ayar.get("agy_modelleri") or AGY_MODELLERI) if not ara or ara in f"agy {a}"]
+    gruplar = [
+        ("1. Claude (claude-agent) — öncelikli iş hesabı", [m for m in modeller if m.get("providerID") == CLAUDE]),
+        ("2. OpenCode Go (opencode-go) — ucuz/hızlı; kısa işler ve Claude kotası dolunca",
+         [m for m in modeller if m.get("providerID") == GO]),
+    ]
+    diger = [m for m in modeller if m.get("providerID") not in {CLAUDE, GO} | evren]
+    evrenler = [m for m in modeller if m.get("providerID") in evren]
     n = 0
-    for m in oc.modeller(dizin):
-        ad = f"{m.get('providerID')}/{m.get('id')}"
-        if args.ara and args.ara.lower() not in (ad + " " + str(m.get("name") or "")).lower():
-            continue
-        var = m.get("variants") or []
-        if isinstance(var, dict):
-            var = list(var)
-        var = [v.get("id") if isinstance(v, dict) else v for v in var]
-        ek = f"  efor: {', '.join(str(v) for v in var if v)}" if var else ""
-        print(ad + ek)
-        n += 1
+    for baslik, liste in gruplar:
+        if liste:
+            print(f"# {baslik}")
+            for m in liste:
+                print(_model_satiri(m))
+            n += len(liste)
+    if agy:
+        print("# 3. agy (Antigravity, Google) — OpenCode sağlayıcısı değil, --model ile seçilmez; yalnız bu modeller:")
+        for a in agy:
+            o = AGY_ONERI.get(a)
+            print(f"agy {a}" + (f"  ← {o}" if o else ""))
+        print("    nasıl: ac --model opencode-go/deepseek-v4.1-flash ile aç; metne yaz: "
+              "./bellek devret --to agy --model <model> --cwd <proje klasörü> --mode yaz \"<iş>\" "
+              "(salt inceleme: --mode oku)")
+        n += len(agy)
+    if evrenler:
+        print(f"# 4. Evren ({', '.join(sorted({m.get('providerID') for m in evrenler}))}) — yavaş; yalnız gerektiğinde "
+              "(kullanıcı isterse ya da diğer kotalar dolmuşsa)")
+        for m in evrenler:
+            print(_model_satiri(m))
+        n += len(evrenler)
+    if diger:
+        print("# 5. Diğer")
+        for m in diger:
+            print(_model_satiri(m))
+        n += len(diger)
     if not n:
         print("eşleşen model yok")
+    return 0
+
+
+def k_model(oc: OpenCode, ayar: dict, args) -> int:
+    """Süren iş oturumunun modelini/eforunu değiştirir (bağlam korunur; sonraki model çağrısından itibaren)."""
+    if args.sid == asistan_sid():
+        raise ValueError("asistan oturumunun modeli buradan değişmez (kullanıcı Telegram'da /model kullanır)")
+    ref = model_dogrula(oc, ayar, args.model)
+    baslik = _kisa(oc.oturum(args.sid).get("title") or "(başlıksız)", 70)
+    oc.model_degistir(args.sid, ref)
+    print(f"model değişti: {args.sid} | {baslik} | {args.model.strip()}")
+    return 0
+
+
+def kota_metni(ayar: dict) -> str:
+    from .kota import ayardan_metin
+    return ayardan_metin(ayar)
+
+
+def k_kota(oc: OpenCode, ayar: dict, args) -> int:
+    """/kota ile aynı salt okunur özet (LLM çağrısı yok, kimlikler yalnız okunur)."""
+    print(kota_metni(ayar))
+    return 0
+
+
+def k_durdur(oc: OpenCode, ayar: dict, args) -> int:
+    """Çalışan turu keser. Çalışmayan oturumda API'ye gitmeden hata verir; çıktı tek satır."""
+    if args.sid == asistan_sid():
+        raise ValueError("asistan oturumu kendini durduramaz (kullanıcı Telegram'da /dur kullanır)")
+    baslik = _kisa(oc.oturum(args.sid).get("title") or "(başlıksız)", 70)
+    if args.sid not in oc.calisanlar():
+        raise ValueError(f"oturum çalışmıyor, durdurulacak tur yok: {args.sid} | {baslik}")
+    if not oc.durdur(args.sid):
+        raise ValueError(f"çalışan tur yoktu (az önce bitmiş olabilir): {args.sid} | {baslik}")
+    try:  # bot kesilen işin sonucunu sana iletmesin, izlemeyi kapatsın (B6)
+        kuyruga_ekle({"t": int(time.time()), "tur": "durdur", "sid": args.sid})
+    except OSError as e:
+        print(f"uyarı: durdurma kuyruğa yazılamadı ({e}); kesilen turun sonucu yine iletilebilir", file=sys.stderr)
+    print(f"durduruldu: {args.sid} | {baslik}")
     return 0
 
 
 def _isi_kaydet(oc: OpenCode, sid: str, baslik: str, metin: str, onceki_idle: str | None, tur: str) -> dict:
     gonderim_ms = time.time() * 1000
     mesaj = oc.gonder(sid, metin)
+    # İşi isteyen Telegram iletisi: asistanın şu an işlediği tur (bot asistana yeni ileti yazsa da değişmez).
     kayit = {"t": int(time.time()), "tur": tur, "sid": sid, "baslik": baslik, "mesaj_id": mesaj["id"],
-             "metin": metin, "gonderim_ms": gonderim_ms, "onceki_idle": onceki_idle}
-    kuyruga_ekle(kayit)
+             "metin": metin, "gonderim_ms": gonderim_ms, "onceki_idle": onceki_idle,
+             "mid": (su_anki_tur() or {}).get("mid")}
+    try:
+        kuyruga_ekle(kayit)
+    except OSError as e:
+        raise ValueError(f"iş gönderildi ama izleme kuyruğuna yazılamadı ({e}); sonucu kendiliğinden "
+                         f"izlenmeyecek: {sid} | {baslik} — sonuca asistan-oc durum {sid} ile bak") from e
     return kayit
+
+
+YASAK_AJANLAR = frozenset({"asistan"})  # iş oturumu asistanın kopyası olamaz (özyineleme)
 
 
 def k_ac(oc: OpenCode, ayar: dict, args) -> int:
     metin = _metin_al(args)
-    ref = model_ref(args.model) if args.model else None
-    dizin = args.dizin or (ayar.get("dizinler") or [None])[0]
+    if args.ajan in YASAK_AJANLAR:
+        raise ValueError(f"'{args.ajan}' ajanıyla iş oturumu açılamaz (build ya da plan kullan)")
+    dizinler = ayar.get("dizinler") or []
+    dizin = args.dizin or (dizinler or [None])[0]
     if not dizin:
         raise ValueError("ayarda dizin yok")
+    if dizin not in dizinler:
+        raise ValueError(f"dizin ayardaki dizinlerden biri olmalı: {dizin}")
+    ref = model_dogrula(oc, ayar, args.model) if args.model else None
     s = oc.oturum_ac(dizin, ref, args.ajan)
     baslik = _kisa(args.baslik, 80)
     try:
         oc.baslik_ver(s["id"], baslik)
     except OpenCodeHata:
         pass
-    _isi_kaydet(oc, s["id"], baslik, metin, None, "ac")
+    try:
+        _isi_kaydet(oc, s["id"], baslik, metin, None, "ac")
+    except OpenCodeHata as e:
+        raise ValueError(f"oturum açıldı ama iş gönderilemedi: {s['id']} | {baslik}: {e} "
+                         f"(yeniden denemek için: asistan-oc gonder {s['id']})") from e
     print(f"açıldı: {s['id']} | {baslik} | model: {args.model or 'varsayılan'} | ajan: {args.ajan}")
     print("iş bitince sonucu sana iletilecek; beklemek için döngü kurma, turunu bitir.")
     return 0
@@ -224,17 +425,28 @@ def ayristirici() -> argparse.ArgumentParser:
     a = alt.add_parser("durum", help="bir oturumun durumu ve son yanıtı")
     a.add_argument("sid")
     a.add_argument("--uzunluk", type=int, default=1500)
-    a = alt.add_parser("modeller", help="kullanılabilir modeller")
+    a = alt.add_parser("modeller", help="modeller hesap gruplarıyla (öncelik sırası) ve işe göre önerilerle")
     a.add_argument("--ara")
+    a.add_argument("--ham", action="store_true", help="gruplamasız düz liste")
+    a = alt.add_parser("durdur", help="çalışan bir oturumun turunu durdur (çalışmıyorsa hata)")
+    a.add_argument("sid")
+    a = alt.add_parser("model", help="süren bir iş oturumunun modelini/eforunu değiştir")
+    a.add_argument("sid")
+    a.add_argument("model", help="sağlayıcı/model[#efor]")
+    alt.add_parser("kota", help="hesap kotaları (Claude, OpenCode Go, Evren, agy)")
     a = alt.add_parser("ac", help="kullanıcı adına yeni oturum aç ve işi başlat")
     a.add_argument("--baslik", required=True)
     a.add_argument("--model", help="sağlayıcı/model[#efor]")
     a.add_argument("--ajan", default="build")
     a.add_argument("--dizin", help=argparse.SUPPRESS)
     a.add_argument("--metin", help="iş metni (yoksa standart girdi)")
+    a.add_argument("--kullanici-mesaji", action="store_true",
+                   help="kullanıcının bu turdaki mesajını değiştirmeden ekle (--metin varsa önüne yazılır)")
     a = alt.add_parser("gonder", help="süren bir oturuma kullanıcı adına yaz")
     a.add_argument("sid")
     a.add_argument("--metin", help="mesaj (yoksa standart girdi)")
+    a.add_argument("--kullanici-mesaji", action="store_true",
+                   help="kullanıcının bu turdaki mesajını değiştirmeden ilet (--metin varsa önüne yazılır)")
     return p
 
 
@@ -246,11 +458,12 @@ def ana(argv: list[str] | None = None, oc: OpenCode | None = None) -> int:
         print(f"hata: ayar okunamadı: {e}", file=sys.stderr)
         return 2
     oc = oc or OpenCode()
-    islem = {"liste": k_liste, "durum": k_durum, "modeller": k_modeller, "ac": k_ac, "gonder": k_gonder}[args.komut]
+    islem = {"liste": k_liste, "durum": k_durum, "modeller": k_modeller, "ac": k_ac, "gonder": k_gonder,
+             "durdur": k_durdur, "model": k_model, "kota": k_kota}[args.komut]
     try:
         return islem(oc, ayar, args)
     except (OpenCodeHata, ValueError) as e:
-        print(f"hata: {e}", file=sys.stderr)
+        print(f"hata: {' '.join(str(e).split())}", file=sys.stderr)  # tek satır
         return 1
 
 
