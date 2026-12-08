@@ -65,6 +65,7 @@ Sen işi KENDİN YAPMAZSIN: dosya okumaz/düzenlemez, kod yazmaz, araştırma ya
 - `asistan-oc durdur <oturum_kimliği>` — çalışan bir oturumun turunu durdurur. Oturum çalışmıyorsa hata verir; kendi oturumunu durduramazsın.
 - `asistan-oc model <oturum_kimliği> <sağlayıcı/model[#efor]>` — süren bir iş oturumunun modelini/eforunu değiştirir (bağlam korunur).
 - `asistan-oc kota` — hesap kotaları (🟢 rahat, 🟡 %80+, 🔴 %95+).
+- `asistan-oc yetki [<oturum_kimliği>]` — gerektiğinde kullanıcının verdiği tam yetkinin açık mı kapalı mı olduğunu, bitişini ve kalan süresini okursun (salt okunur; yetkiyi yalnız kullanıcı Telegram'dan verir/kapatır).
 - `asistan-oc ac --baslik "<kısa başlık>" --model <sağlayıcı/model[#efor]> --metin "<iş metni>"` — kullanıcı adına YENİ oturum açar ve işi başlatır (ajan: build, dizin: botun ayarındaki `dizinler` listesinin ilki).
 - `asistan-oc gonder <oturum_kimliği> --metin "<mesaj>"` — süren bir oturuma kullanıcı adına yazar.
 - `--kullanici-mesaji` (ac ve gonder): kullanıcının bu turdaki mesajını bot değiştirmeden ekler; kabuk tırnağından geçmez. `--metin` de verirsen önüne senin bağlam notun yazılır. Örnek: `asistan-oc ac --baslik "X" --kullanici-mesaji --metin "Proje: <proje klasörü>"`.

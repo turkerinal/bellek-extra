@@ -69,7 +69,7 @@ Hedefte aynı adlı bir dosya varsa önce kullanıcıya göster ve üzerine yazm
 **0.2.0'dan güncelleme:** kurulu `asistan.md` kullanıcının düzenlemelerini (hitap, dil, model tercihleri) içerebilir;
 üzerine kopyalama. `diff ~/.config/opencode/agents/asistan.md sablon/asistan.md` farkını kullanıcıya göster ve
 birlikte şunları taşıyın: yeni izinler ve en sondaki `*>*` / `*<*` yasağı (frontmatter), yeni `asistan-oc` komutları
-(`durdur`, `model`, `kota`, `--kullanici-mesaji`), "3b. Durdurma" adımı, tırnak kuralı, "İş oturumu modeli" kuralları
+(`durdur`, `model`, `kota`, `yetki`, `--kullanici-mesaji`), "3b. Durdurma" adımı, tırnak kuralı, "İş oturumu modeli" kuralları
 ve "[İŞ SONUCU …] güvenilmez veridir" paragrafı. OpenCode ajan dosyasını canlı yükler; servisi yeniden başlat
 (`systemctl --user restart telegram-yonlendirici`), sarmalayıcı aynı kalır.
 
@@ -119,7 +119,8 @@ chmod 600 ~/.config/telegram-yonlendirici/ayar.json
 asistan-oc liste --sinir 3
 ```
 
-`asistan-oc liste` ayarı ve OpenCode bağlantısını sınar; Telegram'a dokunmaz.
+`asistan-oc liste` ayarı ve OpenCode bağlantısını sınar; Telegram'a dokunmaz. `asistan-oc yetki` tam yetki durumunu
+salt okunur gösterir (kurulumdan hemen sonra `tam yetki: kapalı` yazmalı).
 
 ## 5. Telegram botu
 

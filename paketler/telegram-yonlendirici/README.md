@@ -49,6 +49,9 @@ Asistan ajanı kabukta yalnız `asistan-oc` aracını (`yonlendirici/asistan_cli
 - `asistan-oc model <oturum> <sağlayıcı/model[#efor]>` — süren iş oturumunun modelini/eforunu değiştirir (doğrulanır;
   asistanın kendi oturumu hariç).
 - `asistan-oc kota` — `/kota` ile aynı salt okunur kota özeti.
+- `asistan-oc yetki [<oturum>]` — tam yetki durumu (`durum.json`daki `tam_yetki`, salt okunur): her açık oturum için
+  `tam yetki: açık | <oturum> (asistan) | bitiş SS:DD | kalan X sa Y dk`; yoksa `tam yetki: kapalı`. Süresi dolan ya
+  da geçersiz değer kapalı sayılır; durum dosyası bozuksa tek satır "okunamadı" hatası (çıkış 1). Sır yazdırmaz.
 
 `asistan-oc` `durum.json`a yazmaz (botla yarışmasın); yalnız okur. `ac` ve `gonder` her işi
 `~/.local/state/telegram-yonlendirici/asistan_isler.jsonl` kuyruğuna (izin 0600) bir satır olarak ekler (dosya

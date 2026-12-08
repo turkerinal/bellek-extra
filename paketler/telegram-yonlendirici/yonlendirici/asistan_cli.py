@@ -13,6 +13,7 @@ import argparse
 import datetime as _dt
 import fcntl
 import json
+import math
 import os
 import sys
 import time
@@ -123,6 +124,56 @@ def _durum_adi(sid: str, calisan: set[str], oc: OpenCode) -> str:
     except OpenCodeHata:
         pass
     return "boşta"
+
+
+TAM_YETKI_AZAMI_SAAT = 24  # bot.TAM_YETKI_AZAMI_SAAT ile aynı (test denetler); bundan uzak bitiş geçersiz sayılır
+
+
+def _sure(kalan_sn: float) -> str:
+    dakika = max(1, math.ceil(kalan_sn / 60))
+    sa, dk = divmod(dakika, 60)
+    return (f"{sa} sa {dk} dk" if dk else f"{sa} sa") if sa else f"{dk} dk"
+
+
+def k_yetki(oc: OpenCode, ayar: dict, args) -> int:
+    """Tam yetki durumu (salt okunur): botun durum.json'daki `tam_yetki` {oturum: bitiş} kaydı. Süresi dolan ya da
+    geçersiz değer kapalı sayılır (bot da öyle sayar). Yalnız oturum kimliği, başlık ve süre yazılır."""
+    yol = A.DURUM_DIZINI / "durum.json"
+    try:
+        v = json.loads(yol.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        v = {}
+    except (OSError, ValueError) as e:
+        raise ValueError(f"tam yetki durumu okunamadı: durum dosyası bozuk ya da okunamıyor ({type(e).__name__})")
+    ty = v.get("tam_yetki", {}) if isinstance(v, dict) else None
+    if ty is None:
+        ty = {}
+    if not isinstance(v, dict) or not isinstance(ty, dict):
+        raise ValueError("tam yetki durumu okunamadı: durum dosyası bozuk")
+    simdi = time.time()
+    asid = v.get("asistan_sid")
+    acik = []
+    for sid, bitis in ty.items():
+        if args.sid and sid != args.sid:
+            continue
+        if (isinstance(bitis, bool) or not isinstance(bitis, (int, float)) or not math.isfinite(bitis)
+                or bitis <= simdi or bitis > simdi + TAM_YETKI_AZAMI_SAAT * 3600 + 60):
+            continue
+        acik.append((float(bitis), sid))
+    if not acik:
+        print("tam yetki: kapalı" + (f" ({args.sid})" if args.sid else ""))
+        return 0
+    for bitis, sid in sorted(acik):
+        if sid == asid:
+            ad = f"{sid} (asistan)"
+        else:
+            try:
+                ad = f"{sid} | {_kisa(oc.oturum(sid).get('title') or '(başlıksız)', 60)}"
+            except OpenCodeHata:
+                ad = sid
+        print(f"tam yetki: açık | {ad} | bitiş {_dt.datetime.fromtimestamp(bitis).strftime('%H:%M')} | "
+              f"kalan {_sure(bitis - simdi)}")
+    return 0
 
 
 def _metin_al(args) -> str:
@@ -434,6 +485,8 @@ def ayristirici() -> argparse.ArgumentParser:
     a.add_argument("sid")
     a.add_argument("model", help="sağlayıcı/model[#efor]")
     alt.add_parser("kota", help="hesap kotaları (Claude, OpenCode Go, Evren, agy)")
+    a = alt.add_parser("yetki", help="tam yetki durumu: açık/kapalı, bitiş, kalan süre (salt okunur)")
+    a.add_argument("sid", nargs="?", help="yalnız bu oturum")
     a = alt.add_parser("ac", help="kullanıcı adına yeni oturum aç ve işi başlat")
     a.add_argument("--baslik", required=True)
     a.add_argument("--model", help="sağlayıcı/model[#efor]")
@@ -459,7 +512,8 @@ def ana(argv: list[str] | None = None, oc: OpenCode | None = None) -> int:
         return 2
     oc = oc or OpenCode()
     islem = {"liste": k_liste, "durum": k_durum, "modeller": k_modeller, "ac": k_ac, "gonder": k_gonder,
-             "durdur": k_durdur, "model": k_model, "kota": k_kota}[args.komut]
+             "durdur": k_durdur, "model": k_model, "kota": k_kota,
+             "yetki": k_yetki}[args.komut]
     try:
         return islem(oc, ayar, args)
     except (OpenCodeHata, ValueError) as e:

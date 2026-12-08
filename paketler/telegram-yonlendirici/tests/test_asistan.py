@@ -499,3 +499,78 @@ class ModellerTest(AsistanOrtam):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class YetkiTest(AsistanOrtam):
+    """asistan-oc yetki: tam yetki durumu (durum.json `tam_yetki` {oturum: bitiş}), salt okunur."""
+
+    def calistir(self, *argv):
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = self.cli(*argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def yaz(self, tam_yetki):
+        self.durum.v["asistan_sid"] = "ses_asistan"
+        self.durum.v["tam_yetki"] = tam_yetki
+        self.durum.kaydet()
+
+    def test_kapali(self):
+        self.yaz({})
+        rc, out, err = self.calistir("yetki")
+        self.assertEqual((rc, out), (0, "tam yetki: kapalı\n"), err)
+
+    def test_acik_bitis_ve_kalan(self):
+        self.yaz({"ses_asistan": time.time() + 2 * 3600 + 30 * 60})
+        rc, out, err = self.calistir("yetki")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out.count("\n"), 1)
+        self.assertIn("tam yetki: açık", out)
+        self.assertIn("ses_asistan (asistan)", out)
+        self.assertRegex(out, r"bitiş \d{2}:\d{2}")
+        self.assertIn("kalan 2 sa 30 dk", out)
+
+    def test_suresi_dolmus_kapali(self):
+        self.yaz({"ses_asistan": time.time() - 5, "ses_eski": time.time() - 3600})
+        rc, out, err = self.calistir("yetki")
+        self.assertEqual(out, "tam yetki: kapalı\n")
+
+    def test_gecersiz_degerler_sayilmaz_is_oturumu_gosterilir(self):
+        self.yaz({"ses_asistan": True, "ses_x": "yarın", "ses_uzak": time.time() + 100 * 3600,
+                  "ses_eski": time.time() + 600})
+        rc, out, err = self.calistir("yetki")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out.count("\n"), 1, out)
+        self.assertIn("ses_eski | Eski iş", out)
+        self.assertIn("kalan 10 dk", out)
+
+    def test_oturum_suzgeci(self):
+        self.yaz({"ses_eski": time.time() + 600})
+        self.assertEqual(self.calistir("yetki", "ses_asistan")[1], "tam yetki: kapalı (ses_asistan)\n")
+        self.assertIn("açık", self.calistir("yetki", "ses_eski")[1])
+
+    def test_bozuk_dosya_cokmez_tek_satir(self):
+        for icerik in ("{bozuk", '["liste"]', '{"tam_yetki": [1, 2]}'):
+            (A.DURUM_DIZINI / "durum.json").write_text(icerik, encoding="utf-8")
+            rc, out, err = self.calistir("yetki")
+            self.assertEqual(rc, 1, icerik)
+            self.assertEqual(out, "")
+            self.assertEqual(err.count("\n"), 1, err)
+            self.assertIn("okunamadı", err)
+
+    def test_dosya_yoksa_kapali(self):
+        (A.DURUM_DIZINI / "durum.json").unlink(missing_ok=True)
+        self.assertEqual(self.calistir("yetki")[1], "tam yetki: kapalı\n")
+
+    def test_sir_yazdirilmaz(self):
+        self.durum.v.update(chat_id=987654321, user_id=123456789)
+        self.yaz({"ses_asistan": time.time() + 600})
+        rc, out, err = self.calistir("yetki")
+        for sir in ("987654321", "123456789", "token"):
+            self.assertNotIn(sir, out + err)
+
+    def test_azami_sure_botla_ayni(self):
+        from yonlendirici import bot
+        self.assertEqual(C.TAM_YETKI_AZAMI_SAAT, bot.TAM_YETKI_AZAMI_SAAT)
