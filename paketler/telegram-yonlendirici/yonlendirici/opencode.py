@@ -2,17 +2,102 @@
 
 from __future__ import annotations
 
+import base64
 import errno
 import json
+import os
 import re
 import subprocess
+import urllib.error
 import urllib.parse
+import urllib.request
 
 
 class OpenCodeHata(Exception):
     def __init__(self, mesaj: str, etiket: str = ""):
         super().__init__(mesaj)
         self.etiket = etiket
+
+
+class ServisHata(Exception):
+    """OpenCode HTTP servisine erişilemedi. Mesaj bilerek geneldir: parola günlüğe/Telegram'a sızmasın."""
+
+
+_SERVIS_YOLLARI = ("~/.local/state/opencode/service.json", "~/.config/opencode/service.json")
+_SERVIS_KULLANICI = "opencode"
+SERVIS_ZAMAN_ASIMI = 3.0
+SERVIS_OTURUM_AZAMI = 40  # ayrıntısı okunacak en çok çalışan oturum (panel zaten kısaltır)
+
+
+def _servis_bilgisi(yollar=None):
+    """service.json'dan (url, parola); bulunamazsa None."""
+    for yol in yollar or _SERVIS_YOLLARI:
+        try:
+            with open(os.path.expanduser(yol), encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if (isinstance(d, dict) and isinstance(d.get("url"), str) and d["url"]
+                and isinstance(d.get("password"), str) and d["password"]):
+            return d["url"].rstrip("/"), d["password"]
+    return None
+
+
+class _YonlendirmeYok(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+        return None  # Authorization başlığı yönlendirmeyle başka adrese taşınmaz
+
+
+def _http_json(url: str, parola: str, yol: str, zaman_asimi: float) -> dict:
+    kimlik = base64.b64encode(f"{_SERVIS_KULLANICI}:{parola}".encode()).decode()
+    istek = urllib.request.Request(url + yol, headers={"Authorization": f"Basic {kimlik}",
+                                                       "Accept": "application/json"})
+    try:
+        acici = urllib.request.build_opener(_YonlendirmeYok)
+        with acici.open(istek, timeout=zaman_asimi) as y:
+            ham = y.read(2_000_000)
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise ServisHata(f"servis isteği başarısız ({type(e).__name__})") from None
+    try:
+        v = json.loads(ham.decode("utf-8", "replace"))
+    except ValueError:
+        raise ServisHata("servis yanıtı JSON değil") from None
+    return v if isinstance(v, dict) else {}
+
+
+def servis_aktif_listesi(ac=None, zaman_asimi: float = SERVIS_ZAMAN_ASIMI) -> list[dict]:
+    """Doğrudan HTTP ile çalışan oturumlar (yalnız süreç içi `opencode api`'nin gördükleri değil; OpenChamber'da
+    elle açılanlar da gelir). Her oturumun başlığı, modeli, klasörü ve zamanı ayrıca okunur. Erişilemezse ServisHata.
+
+    `ac`: testler için `yol -> yanıt sözlüğü` işlevi; verilmezse service.json'daki adres ve parola kullanılır."""
+    if ac is None:
+        bilgi = _servis_bilgisi()
+        if not bilgi:
+            raise ServisHata("OpenCode servis bilgisi (service.json) bulunamadı")
+        url, parola = bilgi
+
+        def ac(yol: str):
+            return _http_json(url, parola, yol, zaman_asimi)
+
+    v = ac("/api/session/active")
+    d = v.get("data") if isinstance(v, dict) else None
+    if not isinstance(d, dict):
+        raise ServisHata("/api/session/active: beklenmeyen yanıt")
+    sonuc: list[dict] = []
+    for sid in [k for k in d if isinstance(k, str) and k][:SERVIS_OTURUM_AZAMI]:
+        tip = d[sid].get("type") if isinstance(d[sid], dict) else None
+        try:
+            sv = ac(f"/api/session/{_q(sid)}")
+        except ServisHata:
+            sonuc.append({"id": sid, "_aktif_tip": tip})
+            continue
+        o = sv.get("data") if isinstance(sv, dict) else None
+        if isinstance(o, dict):
+            o = dict(o, _aktif_tip=tip)
+        else:
+            o = {"id": sid, "_aktif_tip": tip}
+        sonuc.append(o)
+    return sonuc
 
 
 def _ilk_json(metin: str):
@@ -199,6 +284,10 @@ class OpenCode:
         if not isinstance(d, dict):
             raise OpenCodeHata("/api/session/active: beklenmeyen yanıt")
         return set(d.keys())
+
+    def servis_aktif(self) -> list[dict]:
+        """Çalışan oturumların ayrıntıları (doğrudan HTTP; OpenChamber'da elle açılanlar da gelir)."""
+        return servis_aktif_listesi()
 
     def gelen_kutusu(self, sid: str) -> list[dict]:
         d = _veri(self.api("get", f"/api/session/{_q(sid)}/inbox"), f"/api/session/{_q(sid)}/inbox")

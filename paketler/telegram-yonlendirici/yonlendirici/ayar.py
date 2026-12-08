@@ -64,6 +64,8 @@ VARSAYILAN: dict = {
     "tts_azami_karakter": 1500,
     "tts_azami_sn": 120,
     "ffmpeg": "/usr/bin/ffmpeg",
+    # Gölge STT kıyası (golge.py) bilerek burada YOK: ayar.json'da "ses": {"golge": {...}} bloğu yoksa gölge kapalıdır
+    # ve davranış birebir eskisi gibidir. Blok varsa "acik" varsayılanı true; alanlar ve varsayılanlar: golge.VARSAYILAN.
 }
 
 

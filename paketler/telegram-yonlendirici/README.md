@@ -1,13 +1,80 @@
 # telegram-yonlendirici
 
 Tek Telegram sohbeti üzerinden kişisel bir asistanla konuşursunuz. Telegram'dan gelen her mesaj tek, hiç kapanmayan
-bir **asistan oturumuna** (OpenCode `asistan` ajanı) gider. Asistan işi kendisi yapmaz: sizin adınıza OpenChamber'da
-yeni bir iş oturumu açar ya da süren bir oturuma yazar; bot o işleri izler, iş bitince sonucu asistana iletir,
-asistanın kısa özeti Telegram'a gelir.
+bir **asistan oturumuna** gider. Asistan işi kendisi yapmaz: sizin adınıza yeni bir iş oturumu açar ya da süren bir
+oturuma yazar; bot o işleri izler, iş bitince sonucu asistana iletir, asistanın kısa özeti Telegram'a gelir.
+Asistan da iş oturumları da OpenCode, Claude Code CLI ya da Antigravity CLI (agy) üzerinde çalışabilir.
 
-Yalnız Python standart kütüphanesi kullanır. Gerekenler: Python 3.10+, OpenCode 2.x (`opencode api`), bir Telegram
-botu (@BotFather), OpenCode'da tanımlı `asistan` ajanı ve PATH'te `asistan-oc` sarmalayıcısı (şablonlar
-`sablon/` klasöründe; kurulum adımları `AGENTS.md`de). Sesli mesaj isteğe bağlıdır (aşağıda).
+Yalnız Python standart kütüphanesi kullanır. Gerekenler: Python 3.10+, bir Telegram botu (@BotFather), PATH'te
+`asistan-oc` sarmalayıcısı ve şu arka uçlardan **en az biri**: OpenCode 2.x (`opencode api`; o zaman OpenCode'da
+tanımlı `asistan` ajanı), Claude Code CLI (`claude`) ya da Antigravity CLI (`agy`). Şablonlar `sablon/`
+klasöründe, kurulum adımları `AGENTS.md`de. Sesli mesaj isteğe bağlıdır (aşağıda).
+
+## Arka uçlar: OpenCode, Claude Code, agy
+
+Bot OpenCode'a bağlı değildir. Asistan da iş oturumları da üç arka uçtan birinde çalışabilir; hangisinin
+kullanılacağını modelin sağlayıcısı belirler:
+
+| Model | Arka uç | Oturum kimliği |
+|---|---|---|
+| `claude-code/<sonnet\|opus\|haiku\|fable>[#efor]` | Claude Code CLI (`claude -p`, `--resume`) | `cc_…` |
+| `agy/<model>` | Antigravity CLI (`agy -p`, `--conversation`) | `agy_…` |
+| öteki her sağlayıcı (`claude-agent/…`, `opencode-go/…`) | OpenCode servisi | `ses_…` |
+
+- Açık arka uçlar `arka_uclar` ayarındadır (`["opencode", "claude-code", "agy"]`); ayar yoksa PATH'te kurulu
+  olanlar açılır. Yalnız Claude Code ya da yalnız agy kuran biri OpenCode olmadan botu çalıştırabilir.
+- `asistan_model` kapalı bir arka uca aitse asistan kurulu CLI'ye düşer: önce `claude-code/sonnet`, sonra
+  `agy/gemini-4-neon-low`.
+- CLI oturumları `~/.local/state/telegram-yonlendirici/cli/<oturum>/` altında OpenCode'un mesaj biçimiyle tutulur
+  (kullanıcı, asistan, tur sonu `idle`). Böylece izleme, iş takibi, `/dur`, `/calisan`, `asistan-oc liste/durum/
+  gonder/model/durdur` üç arka uçta aynı çalışır. Bir oturum yalnız kendi CLI'sinin modelleri arasında geçiş yapar.
+- Her tur ayrı bir işçi sürecinde (`python -m yonlendirici.cli_oturum isci <oturum>`) çalışır. İşçiyi yalnız bot
+  başlatır: `asistan-oc` mesajı kuyruğa yazar, bot en geç `isler_aralik_sn` içinde işçiyi uyandırır. Bot systemd
+  altındaysa işçi ayrı bir `systemd-run` biriminde başlar: botun bellek sınırına takılmaz, bot yeniden başlarken
+  tur kesilmez. Tur sürerken gelen mesaj kuyrukta bekler, sıradaki turda işlenir.
+- **İzinler — Claude Code iş oturumu:** `--permission-prompt-tool` ile yerel bir MCP aracı (`izin_mcp`) araç iznini
+  tur sürerken bekleyen izin olarak yazar; bot Telegram'da OpenCode'daki gibi düğmeyle sorar (bir kez / her zaman /
+  reddet / tam yetki). Yanıt gelmezse istek reddedilir. "Her zaman" bütün aracı açmaz: Bash'te komut önekini
+  (`git status …`), dosya araçlarında yalnız o yolu kapsar; kabuk zinciri, yönlendirme ya da alt kabuk içeren komut
+  her seferinde yeniden sorulur. Kapsam Telegram iletisinde yazar. (İzin durumu oturum dizinindedir; Bash izni
+  verilmiş bir iş aynı kullanıcı olarak çalıştığı için bunu değiştirebilir: Bash onayı zaten tam güven demektir.)
+- **İzinler — agy iş oturumu:** `--sandbox` ve yıkıcı komut reddi (rm, sudo, git push/reset/clean, dd, mkfs, shred,
+  chown) her zaman açıktır. Başsız agy onay soramaz: reddettiği ilk eylemde turu `denied_actions` ile bitirir.
+  İşçi bunu bekleyen izin olarak yazar (`agy Bash`, `command(*)` gibi; agy hedefi bildirmez). Onaylanınca konuşma o
+  eylem türüne izinle kaldığı yerden sürer, ret kuralları yine önce gelir. Telegram'dan yalnız `command`,
+  `write_file`, `read_file`, `read_url` verilebilir; `unsandboxed`, `mcp`, `execute_url` ve bilinmeyen kategoriler
+  hiç sorulmaz (tam yetkide de), iş o noktada durur. agy çağrıları `agy-alt` ile ortak kilitle
+  sırayla çalışır ve agy-alt'ın kota bekleme kipine uyar. Vault içinde bellek agy kancaları kurulu değilse çalışmaz.
+- **Asistan Claude Code'da:** `--restricted` (kullanıcının `~/.claude/settings.json` izinleri ve varsayılan kipi
+  devralınmaz), `--permission-mode dontAsk`, `--tools Bash`, `--allowedTools "Bash(asistan-oc *)"`,
+  `--permission-prompts none`, `--strict-mcp-config`. Kabukta yalnız `asistan-oc` çalışır, başka her şey sorulmadan
+  reddedilir (canlı sınandı: `touch`, `git diff --no-index`, `python3 -m unittest`, `cat /etc/hostname`). Claude Code
+  çalışma dizinindeki salt okunur komutları kendiliğinden onayladığı için asistan vault'ta değil, boş ayrı dizinde
+  (`~/.local/state/telegram-yonlendirici/asistan-claude`) çalışır.
+- **Asistan agy'de:** `--mode accept-edits` (listede olmayan her komut reddedilir), yalnız `command(asistan-oc)` izinli,
+  `write_file`, `read_file`, `read_url`, `execute_url`, `mcp`, `unsandboxed` ve yıkıcı komutlar yasak, ayrı ve boş bir çalışma dizini. `--sandbox` kullanılmaz: sandbox ağı ve
+  ev dizinini kapatır, `asistan-oc` OpenCode servisine ve bot durumuna ulaşamazdı. Çalışma dizini dışına
+  yönlendirme (`> dosya`) onay ister ve reddedilir (canlı sınandı). agy reddedilen ilk eylemde turu boş keser; asistan
+  öteki soruları yanıtlayabilsin diye konuşma "izinli değil, kalanını bitir" notuyla en çok 3 kez sürdürülür.
+  **Açık onay gerekir:** Google'ın SSS'si agy'yi üçüncü taraf yazılıma sarmayı kişisel planlarda desteklemiyor
+  (hesap askıya alınabilir) ve her Telegram mesajı agy'ye gider. Bu yüzden agy asistanı yalnız ayarda
+  `"agy_asistan_onay": true` varsa açılır. agy iş oturumları (kullanıcının tek tek istediği işler) onay gerektirmez.
+- Asistanın yönergesi üç arka uçta aynıdır: OpenCode ajan dosyası (`asistan_yonerge` ayarı, yoksa
+  `~/.config/opencode/agents/asistan.md`). CLI'lerde ön bilgi (izin listesi) atılır, `./bellek …` komutları
+  `asistan-oc bellek …` olur. Yönerge bulunamazsa CLI asistanı hiç çalışmaz, kısıtsız çalışmaz.
+- `asistan-oc bellek <alt komut> …` bellek'i vault'ta kabuksuz çalıştırır. Yalnız OpenCode asistan ajanının izin
+  listesindeki alt komutlar geçer: `recall`, `show`, `write`, `recap`, `dispute`, `task add|done|list`, `konu`,
+  `konu listele`, `projects list`, `proposals list|show`. Dosya okutan `--body-file` ve vault değiştiren `--vault`
+  (kısaltmaları dahil) reddedilir.
+- İşçi tur bitmeden ölürse (SIGKILL, OOM, yeniden başlatma) bot bir sonraki yoklamada turu `failed` kapatır ve
+  bekleyen izinleri düşürür; izleme ve `/calisan` takılı kalmaz.
+- Formlar (OpenCode'un soru formları) CLI'lerde yoktur.
+
+Ayarlar: `arka_uclar`, `agy_asistan_onay`, `claude_modelleri` (varsayılan sonnet, opus, haiku, fable),
+`agy_modelleri`, `asistan_yonerge`, `cli_tur_azami_sn` (varsayılan 4 sa), `cli_izin_bekleme_sn` (agy izni için
+bekleme; varsayılan 6 sa). Claude Code izin sorusunda bekleme `YONLENDIRICI_IZIN_BEKLEME_SN` ortam değişkenidir
+(varsayılan 6 sa).
+
 
 ## Akış
 
@@ -242,14 +309,20 @@ da `/model <sağlayıcı>/<model> <efor>`), `/efor`, `/son`, `/dur`, `/yetki` �
 | alan | anlam |
 | --- | --- |
 | `dizinler` | OpenChamber proje dizinleri; asistan oturumu ve asistanın açtığı işler ilkinde açılır (zorunlu) |
-| `asistan_model`, `asistan_ajan`, `asistan_baslik` | asistan oturumunun modeli (varsayılan `opencode-go/deepseek-v4.1-flash`), ajanı (`asistan`) ve başlığı |
+| `asistan_model`, `asistan_ajan`, `asistan_baslik` | asistan oturumunun modeli (varsayılan `opencode-go/deepseek-v4.1-flash`; arka ucu kapalıysa `claude-code/sonnet`, sonra agy), ajanı (`asistan`) ve başlığı |
+| `arka_uclar` | açık arka uçlar (`opencode`, `claude-code`, `agy`); yoksa PATH'te kurulu olanlar |
+| `agy_asistan_onay` | `true` ise asistan agy'de çalışabilir (Google SSS riski; "Arka uçlar") |
+| `asistan_yonerge` | CLI asistanının yönerge dosyası (yoksa `~/.config/opencode/agents/asistan.md`, o da yoksa `sablon/asistan.md`) |
+| `bellek_vault` | `asistan-oc bellek` komutlarının çalıştığı vault (yoksa `dizinler`in ilki) |
+| `claude_modelleri` | `claude-code/` modelleri (varsayılan sonnet, opus, haiku, fable) |
+| `cli_tur_azami_sn`, `cli_izin_bekleme_sn` | CLI turunun en uzun süresi (4 sa) ve agy izin sorusunun bekleme süresi (6 sa) |
 | `isler_aralik_sn` | `asistan_isler.jsonl` kuyruğunun ve izlenen işlerin yoklama aralığı (varsayılan 10 sn) |
 | `is_sonucu_azami` | asistana iletilen iş sonucunun en uzun metni (varsayılan 6000 karakter) |
 | `bekleme_uyari_sn`, `izleme_azami_sn` | "hâlâ çalışıyor" bildirimi (900 sn) ve en uzun izleme (6 sa) |
 | `takip_saat`, `takip_aralik_sn` | yanıt sonrası takip süresi (6 sa; 0 kapatır) ve aralığı (20 sn) |
 | `tam_yetki_saat`, `komut_azami_sn` | tam yetki süresi (6 sa) ve Çalıştır düğmesi süre sınırı (300 sn) |
 | `kota_kaynaklari` | `/kota`da gösterilen kaynaklar ve sırası |
-| `agy_modelleri` | `asistan-oc modeller`in agy bölümünde izinli Antigravity modelleri (yoksa koddaki `AGY_MODELLERI`) |
+| `agy_modelleri` | `asistan-oc modeller`in agy bölümünde ve `agy/` oturumlarında izinli Antigravity modelleri (yoksa koddaki `AGY_MODELLERI`) |
 | `evren_hesaplari` | EvrenLLM sağlayıcı adları (`modeller` gruplaması); yoksa `/kota` ile aynı kuralla OpenCode ayarından |
 | `evren_base` | `/kota`daki EvrenLLM kotasının adresi (kuruma özgü). Anahtar yalnız bu sunucuyu gösteren sağlayıcılardan alınır |
 | `stt_python` | `stt_isci.py` için `faster-whisper` yüklü Python yolu; kurulumda kendi ortamınızın yolunu yazın (varsayılan yol geliştiricinin düzenidir) |

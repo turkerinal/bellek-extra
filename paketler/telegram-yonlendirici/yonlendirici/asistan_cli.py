@@ -271,16 +271,19 @@ def k_durum(oc: OpenCode, ayar: dict, args) -> int:
     return 0
 
 
-# Hesap grupları varsayılan dağıtım sırasıyla: önce Claude, OpenCode Go, agy; Evren yalnız
+# Hesap grupları kullanıcının dağıtım kuralı sırasıyla (bellek @vbh3): önce Claude, OpenCode Go, agy; Evren yalnız
 # gerektiğinde. Öneriler yalnız işin zorluğuna göre kaba yönlendirmedir; listede olmayan modele öneri yazılmaz.
-CLAUDE, GO = "claude-agent", "opencode-go"
+CLAUDE, GO, CLAUDE_CODE, AGY = "claude-agent", "opencode-go", "claude-code", "agy"
 MODEL_ONERI = {
+    f"{CLAUDE_CODE}/haiku": "basit/kısa iş (Claude Code)",
+    f"{CLAUDE_CODE}/sonnet": "günlük kod ve yazı (Claude Code)",
+    f"{CLAUDE_CODE}/opus": "zor plan, inatçı hata, büyük tasarım (Claude Code)",
     f"{CLAUDE}/haiku": "basit/kısa iş",
     f"{CLAUDE}/sonnet": "günlük kod ve yazı (varsayılan)",
     f"{CLAUDE}/opus": "zor plan, inatçı hata, büyük tasarım",
     f"{GO}/deepseek-v4.1-flash": "basit/kısa iş, özet, durum bakma (ucuz, hızlı)",
 }
-# Varsayılan izinli agy modelleri (ayar.json'daki `agy_modelleri` listesi bunun yerine geçer).
+# Tur 3 sınavında 100 alanlar (bellek @h5a6) + sınav şartı aranmadan kalıcı izinli neon-high/xhigh (@cppv).
 AGY_MODELLERI = ("gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-argon-medium", "gemini-4-hydrogen-high",
                  "gemini-3.8-flash-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh")
 AGY_ONERI = {"gemini-4-neon-low": "varsayılan (dengeli)", "gemini-3.8-flash-medium": "kısa/hızlı iş",
@@ -313,7 +316,7 @@ def _model_satiri(m: dict, oneri: bool = True) -> str:
     ad = f"{m.get('providerID')}/{m.get('id')}"
     var = _efor(m)
     ek = f"  efor: {', '.join(var)}" if var else ""
-    o = MODEL_ONERI.get(ad) if oneri else None
+    o = (MODEL_ONERI.get(ad) or (AGY_ONERI.get(str(m.get("id"))) if m.get("providerID") == AGY else None)) if oneri else None
     return ad + ek + (f"  ← {o}" if o else "")
 
 
@@ -328,13 +331,15 @@ def k_modeller(oc: OpenCode, ayar: dict, args) -> int:
             print("eşleşen model yok")
         return 0
     evren = evren_saglayicilari(ayar)
-    agy = [a for a in (ayar.get("agy_modelleri") or AGY_MODELLERI) if not ara or ara in f"agy {a}"]
     gruplar = [
-        ("1. Claude (claude-agent) — öncelikli iş hesabı", [m for m in modeller if m.get("providerID") == CLAUDE]),
+        ("1. Claude (claude-agent: OpenCode içinde; claude-code: Claude Code CLI) — öncelikli iş hesabı",
+         [m for m in modeller if m.get("providerID") in (CLAUDE, CLAUDE_CODE)]),
         ("2. OpenCode Go (opencode-go) — ucuz/hızlı; kısa işler ve Claude kotası dolunca",
          [m for m in modeller if m.get("providerID") == GO]),
+        ("3. agy (Antigravity CLI, Google) — yalnız bu modeller; iş kendi klasöründe --sandbox ile çalışır",
+         [m for m in modeller if m.get("providerID") == AGY]),
     ]
-    diger = [m for m in modeller if m.get("providerID") not in {CLAUDE, GO} | evren]
+    diger = [m for m in modeller if m.get("providerID") not in {CLAUDE, CLAUDE_CODE, GO, AGY} | evren]
     evrenler = [m for m in modeller if m.get("providerID") in evren]
     n = 0
     for baslik, liste in gruplar:
@@ -343,15 +348,6 @@ def k_modeller(oc: OpenCode, ayar: dict, args) -> int:
             for m in liste:
                 print(_model_satiri(m))
             n += len(liste)
-    if agy:
-        print("# 3. agy (Antigravity, Google) — OpenCode sağlayıcısı değil, --model ile seçilmez; yalnız bu modeller:")
-        for a in agy:
-            o = AGY_ONERI.get(a)
-            print(f"agy {a}" + (f"  ← {o}" if o else ""))
-        print("    nasıl: ac --model opencode-go/deepseek-v4.1-flash ile aç; metne yaz: "
-              "./bellek devret --to agy --model <model> --cwd <proje klasörü> --mode yaz \"<iş>\" "
-              "(salt inceleme: --mode oku)")
-        n += len(agy)
     if evrenler:
         print(f"# 4. Evren ({', '.join(sorted({m.get('providerID') for m in evrenler}))}) — yavaş; yalnız gerektiğinde "
               "(kullanıcı isterse ya da diğer kotalar dolmuşsa)")
@@ -395,7 +391,7 @@ def k_durdur(oc: OpenCode, ayar: dict, args) -> int:
     if args.sid == asistan_sid():
         raise ValueError("asistan oturumu kendini durduramaz (kullanıcı Telegram'da /dur kullanır)")
     baslik = _kisa(oc.oturum(args.sid).get("title") or "(başlıksız)", 70)
-    if args.sid not in oc.calisanlar():
+    if not (oc.calisiyor(args.sid) if hasattr(oc, "calisiyor") else args.sid in oc.calisanlar()):
         raise ValueError(f"oturum çalışmıyor, durdurulacak tur yok: {args.sid} | {baslik}")
     if not oc.durdur(args.sid):
         raise ValueError(f"çalışan tur yoktu (az önce bitmiş olabilir): {args.sid} | {baslik}")
@@ -500,7 +496,55 @@ def ayristirici() -> argparse.ArgumentParser:
     a.add_argument("--metin", help="mesaj (yoksa standart girdi)")
     a.add_argument("--kullanici-mesaji", action="store_true",
                    help="kullanıcının bu turdaki mesajını değiştirmeden ilet (--metin varsa önüne yazılır)")
+    a = alt.add_parser("bellek", help="bellek komutları (yalnız izinli alt komutlar; kabuk yok)")
+    a.add_argument("arglar", nargs=argparse.REMAINDER)
     return p
+
+
+# Asistanın çalıştırabildiği bellek alt komutları (OpenCode asistan ajanının izin listesiyle aynı küme). Kayıt silme,
+# öneri onayı/reddi ve öteki komutlar kapalıdır.
+BELLEK_IZINLI = {"recall": None, "show": None, "write": None, "recap": None, "dispute": None,
+                 "task": {"add", "done", "list"}, "konu": {"", "listele"}, "projects": {"list"},
+                 "proposals": {"list", "show"}}
+BELLEK_YASAK_SECENEK = ("--body-file", "--vault")
+
+
+def k_bellek(ayar: dict, args) -> int:
+    arglar = list(args.arglar or [])
+    if arglar and arglar[0] == "--":
+        arglar = arglar[1:]
+    if not arglar or arglar[0] not in BELLEK_IZINLI:
+        print(f"hata: izinli bellek komutları: {', '.join(sorted(BELLEK_IZINLI))}", file=sys.stderr)
+        return 1
+    alt = BELLEK_IZINLI[arglar[0]]
+    if alt is not None and (arglar[1] if len(arglar) > 1 else "") not in alt:
+        secenek = ", ".join(sorted(x or "(alt komutsuz)" for x in alt))
+        print(f"hata: bellek {arglar[0]} için izinli alt komutlar: {secenek}", file=sys.stderr)
+        return 1
+    # Dosya okutan (--body-file: içerik nota, oradan show ile okunur) ve vault değiştiren (--vault) seçenekler
+    # yasak. argparse kısaltmaları da kabul ettiği için seçenek adının öneki de yakalanır (--body-f, --vau).
+    for a in arglar[1:]:
+        ad = a.split("=", 1)[0]
+        # `--body` (ve önekleri: tek başına ya --body'ye çözülür ya belirsizdir) serbest.
+        if (len(ad) > 2 and ad.startswith("--") and not "--body".startswith(ad)
+                and any(y.startswith(ad) for y in BELLEK_YASAK_SECENEK)):
+            print(f"hata: bu seçenek asistana kapalı: {ad}", file=sys.stderr)
+            return 1
+    vault = ayar.get("bellek_vault") or (ayar.get("dizinler") or [None])[0]
+    exe = os.path.join(str(vault or ""), "bellek")
+    if not vault or not os.path.isfile(exe):
+        print("hata: bellek vault'u bulunamadı (ayarda bellek_vault ya da dizinler[0])", file=sys.stderr)
+        return 1
+    import subprocess
+    try:
+        p = subprocess.run([exe, *arglar], cwd=str(vault), stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           errors="replace", timeout=180)
+    except subprocess.TimeoutExpired:
+        print("hata: bellek zaman aşımı (180 sn)", file=sys.stderr)
+        return 1
+    sys.stdout.write(p.stdout or "")
+    sys.stderr.write(p.stderr or "")
+    return p.returncode
 
 
 def ana(argv: list[str] | None = None, oc: OpenCode | None = None) -> int:
@@ -510,7 +554,11 @@ def ana(argv: list[str] | None = None, oc: OpenCode | None = None) -> int:
     except (OSError, ValueError) as e:
         print(f"hata: ayar okunamadı: {e}", file=sys.stderr)
         return 2
-    oc = oc or OpenCode()
+    if args.komut == "bellek":
+        return k_bellek(ayar, args)
+    if oc is None:
+        from .arka_uc import Bilesik
+        oc = Bilesik(ayar)
     islem = {"liste": k_liste, "durum": k_durum, "modeller": k_modeller, "ac": k_ac, "gonder": k_gonder,
              "durdur": k_durdur, "model": k_model, "kota": k_kota,
              "yetki": k_yetki}[args.komut]

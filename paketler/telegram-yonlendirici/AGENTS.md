@@ -1,9 +1,10 @@
 # telegram-yonlendirici — kurulum talimatı (LLM için)
 
 Bu klasör, tek bir Telegram sohbetinden kişisel bir asistanla konuşmayı sağlayan bir bottur. Bot, Telegram'dan
-gelen her mesajı tek, hiç kapanmayan bir **asistan oturumuna** (OpenCode `asistan` ajanı) verir. Asistan işi
-kendisi yapmaz: `asistan-oc` aracıyla kullanıcı adına OpenChamber'da yeni bir iş oturumu açar ya da süren bir
-oturuma yazar. `asistan-oc` her işi `~/.local/state/telegram-yonlendirici/asistan_isler.jsonl` kuyruğuna ekler;
+gelen her mesajı tek, hiç kapanmayan bir **asistan oturumuna** verir. Asistan işi kendisi yapmaz: `asistan-oc`
+aracıyla kullanıcı adına yeni bir iş oturumu açar ya da süren bir oturuma yazar. Asistan da iş oturumları da üç arka
+uçtan birinde çalışır: **OpenCode** (OpenChamber oturumları), **Claude Code CLI** (`claude-code/<model>`) ya da
+**Antigravity CLI** (`agy/<model>`). Yalnız birinin kurulu olması yeter. `asistan-oc` her işi `~/.local/state/telegram-yonlendirici/asistan_isler.jsonl` kuyruğuna ekler;
 bot bu kuyruktan işleri izler, izin isteklerini Telegram'da düğmeyle sorar, iş bitince sonucu asistana iletir ve
 asistanın kısa özeti Telegram'a gelir. Ayrıntılar `README.md` dosyasında.
 
@@ -23,8 +24,14 @@ kullanıcının onayıyla yap:** her adımdan önce ne yapacağını söyle ve o
   Telegram sunucularından geçer. Telegram hesabına erişen biri asistan üzerinden bu makinede oturum açtırabilir ve
   Çalıştır düğmesiyle komut çalıştırabilir; hesabı iki adımlı doğrulamayla korumasını öner.
 - Bot yalnız eşleştirilmiş tek Telegram hesabını dinler. Eşleştirme kodunu yalnız kullanıcıya göster.
+- **agy'yi asistan yapma kararı kullanıcınındır.** Google'ın SSS'si agy'yi üçüncü taraf yazılıma sarmayı kişisel
+  planlarda desteklemiyor (hesap askıya alınabilir) ve asistan agy'deyse her Telegram mesajı agy'ye gider. Bu riski
+  kullanıcıya açıkça söyle; `"agy_asistan_onay": true` ayarını yalnız kullanıcı riski kabul ettiğini açıkça
+  söylerse yaz. Onay yoksa asistanı Claude Code ya da OpenCode modeliyle kur. agy iş oturumları (kullanıcının
+  tek tek istediği işler) bu onayı gerektirmez.
 - Koda dokunma. Yalnız şunları yaz: `~/.config/telegram-yonlendirici/` altındaki ayar ve token dosyaları,
-  `~/.config/opencode/agents/asistan.md`, PATH'teki `asistan-oc` sarmalayıcısı ve systemd birim dosyası.
+  `~/.config/opencode/agents/asistan.md` (yalnız OpenCode kullanılıyorsa), PATH'teki `asistan-oc` sarmalayıcısı ve
+  systemd birim dosyası.
 - Asistan ajanının izin listesini genişletme: her şey kapalıdır, yalnız `asistan-oc *` ve şablondaki bellek
   okuma/yazma komutları (`recall`, `show`, `write`, `task`, `recap`, `dispute`, `konu`, `projects list`,
   `proposals list/show`) açıktır. Listenin sonundaki `*>*` ve `*<*` yasağını kaldırma ya da başka kuralların
@@ -35,12 +42,19 @@ kullanıcının onayıyla yap:** her adımdan önce ne yapacağını söyle ve o
 
 ```sh
 python3 --version                                   # 3.10 ya da üstü
-opencode --version && opencode api get '/api/session?limit=1' >/dev/null && echo opencode-api-tamam
 systemctl --user --version >/dev/null && echo systemd-tamam
+# arka uçlar: en az biri gerekir
+opencode --version && opencode api get '/api/session?limit=1' >/dev/null && echo opencode-api-tamam
+claude --version && echo claude-tamam
+agy --version && echo agy-tamam
 ```
 
-- `opencode api` çalışmıyorsa OpenCode 2.x kurulu değildir ya da arka plan servisi kapalıdır; kullanıcıya söyle
-  ve dur.
+- Üçünden hiçbiri çalışmıyorsa kullanıcıya söyle ve dur. `opencode` kurulu ama `opencode api` çalışmıyorsa
+  OpenCode 2.x değildir ya da arka plan servisi kapalıdır; kullanıcı OpenCode'u kullanmak istemiyorsa ayarda
+  `arka_uclar` listesinden çıkarılır (4. adım).
+- `claude` ve `agy` için kullanıcının o CLI'de oturum açmış olması gerekir (`claude` ile bir kez giriş, `agy` ile
+  bir kez giriş). Giriş yapılmamışsa kullanıcıya söyle; kimlik bilgisini sen girme.
+- Kullanıcıya hangisini kullanmak istediğini sor: kurulu olanların hepsi varsayılan olarak açılır.
 - systemd yoksa (macOS, Windows, systemd'siz Linux) bot `python3 -m yonlendirici calistir` ile ön planda
   çalışır; kalıcı servis kurulumunu kullanıcıyla konuş, kendin bir başlatıcı kurma.
 
@@ -57,7 +71,15 @@ Geçmezse hatayı kullanıcıya kısa bildir ve kuruluma devam etme.
 ## 3. Asistan ajanı ve `asistan-oc`
 
 Ajan tanımı `sablon/asistan.md` dosyasındadır. Kullanıcıya göster; hitap biçimini, yanıt dilini ve "İş oturumu
-modeli" bölümündeki model tercihlerini isterse birlikte düzenleyin (izin listesine dokunmadan). Sonra kopyala:
+modeli" bölümündeki model tercihlerini isterse birlikte düzenleyin (izin listesine dokunmadan).
+
+**Yalnız Claude Code ya da agy kullanılıyorsa** ajan dosyasını kopyalamak gerekmez: bot yönergeyi doğrudan
+`sablon/asistan.md`'den okur (izin listesini atar, `./bellek …` komutlarını `asistan-oc bellek …` yapar). Kullanıcı
+yönergeyi düzenlemek isterse düzenlenmiş kopyanın yolunu ayarda `asistan_yonerge` olarak ver. Kısıtlar CLI
+bayraklarıyla uygulanır: Claude Code'da kabukta yalnız `asistan-oc`, agy'de ayrıca dosya, web ve MCP araçları kapalı
+(README "Arka uçlar"). Bu durumda aşağıdaki kopyalamayı atla, sarmalayıcıyı yine kur.
+
+OpenCode kullanılıyorsa kopyala:
 
 ```sh
 mkdir -p ~/.config/opencode/agents
@@ -84,12 +106,14 @@ chmod 755 ~/.local/bin/asistan-oc
 command -v asistan-oc && asistan-oc --help >/dev/null && echo asistan-oc-tamam
 ```
 
-- `~/.local/bin` PATH'te değilse kullanıcıyla PATH'teki başka bir dizini seçin. OpenCode arka plan servisinin
-  PATH'inde de bulunmalı; yoksa ajanın `asistan-oc` çağrısı "komut bulunamadı" ile düşer.
+- `~/.local/bin` PATH'te değilse kullanıcıyla PATH'teki başka bir dizini seçin. Asistan OpenCode'daysa OpenCode arka
+  plan servisinin PATH'inde, Claude Code ya da agy'deyse botun servis PATH'inde (7. adım) bulunmalı; yoksa
+  asistanın `asistan-oc` çağrısı "komut bulunamadı" ile düşer.
 - Sarmalayıcı `/usr/bin/python3` kullanır; Python başka yerdeyse o satırı kullanıcıyla birlikte düzelt.
 - Klasör sonradan taşınırsa sarmalayıcıyı yeniden üret (ya da ortamda `ASISTAN_OC_DIZIN` ver).
-- `./bellek ...` komutları asistan oturumunun dizininde (ayardaki ilk dizin) çalışır. Kullanıcı bellek
-  kullanmıyorsa bu komutlar yalnız hata verir; asistan yine çalışır.
+- `./bellek ...` komutları asistan oturumunun dizininde (ayardaki ilk dizin) çalışır. CLI asistanında bunlar
+  `asistan-oc bellek …` olur ve vault'ta (`bellek_vault`, yoksa ilk dizin) çalışır; yalnız şablondaki izinli alt
+  komutlar geçer. Kullanıcı bellek kullanmıyorsa bu komutlar yalnız hata verir; asistan yine çalışır.
 
 ## 4. Ayar
 
@@ -97,13 +121,16 @@ Ayar dosyası `~/.config/telegram-yonlendirici/ayar.json`. Alanların tamamı ve
 `yonlendirici/ayar.py` içindeki `VARSAYILAN` sözlüğündedir; kullanıcıya şunları sor:
 
 1. **Proje dizini** (`dizinler`, zorunlu). Asistan oturumu ve asistanın açtığı iş oturumları ilk dizinde açılır.
-   OpenChamber kenar çubuğunda görünen bir proje dizini olmalı, yoksa oturumlar listede görünmez. bellek
-   kullanıcısı için bu genellikle vault dizinidir.
+   OpenCode kullanılıyorsa OpenChamber kenar çubuğunda görünen bir proje dizini olmalı, yoksa oturumlar listede
+   görünmez. bellek kullanıcısı için bu genellikle vault dizinidir.
 2. **Asistanın modeli** (`asistan_model`, ör. `{"providerID": "<sağlayıcı>", "id": "<model>"}`). Asistan yalnız
-   yönlendirme ve özet yaptığı için ucuz ve hızlı bir model yeterlidir. Seçenekleri
-   `opencode api get '/api/model?location[directory]=<dizin>'` ya da kurulumdan sonra `asistan-oc modeller` ile
-   listele.
-3. İsterse `asistan_ajan` (varsayılan `asistan`; 3. adımdaki dosya adıyla aynı olmalı) ve `asistan_baslik`
+   yönlendirme ve özet yaptığı için ucuz ve hızlı bir model yeterlidir. Claude Code için
+   `{"providerID": "claude-code", "id": "haiku"}` ya da `"sonnet"`; agy için `{"providerID": "agy", "id": "<model>"}`
+   (yalnız açık onayla, Kesin kurallar). Seçenekleri kurulumdan sonra `asistan-oc modeller` ile listele. Verilmezse
+   ya da modelin arka ucu kapalıysa asistan `claude-code/sonnet`'e, o da yoksa agy'ye düşer.
+3. **Arka uçlar** (`arka_uclar`, isteğe bağlı): ör. `["claude-code", "agy"]`. Verilmezse PATH'te kurulu olanların
+   hepsi açılır. agy asistanı için kullanıcı riski kabul ettiyse `"agy_asistan_onay": true`.
+4. İsterse `asistan_ajan` (varsayılan `asistan`; 3. adımdaki dosya adıyla aynı olmalı) ve `asistan_baslik`
    (OpenChamber'da görünen başlık).
 
 İş takibi alanları (`isler_aralik_sn`, `is_sonucu_azami`, `takip_saat`, `izleme_azami_sn`) için varsayılanlar
@@ -119,7 +146,7 @@ chmod 600 ~/.config/telegram-yonlendirici/ayar.json
 asistan-oc liste --sinir 3
 ```
 
-`asistan-oc liste` ayarı ve OpenCode bağlantısını sınar; Telegram'a dokunmaz. `asistan-oc yetki` tam yetki durumunu
+`asistan-oc liste` ayarı ve açık arka uçları sınar; Telegram'a dokunmaz. `asistan-oc yetki` tam yetki durumunu
 salt okunur gösterir (kurulumdan hemen sonra `tam yetki: kapalı` yazmalı).
 
 ## 5. Telegram botu
@@ -162,8 +189,9 @@ systemctl --user is-active telegram-yonlendirici
 ```
 
 `servis` komutu birim dosyasını bu klasörün yoluyla üretir. Kullanıcının `hata-bildir@.service` birimi varsa
-çöküşte bildirim için `OnFailure` satırını da ekler. `opencode` PATH'te bulunamazsa komut durur; o zaman önce
-OpenCode'un kurulu olduğu yeri kullanıcıyla bul. Klasör sonradan taşınırsa `servis` komutunu yeniden çalıştır.
+çöküşte bildirim için `OnFailure` satırını da ekler. Kurulu arka uçların (`opencode`, `claude`, `agy`) klasörleri
+servis PATH'ine eklenir; hiçbiri bulunamazsa komut durur, o zaman önce kurulu oldukları yeri kullanıcıyla bul.
+Claude Code ve agy turları botun yanında ayrı `systemd-run` birimlerinde çalışır (`ty-cli-…`). Klasör sonradan taşınırsa `servis` komutunu yeniden çalıştır.
 
 ## 8. Eşleştirme ve uçtan uca deneme
 
@@ -194,7 +222,7 @@ der, asistan oturumu çalışmaya devam eder. Yanıt olmadan yazılan `/dur` asi
 systemctl --user disable --now telegram-yonlendirici
 rm ~/.config/systemd/user/telegram-yonlendirici.service && systemctl --user daemon-reload
 rm -r ~/.config/telegram-yonlendirici ~/.local/state/telegram-yonlendirici
-rm ~/.config/opencode/agents/asistan.md ~/.local/bin/asistan-oc
+rm -f ~/.config/opencode/agents/asistan.md ~/.local/bin/asistan-oc
 ```
 
 Sesli mesaj için ayrı bir Python ortamı kurduysanız onu da silebilirsiniz. Kullanıcıya BotFather'dan

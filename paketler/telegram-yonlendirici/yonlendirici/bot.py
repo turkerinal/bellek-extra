@@ -22,11 +22,13 @@ import traceback
 from pathlib import Path
 
 from . import ayar as A
+from . import golge as GOLGE
 from . import kota as KOTA
 from . import ses as SES
 from .asistan_cli import KUYRUK_ADI
 from .karar import Karar
-from .opencode import OpenCode, OpenCodeHata, _maskele, son_etkinlik, son_metin
+from .arka_uc import Bilesik, asistan_modeli, etkin_arka_uclar
+from .opencode import OpenCode, OpenCodeHata, ServisHata, _maskele, is_durumu, son_etkinlik, son_metin
 from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, telegram_duz
 
 YARDIM = """Bu bot tek bir asistanla konuşur: ne yazarsanız yazın, asistana gider.
@@ -93,6 +95,8 @@ def gunluk(*a) -> None:
 ESLESTIRME_DENEME, ESLESTIRME_TOPLAM = 5, 20  # gönderen başına / toplam yanlış deneme
 SAYFA_BOYU, SAYFA_AZAMI = 100, 20  # yanıt ararken en çok 2000 mesaj geriye gidilir
 BEKLEYEN_OMUR_SN = 86400  # bekleyen düğme (komut, izin, onay, model) geçerlilik süresi
+CALISAN_BAYAT_SN = 600  # /calisan: busy damgası bundan eskiyse oturum çalışıyor sayılmaz (bayat damga)
+CALISAN_AZAMI = 5  # /calisan: gösterilen en çok ana oturum; gerisi "… ve N oturum daha"
 SON_YANIT_GECMIS = 10  # oturum başına hatırlanan teslim edilmiş yanıt kimliği sayısı
 ISLENEN_GUNCELLEME_SINIRI = 200  # yinelenen update_id'leri atlamak için hatırlanan son kimlik sayısı
 
@@ -478,6 +482,21 @@ class _Durdur(BaseException):
     """SIGTERM/SIGINT uzun yoklamayı kesmek için; `except Exception` bloklarına takılmasın diye BaseException."""
 
 
+def _golge_bildir(golge, sonuc, sure_sn: float, hata: str | None = None) -> None:
+    """Whisper sonucunu gölge işine iletir; hiç beklemez ve hiçbir koşulda ana yola istisna sızdırmaz."""
+    if golge is None:
+        return
+    try:
+        metin = ses_sn = None
+        if isinstance(sonuc, dict):
+            metin, ses_sn = sonuc.get("text"), sonuc.get("duration")
+        elif sonuc is not None:
+            metin = str(sonuc)
+        golge.whisper_bitti(metin, sure_sn, ses_sn=ses_sn, hata=hata)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class Bot:
     _yoklamada = False  # ana iş parçacığı getUpdates beklemesinde mi (sinyal işleyicisi okur)
 
@@ -760,7 +779,14 @@ class Bot:
             with tempfile.TemporaryDirectory(dir=gecici_kok, prefix="stt-") as td:
                 dosya = Path(td) / "ses.bin"
                 self.tg.dosya_indir(ses_obj["file_id"], dosya, azami_bayt=DOSYA_AZAMI_BAYT)
-                sonuc = self.stt_coz(dosya)
+                golge = GOLGE.golge_baslat(self.ayar, dosya, gunluk=gunluk)  # ses.golge yoksa None, ek iş yok
+                stt_bas = time.monotonic()
+                try:
+                    sonuc = self.stt_coz(dosya)
+                except BaseException as e:
+                    _golge_bildir(golge, None, time.monotonic() - stt_bas, hata=type(e).__name__)
+                    raise
+                _golge_bildir(golge, sonuc, time.monotonic() - stt_bas)
         except DosyaCokBuyuk:
             self._yaz_sessiz(f"⚠️ Ses dosyası {DOSYA_AZAMI_BAYT // (1024 * 1024)} MB sınırını aşıyor; çözülemedi.", mid)
             return
@@ -1097,7 +1123,8 @@ class Bot:
             return
         try:
             son = next((son_metin(m) for m in self.oc.mesajlar(aktif, 10, tur="assistant") if son_metin(m)), "")
-            calisiyor = aktif in self.oc.calisanlar()
+            calisiyor = (self.oc.calisiyor(aktif) if hasattr(self.oc, "calisiyor")
+                         else aktif in self.oc.calisanlar())
         except OpenCodeHata as e:
             self.yaz(f"⚠️ OpenCode'a erişilemiyor: {_kisalt(str(e), 200)}", yanitla=mid)
             return
@@ -1147,7 +1174,7 @@ class Bot:
                 self._yaz_sessiz(f"ℹ️ Asistan oturumu yok ({neden if sid else 'henüz açılmadı'}); bir mesaj yazınca açılır.", mid)
             return None
         try:
-            s = self.oc.oturum_ac(self.ayar["dizinler"][0], self.ayar.get("asistan_model"), self.ayar.get("asistan_ajan"))
+            s = self.oc.oturum_ac(self.ayar["dizinler"][0], self._asistan_modeli(), self.ayar.get("asistan_ajan"))
         except OpenCodeHata as e:
             self._yaz_sessiz(f"⚠️ Asistan oturumu açılamadı; mesaj iletilmedi: {_kisalt(str(e), 200)}", mid)
             return None
@@ -1163,6 +1190,11 @@ class Bot:
         if sid:  # ilk kurulumda değil, kayıp oturumun yerine açıldıysa haber ver
             self._yaz_sessiz(f"🤖 Yeni asistan oturumu açıldı ({neden}).", mid)
         return yeni
+
+    def _asistan_modeli(self):
+        """Ayardaki asistan modeli; arka ucu kapalıysa kurulu CLI'ye düşer (arka_uc.asistan_modeli)."""
+        etkin = getattr(self.oc, "etkin", None)
+        return asistan_modeli(self.ayar, etkin) if isinstance(etkin, list) else self.ayar.get("asistan_model")
 
     def _asistan_mi(self, sid: str | None) -> bool:
         return bool(sid) and sid == self.durum.v.get("asistan_sid")
@@ -1359,6 +1391,13 @@ class Bot:
             gunluk("iş yoklaması:", sid, e)
 
     def _isleri_yokla(self) -> None:
+        uyandir = getattr(self.oc, "uyandir", None)
+        if callable(uyandir):  # asistan-oc'un kuyruğa yazdığı CLI turlarının işçisini bot başlatır
+            try:
+                for sid in uyandir():
+                    gunluk(f"CLI işçisi başlatıldı: {sid}")
+            except Exception as e:  # noqa: BLE001 — CLI kuyruğu öteki işleri kilitlemesin
+                gunluk("CLI işçileri başlatılamadı:", e)
         self._isler_oku()
         with self.durum.kilit:
             isler = {k: dict(v) for k, v in (self.durum.v.get("isler") or {}).items() if isinstance(v, dict)}
@@ -2315,9 +2354,60 @@ class Bot:
         except TelegramHata as e:
             gunluk("kota mesajı gönderilemedi:", e)
 
+    def _bot_isleri(self) -> set[str]:
+        """Botun kendi izlediği işlerin oturum kimlikleri (işler + devam takibi)."""
+        with self.durum.kilit:
+            kimlikler: set[str] = set()
+            for kaynak in ("isler", "takip"):
+                d = self.durum.v.get(kaynak)
+                if isinstance(d, dict):
+                    kimlikler.update(k for k in d if isinstance(k, str))
+        return kimlikler
+
+    def _servis_oturumlari(self) -> tuple[list[dict] | None, str]:
+        """OpenCode servisindeki çalışan oturumlar (elle açılanlar dahil) ve erişilemezse tek satır uyarı.
+        None: servis okunamadı (ya da bu OpenCode sarmalayıcısı servisi bilmiyor)."""
+        fn = getattr(self.oc, "servis_aktif", None)
+        if not callable(fn):
+            return None, ""
+        try:
+            liste = fn()
+        except ServisHata:
+            return None, "⚠️ OpenCode servisine ulaşılamadı; yalnız botun izlediği işler gösteriliyor."
+        except Exception as e:  # noqa: BLE001 — panel hiçbir koşulda düşmesin
+            gunluk("servis oturumları okunamadı:", e)
+            return None, "⚠️ OpenCode servisi okunamadı; yalnız botun izlediği işler gösteriliyor."
+        if not isinstance(liste, list):
+            return None, "⚠️ OpenCode servisi beklenmeyen yanıt verdi; yalnız botun izlediği işler gösteriliyor."
+        return [o for o in liste if isinstance(o, dict) and isinstance(o.get("id"), str)], ""
+
+    def _gercekten_calisiyor(self, o: dict, simdi: float) -> bool:
+        """Oturum gerçekten çalışıyor mu? busy damgası taze olmalı, tur bitmemiş olmalı (idle busy'den yeni
+        değil), OpenChamber durumu "bitti/boşta" dememeli ve aktif liste türü çalışıyor olmalı. Emin olamıyorsak
+        False: panel şişmesin."""
+        if not isinstance(o, dict) or not o.get("id"):
+            return False
+        tip = o.get("_aktif_tip")
+        if tip is not None and tip not in ("running", "busy", "working"):
+            return False
+        t = o.get("time") if isinstance(o.get("time"), dict) else {}
+        busy = t.get("busy") or 0
+        if not isinstance(busy, (int, float)) or not busy:
+            return False
+        idle = t.get("idle") or 0
+        if isinstance(idle, (int, float)) and idle and idle > busy:
+            return False  # tur bitti; busy damgası bayat kaldı
+        if simdi * 1000 - busy > CALISAN_BAYAT_SN * 1000:
+            return False
+        if is_durumu(o) in ("done", "idle", "closed", "stopped"):
+            return False
+        return True
+
     def calisan_metni(self) -> str:
-        """Şu an çalışan oturumlar: başlık, dizin ve son etkinlikten bu yana geçen süre (LLM çağrısı yok)."""
-        kimlikler = sorted(self.oc.calisanlar())
+        """/calisan: botun izlediği işler + OpenCode servisindeki tüm çalışan oturumlar; başlık, model, klasör ve
+        son etkinlikten bu yana geçen süre. Aynı oturum iki kez yazılmaz (LLM çağrısı yok)."""
+        bot_isleri = self._bot_isleri()
+        servis, servis_uyari = self._servis_oturumlari()
         simdi = time.time()
         lt = time.localtime(simdi)
         satirlar = [f"⚙️ Çalışan sohbetler · {lt.tm_hour:02d}:{lt.tm_min:02d}"]
@@ -2325,22 +2415,59 @@ class Bot:
             agy = agy_satirlari(self.agy_ps())
         except Exception:  # noqa: BLE001 — agy satırı paneli düşürmesin
             agy = []
-        if not kimlikler:
-            return "\n".join(satirlar + ["Şu an çalışan sohbet yok."] + agy)
+
         onbellek: dict[str, dict] = {}
 
         def oku(sid: str) -> dict:
-            if sid not in onbellek:
-                try:
-                    onbellek[sid] = self.oc.oturum(sid)
-                except OpenCodeHata:
-                    onbellek[sid] = {}
+            if sid in onbellek:
+                return onbellek[sid]
+            for o in servis or ():
+                if o.get("id") == sid:
+                    onbellek[sid] = o
+                    return o
+            try:
+                onbellek[sid] = self.oc.oturum(sid)
+            except OpenCodeHata:
+                onbellek[sid] = {}
             return onbellek[sid]
+
+        if servis is None:
+            try:
+                kimlikler = sorted(set(self.oc.calisanlar()) | bot_isleri)
+            except OpenCodeHata:
+                kimlikler = sorted(bot_isleri)
+        else:
+            kimlikler = sorted({o["id"] for o in servis} | bot_isleri)
+        asistan = self.durum.v.get("asistan_sid")
+        # Botun eşleşmiş asistan oturumu ve alt ajanları /calisan'da hiç görünmez: kullanıcının işi değil.
+        gizli: set[str] = {asistan} if isinstance(asistan, str) and asistan else set()
+        for sid in kimlikler:
+            o, adim = oku(sid), 0
+            while o.get("parentID") and adim < 8:
+                if o.get("parentID") == asistan:
+                    gizli.add(sid)
+                    break
+                o, adim = oku(o["parentID"]), adim + 1
+        # Yalnız gerçekten çalışan turlar: busy damgası taze ve tur bitmemiş (idle daha yeni değil), durum
+        # "çalışmıyor" demiyor, aktif liste türü de çalışıyor diyorsa. Emin olunamayan gösterilmez.
+        kimlikler = [sid for sid in kimlikler if sid not in gizli and self._gercekten_calisiyor(oku(sid), simdi)]
+        if not kimlikler:
+            return "\n".join(satirlar + ["Şu an çalışan sohbet yok."] + ([servis_uyari] if servis_uyari else []) + agy)
 
         def sure_metni(o: dict) -> str:
             t = son_etkinlik(o) / 1000 if o else 0
             dk = max(0, int((simdi - t) // 60)) if t else None
             return "?" if dk is None else (f"{dk} dk" if dk < 60 else f"{dk // 60} sa {dk % 60} dk")
+
+        def model_metni(o: dict) -> str:
+            m = o.get("model") if isinstance(o, dict) else None
+            if not isinstance(m, dict) or not m.get("id"):
+                return ""
+            ad = f"{m['id']}" if not m.get("providerID") else f"{m['providerID']}/{m['id']}"
+            v = m.get("variant")
+            if v and v != "default":
+                ad += f" ({v})"
+            return _kisalt(ad, 34)
 
         # Alt ajan oturumları en üstteki ana sohbetin altında gösterilir; ana sohbet o an
         # beklemedeyse (ör. arka plan alt ajanı çalışırken) yine listelenir, yoksa iş görünmez kalır.
@@ -2353,20 +2480,32 @@ class Bot:
             alt = kokler.setdefault(kok, [])
             if kok != sid:
                 alt.append(sid)
+        calisan_kume = set(kimlikler)
         aktif = self.durum.v.get("asistan_sid")
         yetkili = self._tam_yetkililer()
-        calisan_kume = set(kimlikler)
-        for kok in sorted(kokler, key=lambda k: son_etkinlik(oku(k)) if oku(k) else 0):
+        # En yeni etkinlik üstte; telefondan okunur kalsın diye en çok CALISAN_AZAMI ana oturum.
+        siralanmis = sorted(kokler, key=lambda k: son_etkinlik(oku(k)) if oku(k) else 0, reverse=True)
+        gosterilecek, kalan = siralanmis[:CALISAN_AZAMI], max(0, len(siralanmis) - CALISAN_AZAMI)
+        for kok in gosterilecek:
             o = oku(kok)
             dizin = ((o.get("location") or {}).get("directory") or "").rstrip("/").rsplit("/", 1)[-1]
             durum = f"{sure_metni(o)} önce etkinlik" if kok in calisan_kume else "beklemede, alt ajan çalışıyor"
+            ekler = [durum] + [x for x in (model_metni(o), dizin) if x]
+            if kok in bot_isleri:
+                ekler.append("📌 bot işi")
             satirlar.append(f"{'⭐ ' if kok == aktif else '• '}{'🔓 ' if kok in yetkili else ''}"
                             f"{_kisalt(o.get('title') or kok[-8:], 48)}"
-                            f"\n   {durum}" + (f" · {dizin}" if dizin else ""))
+                            f"\n   " + " · ".join(ekler))
             for alt in sorted(kokler[kok]):
                 a = oku(alt)
-                satirlar.append(f"   ↳ alt ajan: {_kisalt(a.get('title') or alt[-8:], 44)}"
-                                f" · {sure_metni(a)} önce etkinlik")
+                ek = " · ".join([f"{sure_metni(a)} önce etkinlik"]
+                                + [x for x in (model_metni(a),) if x]
+                                + (["📌 bot işi"] if alt in bot_isleri else []))
+                satirlar.append(f"   ↳ alt ajan: {_kisalt(a.get('title') or alt[-8:], 44)}\n      {ek}")
+        if kalan:
+            satirlar.append(f"… ve {kalan} oturum daha")
+        if servis_uyari:
+            satirlar.append(servis_uyari)
         return "\n".join(satirlar + agy)
 
     def _calisan_gonder(self, yanitla: int | None, duzenlenecek: int | None) -> None:
@@ -2518,16 +2657,18 @@ def _systemd_tirnak(yol: str) -> str:
     return '"' + yol.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
 
 
-def servis_birimi(klasor: str, python: str, hata_bildir: bool, opencode: str | None = None) -> str:
+def servis_birimi(klasor: str, python: str, hata_bildir: bool, opencode: str | None = None,
+                   ikililer: list[str] | None = None) -> str:
     """systemd kullanıcı birimi; yollar kurulum yerinden gelir (paket herhangi bir klasöre kopyalanabilir).
-    `opencode` ikilisinin klasörü PATH'in başına eklenir: npm/nvm ya da ~/.opencode/bin kurulumları da bulunur."""
+    `opencode` ve öteki arka uç ikililerinin (`claude`, `agy`) klasörü PATH'in başına eklenir: npm/nvm ya da
+    ~/.opencode/bin kurulumları da bulunur."""
     import os.path
     hata = "OnFailure=hata-bildir@%n.service\n" if hata_bildir else ""
     yol = "%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
-    if opencode:
-        oc_dizini = os.path.dirname(opencode).replace("%", "%%")
-        if oc_dizini and oc_dizini not in yol.split(":"):
-            yol = f"{oc_dizini}:{yol}"
+    for ikili in reversed([opencode, *(ikililer or [])]):
+        dizin = os.path.dirname(ikili).replace("%", "%%") if ikili else ""
+        if dizin and dizin not in yol.split(":"):
+            yol = f"{dizin}:{yol}"
     return ("[Unit]\nDescription=Telegram tek kanal → OpenCode oturum yönlendiricisi\n"
             "After=network-online.target opencode-servis.service\nWants=network-online.target\n" + hata +
             "StartLimitIntervalSec=600\nStartLimitBurst=5\n\n"
@@ -2541,13 +2682,14 @@ def servis_yaz() -> str:
     import shutil
     from pathlib import Path
     opencode = shutil.which("opencode")
-    if not opencode:
-        raise SystemExit("opencode bulunamadı (PATH). Önce OpenCode 2.x kurun ya da PATH'e ekleyin.")
+    if not etkin_arka_uclar(A.ayar_yukle()):
+        raise SystemExit("ne opencode ne claude ne de agy bulundu (PATH). En az birini kurun ya da PATH'e ekleyin.")
     birim_dizini = Path(A._xdg("XDG_CONFIG_HOME", ".config")) / "systemd" / "user"
     birim_dizini.mkdir(parents=True, exist_ok=True)
     hedef = birim_dizini / "telegram-yonlendirici.service"
     klasor = str(Path(__file__).resolve().parent.parent)
-    metin = servis_birimi(klasor, sys.executable, (birim_dizini / "hata-bildir@.service").is_file(), opencode)
+    metin = servis_birimi(klasor, sys.executable, (birim_dizini / "hata-bildir@.service").is_file(), opencode,
+                          [shutil.which("claude"), shutil.which("agy")])
     if hedef.is_symlink():
         hedef.unlink()
     hedef.write_text(metin, encoding="utf-8")
@@ -2563,7 +2705,8 @@ def ana(argv: list[str]) -> int:
     if komut == "calistir":
         A.ayar_dogrula(A.ayar_yukle())
     if komut == "calistir":
-        bot = Bot(Telegram(A.token_oku()), OpenCode(), A.ayar_yukle(), A.Durum())
+        ayar = A.ayar_yukle()
+        bot = Bot(Telegram(A.token_oku()), Bilesik(ayar, isci=True), ayar, A.Durum())
         bot.calistir()
         return 0
     if komut == "eslestir":

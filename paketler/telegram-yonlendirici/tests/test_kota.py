@@ -183,6 +183,7 @@ class KotaKomutuTest(Ortam):
         from test_yonlendirici import oturum
         a = oturum("ses_a", None)
         a["title"] = "Çalışan iş"
+        a["time"]["busy"] = time.time() * 1000  # gerçekten çalışıyor (busy damgası taze)
         self.bot.oc.liste.append(a)
         self.bot.oc.calisan = {"ses_a"}
         self.bot.isle({"message": {"message_id": 9, "text": "/calisan", "chat": {"id": 42}, "from": {"id": 7}}})
@@ -201,6 +202,8 @@ class KotaKomutuTest(Ortam):
         ana = oturum("ses_ana", "Ana iş")
         alt = oturum("ses_alt", "Alt görev", parent="ses_ana")
         torun = oturum("ses_torun", "Torun görev", parent="ses_alt")
+        for o in (ana, alt, torun):  # alt ajanlar gerçekten çalışıyor (taze busy damgası)
+            o["time"]["busy"] = time.time() * 1000
         self.bot.oc.liste.extend([ana, alt, torun])
         self.bot.oc.calisan = {"ses_alt", "ses_torun"}  # ana sohbet beklemede
         metin = self.bot.calisan_metni()

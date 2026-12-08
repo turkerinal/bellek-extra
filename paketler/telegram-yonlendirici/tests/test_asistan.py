@@ -438,11 +438,11 @@ class ModellerTest(AsistanOrtam):
             {"providerID": "claude-agent", "id": "claude-sonnet-4-6"},
             {"providerID": "opencode-go", "id": "deepseek-v4.1-flash"},
             {"providerID": "evren-a", "id": "deepseek-v4.1-flash"},
-            {"providerID": "evren-b", "id": "qwen3.8-flash-next"},
+            {"providerID": "evren-c", "id": "qwen3.8-flash-next"},
             {"providerID": "baska", "id": "m1"},
-        ]
+        ] + [{"providerID": "agy", "id": m} for m in C.AGY_MODELLERI]  # CLI arka ucunun verdiği agy modelleri
         self.eski_evren = C.evren_saglayicilari
-        C.evren_saglayicilari = lambda ayar: {"evren-a", "evren-b", "evren-c"}
+        C.evren_saglayicilari = lambda ayar: {"evren-a", "evren-c", "evren-b"}
 
     def tearDown(self):
         C.evren_saglayicilari = self.eski_evren
@@ -468,8 +468,8 @@ class ModellerTest(AsistanOrtam):
                   "gemini-3.8-flash-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh"):
             self.assertIn(m, out[agy:evren])
         bolum = out[agy:evren]
-        self.assertIn("indirme", next(s for s in bolum.splitlines() if s.startswith("agy gemini-4-neon-high ")))
-        self.assertIn("geliştirme", next(s for s in bolum.splitlines() if s.startswith("agy gemini-4-neon-xhigh")))
+        self.assertIn("indirme", next(s for s in bolum.splitlines() if s.startswith("agy/gemini-4-neon-high ")))
+        self.assertIn("geliştirme", next(s for s in bolum.splitlines() if s.startswith("agy/gemini-4-neon-xhigh")))
         self.assertIn("evren-a/deepseek-v4.1-flash", out[evren:])
         self.assertIn("baska/m1", out)  # bilinmeyen sağlayıcı kaybolmaz
 
@@ -490,7 +490,7 @@ class ModellerTest(AsistanOrtam):
 
     def test_ara_filtre_ve_ham(self):
         out = self.calistir("--ara", "qwen")
-        self.assertIn("evren-b/qwen3.8-flash-next", out)
+        self.assertIn("evren-c/qwen3.8-flash-next", out)
         self.assertNotIn("claude-agent/sonnet", out)
         ham = self.calistir("--ham")
         self.assertNotIn("#", ham)
