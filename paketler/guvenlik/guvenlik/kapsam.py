@@ -1,0 +1,260 @@
+"""Kapsam bekçisi: ağ ve web komutları yalnız kapsam listesindeki hedeflere gider.
+
+Hedef türleri: dizin, url, host, ip, cidr. Özel ağlar (RFC1918, loopback, link-local, ULA) ve yerel ad
+uzantıları (.local, .lan, .home.arpa, .internal, tek etiketli adlar) `--genel` istemez. Genel hedef yalnız
+kullanıcı sahipliğini beyan edip `--genel` verdiğinde eklenir.
+
+Ad çözümlemesi yapılmaz: bir alan adı yalnız aynı adla (ya da onu kapsayan URL kaydıyla) eşleşir; IP/CIDR kaydı
+bir alan adını kapsamaz.
+"""
+
+import ipaddress
+import os
+import posixpath
+import re
+import time
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from . import ayar
+
+SEVIYELER = ("pasif", "kesif", "aktif")
+
+OZEL_AGLAR = [ipaddress.ip_network(a) for a in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16",
+    "::1/128", "fc00::/7", "fe80::/10",
+)]
+LOOPBACK = [ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128")]
+YEREL_AD_UZANTILARI = (".local", ".lan", ".home.arpa", ".internal", ".localhost", ".home")
+AD_DESENI = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$")
+
+
+class KapsamHata(Exception):
+    """Kapsam bekçisinin reddi; CLI bunu çıkış kodu 2 ile bildirir."""
+
+
+def seviye_sira(seviye: str) -> int:
+    if seviye not in SEVIYELER:
+        raise KapsamHata(f"bilinmeyen seviye: {seviye} (pasif|kesif|aktif)")
+    return SEVIYELER.index(seviye)
+
+
+KONTROL_KARAKTERI = re.compile(r"[\x00-\x20\x7f]")
+
+
+def _kontrol(hedef: str) -> None:
+    """Satır sonu, sekme, boşluk, kontrol karakteri: araçlara giden hedefte hiçbiri olamaz.
+
+    Aksi halde `kapsam.dogrula` ilk satırı doğrulayıp araç ikinci hedefi görebilir (CRLF enjeksiyonu).
+    """
+    if KONTROL_KARAKTERI.search(hedef):
+        raise KapsamHata(f"geçersiz hedef (kontrol karakteri/boşluk): {hedef!r}")
+
+
+def _yolu_normalize(yol: str) -> str:
+    """Yüzde kodunu çözer, `..`/`.`/çift eğik çizgiyi normalize eder."""
+    cozulmus = unquote(yol or "/")
+    normal = posixpath.normpath(cozulmus if cozulmus.startswith("/") else "/" + cozulmus)
+    if normal.startswith("//"):
+        normal = "/" + normal.lstrip("/")
+    return normal or "/"
+
+
+def hedef_coz(hedef: str) -> dict:
+    """Hedef metnini türüne ayırır. Dönüş: {"tur", "deger", "host", "ip", "ag", "url"}."""
+    ham = hedef or ""
+    _kontrol(ham)  # baştaki/sondaki boşluk ve satır sonu da reddedilir; kırpıp kabul etmeyiz
+    h = ham.strip()
+    if not h:
+        raise KapsamHata("boş hedef")
+    if "://" in h:
+        p = urlsplit(h)
+        if p.scheme not in ("http", "https") or not p.hostname:
+            raise KapsamHata(f"geçersiz URL (yalnız http/https): {h}")
+        try:
+            port = p.port or (443 if p.scheme == "https" else 80)
+        except ValueError:
+            raise KapsamHata(f"geçersiz port: {h}") from None
+        host = p.hostname.lower().rstrip(".")
+        ip = _ip_mi(host)
+        yol = _yolu_normalize(p.path or "/")
+        sorgu = f"?{p.query}" if p.query else ""
+        return {"tur": "url", "deger": f"{p.scheme}://{_host_port(host, ip)}:{port}{yol}{sorgu}",
+                "sema": p.scheme, "host": host, "port": port, "yol": yol, "sorgu": sorgu, "ip": ip}
+    if h.startswith(("/", ".", "~")) or os.path.isdir(h):
+        yol = Path(os.path.expanduser(h)).resolve()
+        return {"tur": "dizin", "deger": str(yol), "yol": yol}
+    if "/" in h:
+        try:
+            ag = ipaddress.ip_network(h, strict=False)
+        except ValueError:
+            raise KapsamHata(f"geçersiz CIDR: {h}") from None
+        return {"tur": "cidr", "deger": str(ag), "ag": ag}
+    ip = _ip_mi(h)
+    if ip is not None:
+        return {"tur": "ip", "deger": str(ip), "ip": ip, "host": str(ip)}
+    if not AD_DESENI.match(h):
+        raise KapsamHata(f"geçersiz hedef: {h}")
+    host = h.lower().rstrip(".")
+    return {"tur": "host", "deger": host, "host": host}
+
+
+def _ip_mi(metin):
+    try:
+        return ipaddress.ip_address(metin.strip("[]"))
+    except ValueError:
+        return None
+
+
+def _host_port(host, ip):
+    return f"[{host}]" if ip is not None and ip.version == 6 else host
+
+
+def ozel_mi(c: dict) -> bool:
+    """Hedef özel ağda mı (ya da yerel bir dizin mi)?"""
+    tur = c["tur"]
+    if tur == "dizin":
+        return True
+    if tur == "cidr":
+        return any(c["ag"].version == a.version and c["ag"].subnet_of(a) for a in OZEL_AGLAR)
+    ip = c.get("ip")
+    if ip is not None:
+        return any(ip in a for a in OZEL_AGLAR)
+    host = c.get("host", "")
+    return host == "localhost" or "." not in host or host.endswith(YEREL_AD_UZANTILARI)
+
+
+def loopback_mi(c: dict) -> bool:
+    if c["tur"] == "cidr":
+        return any(c["ag"].version == a.version and c["ag"].subnet_of(a) for a in LOOPBACK)
+    ip = c.get("ip")
+    if ip is not None:
+        return any(ip in a for a in LOOPBACK)
+    host = c.get("host", "")
+    return host == "localhost" or host.endswith(".localhost")
+
+
+def oku() -> dict:
+    veri = ayar.json_oku(ayar.kapsam_dosyasi(), None)
+    if not isinstance(veri, dict) or not isinstance(veri.get("hedefler"), list):
+        return {"surum": 1, "hedefler": []}
+    return veri
+
+
+def yaz(veri: dict):
+    ayar.json_yaz(ayar.kapsam_dosyasi(), veri, 0o600)
+
+
+def ekle(hedef: str, seviye: str | None = None, notu: str = "", genel: bool = False, onay: bool = False) -> dict:
+    c = hedef_coz(hedef)
+    ozel = ozel_mi(c)
+    if seviye is None:
+        seviye = "kesif" if (ozel and c["tur"] != "dizin") else "pasif"
+    seviye_sira(seviye)
+    if not ozel and not genel:
+        raise KapsamHata(
+            f"{c['deger']} genel bir hedef. Yalnız size ait ya da yazılı izniniz olan hedefleri ekleyin; "
+            "sahipliği beyan etmek için --genel verin.")
+    if c["tur"] == "cidr" and c["ag"].num_addresses > 65536:
+        raise KapsamHata(f"{c['deger']} çok geniş (en çok /16)")
+    if seviye == "aktif" and c["tur"] != "dizin" and not loopback_mi(c) and not onay:
+        raise KapsamHata(
+            "aktif seviye (sqlmap, nikto, dizin kaba kuvveti) modem ve IoT cihazlarını bozabilir; "
+            "ev ağı cihazları için üst seviye kesif önerilir. Yine de istiyorsanız --onay verin.")
+    veri = oku()
+    veri["hedefler"] = [k for k in veri["hedefler"] if not (k.get("hedef") == c["deger"] and k.get("tur") == c["tur"])]
+    kayit = {"hedef": c["deger"], "tur": c["tur"], "seviye": seviye, "ozel": ozel,
+             "genel_beyan": bool(genel and not ozel), "not": notu or "",
+             "eklendi": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    veri["hedefler"].append(kayit)
+    yaz(veri)
+    return kayit
+
+
+def sil(hedef: str) -> bool:
+    try:
+        deger = hedef_coz(hedef)["deger"]
+    except KapsamHata:
+        deger = hedef
+    veri = oku()
+    once = len(veri["hedefler"])
+    veri["hedefler"] = [k for k in veri["hedefler"] if k.get("hedef") not in (deger, hedef)]
+    if len(veri["hedefler"]) == once:
+        return False
+    yaz(veri)
+    return True
+
+
+def _eslesir(kayit: dict, c: dict) -> bool:
+    try:
+        k = hedef_coz(kayit["hedef"])
+    except (KapsamHata, KeyError):
+        return False
+    kt, ct = k["tur"], c["tur"]
+    if kt == "dizin":
+        return ct == "dizin" and (c["yol"] == k["yol"] or c["yol"].is_relative_to(k["yol"]))
+    if ct == "dizin":
+        return False
+    if kt == "url":
+        if not (ct == "url" and c["sema"] == k["sema"] and c["host"] == k["host"] and c["port"] == k["port"]):
+            return False
+        kok = k["yol"] if k["yol"].endswith("/") else k["yol"] + "/"
+        return c["yol"] == k["yol"] or c["yol"].startswith(kok)
+    if kt == "cidr":
+        if ct == "cidr":
+            return c["ag"].version == k["ag"].version and c["ag"].subnet_of(k["ag"])
+        ip = c.get("ip")
+        return ip is not None and ip in k["ag"]
+    if kt == "ip":
+        if ct == "cidr":
+            return c["ag"].num_addresses == 1 and c["ag"].network_address == k["ip"]
+        return c.get("ip") is not None and c["ip"] == k["ip"]
+    if kt == "host":
+        return ct in ("host", "url") and c.get("host") == k["host"]
+    return False
+
+
+def dogrula(hedef: str, seviye: str, onay: bool = False) -> dict:
+    """Hedefe `seviye` düzeyinde gidilebilir mi? Değilse KapsamHata. Dönüş: en yüksek izinli eşleşen kayıt."""
+    istenen = seviye_sira(seviye)
+    c = hedef_coz(hedef)
+    eslesen = [k for k in oku()["hedefler"] if _eslesir(k, c)]
+    if not eslesen:
+        raise KapsamHata(f"kapsam dışı: {c['deger']}. Önce: guvenlik kapsam ekle {hedef} --seviye {seviye}")
+    en_iyi = max(eslesen, key=lambda k: seviye_sira(k.get("seviye", "pasif")))
+    if seviye_sira(en_iyi.get("seviye", "pasif")) < istenen:
+        raise KapsamHata(f"{c['deger']} için izinli üst seviye {en_iyi.get('seviye')}; istenen {seviye}")
+    if seviye == "aktif" and not onay:
+        raise KapsamHata("aktif seviye her çalıştırmada --onay ister")
+    return en_iyi
+
+
+def host_kapsamda(host: str, port: int | None, seviye: str = "pasif") -> bool:
+    """Host+port kapsamda mı (yol gözetilmez)?
+
+    TLS gibi port düzeyinde çalışan adımlar tek bir yola değil sunucuya bağlanır. URL kaydı varsa
+    host ve port eşleşmesi yeter; kaydın izinli üst seviyesi yine uygulanır.
+    """
+    istenen = seviye_sira(seviye)
+    aday = {"tur": "host", "deger": host, "host": host.lower().rstrip("."), "ip": _ip_mi(host)}
+    for k in oku()["hedefler"]:
+        try:
+            kayit = hedef_coz(k["hedef"])
+        except (KapsamHata, KeyError):
+            continue
+        if seviye_sira(k.get("seviye", "pasif")) < istenen:
+            continue
+        if kayit["tur"] == "url":
+            if kayit["host"] == aday["host"] and (port is None or int(kayit["port"]) == int(port)):
+                return True
+        elif _eslesir(k, aday):
+            return True
+    return False
+
+
+def kapsamda_mi(hedef: str, seviye: str = "pasif") -> bool:
+    try:
+        dogrula(hedef, seviye, onay=True)
+        return True
+    except KapsamHata:
+        return False

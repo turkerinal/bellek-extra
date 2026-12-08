@@ -1,0 +1,381 @@
+"""Web taraması: yerleşik başlık/çerez/CORS/TLS denetimi + seviyeye göre dış araçlar.
+
+pasif: yalnız yerleşik denetimler (birkaç GET isteği, TLS el sıkışması)
+kesif: + testssl.sh, nuclei (saldırgan etiketler hariç), ZAP pasif tarama (spider + pasif kurallar)
+aktif: + nikto, nuclei (dos hariç), sqlmap (yalnız --parametre), gobuster (küçük liste), ZAP aktif tarama
+"""
+
+import json
+import os
+import shutil
+import ssl
+import tempfile
+import time
+from urllib.parse import urljoin, urlsplit
+
+from . import adim, ayar, bekci, bulgu, kapsam
+from .kosu import Kosu
+
+SAHTE_KOKEN = "https://guvenlik-denetimi.invalid"
+OTURUM_CEREZI = ("sess", "sid", "token", "auth", "jwt", "login", "remember")
+KELIME_LISTESI = """admin
+administrator
+login
+wp-admin
+phpmyadmin
+.git/HEAD
+.env
+.svn/entries
+backup
+backup.zip
+backup.sql
+yedek
+config
+config.php
+.htpasswd
+server-status
+debug
+api
+api/docs
+swagger.json
+openapi.json
+actuator/health
+console
+uploads
+.DS_Store
+robots.txt
+sitemap.xml
+"""
+
+
+def _baslik(basliklar, ad):
+    for k, v in basliklar:
+        if k == ad:
+            return v
+    return None
+
+
+def _hepsi(basliklar, ad):
+    return [v for k, v in basliklar if k == ad]
+
+
+def _csp_betik(csp: str) -> str:
+    """CSP'de betikleri yöneten yönerge: script-src, yoksa default-src."""
+    yonergeler = {}
+    for parca in csp.split(";"):
+        p = parca.strip().split(None, 1)
+        if p:
+            yonergeler[p[0].lower()] = p[1] if len(p) > 1 else ""
+    return yonergeler.get("script-src", yonergeler.get("default-src", ""))
+
+
+def _b(hedef, ciddiyet, kural, baslik, aciklama, oneri, konum, kanit="", kaynak=None):
+    return bulgu.yeni("yerlesik", "web", ciddiyet, baslik, konum, hedef, kural=kural, aciklama=aciklama,
+                      kanit=kanit, oneri=oneri, kaynak=kaynak or [])
+
+
+def baslik_denetimi(url: str, yanit: dict, hedef: str) -> list[dict]:
+    b = yanit["basliklar"]
+    https = url.startswith("https://")
+    sonuc = []
+    c = kapsam.hedef_coz(url)
+    if not https:
+        sonuc.append(_b(hedef, "bilgi" if kapsam.loopback_mi(c) else "orta", "http-sifresiz",
+                        "Şifrelemesiz HTTP", "Trafik (parola, çerez) ağda açık metin taşınır.",
+                        "HTTPS'e geçin ve HTTP'yi HTTPS'e yönlendirin.", url, kaynak=["CWE-319"]))
+    if https:
+        hsts = _baslik(b, "strict-transport-security")
+        if not hsts:
+            sonuc.append(_b(hedef, "orta", "hsts-yok", "HSTS başlığı yok",
+                            "Tarayıcı ilk istekte HTTP'ye düşürülebilir.",
+                            "Strict-Transport-Security: max-age=31536000; includeSubDomains", url, kaynak=["CWE-319"]))
+        else:
+            try:
+                yas = int(hsts.lower().split("max-age=")[1].split(";")[0].strip().strip('"'))
+            except (IndexError, ValueError):
+                yas = 0
+            if yas < 15552000:
+                sonuc.append(_b(hedef, "dusuk", "hsts-kisa", "HSTS süresi kısa", f"max-age={yas}",
+                                "max-age en az 15552000 (180 gün) olmalı.", url, kanit=hsts))
+    csp = _baslik(b, "content-security-policy")
+    if not csp:
+        sonuc.append(_b(hedef, "orta", "csp-yok", "Content-Security-Policy yok",
+                        "XSS etkisini sınırlayan politika tanımlı değil.",
+                        "default-src 'self' ile başlayan bir CSP tanımlayın.", url, kaynak=["CWE-1021", "CWE-79"]))
+    elif "'unsafe-inline'" in _csp_betik(csp):
+        sonuc.append(_b(hedef, "dusuk", "csp-unsafe-inline", "CSP 'unsafe-inline' betiklere izin veriyor",
+                        "Satır içi betiğe izin XSS korumasını zayıflatır.", "Nonce/hash kullanın.", url, kanit=csp))
+    if (_baslik(b, "x-content-type-options") or "").lower().strip() != "nosniff":
+        sonuc.append(_b(hedef, "dusuk", "nosniff-yok", "X-Content-Type-Options: nosniff yok",
+                        "Tarayıcı içerik türünü tahmin edebilir.", "X-Content-Type-Options: nosniff", url))
+    if not _baslik(b, "x-frame-options") and "frame-ancestors" not in (csp or ""):
+        sonuc.append(_b(hedef, "orta", "clickjacking", "Tıklama hırsızlığı (clickjacking) koruması yok",
+                        "Sayfa başka sitelerde çerçeve içinde açılabilir.",
+                        "CSP frame-ancestors 'self' ya da X-Frame-Options: DENY", url, kaynak=["CWE-1021"]))
+    if not _baslik(b, "referrer-policy"):
+        sonuc.append(_b(hedef, "dusuk", "referrer-policy-yok", "Referrer-Policy yok",
+                        "Tam URL (sorgu parametreleriyle) üçüncü taraflara sızabilir.",
+                        "Referrer-Policy: strict-origin-when-cross-origin", url))
+    if not _baslik(b, "permissions-policy"):
+        sonuc.append(_b(hedef, "bilgi", "permissions-policy-yok", "Permissions-Policy yok",
+                        "Kamera, mikrofon vb. tarayıcı özellikleri kısıtlanmamış.",
+                        "Permissions-Policy: camera=(), microphone=(), geolocation=()", url))
+    sunucu = _baslik(b, "server") or ""
+    if any(ch.isdigit() for ch in sunucu):
+        sonuc.append(_b(hedef, "dusuk", "sunucu-surumu", "Sunucu sürümü ifşa ediliyor", "Server başlığı sürüm içeriyor.",
+                        "Sürüm bilgisini gizleyin (ör. nginx server_tokens off).", url, kanit=f"Server: {sunucu}",
+                        kaynak=["CWE-200"]))
+    guc = _baslik(b, "x-powered-by")
+    if guc:
+        sonuc.append(_b(hedef, "dusuk", "x-powered-by", "X-Powered-By teknoloji bilgisi ifşa ediyor", "",
+                        "X-Powered-By başlığını kaldırın.", url, kanit=f"X-Powered-By: {guc}", kaynak=["CWE-200"]))
+    sonuc += cerez_denetimi(url, b, hedef)
+    return sonuc
+
+
+def cerez_denetimi(url, basliklar, hedef) -> list[dict]:
+    https = url.startswith("https://")
+    sonuc = []
+    for ham in _hepsi(basliklar, "set-cookie"):
+        ad = ham.split("=", 1)[0].strip()
+        nitelik = [p.strip().lower() for p in ham.split(";")[1:]]
+        adlar = {n.split("=", 1)[0] for n in nitelik}
+        oturum = any(k in ad.lower() for k in OTURUM_CEREZI)
+        kanit = f"Set-Cookie: {ad}=…; " + "; ".join(nitelik)
+        if https and "secure" not in adlar:
+            sonuc.append(_b(hedef, "orta" if oturum else "dusuk", f"cerez-secure|{ad}", f"Çerez Secure değil: {ad}",
+                            "Çerez şifrelemesiz bağlantıda da gönderilebilir.", "Secure bayrağı ekleyin.", url,
+                            kanit, ["CWE-614"]))
+        if "httponly" not in adlar:
+            sonuc.append(_b(hedef, "orta" if oturum else "dusuk", f"cerez-httponly|{ad}",
+                            f"Çerez HttpOnly değil: {ad}", "JavaScript çerezi okuyabilir (XSS ile çalınabilir).",
+                            "HttpOnly bayrağı ekleyin.", url, kanit, ["CWE-1004"]))
+        if "samesite" not in adlar:
+            sonuc.append(_b(hedef, "dusuk", f"cerez-samesite|{ad}", f"Çerezde SameSite yok: {ad}",
+                            "CSRF koruması tarayıcı varsayılanına kalıyor.", "SameSite=Lax ya da Strict ekleyin.",
+                            url, kanit, ["CWE-1275"]))
+        elif "samesite=none" in nitelik and "secure" not in adlar:
+            sonuc.append(_b(hedef, "orta", f"cerez-samesite-none|{ad}", f"SameSite=None ama Secure yok: {ad}", "",
+                            "SameSite=None yalnız Secure ile kullanılabilir.", url, kanit, ["CWE-1275"]))
+    return sonuc
+
+
+def cors_denetimi(url, seviye, onay, hedef) -> list[dict]:
+    try:
+        y = bekci.http_istek(url, seviye, onay, basliklar={"Origin": SAHTE_KOKEN})
+    except OSError:
+        return []
+    acao = (_baslik(y["basliklar"], "access-control-allow-origin") or "").strip()
+    acac = (_baslik(y["basliklar"], "access-control-allow-credentials") or "").strip().lower() == "true"
+    kanit = f"Origin: {SAHTE_KOKEN} → ACAO: {acao}; ACAC: {acac}"
+    if acao == SAHTE_KOKEN:
+        return [_b(hedef, "yuksek" if acac else "orta", "cors-yansitma", "CORS her kökeni yansıtıyor",
+                   "Sunucu Origin başlığını olduğu gibi geri yazıyor" + (" ve kimlik bilgisine izin veriyor." if acac
+                                                                         else "."),
+                   "Yalnız güvenilir kökenleri izin listesine alın.", url, kanit, ["CWE-942"])]
+    if acao == "null":
+        return [_b(hedef, "orta", "cors-null", "CORS 'null' kökene izin veriyor", "", "null kökeni kaldırın.", url,
+                   kanit, ["CWE-942"])]
+    if acao == "*":
+        return [_b(hedef, "orta" if acac else "bilgi", "cors-joker", "CORS joker (*)",
+                   "Her site yanıtı okuyabilir; herkese açık API değilse sorun.", "Kökeni daraltın.", url, kanit,
+                   ["CWE-942"])]
+    return []
+
+
+def _sertifika_coz(der: bytes) -> dict:
+    """Doğrulanamayan sertifikanın alanlarını okur (stdlib iç yardımcısı; yoksa boş)."""
+    try:
+        pem = ssl.DER_cert_to_PEM_cert(der)
+        with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as f:
+            f.write(pem)
+            yol = f.name
+        try:
+            return ssl._ssl._test_decode_cert(yol)  # noqa: SLF001
+        finally:
+            os.unlink(yol)
+    except Exception:
+        return {}
+
+
+def tls_denetimi(url, seviye, onay, hedef) -> list[dict]:
+    p = urlsplit(url)
+    host, port = p.hostname, p.port or 443
+    yer = f"{host}:{port}"
+    sonuc = []
+    c = kapsam.hedef_coz(url)
+    try:
+        dogru = bekci.tls_baglan(host, port, seviye, onay, dogrula=True)
+        if dogru["hata"]:
+            gevsek = bekci.tls_baglan(host, port, seviye, onay, dogrula=False)
+            ozel = kapsam.ozel_mi(c)
+            sonuc.append(_b(hedef, "dusuk" if ozel else "orta", "tls-dogrulanamadi", "Sertifika doğrulanamadı",
+                            dogru["hata"], "Güvenilir bir CA'dan (ör. Let's Encrypt) sertifika alın ya da iç CA'yı "
+                                           "cihazlara dağıtın.", yer, kaynak=["CWE-295"]))
+            sertifika = _sertifika_coz(gevsek["der"]) if gevsek.get("der") else {}
+            surum = gevsek["surum"]
+        else:
+            sertifika, surum = dogru["sertifika"], dogru["surum"]
+    except OSError as e:
+        return [_b(hedef, "bilgi", "tls-baglanti", "TLS bağlantısı kurulamadı", str(e), "", yer)]
+    if surum in ("TLSv1", "TLSv1.1", "SSLv3"):
+        sonuc.append(_b(hedef, "yuksek", "tls-eski-surum", f"Eski TLS sürümüyle anlaşıldı: {surum}", "",
+                        "Yalnız TLS 1.2 ve 1.3'e izin verin.", yer, kaynak=["CWE-327"]))
+    son = sertifika.get("notAfter")
+    if son:
+        try:
+            kalan = (ssl.cert_time_to_seconds(son) - time.time()) / 86400
+        except ValueError:
+            kalan = None
+        if kalan is not None:
+            if kalan < 0:
+                sonuc.append(_b(hedef, "yuksek", "tls-suresi-dolmus", "Sertifikanın süresi dolmuş", f"notAfter={son}",
+                                "Sertifikayı yenileyin; otomatik yenilemeyi (certbot/acme) denetleyin.", yer,
+                                kaynak=["CWE-298"]))
+            elif kalan < 14:
+                sonuc.append(_b(hedef, "orta", "tls-sure-az", f"Sertifika {int(kalan)} gün içinde bitiyor",
+                                f"notAfter={son}", "Sertifikayı yenileyin.", yer))
+            elif kalan < 30:
+                sonuc.append(_b(hedef, "dusuk", "tls-sure-yaklasiyor", f"Sertifika {int(kalan)} gün içinde bitiyor",
+                                f"notAfter={son}", "Otomatik yenilemenin çalıştığını doğrulayın.", yer))
+    # Eski protokol denemesi: yerel OpenSSL izin vermezse sessizce atlanır.
+    try:
+        eski = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        eski.check_hostname = False
+        eski.verify_mode = ssl.CERT_NONE
+        eski.minimum_version = ssl.TLSVersion.TLSv1
+        eski.maximum_version = ssl.TLSVersion.TLSv1_1
+        eski.set_ciphers("ALL:@SECLEVEL=0")
+        r = bekci.tls_baglan(host, port, seviye, onay, ctx=eski)
+        if r["surum"] in ("TLSv1", "TLSv1.1"):
+            sonuc.append(_b(hedef, "orta", "tls-eski-kabul", f"Sunucu {r['surum']} kabul ediyor", "",
+                            "TLS 1.0/1.1'i kapatın.", yer, kaynak=["CWE-327"]))
+    except (ssl.SSLError, ValueError, OSError):
+        pass
+    return sonuc
+
+
+def yerlesik(url, seviye, onay, hedef, kosu) -> list[dict]:
+    sonuc = []
+    simdiki = url
+    yanit = None
+    for _ in range(4):
+        try:
+            yanit = bekci.http_istek(simdiki, seviye, onay)
+        except kapsam.KapsamHata as e:
+            kosu.atla("yonlendirme", f"izlenmedi (kapsam dışı): {simdiki} — {e}")
+            break
+        except OSError as e:
+            kosu.hata("yerlesik-http", f"{simdiki}: {e}")
+            yanit = None
+            break
+        konum = _baslik(yanit["basliklar"], "location")
+        if yanit["durum"] in (301, 302, 303, 307, 308) and konum:
+            sonraki = urljoin(simdiki, konum)
+            kosu.ek.setdefault("yonlendirmeler", []).append(f"{simdiki} → {sonraki}")
+            if not kapsam.kapsamda_mi(sonraki, seviye):
+                kosu.atla("yonlendirme", f"izlenmedi (kapsam dışı): {sonraki}")
+                break
+            simdiki = sonraki
+            continue
+        break
+    if yanit is not None:
+        sonuc += baslik_denetimi(simdiki, yanit, hedef)
+        sonuc += cors_denetimi(simdiki, seviye, onay, hedef)
+        kosu.ek["http_durum"] = yanit["durum"]
+    if url.startswith("https://"):
+        sonuc += tls_denetimi(url, seviye, onay, hedef)
+    return sonuc
+
+
+def arac_hedefi(url: str) -> str:
+    """Dış araçlara verilecek normalize edilmiş hedef (kontrol karakteri yok, yol normalize, sorgu korunur)."""
+    return kapsam.hedef_coz(url)["deger"]
+
+
+def tara(url: str, seviye: str = "pasif", onay: bool = False, parametre: str | None = None,
+         argv: list[str] | None = None) -> dict:
+    if seviye not in kapsam.SEVIYELER:
+        raise kapsam.KapsamHata(f"bilinmeyen seviye: {seviye}")
+    # Kapsam bekçisi: hiçbir istek bu denetimden önce gitmez.
+    kapsam.dogrula(url, seviye, onay)
+    hedef = kapsam.hedef_coz(url)["deger"]
+    komut = argv or ["web", url, "--seviye", seviye] + (["--parametre", parametre] if parametre else [])
+    kosu = Kosu("web", url, komut)
+    kosu.ek["seviye"] = seviye
+    h = kosu.ham_yol
+    b: list[dict] = []
+
+    bas = time.monotonic()
+    y = yerlesik(url, seviye, onay, hedef, kosu)
+    kosu.tamam("yerlesik-web", round(time.monotonic() - bas, 2), len(y))
+    b += y
+
+    if kapsam.seviye_sira(seviye) >= 1:
+        if url.startswith("https://"):
+            b += adim.arac(kosu, "testssl", lambda yol: [yol, "--jsonfile", str(h("testssl.json")), "--quiet",
+                                                          "--warnings", "off", "--color", "0", hedef],
+                           h("testssl.json"), hedef)
+        else:
+            kosu.atla("testssl", "HTTPS değil")
+        etiket = ["-etags", "dos"] if seviye == "aktif" else [
+            "-etags", "intrusive,dos,fuzz,bruteforce,sqli,xss,rce,lfi,ssrf",
+            "-severity", "info,low,medium,high,critical"]
+        b += adim.arac(kosu, "nuclei", lambda yol: [yol, "-u", hedef, "-jsonl", "-o", str(h("nuclei.jsonl")), "-silent", "-nc",
+                                                     "-disable-update-check", "-disable-redirects", "-rl", "20", *etiket],
+                       h("nuclei.jsonl"), hedef)
+        b += _zap(kosu, hedef, aktif=(seviye == "aktif"))
+    else:
+        for ad in ("testssl", "nuclei", "zaproxy"):
+            kosu.atla(ad, "seviye pasif (kesif gerekir)")
+
+    if seviye == "aktif":
+        b += adim.arac(kosu, "nikto", lambda yol: [yol, "-h", hedef, "-Format", "json", "-o", str(h("nikto.json")),
+                                                    "-ask", "no", "-nointeractive", "-maxtime", "600s"],
+                       h("nikto.json"), hedef)
+        if parametre:
+            b += adim.arac(kosu, "sqlmap", lambda yol: [yol, "-u", hedef, "-p", parametre, "--batch", "--level", "1",
+                                                         "--risk", "1", "--ignore-redirects", "--disable-coloring",
+                                                         "--output-dir", str(h("sqlmap"))],
+                           h("sqlmap.txt"), hedef, stdout_dosyaya=True)
+        else:
+            kosu.atla("sqlmap", "--parametre verilmedi")
+        liste = h("kelimeler.txt")
+        ayar.metin_yaz(liste, KELIME_LISTESI)
+        b += adim.arac(kosu, "gobuster", lambda yol: [yol, "dir", "-u", hedef, "-w", str(liste), "-q", "--no-color",
+                                                       "--no-follow-redirects", "-t", "5", "-o", str(h("gobuster.txt"))],
+                       h("gobuster.txt"), hedef)
+    else:
+        for ad in ("nikto", "sqlmap", "gobuster"):
+            kosu.atla(ad, "seviye aktif değil")
+    return kosu.bitir(b)
+
+
+def _zap(kosu, hedef: str, aktif: bool) -> list[dict]:
+    """ZAP otomasyon planı: spider + pasif kurallar (baseline eşdeğeri); aktif seviyede aktif tarama da."""
+    h = kosu.ham_yol
+    rapor = h("zaproxy.json")
+    if not shutil.which("zaproxy"):
+        temel = shutil.which("zap-baseline.py")
+        if temel and not aktif:
+            return adim.arac(kosu, "zaproxy", lambda y: [temel, "-t", hedef, "-J", str(rapor), "-I"], rapor, hedef,
+                             basarili_kodlar=(0, 1, 2))
+        kosu.atla("zaproxy", "zaproxy yok")
+        return []
+    kapsam_deseni = hedef.rstrip("/") + ".*"
+    isler = ["  - type: spider\n    parameters: {maxDuration: 2}\n",
+             "  - type: passiveScan-wait\n    parameters: {maxDuration: 5}\n"]
+    if aktif:
+        isler.append("  - type: activeScan\n    parameters: {maxScanDurationInMins: 10}\n")
+    isler.append("  - type: report\n    parameters:\n      template: traditional-json\n"
+                 f"      reportDir: {json.dumps(str(kosu.ham))}\n      reportFile: zaproxy\n")
+    # Değerler YAML'e JSON dizesi olarak yazılır: tırnak/kontrol karakteri planı bozamaz.
+    plan = ("env:\n  contexts:\n    - name: guvenlik\n"
+            f"      urls: [{json.dumps(hedef)}]\n"
+            f"      includePaths: [{json.dumps(kapsam_deseni)}]\n"
+            "  parameters: {failOnError: false, progressToStdout: false}\njobs:\n" + "".join(isler))
+    plan_yolu = h("zap-plan.yaml")
+    ayar.metin_yaz(plan_yolu, plan)
+    zap = shutil.which("zaproxy")
+    return adim.arac(kosu, "zaproxy", lambda y: [zap, "-cmd", "-autorun", str(plan_yolu)], rapor, hedef,
+                     basarili_kodlar=(0, 1, 2))
