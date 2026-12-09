@@ -4,7 +4,7 @@ import hashlib
 import re
 
 CIDDIYETLER = ("bilgi", "dusuk", "orta", "yuksek", "kritik")
-TURLER = ("sir", "sast", "bagimlilik", "yapilandirma", "web", "ag", "yerel")
+TURLER = ("sir", "sast", "bagimlilik", "yapilandirma", "web", "ag", "yerel", "denetim")
 DURUMLAR = ("acik", "duzeltildi", "yanlis-pozitif", "kabul")
 
 # Araçtan araca ciddiyet eşleme tablosu (anahtarlar küçük harfe çevrilerek aranır).

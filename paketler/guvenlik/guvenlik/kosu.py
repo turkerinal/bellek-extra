@@ -21,7 +21,7 @@ class Kosu:
     def __init__(self, tur: str, hedef: str, komut: list[str]):
         self.tur, self.hedef, self.komut = tur, str(hedef), list(komut)
         self.bas = time.time()
-        temel = f"{time.strftime('%Y%m%d-%H%M%S')}-{tur}-{_kisa(Path(hedef).name if tur == 'kod' else hedef)}"
+        temel = f"{time.strftime('%Y%m%d-%H%M%S')}-{tur}-{_kisa(Path(hedef).name if tur in ('kod', 'denetim') else hedef)}"
         kok = ayar.dizin_hazirla(ayar.kosular_dizini())
         ad, n = temel, 2
         while (kok / ad).exists():

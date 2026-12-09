@@ -7,7 +7,7 @@ import argparse
 import json
 import sys
 
-from . import SURUM, ag, araclar, bellek_koprusu, bulgu, kapsam, kod, kosu, rapor, web, yerel
+from . import SURUM, ag, araclar, bellek_koprusu, bulgu, denetim, kapsam, kod, kosu, kum, rapor, web, yerel
 
 AZAMI_SATIR = 20
 
@@ -181,6 +181,10 @@ def k_rapor(args):
     if p is None:
         return _hata("koşu bulunamadı")
     bilgi = kosu.kosu_oku(p)
+    if bilgi.get("tur") == "denetim":
+        r = denetim.rapor(denetim.Denetim(p))
+        _yaz(args, r, _denetim_rapor_satirlari(r))
+        return 0 if r["durum"] == "tamam" else 1
     liste = kosu.bulgular_oku(p)
     # durum değişmiş olabilir: raporu güncel durumla yeniden yaz
     from . import ayar
@@ -252,6 +256,9 @@ def k_yeniden(args):
     p = kosu.kosu_bul(args.kosu)
     if p is None:
         return _hata("koşu bulunamadı")
+    if kosu.kosu_oku(p).get("tur") == "denetim":
+        return _hata("denetim koşusu yeniden çalıştırılmaz; yeni denetim başlatın "
+                     "(guvenlik denetim baslat <dizin>; önceki denetim otomatik okunur)")
     eski = kosu.bulgular_oku(p)
     bilgi = calistir_komut(kosu.kosu_oku(p).get("komut") or [], args.onay)
     yeni_dizin = kosu.kosu_bul(bilgi["ad"])
@@ -272,6 +279,144 @@ def k_yeniden(args):
         satir.insert(2, f"karşılaştırılamadı (araç bu kez çalışmadı): {', '.join(karsilastirilamayan[:6])}")
     _yaz(args, {**bilgi, "duzelen": duzelen, "karsilastirilamayan": karsilastirilamayan}, satir)
     return 0
+
+
+# --- denetim ve kum -------------------------------------------------------------------------------------
+
+def _denetim_rapor_satirlari(r: dict) -> list[str]:
+    s = [f"denetim durumu: {r['durum']}" + (" (kısmi geçiş)" if r["kismi"] else ""),
+         f"doğrulanmış: {r['dogrulanmis']}  doğrulama gereken: {r['dogrulama_gerekli']}",
+         f"rapor: {r['rapor']}", f"ayrıntı: {r['ayrinti']}", f"doğrulama gereken: {r['dogrulama_gereken']}"]
+    s += [f"eksik: {e}" for e in r["eksikler"][:10]]
+    return s
+
+
+def _durum_satirlari(o: dict) -> list[str]:
+    b = ", ".join(f"{k} {v}" for k, v in o["birim"].items() if v) or "-"
+    a = ", ".join(f"{k} {v}" for k, v in o["aday"].items()) or "-"
+    s = [f"denetim: {o['ad']}  profil {o['profil']}  durum {o['durum']}", f"hedef: {o['hedef']}",
+         f"birimler: {b}", f"adaylar: {a}", f"ajan: {o['ajan_sayisi']}" + (f" / bütçe {o['butce']}" if o["butce"] else ""),
+         f"eleştirmen: {len(o['elestirmenler'])}", f"sonraki adım: {o['sonraki']}"]
+    s += [f"eksik: {e}" for e in o["eksikler"][:8]]
+    return s
+
+
+def k_denetim(args):
+    i = args.islem
+    if i == "sema":
+        print(denetim.SEMA)
+        return 0
+    if i == "baslat":
+        dn = denetim.baslat(args.dizin, args.profil, args.yol, args.butce,
+                            ["denetim", "baslat", args.dizin, "--profil", args.profil])
+        o = denetim.durum_ozeti(dn)
+        k = ayar_oku_json(dn.d / "kesif.json")
+        s = [f"denetim başladı: {dn.d.name}", f"klasör: {dn.d}",
+             f"diller: {', '.join(list(k['diller'])[:6]) or '-'}  dosya: {k['dosya_sayisi']}",
+             f"yüzey ipuçları: {', '.join(k['yuzeyler']) or '-'}",
+             f"önerilen alan ekleri: {', '.join(a['alan'] for a in k['alan_ekleri']) or '-'}",
+             f"birimler: {sum(o['birim'].values())} ({', '.join(f'{x} {n}' for x, n in o['birim'].items() if n)})"]
+        if dn.onceki:
+            s.append(f"önceki denetim okundu: {dn.onceki.get('denetim')}")
+        s += [f"sonraki: mimari.md'yi doldurun → guvenlik denetim birim/birim-ekle → ata → istem avci"]
+        _yaz(args, {**o, "dizin": str(dn.d), "kesif": k}, s)
+        return 0
+    dn = denetim.ac(args.denetim)
+    if i == "durum":
+        o = denetim.durum_ozeti(dn)
+        _yaz(args, o, _durum_satirlari(o))
+        return 0
+    if i == "birimler":
+        liste = [u for u in dn.defter if not args.durum or u["durum"] == args.durum]
+        s = [f"{u['kisa']} {u['durum']:<11} {bulgu.kisalt(u['alt_sistem'], 24):<24} "
+             f"{bulgu.kisalt(u['saldiri_sinifi'], 40)}" + (f"  [{u['ajan']}]" if u.get("ajan") else "")
+             for u in liste[:AZAMI_SATIR]]
+        if len(liste) > AZAMI_SATIR:
+            s.append(f"… {len(liste) - AZAMI_SATIR} birim daha (--json ya da kapsama.json)")
+        _yaz(args, liste, s or ["birim yok"])
+        return 0
+    if i == "birim":
+        u = denetim.birim_durum(dn, args.id, args.durum, args.neden)
+        _yaz(args, u, [f"{u['kisa']}: {u['durum']}"])
+        return 0
+    if i == "birim-ekle":
+        r = denetim.birimleri_ekle(dn, denetim.json_girdi(args.dosya))
+        _yaz(args, r, [f"eklenen: {' '.join(r['eklenen']) or '-'}", f"zaten var: {' '.join(r['zaten_var']) or '-'}"])
+        return 0
+    if i == "ata":
+        b = denetim.ata(dn, args.ajan, args.id, args.yeniden)
+        _yaz(args, [u["kapsama_id"] for u in b], [f"{args.ajan} ← {' '.join(u['kisa'] for u in b)}",
+                                                   f"istem: guvenlik denetim istem avci --ajan {args.ajan}"])
+        return 0
+    if i == "istem":
+        if args.rol in ("dogrulayici", "son") and not args.parmak_izi:
+            return _hata("parmak izi gerekli", 2)
+        if args.rol == "avci":
+            p = denetim.istem_avci(dn, args.ajan)
+        elif args.rol == "dogrulayici":
+            p = denetim.istem_dogrulayici(dn, args.parmak_izi, args.ajan)
+        elif args.rol == "son":
+            p = denetim.istem_son(dn, args.parmak_izi, args.ajan)
+        else:
+            p = denetim.istem_elestirmen(dn, args.ajan)
+        _yaz(args, {"istem": str(p)}, [str(p), "alt ajana: bu dosyayı oku ve uygula; yalnız istenen JSON'u döndür"])
+        return 0
+    if i == "isle":
+        r = denetim.isle(dn, denetim.json_girdi(args.dosya))
+        _yaz(args, r, [f"işlendi: {r['ajan']}  birim {len(r['birimler'])}  aday {len(r['adaylar'])}  "
+                       f"yeni birim {len(r['yeni_birimler'])}"] + [f"aday: {f}" for f in r["adaylar"][:10]])
+        return 0
+    if i == "karar":
+        r = denetim.karar(dn, denetim.json_girdi(args.dosya))
+        _yaz(args, r, [f"{r['parmak_izi']}: {r['karar']} → {r['durum']}"
+                       + (" (esaslı değişiklik: başka taze son doğrulayıcı gerekli)" if r["esasli_bekleyen"] else "")])
+        return 0
+    if i == "elestirmen":
+        r = denetim.elestirmen(dn, denetim.json_girdi(args.dosya))
+        _yaz(args, r, [f"eleştirmen {r['ajan']}: {'temiz' if r['temiz'] else 'iş önerdi'}",
+                       f"yeni birim: {' '.join(r['eklenen']) or '-'}", f"yeniden atanacak: {' '.join(r['yeniden']) or '-'}"])
+        return 0
+    if i == "dogrula":
+        h = denetim.dogrula(dn)
+        _yaz(args, {"hatalar": h}, [f"hata: {x}" for x in h[:AZAMI_SATIR]] or ["defter ve kayıtlar geçerli"])
+        return 1 if h else 0
+    if i == "rapor":
+        r = denetim.rapor(dn)
+        _yaz(args, r, _denetim_rapor_satirlari(r))
+        return 0 if r["durum"] == "tamam" else 1
+    return _hata(f"bilinmeyen işlem: {i}", 2)
+
+
+def ayar_oku_json(p):
+    from . import ayar
+    return ayar.json_oku(p, {}) or {}
+
+
+def k_kum(args):
+    komut = list(args.komut or [])
+    if komut and komut[0] == "--":
+        komut = komut[1:]
+    if args.denetim:
+        dn = denetim.ac(args.denetim)
+        kok, ajan = dn.d, args.ajan
+        if not ajan:
+            return _hata("--denetim ile --ajan gerekli", 2)
+        hedef = args.hedef or str(dn.hedef)
+    else:
+        kok, ajan, hedef = kum.bagimsiz_kok(), args.ajan or "elle", args.hedef
+    sinir = {"cpu_sn": args.cpu, "bellek_mb": args.bellek, "sure_sn": args.sure, "dosya_mb": args.dosya_boyutu,
+             "surec": args.surec, "disk_mb": args.disk}
+    r = kum.calistir(komut, kok, ajan, hedef, args.kopya, args.kanit, args.ro, args.ortam, sinir)
+    s = [f"çıkış kodu: {r['cikis_kodu']}" + ("  (süre aşıldı, öldürüldü)" if r["zaman_asimi"] else "")
+         + f"  süre {r['sure_sn']} sn", f"kayıt: {r['kayit']}"]
+    s += [f"kanıt: {a}" for a in r["aktarilan"]] + [f"reddedilen kanıt: {x['yol']} — {x['neden']}" for x in r["reddedilen"]]
+    if r["disk_asimi"]:
+        s.append("disk sınırı aşıldı: çalışma dizini boşaltıldı")
+    s += ["--- stdout (son satırlar) ---"] + r["stdout"].splitlines()[-8:]
+    if r["stderr"].strip():
+        s += ["--- stderr ---"] + r["stderr"].splitlines()[-4:]
+    _yaz(args, r, s)
+    return 0 if r["cikis_kodu"] == 0 else 1
 
 
 # --- ayrıştırıcı ----------------------------------------------------------------------------------------
@@ -359,6 +504,58 @@ def _ayristirici():
     a.add_argument("kosu")
     a.add_argument("--onay", action="store_true", help="aktif seviyeli web koşusu için")
     a.set_defaults(f=k_yeniden)
+
+    a = alt.add_parser("denetim", parents=[ortak], help="kaynak öncelikli ajan denetimi (rehber/denetim.md)")
+    da = a.add_subparsers(dest="islem", required=True, metavar="islem")
+    dk = argparse.ArgumentParser(add_help=False)
+    dk.add_argument("--denetim", help="denetim koşusu adı (varsayılan: en son)")
+    x = da.add_parser("baslat", parents=[ortak], help="keşif + kapsama defteri; önceki denetimi okur")
+    x.add_argument("dizin")
+    x.add_argument("--profil", choices=denetim.PROFILLER, default="standart")
+    x.add_argument("--yol", action="append", help="yalnız bu depo göreli yol (yinelenebilir)")
+    x.add_argument("--butce", type=int, help="toplam alt ajan sayısı üst sınırı")
+    x = da.add_parser("sema", parents=[ortak], help="kayıt JSON sözleşmesi")
+    for ad, yardim in (("durum", "sayımlar, eksikler, sonraki adım"), ("dogrula", "defter ve kayıt doğrulayıcısı"),
+                       ("rapor", "rapor.md, bulgu-ayrinti.md, dogrulama-gereken.md")):
+        da.add_parser(ad, parents=[ortak, dk], help=yardim)
+    x = da.add_parser("birimler", parents=[ortak, dk], help="kapsama birimleri")
+    x.add_argument("--durum", choices=denetim.BIRIM_DURUMLARI)
+    x = da.add_parser("birim", parents=[ortak, dk], help="planlı birimi uygulanamaz|kapsam_disi|ertelendi yap")
+    x.add_argument("id")
+    x.add_argument("--durum", required=True, choices=("uygulanamaz", "kapsam_disi", "ertelendi"))
+    x.add_argument("--neden", required=True)
+    x = da.add_parser("birim-ekle", parents=[ortak, dk], help="JSON dizisinden birim ekle")
+    x.add_argument("dosya")
+    x = da.add_parser("ata", parents=[ortak, dk], help="birimleri bir avcı ajana ata")
+    x.add_argument("id", nargs="+")
+    x.add_argument("--ajan", required=True)
+    x.add_argument("--yeniden", action="store_true", help="incelenen birimi taze ajana ver")
+    x = da.add_parser("istem", parents=[ortak, dk], help="alt ajan istem dosyası kur")
+    x.add_argument("rol", choices=("avci", "dogrulayici", "son", "elestirmen"))
+    x.add_argument("parmak_izi", nargs="?")
+    x.add_argument("--ajan", required=True)
+    for ad, yardim in (("isle", "avcı sonucu JSON"), ("karar", "doğrulayıcı/son doğrulayıcı JSON"),
+                       ("elestirmen", "eleştirmen JSON")):
+        x = da.add_parser(ad, parents=[ortak, dk], help=yardim)
+        x.add_argument("dosya", help="JSON dosyası ya da - (stdin)")
+    a.set_defaults(f=k_denetim, denetim=None)
+
+    a = alt.add_parser("kum", parents=[ortak], help="komutu bwrap kumunda çalıştır (ağ yok, sınırlı)")
+    a.add_argument("--denetim", help="denetim koşusu (ajan dizinleri orada)")
+    a.add_argument("--ajan", help="ajan kimliği (denetimde zorunlu)")
+    a.add_argument("--hedef", help="salt okunur /hedef olarak bağlanacak dizin")
+    a.add_argument("--kopya", action="store_true", help="hedefi /calisma/kopya'ya kopyala, orada çalış")
+    a.add_argument("--kanit", action="append", default=[], help="çalışma dizinine göreli kanıt dosyası")
+    a.add_argument("--ro", action="append", default=[], help="ek salt okunur dizin (/ek/N)")
+    a.add_argument("--ortam", action="append", default=[], help="AD=DEGER (sır değil)")
+    a.add_argument("--cpu", type=int, help="CPU saniyesi (60)")
+    a.add_argument("--bellek", type=int, help="adres alanı MB (1024)")
+    a.add_argument("--sure", type=int, help="duvar saati saniye (120)")
+    a.add_argument("--dosya-boyutu", type=int, help="dosya başına MB (64)")
+    a.add_argument("--surec", type=int, help="süreç sayısı (64)")
+    a.add_argument("--disk", type=int, help="çalışma dizini MB (512)")
+    a.add_argument("komut", nargs=argparse.REMAINDER, help="-- komut arg...")
+    a.set_defaults(f=k_kum)
     return p
 
 
@@ -369,6 +566,14 @@ def ana(argv=None) -> int:
         return args.f(args)
     except kapsam.KapsamHata as e:
         return _hata(f"kapsam bekçisi: {e}", 2)
+    except denetim.DenetimHata as e:
+        for h in e.hatalar[:30]:
+            print(f"  - {h}", file=sys.stderr)
+        if len(e.hatalar) > 30:
+            print(f"  … {len(e.hatalar) - 30} hata daha", file=sys.stderr)
+        return _hata(str(e))
+    except kum.KumYok as e:
+        return _hata(f"kum yok: {e}. Aday `dogrulama-gerekli` kalmalı (engel: işletim sistemi kumu yok)")
     except (araclar.AracHata, FileNotFoundError, ValueError) as e:
         return _hata(str(e))
     except KeyboardInterrupt:
