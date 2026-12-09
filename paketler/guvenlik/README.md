@@ -21,6 +21,11 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
 - **No root.** The package never calls `sudo`; for missing tools it prints the official repository install
   command. Root-only scan types (nmap `-sS`/`-O`, `arp-scan`) are replaced by unprivileged equivalents.
 - **Standard library only.** A missing external tool becomes "skipped: tool not found", never an error.
+- **Source-first audit (0.2).** Scanners find known patterns; they miss broken authorization, business logic and
+  trust-boundary bugs. `guvenlik denetim` runs an agent audit adapted from Cloudflare's
+  [security-audit-skill](https://github.com/cloudflare/security-audit-skill): sub-agents read the code, every
+  candidate is challenged by a fresh agent that did not find it, coverage is tracked in a ledger, and target code
+  runs only inside a `bwrap` sandbox (`guvenlik kum`).
 
 ## Quick start
 
@@ -63,6 +68,51 @@ tests/
 docs/ornek-*.py
 ```
 
+## Source-first audit
+
+Ask your agent for a security audit of a repository ("bu kod tabanını denetle", "security audit"). For a single
+question it only reads the matching section of `rehber/saldiri-siniflari.md` or `rehber/alan/*.md`; a full audit
+starts a run and follows `rehber/denetim.md`. The package does the deterministic part, the agents do the reading:
+
+```sh
+guvenlik denetim baslat ~/projeler/uygulama   # recon + coverage ledger; reads the previous audit of the same target
+guvenlik denetim ata B-1a2b3c4d B-... --ajan avci-1
+guvenlik denetim istem avci --ajan avci-1     # writes a prompt file; the sub-agent reads it and returns JSON
+guvenlik denetim isle avci-1.json             # validated against the contract, rejected if malformed
+guvenlik denetim istem dogrulayici <fingerprint> --ajan d-1 && guvenlik denetim karar d-1.json
+guvenlik denetim istem son <fingerprint> --ajan s-1 && guvenlik denetim karar s-1.json
+guvenlik denetim istem elestirmen --ajan e-1 && guvenlik denetim elestirmen e-1.json
+guvenlik denetim rapor                        # rapor.md, bulgu-ayrinti.md, dogrulama-gereken.md
+```
+
+- **Coverage ledger.** A unit is surface × trust boundary × subsystem × attack class. It is seeded with every
+  subsystem × 9 core classes plus the domain packs recon suggests (AI agents and MCP, web/protocol/identity, client,
+  supply chain, cloud/deploy, protocols and messaging, resource use, data isolation, desktop/IPC, memory safety).
+- **Three verdicts.** `dogrulandi` (full source trace, a bounded observed result, severity with overall ≤ impact),
+  `dogrulama-gerekli` (a real source path with one concrete unresolved fact and a safe plan; no severity),
+  `reddedildi` (kept so the next run does not repeat it).
+- **Independence is enforced.** A hunter cannot validate its own candidate, the final validator must be new to the
+  record, a material change needs another fresh validator, critics are separate agents.
+- **Honest completion.** The report says `tamam` only when no unit is open, every candidate is validated and the
+  critic rule holds (quick profile: one critic; standard/deep: two separate clean critics after the last hunt).
+  Otherwise it says `eksik` and lists why.
+- **Runs build on each other.** A new audit reuses unchanged validated records (sha256 of the cited files) for
+  revalidation, re-hunts changed ones and refuses to re-propose a rejected claim on unchanged source.
+- Confirmed findings also land in the shared finding format, so `bulgular`, `goster`, `duzelt` and `bellege` work.
+- Profiles: `hizli` (one pass, partial report), `standart` (default), `derin`.
+
+### Sandbox
+
+```sh
+guvenlik kum --hedef ~/projeler/uygulama --kanit cikti.txt -- sh -c 'python3 -m pytest -q > /calisma/cikti.txt'
+```
+
+No network (new network namespace), empty environment plus an allow-list, `/usr` and the target read-only, writable
+only `/calisma`, CPU/memory/process/file-size/wall-clock/disk limits. The home directory, credential folders and the
+package's data folder cannot be mounted. Evidence files are promoted by the trusted host process only: no symlinks,
+FIFOs, devices or hard links, size-capped, created exclusively with mode 0600. Without `bwrap` nothing runs and the
+candidate stays `dogrulama-gerekli`.
+
 ## Commands
 
 ```
@@ -76,6 +126,9 @@ guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor
 guvenlik duzelt <id> [--devret --ajan opencode|claude|agy]
 guvenlik bellege [--esik yuksek] [--kuru]
 guvenlik yeniden <run>
+guvenlik denetim baslat <dir> [--profil hizli|standart|derin] [--yol P]... [--butce N]
+guvenlik denetim durum | birimler | birim | birim-ekle | ata | istem | isle | karar | elestirmen | dogrula | rapor | sema
+guvenlik kum [--denetim D --ajan A] [--hedef DIR] [--kopya] [--kanit REL]... [--ro DIR]... [--ortam NAME=VALUE]... -- <cmd>
 ```
 
 Every command accepts `--json`. Exit codes: `0` ok, `1` error, `2` scope guard refusal / usage error.
@@ -89,3 +142,8 @@ under one root (tests use it). Relative paths in findings are relative to the pr
 
 Use it only on systems you own or have written permission to test; the scope guard exists for that reason. Prove a
 finding, do not exploit it: no data deletion or modification, no account takeover, no denial of service.
+
+## Credits
+
+The audit workflow, attack classes and domain packs are condensed Turkish adaptations of Cloudflare's
+security-audit-skill (MIT). See `UCUNCU-TARAF.md`.

@@ -1,7 +1,7 @@
 # guvenlik — kurulum talimatı (LLM için)
 
 Bu klasör, kişisel uygulamaların kodunu, web uygulamalarını, ev ağını ve bu makineyi güvenlik açısından tarayan
-bir araç takımıdır. Bir yığın kurmaz: düşünen ajan zaten sizsiniz (OpenCode, Claude Code, agy). Paket size araçları,
+ve kaynak koduna dayalı ajan denetimini yürüten bir araç takımıdır. Bir yığın kurmaz: düşünen ajan zaten sizsiniz (OpenCode, Claude Code, agy). Paket size araçları,
 **kapsam bekçisini**, ortak bulgu biçimini, uzman rehberlerini ve bellek köprüsünü verir.
 
 Kullanıcı sizi bu klasöre yönlendirdiyse göreviniz şudur: önkoşulları denetle, testleri çalıştır, sarmalayıcıyı ve
@@ -86,8 +86,14 @@ bellek ortak --uygula        # bellek varsa öteki CLI'lara da dağıtır; yoksa
 - **Web:** `testssl.sh`, `nikto`, `zaproxy`, `sqlmap`, `gobuster` (aktif), `nuclei` (resmi depoda yok; atlanır)
 - **Ağ:** `nmap`
 - **Yerel:** `lynis`
+- **Denetim kumu:** `bubblewrap` (`bwrap`). Yoksa `guvenlik denetim` yine çalışır ama hedef kodu çalıştırılmaz;
+  yerel kanıt gereken adaylar `dogrulama-gerekli` kalır.
 
-Kurulumdan sonra tekrar `guvenlik araclar` ile doğrula.
+Kurulumdan sonra tekrar `guvenlik araclar` ile doğrula. Kumu denemek için (ağ yok, ev dizini görünmez):
+
+```sh
+guvenlik kum -- sh -c 'echo $HOME; ls /home 2>&1 | head -1'
+```
 
 ## 6. İlk kapsam kaydı
 
@@ -148,6 +154,20 @@ guvenlik yeniden <koşu>                 # görülmeyen bulgular düzeltildi olu
 
 Rehberler: `rehber/kod.md`, `rehber/web.md`, `rehber/ag.md`, `rehber/yerel.md`, `rehber/duzeltme.md`,
 `rehber/bulgu-dogrulama.md`.
+
+## 10. Kaynak öncelikli denetim (isteğe bağlı)
+
+Araç taramasının bulamadığı mantık, yetki ve güven sınırı açıkları için. Alt ajan açabilen bir CLI (OpenCode,
+Claude Code) gerekir; tek ajanla yalnız `hizli` profil anlamlıdır ve bağımsız doğrulama eksik kalır. Akış
+`rehber/denetim.md`'dedir; kısaca:
+
+```sh
+guvenlik denetim baslat <proje dizini>    # keşif + kapsama defteri; aynı hedefin önceki denetimini okur
+guvenlik denetim durum                    # sayımlar ve sonraki adım
+guvenlik denetim rapor                    # rapor.md, bulgu-ayrinti.md, dogrulama-gereken.md
+```
+
+Tam denetim çok alt ajan çalıştırır (kota harcar); kullanıcı açıkça istemeden başlatma.
 
 ## Kaldırma
 

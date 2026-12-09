@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from . import kapsam
 
-KULLANICI_AJANI = "guvenlik-denetimi/0.1 (+bellek-extra)"
+KULLANICI_AJANI = "guvenlik-denetimi/0.2 (+bellek-extra)"
 
 
 def _host_dogrula(host: str, port, seviye: str, onay: bool):

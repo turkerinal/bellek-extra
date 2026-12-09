@@ -10,7 +10,7 @@ kullanıcının onayıyla izlenerek kurulur.
 | --- | --- |
 | [`evren-kota`](paketler/evren-kota) | EvrenLLM hesaplarının günlük kotasını OpenChamber'ın Ayarlar → Kullanım sayfasında gösterir. |
 | [`agy-kota`](paketler/agy-kota) | Antigravity CLI (`agy`) kotasını (Gemini ve Claude/GPT havuzları, 5 saatlik ve haftalık) Kullanım sayfasında gösterir. |
-| [`guvenlik`](paketler/guvenlik) | Kendi uygulamalarınızın ve ev ağınızın güvenliğini tarar: sırlar, bağımlılıklar, kod, web başlıkları/TLS, portlar, cihazlar ve bu makine; kapsam bekçili, kurulacak yığın yok, bulgular düzeltme döngüsüne ve bellek görevlerine bağlanır. |
+| [`guvenlik`](paketler/guvenlik) | Kendi uygulamalarınızın ve ev ağınızın güvenliği: kapsam bekçili taramalar (sırlar, bağımlılıklar, kod, web başlıkları/TLS, portlar, cihazlar, bu makine) ve Cloudflare'in security-audit-skill'inden uyarlanan kaynak öncelikli ajan denetimi — kapsama defteri, bağımsız doğrulama ve bwrap kumu. Kurulacak yığın yok; bulgular düzeltme döngüsüne ve bellek görevlerine bağlanır. |
 | [`telegram-yonlendirici`](paketler/telegram-yonlendirici) | Tek Telegram sohbetinde kişisel asistan: her mesaj tek, hiç kapanmayan bir asistan oturumuna gider; asistan sizin adınıza OpenCode/OpenChamber iş oturumları açar ya da süren oturumlara yazar. Bot işleri izler, izin isteklerini düğmeyle sorar ve asistanın kısa özetini geri getirir; bir işin iletisine yanıt olarak `/dur` o işi durdurur. Sesli mesaj isteğe bağlı ve yereldir. Yalnız Python standart kütüphanesi; tek eşleştirilmiş hesabı dinler. |
 
 Makine tarafından okunan dizin [`katalog.json`](katalog.json) dosyasıdır: her paket için sürüm, klasör, Türkçe ve

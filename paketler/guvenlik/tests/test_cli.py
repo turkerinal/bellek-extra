@@ -7,7 +7,7 @@ import unittest
 
 from yardim import KOK, Temel
 
-from guvenlik import cli, kapsam
+from guvenlik import SURUM, cli, kapsam
 
 
 def calistir(argv):
@@ -24,7 +24,7 @@ class Komutlar(Temel):
     def test_surum(self):
         kod, out, _ = calistir(["--surum"])
         self.assertEqual(kod, 0)
-        self.assertIn("0.1.0", out)
+        self.assertIn(SURUM, out)
 
     def test_yardim(self):
         kod, out, _ = calistir(["--help"])
@@ -216,7 +216,7 @@ class Sarmalayici(Temel):
             r = subprocess.run([yol, "--surum"], capture_output=True, text=True, timeout=30,
                                env={**os.environ, "GUVENLIK_EV": str(self.ev)})
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("0.1.0", r.stdout)
+            self.assertIn(SURUM, r.stdout)
         finally:
             os.unlink(yol)
 

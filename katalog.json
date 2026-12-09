@@ -100,32 +100,39 @@
   },
   {
    "ad": "guvenlik",
-   "surum": "0.1.0",
+   "surum": "0.2.0",
    "yol": "paketler/guvenlik",
    "ozet": {
-    "tr": "Kendi uygulamalarınızın kodunu ve web yüzeyini, ev ağınızı ve bu makineyi güvenlik açısından tarar; bulguları düzeltme döngüsüne ve bellek görevlerine bağlar.",
-    "en": "Scans the code and web surface of your own applications, your home network and this machine, then ties findings to a fix loop and to bellek tasks."
+    "tr": "Kendi uygulamalarınızın kodunu ve web yüzeyini, ev ağınızı ve bu makineyi güvenlik açısından tarar; kaynak koduna dayalı ajan denetimi yürütür; bulguları düzeltme döngüsüne ve bellek görevlerine bağlar.",
+    "en": "Scans the code and web surface of your own applications, your home network and this machine, runs a source-first agent security audit, and ties findings to a fix loop and to bellek tasks."
    },
    "aciklama": {
-    "tr": "Ayrı bir yığın kurmaz: düşünen ajan kullanıcının kendi CLI'ıdır; paket ona kapsam bekçisi, ortak bulgu biçimi, rehberler ve araç takımını verir. Kod (gitleaks, osv-scanner, trivy, bandit, semgrep, syft), web (yerleşik başlık/çerez/CORS/TLS denetimi ile testssl, nuclei, ZAP, nikto, sqlmap, gobuster), ev ağı (keşif, port/servis, envanter farkı, yönetim paneli) ve yerel makine (lynis, dinleyen servisler, güvenlik duvarı) taranır. Kapsam listesinde olmayan hedefe istek gitmez; saldırgan denetimler her çalıştırmada --onay ister. Paket sudo çalıştırmaz, yalnız standart Python kütüphanesi kullanır, eksik araçları atlar. Bulgular tek biçimde saklanır, düzelenler yeniden taramada işaretlenir ve eşik üstü olanlar bellek görevi olarak yazılabilir. Bir skill ve onun tek satırlık açıklaması dışında oturum bağlamına yük bindirmez.",
-    "en": "It installs no stack: the reasoning agent is the user's own CLI, and the package adds a scope guard, one shared finding format, playbooks and the tool set. It covers code (gitleaks, osv-scanner, trivy, bandit, semgrep, syft), web (built-in header/cookie/CORS/TLS checks plus testssl, nuclei, ZAP, nikto, sqlmap, gobuster), the home network (discovery, ports/services, inventory diff, management panels) and this machine (lynis, listening services, firewall). No request leaves for a target outside the scope list, and intrusive checks need --onay on every run. The package never runs sudo, uses only the Python standard library and skips missing tools. Findings share one format, fixed ones are marked on a re-scan, and those above a severity threshold can be written as bellek tasks. Apart from one skill and its one-line description it adds no context weight."
+    "tr": "Ayrı bir yığın kurmaz: düşünen ajan kullanıcının kendi CLI'ıdır; paket ona kapsam bekçisi, ortak bulgu biçimi, rehberler ve araç takımını verir. Kod (gitleaks, osv-scanner, trivy, bandit, semgrep, syft), web (yerleşik başlık/çerez/CORS/TLS denetimi ile testssl, nuclei, ZAP, nikto, sqlmap, gobuster), ev ağı (keşif, port/servis, envanter farkı, yönetim paneli) ve yerel makine (lynis, dinleyen servisler, güvenlik duvarı) taranır. Kapsam listesinde olmayan hedefe istek gitmez; saldırgan denetimler her çalıştırmada --onay ister. Paket sudo çalıştırmaz, yalnız standart Python kütüphanesi kullanır, eksik araçları atlar. Bulgular tek biçimde saklanır, düzelenler yeniden taramada işaretlenir ve eşik üstü olanlar bellek görevi olarak yazılabilir. Bir skill ve onun tek satırlık açıklaması dışında oturum bağlamına yük bindirmez. 0.2 ile Cloudflare security-audit-skill'inden (MIT) uyarlanan kaynak öncelikli denetim eklendi: alt ajanlar kodu okur, her adayı onu bulmayan taze bir ajan doğrular, kapsama defteri ve eleştirmen geçişleri boşlukları gösterir, rapor eksikse bunu söyler; hedef kodu yalnız ağsız ve salt okunur bwrap kumunda (guvenlik kum) çalışır.",
+    "en": "It installs no stack: the reasoning agent is the user's own CLI, and the package adds a scope guard, one shared finding format, playbooks and the tool set. It covers code (gitleaks, osv-scanner, trivy, bandit, semgrep, syft), web (built-in header/cookie/CORS/TLS checks plus testssl, nuclei, ZAP, nikto, sqlmap, gobuster), the home network (discovery, ports/services, inventory diff, management panels) and this machine (lynis, listening services, firewall). No request leaves for a target outside the scope list, and intrusive checks need --onay on every run. The package never runs sudo, uses only the Python standard library and skips missing tools. Findings share one format, fixed ones are marked on a re-scan, and those above a severity threshold can be written as bellek tasks. Apart from one skill and its one-line description it adds no context weight. Version 0.2 adds a source-first audit adapted from Cloudflare's security-audit-skill (MIT): sub-agents read the code, every candidate is validated by a fresh agent that did not find it, a coverage ledger and critic passes expose gaps, and the report says when it is incomplete; target code runs only inside a network-less, read-only bwrap sandbox (guvenlik kum)."
    },
    "anahtarlar": [
     "acik",
     "acik bulma",
     "acik port",
     "acik port tarama",
+    "code audit",
     "dependency vulnerability",
     "ev agi guvenligi",
     "ev agi guvenlik",
     "gizli anahtar sizintisi",
     "guvenlik",
+    "guvenlik denetimi",
     "guvenlik taramasi",
     "home network security",
+    "kaynak kod denetimi",
+    "kod denetimi",
+    "kum ortami",
     "leaked secret",
     "pentest",
     "pentest araci",
     "port tarama",
+    "sandbox",
+    "security audit",
     "security scan",
     "sir tarama",
     "sizma testi",
@@ -138,6 +145,7 @@
     "Optional: gitleaks, osv-scanner, trivy, bandit, syft (code)",
     "Optional: testssl.sh, nikto, zaproxy, sqlmap, gobuster, nmap (web and network)",
     "Optional: lynis (local machine)",
+    "Optional: bubblewrap (bwrap) for the audit sandbox; a CLI that can spawn sub-agents for a full audit",
     "bellek on PATH (optional, task bridge)"
    ],
    "kurulum": "AGENTS.md"

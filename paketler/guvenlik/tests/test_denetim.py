@@ -353,7 +353,7 @@ class TestCli(DenetimTemel):
 
     def test_git_ref_kaydi(self):
         self.assertFalse(self.baslat().ek["kaynak"]["git"])
-        g = ["git", "-C", str(self.depo), "-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+        g = ["git", "-C", str(self.depo), "-c", "user.name=t", "-c", "user.email="]
         subprocess.run(["git", "init", "-q", str(self.depo)], check=True)
         subprocess.run(g + ["add", "-A"], check=True)
         subprocess.run(g + ["commit", "-qm", "i"], check=True)

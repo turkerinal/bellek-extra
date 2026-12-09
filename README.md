@@ -11,8 +11,7 @@ it, by following the package's `AGENTS.md` with the user's consent.
 | [`evren-kota`](paketler/evren-kota) | Shows EvrenLLM account daily quota on OpenChamber's Settings → Usage page. |
 | [`agy-kota`](paketler/agy-kota) | Shows Antigravity CLI (`agy`) quota — Gemini and Claude/GPT pools, 5-hour and weekly — on the Usage page. |
 | [`telegram-yonlendirici`](paketler/telegram-yonlendirici) | A personal assistant in one Telegram chat: every message goes to a single, never-ending assistant session, which opens OpenCode/OpenChamber work sessions on your behalf or writes to ongoing ones. The bot tracks those jobs, asks permission requests with buttons and brings the assistant's short summary back; `/dur` as a reply to a job's message stops that job. Optional local voice messages. Python standard library only; listens to one paired account. |
-
-| [`guvenlik`](paketler/guvenlik) | Security scanning for your own applications and home network: secrets, dependencies, code, web headers/TLS, ports, devices and this machine; scope-guarded, no stack to host, findings go to a fix loop and bellek tasks. |
+| [`guvenlik`](paketler/guvenlik) | Security for your own applications and home network: scope-guarded scans (secrets, dependencies, code, web headers/TLS, ports, devices, this machine) plus a source-first agent audit adapted from Cloudflare's security-audit-skill — coverage ledger, independent validation and a bwrap sandbox. No stack to host; findings go to a fix loop and bellek tasks. |
 
 The machine-readable index is [`katalog.json`](katalog.json): one entry per package with version, folder, a short
 summary in Turkish and English, trigger phrases, requirements and the install file name.

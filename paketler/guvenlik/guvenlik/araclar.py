@@ -25,6 +25,7 @@ ARACLAR = {
     "sqlmap": (("sqlmap",), "sqlmap", "web (aktif): SQL enjeksiyonu kanıtı"),
     "gobuster": (("gobuster",), "gobuster", "web (aktif): dizin keşfi"),
     "lynis": (("lynis",), "lynis", "yerel: sistem sıkılaştırma denetimi"),
+    "bwrap": (("bwrap",), "bubblewrap", "denetim: hedef kodunu ağsız, salt okunur kumda çalıştırma"),
 }
 
 YASAK_KOMUTLAR = {"sudo", "doas", "pkexec", "su", "run0"}

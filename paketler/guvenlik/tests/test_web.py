@@ -6,7 +6,7 @@ import unittest
 
 from yardim import Temel
 
-from guvenlik import kapsam, web
+from guvenlik import SURUM, kapsam, web
 
 IYI_BASLIKLAR = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'self'",
@@ -156,7 +156,7 @@ class Yerlesik(WebTemel):
         for beklenen in ("csp-yok", "nosniff-yok", "clickjacking", "referrer-policy-yok",
                          "permissions-policy-yok", "http-sifresiz"):
             self.assertIn(beklenen, kurallar)
-        self.assertEqual(bilgi["surum"], "0.1.0")
+        self.assertEqual(bilgi["surum"], SURUM)
 
     def test_iyi_basliklarda_yalniz_http_uyarisi(self):
         bilgi = web.tara(self.url("/iyi"), "pasif")

@@ -1,4 +1,4 @@
-# guvenlik — tasarım (0.1.0)
+# guvenlik — tasarım (0.2.0)
 
 Kendi uygulamalarımızın ve ev ağımızın güvenliğini tarayan, bulguları bellek'e görev olarak yazan ve
 düzeltmeyi kodlama ajanına yaptıran bellek-extra paketi. PentAGI'nin yeteneklerini (keşif → analiz →
@@ -28,6 +28,9 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
    CORS, TLS sürümü/sertifika süresi (ssl modülü), basit sır desenleri, açık port bağlantı denemesi.
 7. **Gizlilik.** Kod herkese açık depodadır: kişisel veri, mutlak ev yolu yok. Tarama çıktıları depoya değil
    kullanıcının veri klasörüne yazılır. Bulgulardaki sır değerleri maskelenir (ilk 4 karakter + `…`).
+8. **Hedef kodu kumsuz çalışmaz.** Denetimde hedefin denetlediği derleme/test/fikstür yalnız `guvenlik kum`
+   içinde (bubblewrap: ağ yok, boş ortam, hedef salt okunur, tek yazılabilir yer ajanın çalışma dizini,
+   CPU/bellek/süreç/dosya/süre/disk sınırları) çalışır. bwrap yoksa komut çalışmaz; aday `dogrulama-gerekli` kalır.
 
 ## Dizin düzeni
 
@@ -40,12 +43,17 @@ paketler/guvenlik/
   guvenlik/            Python paketi (python3 -m guvenlik)
     __main__.py cli.py ayar.py kapsam.py araclar.py bulgu.py kosu.py
     kod.py web.py ag.py yerel.py rapor.py bellek_koprusu.py
+    denetim.py         kapsama defteri, kayıt doğrulayıcı, bağımsızlık, istem kurma, denetim raporu
+    kesif.py           deterministik keşif (diller, alt sistemler, yüzey ipuçları, riskli çağrılar)
+    kum.py             bubblewrap kumu ve güvenli kanıt aktarma
     ayristicilar/      her dış aracın JSON/XML çıktısı → ortak bulgu
+  UCUNCU-TARAF.md      Cloudflare security-audit-skill MIT bildirimi
   sablon/
     guvenlik           PATH'e kopyalanan sarmalayıcı (@GUVENLIK_DIZIN@ yer tutucusu)
     skill/guvenlik/SKILL.md
   rehber/              ihtiyaç anında okunan oyun kitapları
     kod.md web.md ag.md yerel.md duzeltme.md bulgu-dogrulama.md
+    denetim.md denetim-istem.md saldiri-siniflari.md alan/*.md (10 alan eki)
   tests/               unittest; dış araçlar sahte betiklerle taklit edilir
 ```
 
@@ -62,7 +70,7 @@ paketler/guvenlik/
 
 ```json
 {"id": "G-<parmak izinin ilk 8 hanesi>", "parmak_izi": "sha256(arac|kural|konum|hedef)",
- "arac": "gitleaks", "tur": "sir|sast|bagimlilik|yapilandirma|web|ag|yerel",
+ "arac": "gitleaks", "tur": "sir|sast|bagimlilik|yapilandirma|web|ag|yerel|denetim",
  "ciddiyet": "kritik|yuksek|orta|dusuk|bilgi", "baslik": "...", "aciklama": "...",
  "konum": "dosya:satir | url | ip:port", "kanit": "maskelenmiş kısa alıntı",
  "oneri": "...", "kaynak": ["CVE-…", "CWE-…", "url"], "durum": "acik"}
@@ -104,6 +112,11 @@ guvenlik bellege [--kosu ..] [--esik yuksek]
                                           eşik üstü açık bulguları `bellek task add "guvenlik: …"` ile yazar;
                                           aynı parmak izi ikinci kez yazılmaz (durum.json'da işaret)
 guvenlik yeniden <kosu>                   aynı koşuyu tekrarlar, düzelenleri `duzeltildi` işaretler
+                                          (denetim koşusu yeniden çalıştırılmaz: yeni denetim başlatılır)
+guvenlik denetim baslat <dizin> [--profil hizli|standart|derin] [--yol P]... [--butce N]
+guvenlik denetim durum|birimler|birim|birim-ekle|ata|istem|isle|karar|elestirmen|dogrula|rapor|sema
+guvenlik kum [--denetim D --ajan A] [--hedef DIR] [--kopya] [--kanit REL]... [--ro DIR]... [--ortam AD=DEGER]...
+             [--cpu --bellek --sure --dosya-boyutu --surec --disk] -- <komut>
 ```
 
 Bütün komutlar `--json` verir. Varsayılan çıktı en çok ~20 satır özettir.
@@ -112,7 +125,7 @@ Bütün komutlar `--json` verir. Varsayılan çıktı en çok ~20 satır özetti
 
 - `name: guvenlik`, `description`: tek cümle, tetik sözcükleri içerir (güvenlik taraması, zafiyet, açık,
   pentest, sızma testi, ev ağı, açık port, gizli anahtar sızıntısı, security scan, vulnerability).
-- Gövde kısa (≤ 80 satır): iş akışı, kapsam kuralı, seviye kuralı, hangi rehberin ne zaman okunacağı,
+- Gövde kısa (≤ 70 satır, `tests/test_skill.py` denetler): iş akışı, kapsam kuralı, seviye kuralı, hangi rehberin ne zaman okunacağı,
   döngü bekçisi kuralı (aynı komutu aynı hedefe 3 kez sonuçsuz çalıştırma; dur ve kullanıcıya özet ver),
   PoC sınırı (açığı kanıtla, sömürme; veri silme/değiştirme yok, DoS yok), düzeltme döngüsü
   (duzelt → kodlama → testler → `guvenlik yeniden`).
@@ -123,7 +136,42 @@ Bütün komutlar `--json` verir. Varsayılan çıktı en çok ~20 satır özetti
 Her rehber bir PentAGI uzman ajanının görevini ajana tarif eder: `kod.md` (kod denetçisi: bulguları önceliklendir,
 yanlış pozitifi ayır, sır bulunca döndürme/iptal öner), `web.md` (OWASP Top 10 kontrol listesi, hangi seviye ne
 yapar), `ag.md` (ev ağı: modem yönetim paneli, UPnP, WPS, varsayılan parola, IoT ayrı ağ önerisi, fark takibi),
-`yerel.md`, `duzeltme.md` (düzeltme özeti → test → yeniden tarama), `bulgu-dogrulama.md` (kanıtla, sömürme).
+`yerel.md`, `duzeltme.md` (düzeltme özeti → test → yeniden tarama), `bulgu-dogrulama.md` (kanıtla, sömürme;
+üç karar, ciddiyet ölçeği, kaçınılacaklar). Denetim rehberleri aşağıda.
+
+## Kaynak öncelikli denetim (0.2)
+
+Araç taraması bilinen kalıpları bulur; mantık, yetki ve güven sınırı açıklarını bulmaz. Cloudflare'in
+security-audit-skill'inden (MIT, `UCUNCU-TARAF.md`) uyarlanan iş akışı bunu ajanların kendisine yaptırır; paket
+yalnız deterministik kısmı taşır. Skill gövdesi bu yüzden yalnız birkaç satır büyüdü; ayrıntı `rehber/denetim.md`.
+
+- **Kip:** soru ya da odaklı inceleme rehberlik kipidir (yalnız ilgili sınıf/alan bölümü okunur, koşu açılmaz).
+  Tam denetim yalnız açık istekle.
+- **Keşif** (`kesif.py`): git ref ve kirli ağaç, diller, alt sistemler, yüzey ipuçları, riskli çağrılar,
+  önerilen alan ekleri. İpucu kanıt değildir.
+- **Kapsama defteri** (`kapsama.json`): birim = yüzey × sınır × alt sistem × saldırı sınıfı (+ yaşam döngüsü).
+  Kimlik, kanonik başvuruların yüzde kodlanıp `::` ile birleştirilmesidir; kısa kimlik `B-xxxxxxxx`. Durumlar
+  `planli|uygulanamaz|kapsam_disi|ertelendi|inceleniyor|engellendi|kapsandi|aday`; her durumun alan kuralları
+  doğrulayıcıda. Tohum: her alt sistem × 9 çekirdek sınıf + önerilen alan ekleri; `hizli` profilde tek alt sistem.
+- **Roller ve bağımsızlık:** avcı (atanan birimler), aday doğrulayıcı, son doğrulayıcı, eleştirmen. Avcı kendi
+  adayını doğrulayamaz; son doğrulayıcı kayıtta görev almamış olmalı; esaslı değişiklik yeni bir taze doğrulayıcı
+  ister; eleştirmen avcı/doğrulayıcı olamaz. Yeniden atanan birim önceki ajana verilemez.
+- **İstemler:** `denetim istem` rehber bloklarını (`dosya.md#Başlık`) olduğu gibi kopyalayan bir dosya yazar;
+  alt ajana yalnız dosya yolu verilir. Böylece ana ajan bağlamı şişmez.
+- **Kayıtlar:** `dogrulandi` (tam iz, gözlenen sonuç, ciddiyet; genel ≤ etki), `dogrulama-gerekli` (engel + plan,
+  ciddiyetsiz), `reddedildi` (gerekçe). Yollar depo göreli ve hedefte var; satır dosyada var; iz `giris → yayilim →
+  hedef`. Son onaylı doğrulanmış kayıtlar ortak bulgu biçimine (`tur: denetim`) de yazılır.
+- **Tamamlanma:** rapor yalnız planlı/incelenen birim, bekleyen doğrulama ve doğrulayıcı hatası yoksa ve son av
+  dalgasından sonra eleştirmen kuralı (hizli: 1; standart/derin: iki ayrı, ikisi de temiz) sağlanmışsa `tamam` olur;
+  değilse `eksik` ve nedenleri raporun başındadır.
+- **Önceki koşu:** yeni denetim aynı hedefin son denetimini okur. Kaynağı (sha256) aynı kalan doğrulanmış/doğrulama
+  gerekli kayıtlar yeniden doğrulamaya taşınır, değişenler yeniden av birimi olur, kaynağı aynı reddedilen iddia
+  yeniden önerilemez. Araya yarım bir koşu girse de taşınan kayıtlar zincirde kalır.
+- **Kum** (`kum.py`): bwrap `--unshare-all --unshare-user --disable-userns --clearenv`, `/usr` ve izinli `/etc`
+  dosyaları salt okunur, hedef `/hedef` salt okunur, `/calisma` yazılabilir. Sınırlar kum içinde küçük bir Python
+  yardımcısıyla `setrlimit` sonra `execvp` (NPROC bwrap'ten önce konursa ad alanı açılamıyor). Ev dizini, hassas
+  konumlar ve guvenlik veri dizini bağlanamaz. Kanıt aktarma: dizin tanıtıcılarıyla `O_NOFOLLOW` yürüme, düzenli
+  dosya + tek bağ + boyut sınırı, okuma sonrası `fstat` yeniden denetimi, hedefte `O_EXCL` 0600.
 
 ## Testler
 
@@ -132,9 +180,12 @@ yapar), `ag.md` (ev ağı: modem yönetim paneli, UPnP, WPS, varsayılan parola,
 - CLI uçtan uca: sahte araç betikleri geçici PATH'te; `GUVENLIK_EV` geçici klasör; bellek köprüsü sahte
   `bellek` betiğiyle (gerçek vault'a yazılmaz).
 - Yerleşik web denetimi: `http.server` ile yerel sunucu.
+- Denetim: kayıt doğrulayıcı, kanonik kimlik, defter durumları, bağımsızlık, eleştirmen kuralları, önceki koşu
+  taşıma, rapor tamamlanma; kum: kanıt aktarma saldırıları (sembolik bağ, FIFO, sabit bağ, boyut), bwrap varsa
+  yalıtım (ağ, salt okunur hedef, ev dizini, süre, disk).
 - Depo kökündeki `tests/test_katalog.py` (gizlilik) geçmeli.
 
-## Sonraki sürümler (0.2+)
+## Sonraki sürümler (0.3+)
 
 - `guvenlik pentagi`: kurulu bir PentAGI örneğine REST API ile akış başlatma, rapor alma, bulguları ortak
   biçime çevirme (isteğe bağlı, Docker gerektirir; token yalnız 0600 dosyada).

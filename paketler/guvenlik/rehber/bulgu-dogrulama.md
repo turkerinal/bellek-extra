@@ -25,6 +25,39 @@ Görev: bir bulgunun gerçek olup olmadığını en küçük zararsız adımla g
 - [ ] **Açık port/servis:** sürüm ve servis adı yeterli kanıttır. Varsayılan parolayı deneme. Kullanıcıya modem
       ya da cihaz arayüzünde kendisinin bakmasını söyle.
 
+## Karar: doğrulandı, doğrulama gerekli, reddedildi
+
+Uyarlama: Cloudflare security-audit-skill (MIT), bkz. `UCUNCU-TARAF.md`.
+
+- **Doğrulandı:** girişten hedefe tam iz, alt güvenli bir aktör, aşılan sınır ve en küçük gözlenen sonuç var.
+  Ciddiyet yalnız bu durumda verilir.
+- **Doğrulama gerekli:** kaynak izi gerçek ama belirleyici bir olgu (vekil kuralı, dağıtım ayarı, işletim sistemi
+  politikası) depoda ya da yerelde görünmüyor. Ciddiyet verme; eksik olguyu ve sahibin güvenle yapacağı gözlemi yaz.
+  Spekülasyonun park yeri değildir: kaynak iddiayı çürütüyorsa reddedildi.
+- **Reddedildi:** kaynak ya da yerel deneme iddiayı çürüttü. Gerekçeyi yaz ki sonraki koşu aynı iddiayı tekrarlamasın.
+- Bağımsızlık: bulguyu bulan doğrulamaz. Tek ajanla çalışıyorsan bunu açıkça söyle ve `dogrulama-gerekli` bırak.
+
+## Ciddiyet ölçeği (genel ciddiyet gösterilen etkiyi aşamaz)
+
+- **kritik:** kimliği doğrulanmamış aktör kod yürütme, tüm veri deposuna erişim ya da keyfi hesap ele geçirme kazanır.
+- **yuksek:** açık bir güvenlik denetimi gerçek sonuçla tümden aşılır (kimlik doğrulama atlatma, kiracılar arası
+  okuma/yazma, başkalarını etkileyen kalıcı betik, kimliği doğrulanmış kod yürütme, kimliksiz servis durdurma).
+- **orta:** sınırlı etki alanlı, olağandışı ön koşullu ya da dar kaynak kümesine sınırlı gerçek sınır ihlali.
+- **dusuk:** gizli olmayan iç bilgi ifşası ya da az kazanç için sürekli çaba isteyen etki.
+- **bilgi:** doğrulanmış ama etkisi en küçük gözlem.
+
+Somut zararı tek cümleyle söyleyemiyorsan ciddiyet hissettiğinden düşüktür. Çökmeyi kod yürütmeye, sıradan işi
+servis dışı bırakmaya, aynı aktörün kendi eylemini ayrıcalık kazanımına büyütme.
+
+## Kaçınılacaklar
+
+1. Kontrol listesi sapmasını (eksik başlık, eski sürüm) ulaşılabilir sınır ihlali olmadan açık diye sunmak.
+2. A katmanı saldırıyı zaten önlüyorsa B katmanının yokluğunu bulgu saymak (bu sıkılaştırma notudur).
+3. Yerel kanıt yeterken canlı ya da ortak ortamda denemek.
+4. Kaynakta olmayan vekil, tarayıcı, bulut ya da dağıtım davranışını tahmin etmek.
+5. Kullanıcının kendi yetkisiyle kendine yaptığını sınır aşımı saymak.
+6. Doğrulanmamış adayı rapora bulgu diye koymak; düzyazı ile kayıt alanlarının çelişmesi.
+
 ## Sonuç
 
 - Gerçekse açık bırak, düzeltme için `rehber/duzeltme.md`'ye geç.

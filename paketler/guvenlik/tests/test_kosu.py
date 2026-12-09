@@ -5,7 +5,7 @@ import unittest
 
 from yardim import Temel
 
-from guvenlik import ayar, bulgu, kosu
+from guvenlik import SURUM, ayar, bulgu, kosu
 
 
 def _b(arac="semgrep", konum="a.py:1", ciddiyet="orta", kural=None, hedef="/kok"):
@@ -36,7 +36,7 @@ class KosuSinifi(Temel):
         self.assertEqual(bilgi["atlananlar"], ["gitleaks: yok"])
         self.assertEqual(bilgi["hatalar"], ["trivy: çıkış kodu 2"])
         self.assertEqual(bilgi["acik_ozet"]["orta"], 1)
-        self.assertEqual(bilgi["surum"], "0.1.0")
+        self.assertEqual(bilgi["surum"], SURUM)
 
     def test_dosyalar_yazilir(self):
         k = kosu.Kosu("kod", "/tmp/a", ["kod", "/tmp/a"])

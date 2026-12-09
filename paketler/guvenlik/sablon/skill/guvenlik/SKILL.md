@@ -1,6 +1,6 @@
 ---
 name: guvenlik
-description: Kendi uygulamaların ve ev ağın için güvenlik taraması, zafiyet ve açık bulma, pentest/sızma testi, açık port ve ev ağı cihaz denetimi, gizli anahtar sızıntısı ve bulguların düzeltilmesi (security scan, vulnerability, pentest) — `guvenlik` CLI'ı ile.
+description: Kendi uygulamaların ve ev ağın için güvenlik taraması, zafiyet ve açık bulma, pentest/sızma testi, açık port ve ev ağı cihaz denetimi, gizli anahtar sızıntısı, kaynak koduna dayalı güvenlik denetimi ve bulguların düzeltilmesi (security scan, security audit, code audit, vulnerability, pentest) — `guvenlik` CLI'ı ile.
 ---
 
 # guvenlik
@@ -22,6 +22,14 @@ ayrıntı koşu klasöründeki `rapor.md` ve `ham/` dosyalarındadır. Tam veri 
 4. `guvenlik bulgular [--ciddiyet orta+]` → `guvenlik goster <id>`; yanlış pozitifi ayır:
    `guvenlik isaretle <id> yanlis-pozitif|kabul --not ".."`.
 5. Kullanıcı isterse: `guvenlik bellege --esik yuksek` (açık bulgular bellek görevi olur; ikinci kez yazılmaz).
+
+## Kaynak öncelikli denetim (araç taramasının bulamadığı mantık açıkları)
+
+Güvenlik sorusu ya da odaklı incelemede yalnız `saldiri-siniflari.md` / `alan/*.md` içindeki ilgili bölümü oku.
+Kullanıcı açıkça kod tabanını denetlemeyi, pentest ya da rapor isterse `denetim.md`'yi oku ve izle:
+`guvenlik denetim baslat <dizin>` → alt ajanlara `denetim istem ...` dosyaları → `isle`/`karar`/`elestirmen`
+→ `guvenlik denetim rapor`. Avcı kendi adayını doğrulamaz; hedef kodu yalnız `guvenlik kum -- <komut>` içinde
+çalışır (ağ yok, salt okunur, sınırlı). Kum yoksa çalıştırma: aday `dogrulama-gerekli` kalır.
 
 ## Kesin kurallar
 
@@ -49,7 +57,9 @@ Paket klasöründeki `rehber/` altında (`guvenlik --help` çalışıyorsa paket
 - `web.md` — OWASP Top 10 kontrol listesi, seviyeler
 - `ag.md` — ev ağı: modem, UPnP, WPS, varsayılan parola, IoT ayrı ağı, fark takibi
 - `yerel.md` — yerel makine sıkılaştırma
-- `bulgu-dogrulama.md` — bulguyu doğrulama, sömürmeden kanıt
+- `bulgu-dogrulama.md` — bulguyu doğrulama, sömürmeden kanıt, ciddiyet ölçeği
+- `denetim.md` — tam denetim akışı, profiller, kaçınılacaklar
+- `saldiri-siniflari.md` — 9 çekirdek sınıf; alana özgü ekler `alan/` altında
 - `duzeltme.md` — düzeltme döngüsü
 
 ## Düzeltme döngüsü
