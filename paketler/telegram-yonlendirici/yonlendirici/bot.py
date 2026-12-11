@@ -1294,9 +1294,30 @@ class Bot:
                 else:
                     isler[k["sid"]] = yeni
                 n += 1
-            self.durum.v["isler_ofset"] = ofset + son + 1
+            yeni_ofset = ofset + son + 1
+            if yeni_ofset == boyut and self._kuyrugu_bosalt(yol, boyut):
+                yeni_ofset = 0
+            self.durum.v["isler_ofset"] = yeni_ofset
             self.durum.kaydet()
         return n
+
+    @staticmethod
+    def _kuyrugu_bosalt(yol, boyut: int) -> bool:
+        """Kuyruğun tamamı okunduysa dosyayı boşaltır: iş metinleri (60K'ya kadar) diskte birikmez.
+        Yazan (asistan-oc) O_APPEND + LOCK_EX kullanır; aynı kilit altında boyut değişmediyse kesmek güvenlidir.
+        Kesip durum kaydedilmeden çökülürse bir sonraki okuma boyut < ofset görüp başa döner."""
+        try:
+            with open(yol, "r+b") as f:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try:
+                    if os.fstat(f.fileno()).st_size != boyut:
+                        return False  # bu arada yeni iş eklendi: bir sonraki yoklamada okunur
+                    f.truncate(0)
+                    return True
+                finally:
+                    fcntl.flock(f, fcntl.LOCK_UN)
+        except OSError:
+            return False
 
     def _is_guncelle(self, sid: str, **alanlar) -> None:
         with self.durum.kilit:

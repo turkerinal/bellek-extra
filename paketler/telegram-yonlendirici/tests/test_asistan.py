@@ -248,6 +248,25 @@ class IsTakibiTest(AsistanOrtam):
         self.assertEqual(self.bot._isler_oku(), 1)
         self.assertEqual(self.bot._isler_oku(), 0)
 
+    def test_okunan_kuyruk_bosaltilir(self):
+        # İş metinleri diskte birikmez: tamamı okunan kuyruk boşalır, ofset başa döner, yeni iş yine okunur.
+        self._asistan_kur()
+        self.cli("gonder", "ses_eski", "--metin", "gizli iş metni")
+        self.assertEqual(self.bot._isler_oku(), 1)
+        self.assertEqual(C.kuyruk_yolu().stat().st_size, 0)
+        self.assertEqual(self.durum.v["isler_ofset"], 0)
+        self.cli("gonder", "ses_eski", "--metin", "y")
+        self.assertEqual(self.bot._isler_oku(), 1)
+        self.assertEqual(self.durum.v["isler"]["ses_eski"]["sonraki"][0]["metin"], "y")
+
+    def test_yarim_satir_varken_kuyruk_bosaltilmaz(self):
+        self._asistan_kur()
+        self.cli("gonder", "ses_eski", "--metin", "x")
+        with open(C.kuyruk_yolu(), "a", encoding="utf-8") as f:
+            f.write('{"sid": "ses_yarim"')  # yazan henüz satırı bitirmedi
+        self.assertEqual(self.bot._isler_oku(), 1)
+        self.assertGreater(C.kuyruk_yolu().stat().st_size, 0)
+
 
 class CliTest(AsistanOrtam):
     def test_model_ref(self):
