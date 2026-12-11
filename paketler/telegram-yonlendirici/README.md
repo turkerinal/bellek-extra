@@ -1,14 +1,12 @@
 # telegram-yonlendirici
 
 Tek Telegram sohbeti üzerinden kişisel bir asistanla konuşursunuz. Telegram'dan gelen her mesaj tek, hiç kapanmayan
-bir **asistan oturumuna** gider. Asistan işi kendisi yapmaz: sizin adınıza yeni bir iş oturumu açar ya da süren bir
-oturuma yazar; bot o işleri izler, iş bitince sonucu asistana iletir, asistanın kısa özeti Telegram'a gelir.
-Asistan da iş oturumları da OpenCode, Claude Code CLI ya da Antigravity CLI (agy) üzerinde çalışabilir.
+bir **asistan oturumuna** (OpenCode `asistan` ajanı) gider. Asistan işi kendisi yapmaz: sizin adınıza OpenChamber'da
+yeni bir iş oturumu açar ya da süren bir oturuma yazar; bot o işleri izler, iş bitince sonucu asistana iletir,
+asistanın kısa özeti Telegram'a gelir.
 
-Yalnız Python standart kütüphanesi kullanır. Gerekenler: Python 3.10+, bir Telegram botu (@BotFather), PATH'te
-`asistan-oc` sarmalayıcısı ve şu arka uçlardan **en az biri**: OpenCode 2.x (`opencode api`; o zaman OpenCode'da
-tanımlı `asistan` ajanı), Claude Code CLI (`claude`) ya da Antigravity CLI (`agy`). Şablonlar `sablon/`
-klasöründe, kurulum adımları `AGENTS.md`de. Sesli mesaj isteğe bağlıdır (aşağıda).
+Yalnız Python standart kütüphanesi kullanır. Gerekenler: Python 3.10+, OpenCode 2.x (`opencode api`), bir Telegram
+botu (@BotFather) ve OpenCode'da tanımlı `asistan` ajanı (aşağıda).
 
 ## Arka uçlar: OpenCode, Claude Code, agy
 
@@ -75,7 +73,6 @@ Ayarlar: `arka_uclar`, `agy_asistan_onay`, `claude_modelleri` (varsayılan sonne
 bekleme; varsayılan 6 sa). Claude Code izin sorusunda bekleme `YONLENDIRICI_IZIN_BEKLEME_SN` ortam değişkenidir
 (varsayılan 6 sa).
 
-
 ## Akış
 
 1. Telegram mesajı gelir. Bot yalnız eşleştirilmiş hesabı dinler, başkalarına yanıt vermez.
@@ -98,10 +95,10 @@ Asistan ajanı kabukta yalnız `asistan-oc` aracını (`yonlendirici/asistan_cli
   başlık, özet).
 - `asistan-oc durum <oturum> [--uzunluk N]` — durum (çalışıyor / boşta / yanıt bekliyor), model, özet, bekleyen
   izin/form, son yanıt.
-- `asistan-oc modeller [--ara KELİME] [--ham]` — açık sohbet modelleri hesap gruplarıyla, varsayılan dağıtım
-  sırasıyla (1 Claude, 2 OpenCode Go, 3 agy, 4 EvrenLLM — `evren_hesaplari` ayarı ya da `/kota` ile aynı kural,
-  5 diğer) ve işe göre önerilerle (`← …`). agy bir OpenCode sağlayıcısı değildir: bölümünde izinli modeller
-  (`agy_modelleri` ayarı) ve `./bellek devret --to agy` ile nasıl kullanılacağı yazar. `--ham` gruplamasız düz liste.
+- `asistan-oc modeller [--ara KELİME] [--ham]` — açık sohbet modelleri hesap gruplarıyla, dağıtım sırasıyla
+  (1 Claude, 2 OpenCode Go, 3 agy, 4 Evren — `evren_hesaplari` ayarı ya da `/kota` ile aynı kural, 5 diğer) ve işe
+  göre önerilerle (`← …`). agy bir OpenCode sağlayıcısı değildir: bölümünde izinli modeller (`agy_modelleri` ayarı)
+  ve `./bellek devret --to agy` ile nasıl kullanılacağı yazar. `--ham` gruplamasız düz liste.
 - `asistan-oc ac --baslik "<başlık>" --model <sağlayıcı/model[#efor]> --metin "<iş>"` — sizin adınıza yeni oturum
   açar ve işi başlatır. Model ve efor oturum açılmadan doğrulanır (geçersizse seçenekler hata iletisinde); ajan
   `asistan` olamaz, dizin ayardaki `dizinler`den biri olmalıdır.
@@ -124,9 +121,8 @@ Asistan ajanı kabukta yalnız `asistan-oc` aracını (`yonlendirici/asistan_cli
 `~/.local/state/telegram-yonlendirici/asistan_isler.jsonl` kuyruğuna (izin 0600) bir satır olarak ekler (dosya
 kilidiyle; bot paylaşımlı kilitle okur). Satır, işi isteyen Telegram iletisini (`mid`) asistanın o anki turundan
 taşır. Kuyruğa yazılamazsa ya da `ac` oturumu açıp işi gönderemezse hata oturum kimliğini söyler.
-Sarmalayıcı betik (`sablon/asistan-oc`, kurulumda ör. `~/.local/bin/asistan-oc`), bu paketin dizinini
-(kurulumda `@ASISTAN_OC_DIZIN@` yerine yazılır; ortamda `ASISTAN_OC_DIZIN` ile değiştirilebilir) `sys.path`e ekleyip
-`yonlendirici.asistan_cli.ana`yı çağırır.
+Sarmalayıcı betik `~/.local/bin/asistan-oc`, depo dizinini (`ASISTAN_OC_DIZIN` ile değiştirilebilir) `sys.path`e
+ekleyip `yonlendirici.asistan_cli.ana`yı çağırır.
 
 ### İş takibi
 
@@ -143,24 +139,22 @@ her işi `durum.json`daki `isler` listesinde izler:
 - `bekleme_uyari_sn` aşılınca bir kez "hâlâ çalışıyor" bildirilir. Kesilen (`interrupted`) tur bir kez iletilir,
   takibe alınmaz. Asistan sonucu art arda 3 kez alamazsa (kota, OpenCode hatası) sonuç Telegram'a doğrudan gelir.
 - Takipteki arka plan turu sayfa sayfa okunur (100 mesajı aşan araç turları kaybolmaz).
-- Asistanın kendi yanıtında Çalıştır / Tam yetki düğmesi çıkmaz; iş sonucu özetinde bu düğmeler ve Telegram yanıt
+- Asistanın kendi yanıtında komut / Tam yetki düğmesi çıkmaz; iş sonucu özetinde bu düğmeler ve Telegram yanıt
   eşlemesi işin oturumuna bağlanır (özete yanıt olarak yazılan `/dur` o işi durdurur).
 - Her işin (ve takipteki her oturumun) yoklaması ayrı ele alınır: silinmiş bir oturum (`SessionNotFoundError`)
   izlemeden düşer ve bir kez bildirilir, geçici bir OpenCode hatası yalnız o işi o tur atlatır; öteki işler kilitlenmez.
 
 ### `asistan` ajanı
 
-Ajan tanımı `sablon/asistan.md` dosyasındadır; kurulumda `~/.config/opencode/agents/asistan.md` olarak kopyalanır
-(`mode: primary`, `hidden: true`). Hitap, yanıt dili ve iş oturumu model tercihleri kullanıcıya göre düzenlenebilir. İzinler:
+Ajan tanımı `~/.config/opencode/agents/asistan.md` dosyasındadır (`mode: primary`, `hidden: true`). İzinler:
 her şey kapalıdır (`action: "*"`, `resource: "*"`, `effect: deny`); yalnız şu kabuk komutları açıktır:
 `asistan-oc *`, `./bellek recall *`, `./bellek show *`, `./bellek write *`, `./bellek task *`, `./bellek recap *`,
 `./bellek dispute *`, `./bellek konu`, `./bellek konu listele*`, `./bellek projects list*`,
 `./bellek proposals list*`, `./bellek proposals show *`. En sonda `*>*` ve `*<*` yasaktır: OpenCode'un eşleştiricisi
-yönlendirmeyi komut metninden ayrı tutar ve izinli bir komuta eklenen `> dosya` geçiyordu (canlı sınandı); yasak
-tırnak içindeki `<`/`>`'yi de kapsar (kullanıcı metni için `--kullanici-mesaji`). `&&`, `;`, `|`, `$(...)`
-eşleştiricide zaten reddedilir. "[İŞ SONUCU …]" gövdesi ajan için güvenilmez veridir: o mesaja yanıtta yazma ve iş
-başlatma komutları çalıştırmaz. Ajan dosya okumaz, düzenlemez, kod yazmaz; işi açtığı oturumlara yaptırır, iş
-oturumunun modelini işe göre seçer.
+yönlendirmeyi komut metninden ayrı tutar ve izinli bir komuta eklenen `> dosya` geçiyordu (2026-12-08 canlı
+sınandı); yasak tırnak içindeki `<`/`>`'yi de kapsar. `&&`, `;`, `|`, `$(...)` eşleştiricide zaten reddedilir.
+Öneri onayı/reddi ayrıca bellek kabuk kapısında reddedilir (izin listesinden bağımsız). Ajan dosya okumaz,
+düzenlemez, kod yazmaz; işi açtığı oturumlara yaptırır, iş oturumunun modelini işe göre seçer.
 
 ## Kota göstergesi (/kota)
 
@@ -177,22 +171,31 @@ eski/yeni kayıt satırları ve altında **✅ Onayla** / **⛔ Reddet**. Dokunu
 ayarı, yoksa `dizinler`in ilki) `bellek proposals approve|reject <id> --kanal telegram --kimlik <Telegram kimliğiniz>`
 komutunu ajan ortam değişkenleri temizlenmiş olarak çalıştırır ve mesajı sonuçla günceller. Düğmeler bir kez çalışır,
 yalnız eşleştirilmiş hesap dokunabilir. Ajan bu kanalı kullanamaz: bellek ajan ortamında reddeder, kabuk kapısı ajanın
-kararı çalıştırmasını engeller; Çalıştır düğmesiyle koşan komutlara `BELLEK_AGENT=1` eklenir (ajanın önerdiği komut
+kararı çalıştırmasını engeller; doğrudan çalıştırma açıkken botun koştuğu komutlara `BELLEK_AGENT=1` eklenir (ajanın önerdiği komut
 öneri kanalını açamaz).
 
-## Komut çalıştırma (Çalıştır düğmesi)
+## Komut çalıştırma (Onayla / Reddet)
 
 Oturumun yanıtı tek bir ` ```bash ` bloğuyla biterse (OpenChamber'ın "kullanıcının çalıştıracağı komut" kalıbı,
-ör. `git push`), Telegram'daki yanıtın altında **▶ Çalıştır (<klasör>)** ve **✖ Vazgeç** düğmeleri çıkar.
-Komutun çalışacağı oturum klasörü düğme oluşturulurken sabitlenir ve doğrulanamazsa `dizinler[0]` yedeğine
-düşülmeden güvenli biçimde reddedilir (fail-closed); `mesaj_id` eşleşmesi zorunludur. Komut `\n`/`\t` dışında
-kontrol karakteri ya da Unicode yön değiştirici (bidi override) içeriyorsa düğme gösterilmez. Dokununca komut
-sabitlenen klasörde, girdisiz, `komut_azami_sn` (varsayılan 300) sınırıyla ve son 64 KiB'lik sınırlı okuyucuyla
-çalışır (zaman aşımında süreç grubu öldürülür). Çıkış kodu ve çıktının sonu gizli anahtarlar (PEM, token, JWT,
-`KEY=VALUE`) maskelenerek Telegram'a ve oturuma gider; ajan sonucu görüp devam eder. Düğmeler bir kez çalışır.
-Komut düğme verisinde değil, bot durumunda saklanır; yalnız eşleştirilmiş hesap dokunabilir. Bu, Telegram hesabına
-erişen birinin bu makinede komut çalıştırabilmesi demektir. Bot zaten oturumlara (kabuk erişimli ajanlara) mesaj
-gönderebildiği için yeni bir yetki eklemez, ama hesabınızı iki adımlı doğrulamayla koruyun.
+ör. `git push`), Telegram'daki yanıtın altında **✅ Onayla** ve **❌ Reddet** düğmeleri çıkar. Onaylarsanız bot
+komutu KENDİSİ ÇALIŞTIRMAZ: kodu isteyen oturuma "Kullanıcı onay verdi: şu komutu kendin çalıştır" mesajı ve
+komut gider; komutu o oturum kendi kabuğunda çalıştırır, çıktısı normal yanıt olarak Telegram'a döner.
+Reddederseniz oturuma "Kullanıcı reddetti, çalıştırma." iletilir. Düğmeler bir kez işlenir; mesaj kimliği
+eşleşmesi zorunludur ve yalnız eşleştirilmiş hesap dokunabilir. Önceki sürümlerden kalan Çalıştır/Vazgeç
+düğmeleri de çökmeden bu akışa uyar.
+
+`komut_dogrudan_calistir` ayarı `true` yapılırsa eski davranış geri gelir: düğme **▶ Çalıştır (<klasör>)**
+/ **✖ Vazgeç** olur ve komut botun kendisinde, düğme anında sabitlenen oturum klasöründe çalışır. Bu yolda
+klasör doğrulanamazsa `dizinler[0]` yedeğine düşülmeden reddedilir (fail-closed); komut `\n`/`\t` dışında
+kontrol karakteri ya da Unicode yön değiştirici (bidi override) içeriyorsa düğme gösterilmez. Botun
+çalıştırdığı komut `komut_azami_sn` (varsayılan 300) sınırıyla, girdisiz ve son 64 KiB'lik sınırlı okuyucuyla
+koşar (zaman aşımında süreç grubu öldürülür); çıkış kodu ve çıktı gizli anahtarlar (PEM, token, JWT,
+`KEY=VALUE`) maskelenerek Telegram'a ve oturuma gider.
+
+Her iki yolda da komut düğme verisinde değil, bot durumunda saklanır. Bu, Telegram hesabına erişen birinin bu
+makinede komut çalıştırabilmesi (doğrudan çalıştırma açıkken) ya da oturuma komut iletebilmesi demektir. Bot
+zaten oturumlara (kabuk erişimli ajanlara) mesaj gönderebildiği için yeni bir yetki eklemez, ama hesabınızı
+iki adımlı doğrulamayla koruyun.
 
 ## Tam yetki (/yetki)
 
@@ -201,7 +204,7 @@ sohbetin OpenCode izin istekleri sorulmadan **bir kez** onaylanır ve Telegram'a
 düşer. Üç yol:
 
 - Ajan yanıtının son kısmında (son 300 karakter) "tam yetki" isterse altında **🔓 Tam yetki ver** / **✖ Verme**
-  çıkar. Seçim oturuma mesaj olarak gider; ajan işe devam eder. Komutla biten yanıtta Çalıştır önceliklidir.
+  çıkar. Seçim oturuma mesaj olarak gider; ajan işe devam eder. Komutla biten yanıtta komut düğmesi önceliklidir.
 - `/yetki` asistan oturumu için düğmeyle verir, uzatır ya da geri alır; `/yetki kapat` hemen geri alır.
 - `/yetki 30dk`, `/yetki 2sa` ya da `/yetki 1.5` (saat) süreyi bu sefere özel seçer (15 dk–24 sa);
   `/yetki hepsini kapat` tüm sohbetlerde geri alır. Yetkili sohbetler `/aktif` ve `/calisan` panelinde 🔓
@@ -219,10 +222,9 @@ için yine sorması söylenir, ama bu bir davranış kuralıdır, teknik engel d
 geçen son cümle bir istekse (istek fiili ya da soru) ve olumsuz değilse düğme açar.
 Yetki `durum.json`da bitiş zamanıyla tutulur; süresi dolan ya da geçersiz kayıt kendiliğinden silinir.
 
-## Sesli mesaj (isteğe bağlı)
+## Sesli mesaj
 
-Bot iki yönlü yerel sesli mesajı destekler (bot yalnız stdlib kalır). Kurulmazsa bot çalışmaya devam eder: sesli
-mesaj çözülemez ve iletilmez, yanıtlar yalnız metin olarak gelir.
+Bot iki yönlü yerel sesli mesajı destekler (yalnız stdlib kalır):
 
 - **Gelen ses (STT):** Eşleştirilmiş kullanıcı `voice`, `audio` ya da `video_note` gönderdiğinde dosya Telegram'ın
   20 MB indirme sınırı denetlenerek durum dizini altındaki özel (`0700`) `ses_tmp` klasörüne indirilir ve iş bitince
@@ -234,12 +236,56 @@ mesaj çözülemez ve iletilmez, yanıtlar yalnız metin olarak gelir.
   yazıldıysa oturum notu da eklenir). `/` ile başlayan çözüm hiçbir zaman bot komutu sayılmaz; boş çözüm ya da hata
   durumunda hiçbir şey iletilmez.
 - **Giden ses (TTS):** Yalnız sesli mesajla başlayan turlarda (bu bilgi `durum.json` içindeki `izlenen` kaydında
-  saklanır) oturumun son yanıtı önce her zamanki gibi metin olarak, ardından yerel, OpenAI uyumlu bir TTS
-  sunucusundan (`/v1/audio/speech`, WAV; `tts_url`, yalnız `127.0.0.1`) üretilip `ffmpeg` ile mono 32k OGG/Opus'a çevrilerek `sendVoice` ile gönderilir.
+  saklanır) oturumun son yanıtı önce her zamanki gibi metin olarak, ardından yerel EMA Lightning sunucusundan
+  (`tts_url`, yalnız `127.0.0.1`) üretilip `ffmpeg` ile mono 32k OGG/Opus'a çevrilerek `sendVoice` ile gönderilir.
   Yazılı mesajlar yalnız metin yanıtı alır. Seslendirmeden önce kod blokları (sondaki `bash` bloğu dahil), URL'ler,
   Markdown işaretleri ve yalnız emoji içeren satırlar temizlenir; metin `tts_azami_karakter` sınırında cümle sonundan
   kesilir. TTS sunucusu kapalıysa ya da hata verirse metin yanıtı korunur, gürültülü hata mesajı atılmaz.
 - Fotoğraf, belge gibi diğer ekler eski davranışını korur.
+
+### Gölge STT kıyası (`ses.golge`)
+
+Üretimdeki whisper yolu değişmeden, her sesli mesaj ufakzeka-kulak (`ufakai/ufakzeka-kulak`, FastConformer-TDT
+31,6M, sherpa-onnx int8, Apache-2.0) ile de çözülür ve iki sonuç yan yana günlüğe yazılır. Gölge sonucu hiçbir zaman
+kullanıcıya ya da asistana gitmez.
+
+- **Açma:** `ayar.json`'a `"ses": {"golge": {}}` (ya da `"golge": true`) eklemek yeter; blok varsa `acik`
+  varsayılan olarak `true`dur. **`ses.golge` hiç yoksa gölge tamamen kapalıdır** ve bot bugünkü gibi davranır
+  (ek süreç, iş parçacığı, dosya okuma ya da günlük yok). Kapatmak için `"acik": false` ya da bloğu silin.
+- **Çalışma:** indirilen ses baytları belleğe okunur ve `systemd-run --user --quiet --wait --pipe --collect`
+  (`MemoryMax=2G`, `RuntimeMaxSec`, `Nice=10`, `CPUWeight=20`) geçici biriminde `yonlendirici/golge_isci.py`'nin
+  stdin'ine verilir; ses diske ikinci kez yazılmaz ve saklanmaz. İşçi sesi ffmpeg ile 16 kHz'e çözer, Silero VAD ile
+  konuşma parçalarına ayırır, parçaları `azami_parca_sn`'yi (30 sn) aşmayacak biçimde birleştirip böler, sırayla
+  tek iş parçacığıyla çözer ve birleştirir (kazanç 8; model çağrısı `ses-model-kiyas` ölçümüyle aynı).
+- **Ana yola etkisi yok:** gölge whisper ile eşzamanlı, ayrı iş parçacığında çalışır; ana yol onu hiç beklemez.
+  `zaman_asimi_sn` (15) dolarsa birim durdurulur; her hata yalnız günlüğe yazılır.
+- **Günlük:** `~/.local/state/telegram-yonlendirici/golge.jsonl` (0600), mesaj başına bir JSON satırı:
+  `zaman, ses_sn, whisper_metin, golge_metin, whisper_sn, golge_sn, golge_tepe_rss_mb, hata, whisper_hata, parca`.
+  İki transkript dışında kişisel veri (sohbet/kullanıcı kimliği, dosya adı) yazılmaz.
+- **Kurulum** (sistem paketi ve yönetici yetkisi gerekmez):
+
+```bash
+K=~/.local/share/telegram-yonlendirici/golge; R=886194bb06f71460169cd741e1fd8ed515fd9d1c
+mkdir -p $K/models/ufakzeka-kulak/sherpa-onnx-tdt && cd $K/models/ufakzeka-kulak
+for f in LICENSE SHA256SUMS ATTRIBUTION.md sherpa-onnx-tdt/{encoder,decoder,joiner}.int8.onnx sherpa-onnx-tdt/tokens.txt; do curl -sSfL -o $f https://huggingface.co/ufakai/ufakzeka-kulak/resolve/$R/$f; done
+sha256sum -c --ignore-missing SHA256SUMS
+curl -sSfL -o $K/models/silero_vad.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
+python3 -m venv $K/venv && $K/venv/bin/pip install "sherpa-onnx==2.0.3" "numpy==2.5.5"
+```
+
+| `ses.golge` alanı | Varsayılan |
+|---|---|
+| `acik` | `true` (blok varsa) |
+| `python` | `~/.local/share/telegram-yonlendirici/golge/venv/bin/python` |
+| `model_dizini` | `~/.local/share/telegram-yonlendirici/golge/models/ufakzeka-kulak/sherpa-onnx-tdt` |
+| `vad_model` | `~/.local/share/telegram-yonlendirici/golge/models/silero_vad.onnx` |
+| `azami_parca_sn` | `30` |
+| `zaman_asimi_sn` | `15` |
+| `bellek_siniri` | `2G` |
+| `gunluk` | `~/.local/state/telegram-yonlendirici/golge.jsonl` |
+| `systemd_run` | `true` |
+
+Bakmak için: `tail -n 5 ~/.local/state/telegram-yonlendirici/golge.jsonl | python3 -m json.tool --json-lines`
 
 ## Devam yanıtları ve çalışan işler
 
@@ -249,6 +295,18 @@ tur açıp sonucu yazarsa o yanıt da aynı Telegram mesajına yanıt olarak gel
 OpenChamber'dan yazılan turlar iletilmez; her yanıt bir kez gider, takip yeniden başlatmada korunur. `takip_saat: 0`
 kapatır. `/calisan` paneli çalışan OpenCode sohbetlerinin yanında çalışan agy işlerini de gösterir (agy-alt: model,
 klasör, süre; görev metni gösterilmez).
+
+`/calisan` botun kendi izlediği işlerin yanında OpenCode servisindeki (`service.json`: adres + parola, Basic auth)
+`GET /api/session/active` listesinden **gerçekten çalışan** oturumları gösterir; OpenChamber'da elle açılan oturumlar da
+buna dahildir. Her satırda başlık, model (sağlayıcı/model), klasör adı ve son etkinlikten bu yana geçen süre vardır;
+başlıklar kısaltılır. Aynı oturum kimliği iki kez yazılmaz, botun izlediği oturumlar `📌 bot işi` ile işaretlenir.
+Botun eşleşmiş asistan oturumu (ve alt ajanları) listede hiç görünmez.
+
+Çalışıyor sayılmanın şartı: `busy` damgası 10 dakikadan yeni (`CALISAN_BAYAT_SN`), tur bitmemiş (`idle` busy'den
+yeni değil), aktif liste türü çalışıyor ve OpenChamber durumu "bitti/boşta" demiyor. Bayat damgalı oturumlar
+gösterilmez; emin olunamayan hiç gösterilmez. En çok 5 ana oturum listelenir, gerisi için `… ve N oturum daha` yazılır
+(`CALISAN_AZAMI`). Servis erişilemezse komut çökmez: gerçekten çalışan bot işleri listelenir ve tek satır `⚠️`
+uyarısı eklenir.
 
 ## Dayanıklılık
 
@@ -287,7 +345,7 @@ mkdir -p ~/.config/telegram-yonlendirici && chmod 700 ~/.config/telegram-yonlend
 install -m 600 /dev/null ~/.config/telegram-yonlendirici/token   # sonra token'ı bu dosyaya yazın
 # 2) ayar: en az oturumların açılacağı dizin
 echo '{"dizinler": ["/yol/proje"]}' > ~/.config/telegram-yonlendirici/ayar.json
-# 3) servis (Linux, systemd kullanıcı birimi; Python, bu klasör ve opencode'un yolu kurulumdan alınır)
+# 3) servis (Linux, systemd kullanıcı birimi; Python, bu klasör ve kurulu arka uçların (opencode, claude, agy) yolu kurulumdan alınır)
 python3 -m yonlendirici servis
 systemctl --user daemon-reload && systemctl --user enable --now telegram-yonlendirici
 # 4) eşleştirme: kodu Telegram'da /start <kod> olarak yazın
@@ -296,44 +354,38 @@ python3 -m yonlendirici eslestir
 
 systemd olmayan sistemlerde `python3 -m yonlendirici calistir` ön planda çalışır.
 
-`sablon/asistan.md` dosyasını `~/.config/opencode/agents/asistan.md` olarak, `sablon/asistan-oc` sarmalayıcısını
-yer tutucusu doldurulmuş olarak `PATH`te (ör. `~/.local/bin/asistan-oc`) kurun; adımlar `AGENTS.md`de. `python3 -m yonlendirici durum` `chat_id`, `asistan_sid` ve `offset` değerlerini
+`asistan` ajanını `~/.config/opencode/agents/asistan.md` olarak, `asistan-oc` sarmalayıcısını `PATH`te
+(`~/.local/bin/asistan-oc`) kurun. `python3 -m yonlendirici durum` `chat_id`, `asistan_sid` ve `offset` değerlerini
 gösterir.
 
 Komutlar: `/yeni <metin>`, `/aktif` (asistan oturumu, modeli, eforu), `/model` (sağlayıcı → model → efor düğmeleri ya
-da `/model <sağlayıcı>/<model> <efor>`), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır (bir iş iletisine yanıt olarak yazılan
-`/dur` o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum açmaz); `/kota`, `/calisan`, `/oneriler`, `/yardim`. Başka `/` ile başlayan metinler komut sayılmaz, asistana mesaj olarak gider.
+da `/model claude-agent/opus high`), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır (bir iş iletisine yanıt olarak yazılan `/dur`
+o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum açmaz); `/kota`,
+`/calisan`, `/oneriler`, `/yardim`. Başka `/` ile başlayan metinler komut sayılmaz, asistana mesaj olarak gider.
 
 ## Ayar (`~/.config/telegram-yonlendirici/ayar.json`)
 
 | alan | anlam |
 | --- | --- |
 | `dizinler` | OpenChamber proje dizinleri; asistan oturumu ve asistanın açtığı işler ilkinde açılır (zorunlu) |
-| `asistan_model`, `asistan_ajan`, `asistan_baslik` | asistan oturumunun modeli (varsayılan `opencode-go/deepseek-v4.1-flash`; arka ucu kapalıysa `claude-code/sonnet`, sonra agy), ajanı (`asistan`) ve başlığı |
-| `arka_uclar` | açık arka uçlar (`opencode`, `claude-code`, `agy`); yoksa PATH'te kurulu olanlar |
-| `agy_asistan_onay` | `true` ise asistan agy'de çalışabilir (Google SSS riski; "Arka uçlar") |
-| `asistan_yonerge` | CLI asistanının yönerge dosyası (yoksa `~/.config/opencode/agents/asistan.md`, o da yoksa `sablon/asistan.md`) |
-| `bellek_vault` | `asistan-oc bellek` komutlarının çalıştığı vault (yoksa `dizinler`in ilki) |
-| `claude_modelleri` | `claude-code/` modelleri (varsayılan sonnet, opus, haiku, fable) |
-| `cli_tur_azami_sn`, `cli_izin_bekleme_sn` | CLI turunun en uzun süresi (4 sa) ve agy izin sorusunun bekleme süresi (6 sa) |
+| `asistan_model`, `asistan_ajan`, `asistan_baslik` | asistan oturumunun modeli (varsayılan `opencode-go/deepseek-v4.1-flash`), ajanı (`asistan`) ve başlığı |
 | `isler_aralik_sn` | `asistan_isler.jsonl` kuyruğunun ve izlenen işlerin yoklama aralığı (varsayılan 10 sn) |
 | `is_sonucu_azami` | asistana iletilen iş sonucunun en uzun metni (varsayılan 6000 karakter) |
 | `bekleme_uyari_sn`, `izleme_azami_sn` | "hâlâ çalışıyor" bildirimi (900 sn) ve en uzun izleme (6 sa) |
 | `takip_saat`, `takip_aralik_sn` | yanıt sonrası takip süresi (6 sa; 0 kapatır) ve aralığı (20 sn) |
-| `tam_yetki_saat`, `komut_azami_sn` | tam yetki süresi (6 sa) ve Çalıştır düğmesi süre sınırı (300 sn) |
+| `tam_yetki_saat`, `komut_azami_sn`, `komut_dogrudan_calistir` | tam yetki süresi (6 sa), botun çalıştırdığı komutun süre sınırı (300 sn; yalnız doğrudan çalıştırma açıkken) ve eski doğrudan çalıştırma yolu (varsayılan `false`) |
 | `kota_kaynaklari` | `/kota`da gösterilen kaynaklar ve sırası |
-| `agy_modelleri` | `asistan-oc modeller`in agy bölümünde ve `agy/` oturumlarında izinli Antigravity modelleri (yoksa koddaki `AGY_MODELLERI`) |
-| `evren_hesaplari` | EvrenLLM sağlayıcı adları (`modeller` gruplaması); yoksa `/kota` ile aynı kuralla OpenCode ayarından |
 | `evren_base` | `/kota`daki EvrenLLM kotasının adresi (kuruma özgü). Anahtar yalnız bu sunucuyu gösteren sağlayıcılardan alınır |
-| `stt_python` | `stt_isci.py` için `faster-whisper` yüklü Python yolu; kurulumda kendi ortamınızın yolunu yazın (varsayılan yol geliştiricinin düzenidir) |
+| `stt_python` | `stt_isci.py` için `faster-whisper` yüklü Python yolu (varsayılan `~/bellek-projects/video-yap/.venv/bin/python`) |
 | `stt_systemd_run` | `true` ise STT işçisini `systemd-run --user` (`MemoryMax=4G`) geçici biriminde çalıştırır |
 | `stt_azami_sn` | STT zaman aşımı (sn; varsayılan 300) |
 | `stt_model` | `faster-whisper` model adı (varsayılan `mobiuslabsgmbh/faster-whisper-large-v3-turbo`) |
-| `tts_url` | yerel OpenAI uyumlu TTS adresi (varsayılan `http://127.0.0.1:8890/v1/audio/speech`; yalnız loopback) |
+| `tts_url` | yerel EMA Lightning OpenAI-uyumlu TTS adresi (varsayılan `http://127.0.0.1:8890/v1/audio/speech`; yalnız loopback) |
 | `sesli_yanit` | `true` ise sesli mesajla başlayan turların yanıtı ek olarak sesli mesaj (`sendVoice`) ile gönderilir |
 | `tts_azami_karakter` | seslendirilecek en uzun metin (varsayılan 1500; cümle sonundan kesilir) |
 | `tts_azami_sn` | TTS isteği zaman aşımı (sn; varsayılan 120) |
 | `ffmpeg` | ses çözme ve OGG/Opus dönüşümü için `ffmpeg` yolu (varsayılan `/usr/bin/ffmpeg`) |
+| `ses.golge` | gölge STT kıyası (ufakzeka-kulak); yoksa kapalı, blok varsa varsayılan açık. Bkz. "Gölge STT kıyası" |
 
 ## Gizlilik
 
