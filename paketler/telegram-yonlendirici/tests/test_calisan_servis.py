@@ -17,7 +17,7 @@ from yonlendirici import opencode as OC
 from yonlendirici.bot import Bot
 
 
-def servis_oturumu(sid, baslik, model="deepseek-v4.1-flash", saglayici="evren-a", dizin="/home/kullanici/bellek",
+def servis_oturumu(sid, baslik, model="deepseek-v4.1-flash", saglayici="evren-a", dizin="/ornek-ev/bellek",
                    dk_once=0, parent=None, varyant="default", idle_dk=None, durum=None, tip="running"):
     """Çalışan oturum görünümü. `idle_dk`: tur bitişinin kaç dk önce olduğu (busy'den yeniyse bayat damga).
     `durum`: metadata.openchamber.work.state; `tip`: /api/session/active kaydının türü."""
@@ -142,9 +142,9 @@ class CakisanKimlikTest(Ortam):
 class ServisListesiTest(Ortam):
     servis = [
         servis_oturumu("ses_pentagi", "Pentagi güvenlik ajanı inceleme", model="deepseek-v4.1-flash",
-                       saglayici="evren-b", dizin="/home/kullanici/bellek", dk_once=2, varyant="high"),
+                       saglayici="evren-b", dizin="/ornek-ev/bellek", dk_once=2, varyant="high"),
         servis_oturumu("ses_youtube", "YouTube video links", model="deepseek-v4.1-flash",
-                       saglayici="evren-a", dizin="/home/kullanici/projeler/video-yap", dk_once=0),
+                       saglayici="evren-a", dizin="/ornek-ev/projeler/video-yap", dk_once=0),
     ]
 
     def test_elle_acilan_oturumlar_baslik_model_klasor_sure(self):

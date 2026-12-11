@@ -338,10 +338,23 @@ class BotTest(unittest.TestCase):
         yontem, param = self.tg.cagrilar[-1]
         self.assertEqual(yontem, "setMyCommands")
         adlar = [c["command"] for c in param["commands"]]
-        for ad in ("yeni", "model", "efor", "aktif", "son", "dur", "yetki", "kota", "calisan", "oneriler", "yardim"):
+        for ad in ("model", "efor", "aktif", "son", "dur", "yetki", "kota", "calisan", "oneriler", "yardim"):
             self.assertIn(ad, adlar)
-        for ad in ("liste", "kilit", "serbest", "gizle", "gizliler", "durum"):
+        for ad in ("liste", "kilit", "serbest", "gizle", "gizliler", "durum", "yeni"):
             self.assertNotIn(ad, adlar)
+
+    def test_yeni_menude_yok_ama_elle_calisir(self):
+        # /yeni varsayılan akış değil, kaçış kapısı: menüde ve yardımda görünmez; elle yazılınca çalışır.
+        from yonlendirici.bot import KOMUTLAR, YARDIM
+        self.assertNotIn("yeni", [k for k, _ in KOMUTLAR])
+        self.assertNotIn("/yeni", YARDIM)
+        self.esle()
+        self.bot.isle(self.msj("/yeni elle çağrı", mid=45))
+        self.bekle()
+        hedef, metin = self.oc.gonderilen[-1]
+        self.assertEqual(hedef, self.durum.v["asistan_sid"])
+        self.assertTrue(metin.startswith("elle çağrı"))
+        self.assertIn("açıkça YENİ bir oturum", metin)
 
     def test_model_dugmelerle_secilir_sonra_efor(self):
         self.esle()

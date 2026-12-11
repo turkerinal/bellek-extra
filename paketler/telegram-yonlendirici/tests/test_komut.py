@@ -46,6 +46,7 @@ class DugmeTest(Ortam):
 
     def setUp(self):
         super().setUp()
+        self.ayar["komut_dogrudan_calistir"] = True  # bu sınıf eski doğrudan çalıştırma yolunu sınar
         self.calisan = []
         self.bot.komut_calistir = lambda komut, dizin, sure, **k: (self.calisan.append((komut, dizin)), (0, "Everything up-to-date"))[1]
         self.cevaplar = []

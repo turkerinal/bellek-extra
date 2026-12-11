@@ -39,12 +39,11 @@ Bir iletiye Telegram'da "Yanıtla" ile yazarsanız asistan, mesajın hangi oturu
 
 İş oturumu bir izin isterse (ör. komut çalıştırma, dosya yazma) size düğmeyle sorulur: Bir kez, Her zaman, Reddet ya da İzin ver + tam yetki.
 
-Yanıt çalıştırılacak bir komutla biterse altında ▶ Çalıştır düğmesi çıkar: komut o oturumun klasöründe çalışır, çıktısı size ve oturuma gider. Ajan "tam yetki" isterse 🔓 Tam yetki ver düğmesi çıkar.
+Yanıt çalıştırılacak bir komutla biterse altında ✅ Onayla / ❌ Reddet düğmesi çıkar: onaylarsanız komut isteyen oturuma iletilir, oturum kendi kabuğunda çalıştırır, çıktısı size döner. Ajan "tam yetki" isterse 🔓 Tam yetki ver düğmesi çıkar.
 
 Sesli mesaj gönderebilirsiniz: yerel olarak metne çevrilir, yankılanıp asistana iletilir; yanıtı hem metin hem sesli mesaj olarak gelir.
 
 Komutlar:
-/yeni <metin> — bu iş için açıkça YENİ bir oturum açılsın
 /aktif — asistan oturumu, modeli ve eforu
 /model [sağlayıcı/model [efor]] — asistanın modelini değiştir
 /efor [seviye] — asistanın efor (düşünme) seviyesini değiştir
@@ -58,7 +57,7 @@ Komutlar:
 
 
 KOMUTLAR = [
-    ("yeni", "Bu iş için yeni oturum açılsın"),
+    # /yeni bilerek listede yok: varsayılan akış değil, yalnız elle yazılan kaçış kapısı (menüde görünmez).
     ("aktif", "Asistan oturumu, modeli ve eforu"),
     ("model", "Asistanın modelini değiştir"),
     ("efor", "Asistanın efor (düşünme) seviyesini değiştir"),
@@ -453,7 +452,8 @@ def _secim_gecerli(tur: str, kayit: dict, secim: str) -> bool:
     if ktur == "tam_yetki":
         return secim in ("v", "k", "x")
     if ktur == "komut":
-        return secim in ("r", "x")
+        # r/x: eski Çalıştır/Vazgeç düğmeleri; e/h: yeni Onayla/Reddet düğmeleri
+        return secim in ("r", "x", "e", "h")
     if ktur == "onay":
         return secim in ("b", "h", "x")
     if ktur == "evet":
@@ -1524,18 +1524,34 @@ class Bot:
         if tur in ("mp", "mm", "me"):
             self._model_geri_cagri(tur, kayit, secim, cq)
         elif tur == "c":
-            try:  # düğmeler kalkar: komut bir kez çalışır
+            try:  # düğmeler kalkar: seçim bir kez işlenir
                 self.tg.dugme_kaldir(self.chat, mesaj["message_id"])
             except TelegramHata:
                 pass
-            if secim == "x":
-                self._cevapla(cq["id"], "Vazgeçildi; komut çalıştırılmadı.")
+            komut, hedef = kayit.get("komut"), kayit.get("oturum")
+            if not isinstance(komut, str) or not komut.strip() or not isinstance(hedef, str) or not hedef:
+                self._cevapla(cq["id"], "Bu seçim artık geçerli değil.")
                 return
-            self._cevapla(cq["id"], "Çalıştırılıyor…")
-            t = threading.Thread(target=self._komutu_calistir, args=(kayit, mesaj["message_id"], threading.Event()),
-                                 daemon=True, name="komut")
-            t.start()
-            self._izleyici_ekle(t)
+            if secim in ("r", "x") and self._komut_dogrudan():
+                # Ayar açık: eski davranış, bot komutu kendi kabuğunda çalıştırır.
+                if secim == "x":
+                    self._cevapla(cq["id"], "Vazgeçildi; komut çalıştırılmadı.")
+                    return
+                self._cevapla(cq["id"], "Çalıştırılıyor…")
+                t = threading.Thread(target=self._komutu_calistir, args=(kayit, mesaj["message_id"], threading.Event()),
+                                     daemon=True, name="komut")
+                t.start()
+                self._izleyici_ekle(t)
+                return
+            # Yeni akış (eski Çalıştır/Vazgeç düğmeleri de buraya düşer): bot komutu ÇALIŞTIRMAZ; onay/red, kodu
+            # isteyen oturuma iletilir ve komutu o oturum kendi kabuğunda çalıştırır. Çıktı normal yanıt olarak döner.
+            evet = secim in ("e", "r")
+            self._cevapla(cq["id"], "Onaylandı" if evet else "Reddedildi")
+            if evet:
+                metin = f"Kullanıcı onay verdi: şu komutu kendin çalıştır:\n```bash\n{komut}\n```"
+            else:
+                metin = "Kullanıcı reddetti, çalıştırma."
+            self.teslim(hedef, metin, mesaj["message_id"], Karar(hedef, 1.0, "komut"))
         elif tur == "v":
             try:
                 self.tg.dugme_kaldir(self.chat, mesaj["message_id"])
@@ -1883,7 +1899,7 @@ class Bot:
                 hedef = kaynak or sid
                 dugme_izinli = bool(kaynak) or not self._asistan_mi(sid)
                 komut = son_komut(cevap) if dugme_izinli else None
-                if komut:  # OpenChamber'daki Çalıştır düğmesinin karşılığı; komut ve dizin düğme anında sabitlenir
+                if komut:  # komut ve dizin düğme anında sabitlenir
                     dizin = None
                     try:
                         ham_dizin = (self.oc.oturum(hedef).get("location") or {}).get("directory")
@@ -1892,12 +1908,16 @@ class Bot:
                     except OpenCodeHata:
                         dizin = None
                     bid = self.bekleyen_ekle({"tur": "komut", "oturum": hedef, "komut": komut, "dizin": dizin})
-                    dizin_adi = (os.path.basename(dizin.rstrip("/\\")) or dizin) if dizin else ""
-                    dugme_etiket = f"▶ Çalıştır ({_kisalt(dizin_adi, 24)})" if dizin_adi else "▶ Çalıştır"
-                    dugmeler = [[{"text": dugme_etiket, "callback_data": f"c|{bid}|r"},
-                                 {"text": "✖ Vazgeç", "callback_data": f"c|{bid}|x"}]]
+                    if self._komut_dogrudan():  # eski yol: düğme komutu botun kabuğunda çalıştırır
+                        dizin_adi = (os.path.basename(dizin.rstrip("/\\")) or dizin) if dizin else ""
+                        dugme_etiket = f"▶ Çalıştır ({_kisalt(dizin_adi, 24)})" if dizin_adi else "▶ Çalıştır"
+                        dugmeler = [[{"text": dugme_etiket, "callback_data": f"c|{bid}|r"},
+                                     {"text": "✖ Vazgeç", "callback_data": f"c|{bid}|x"}]]
+                    else:  # yeni yol: onay/red oturuma iletilir, komutu oturum çalıştırır
+                        dugmeler = [[{"text": "✅ Onayla", "callback_data": f"c|{bid}|e"},
+                                     {"text": "❌ Reddet", "callback_data": f"c|{bid}|h"}]]
                 ty_bid = None
-                # Komutla biten yanıtta Çalıştır önceliklidir (Çalıştır dokunuşu mesajdaki tüm düğmeleri kaldırır).
+                # Komutla biten yanıtta komut düğmesi önceliklidir (dokunuş mesajdaki tüm düğmeleri kaldırır).
                 if dugme_izinli and not komut and tam_yetki_istegi(cevap) and not self.tam_yetki_bitis(hedef):
                     ty_bid = self.bekleyen_ekle({"tur": "tam_yetki", "oturum": hedef, "kaynak": "istek"})
                     dugmeler = [[
@@ -1975,6 +1995,10 @@ class Bot:
         if durum.get("mid"):
             self._duzenle_sessiz(durum["mid"], f"Komut bitti: {sonuc}")
 
+    def _komut_dogrudan(self) -> bool:
+        """Çalıştır düğmesi komutu botun kendisinde mi çalıştırsın? Varsayılan kapalı: onay/red oturuma iletilir."""
+        return self.ayar.get("komut_dogrudan_calistir") is True
+
     def _komutu_calistir(self, kayit: dict, mid: int, iptal: threading.Event | None = None) -> None:
         """Düğmeyle onaylanan komutu düğme oluşturulurken sabitlenen oturum klasöründe çalıştırır (eksik ya da
         geçersiz dizinde dizinler[0] yedeğine düşmez, güvenli biçimde reddeder); çıktı Telegram'a ve oturuma gider."""
@@ -2025,14 +2049,19 @@ class Bot:
             self._onay_sor(sid, komut, dizin, yanit_mid)
 
     def _dugmeli_komut(self, sid: str, komut: str, dizin, onay: str, ust: str, yanitla) -> None:
-        """Onay sonrası Çalıştır düğmesini yeniden açar (komut ve dizin sabit, mesaj kimliğine bağlı)."""
+        """Kasa onayından sonra komut düğmesini yeniden açar (komut ve dizin sabit, mesaj kimliğine bağlı)."""
         bid = self.bekleyen_ekle({"tur": "komut", "oturum": sid, "komut": komut, "dizin": dizin, "onay": onay})
-        dizin_adi = (os.path.basename(dizin.rstrip("/\\")) or dizin) if isinstance(dizin, str) and dizin else ""
-        etiket = f"▶ Çalıştır ({_kisalt(dizin_adi, 24)})" if dizin_adi else "▶ Çalıştır"
+        if self._komut_dogrudan():
+            dizin_adi = (os.path.basename(dizin.rstrip("/\\")) or dizin) if isinstance(dizin, str) and dizin else ""
+            etiket = f"▶ Çalıştır ({_kisalt(dizin_adi, 24)})" if dizin_adi else "▶ Çalıştır"
+            dugmeler = [[{"text": etiket, "callback_data": f"c|{bid}|r"},
+                         {"text": "✖ Vazgeç", "callback_data": f"c|{bid}|x"}]]
+        else:
+            dugmeler = [[{"text": "✅ Onayla", "callback_data": f"c|{bid}|e"},
+                         {"text": "❌ Reddet", "callback_data": f"c|{bid}|h"}]]
         try:
             self.yaz(ust + "\n\n" + _kisalt(komut, 300), yanitla=yanitla, oturum=sid, bidler=[bid],
-                     dugmeler=[[{"text": etiket, "callback_data": f"c|{bid}|r"},
-                                {"text": "✖ Vazgeç", "callback_data": f"c|{bid}|x"}]])
+                     dugmeler=dugmeler)
         except TelegramHata as e:
             gunluk("Çalıştır düğmesi gönderilemedi:", e)
 

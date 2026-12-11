@@ -64,6 +64,7 @@ class A1CalistirVeMaskeleTest(Ortam):
 
     def setUp(self):
         super().setUp()
+        self.ayar["komut_dogrudan_calistir"] = True  # bu sınıf eski doğrudan çalıştırma yolunu sınar
         self.vault = Path(self.tmp.name) / "bellek_vault"
         self.vault.mkdir()
         self.proje = Path(self.tmp.name) / "proje-x"

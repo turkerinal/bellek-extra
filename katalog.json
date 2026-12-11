@@ -61,7 +61,7 @@
   },
   {
    "ad": "telegram-yonlendirici",
-   "surum": "0.4.0",
+   "surum": "0.5.0",
    "yol": "paketler/telegram-yonlendirici",
    "ozet": {
     "tr": "Tek Telegram sohbetinden kişisel bir asistanla konuşursunuz; asistan sizin adınıza OpenCode, Claude Code ya da agy oturumları açar, süren oturumlara yazar ve sonucu bildirir.",

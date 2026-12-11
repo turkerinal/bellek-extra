@@ -50,7 +50,11 @@ VARSAYILAN: dict = {
     "takip_aralik_sn": 20,
     # Telegram'dan verilen tam yetkinin süresi (saat; 0.25-24). Bu sürede oturumun izin istekleri sormadan onaylanır.
     "tam_yetki_saat": 6,
-    # Telegram'daki Çalıştır düğmesiyle çalışan komutun süre sınırı (sn).
+    # Çalıştır düğmesindeki komutu bot kendisi mi çalıştırsın? Varsayılan kapalı: onaylanınca komut, isteyen oturuma
+    # "kendin çalıştır" mesajıyla iletilir; reddedilince oturuma çalıştırmaması söylenir. Açıksa eski davranış:
+    # komut botun kabuğunda oturum klasöründe çalışır (komut_azami_sn sınırıyla), çıktısı Telegram'a ve oturuma gider.
+    "komut_dogrudan_calistir": False,
+    # Yalnız komut_dogrudan_calistir açıkken: botun çalıştırdığı komutun süre sınırı (sn).
     "komut_azami_sn": 300,
     # /kota'da gösterilen kaynaklar ve sırası; kimliği olmayan kaynak sessizce atlanır.
     "kota_kaynaklari": ["claude", "opencode-go", "evren", "agy"],

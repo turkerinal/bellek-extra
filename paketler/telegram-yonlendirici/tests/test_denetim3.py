@@ -75,6 +75,7 @@ class BotGuvenlikVeDayaniklilikTest(Ortam):
 
     def setUp(self):
         super().setUp()
+        self.ayar["komut_dogrudan_calistir"] = True  # bu sınıf eski doğrudan çalıştırma yolunu sınar
         self.calisan = []
         self.bot.komut_calistir = lambda k, d, s, **_: (self.calisan.append((k, d)), (0, "tamam"))[1]
         self.cevaplar = []
