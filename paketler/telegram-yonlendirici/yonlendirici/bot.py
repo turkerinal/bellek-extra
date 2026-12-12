@@ -31,44 +31,113 @@ from .arka_uc import Bilesik, asistan_modeli, etkin_arka_uclar
 from .opencode import OpenCode, OpenCodeHata, ServisHata, _maskele, is_durumu, son_etkinlik, son_metin
 from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, telegram_duz
 
-YARDIM = """Bu bot tek bir asistanla konuşur: ne yazarsanız yazın, asistana gider.
+YARDIM = """Ne yazarsanız asistana gider. Asistan işi kendisi yapmaz: sizin adınıza bir iş oturumu açar ya da süren bir oturuma yazar, iş bitince sonucu kısaca bildirir.
 
-Asistan işi kendisi yapmaz. İsteğinize göre OpenChamber'da sizin adınıza yeni bir oturum açar ya da süren bir oturuma yazar; o oturumu takip eder, iş bitince sonucu size kısaca bildirir. Hangi işin hangi oturumda süreceğine asistan karar verir; "yeni bir oturumda yap" derseniz yeni açar.
-
-Bir iletiye Telegram'da "Yanıtla" ile yazarsanız asistan, mesajın hangi oturumla ilgili olduğunu da görür.
-
-İş oturumu bir izin isterse (ör. komut çalıştırma, dosya yazma) size düğmeyle sorulur: Bir kez, Her zaman, Reddet ya da İzin ver + tam yetki.
-
-Yanıt çalıştırılacak bir komutla biterse altında ✅ Onayla / ❌ Reddet düğmesi çıkar: onaylarsanız komut isteyen oturuma iletilir, oturum kendi kabuğunda çalıştırır, çıktısı size döner. Ajan "tam yetki" isterse 🔓 Tam yetki ver düğmesi çıkar.
-
-Sesli mesaj gönderebilirsiniz: yerel olarak metne çevrilir, yankılanıp asistana iletilir; yanıtı hem metin hem sesli mesaj olarak gelir.
+İpuçları:
+• Bir iletiye "Yanıtla" ile yazarsanız asistan hangi işle ilgili olduğunu görür.
+• Sesli mesaj da gönderebilirsiniz.
+• İzin ya da onay soruları düğmeyle gelir; kaçırdıysanız /bekleyen yazın.
 
 Komutlar:
 /aktif — asistan oturumu, modeli ve eforu
-/model [sağlayıcı/model [efor]] — asistanın modelini değiştir
-/efor [seviye] — asistanın efor (düşünme) seviyesini değiştir
 /son — asistanın son yanıtı ve çalışıp çalışmadığı
-/dur — asistanın çalışmasını durdur
-/yetki [süre | kapat | hepsini kapat] — asistana süreli tam yetki (ör. /yetki 30dk, /yetki 2sa) ya da geri al
-/kota — Claude, OpenCode Go, EvrenLLM ve agy kotaları
+/dur — asistanı durdurur (bir iş iletisine yanıt olarak yazılırsa o işi)
 /calisan — şu an çalışan oturumlar
-/oneriler — bellek'in açık önerileri; Onayla / Reddet düğmeleriyle karar verin
-/yardim — bu yardım"""
+/bekleyen — yanıt bekleyen izin ve onay soruları
+/model [sağlayıcı/model [efor]] — asistanın modelini değiştirir
+/efor [seviye] — asistanın düşünme seviyesini değiştirir
+/yetki [süre | kapat | hepsini kapat] — süreli tam yetki (ör. /yetki 30dk) ya da geri alma
+/kota — Claude, OpenCode Go, EvrenLLM ve agy kotaları
+/oneriler — bellek'in açık önerileri (Onayla / Reddet)
+/yardim [konu] — bu yardım
+
+Ayrıntı için: /yardim izin · /yardim komut · /yardim yetki · /yardim ses"""
+
+YARDIM_KONULARI = {
+    "izin": """🔐 İzin soruları
+
+Bir iş oturumu komut çalıştırmak ya da dosya yazmak isterse size düğmeyle sorulur:
+• ✅ Bir kez — yalnız bu isteğe izin
+• ♾ Her zaman — benzer isteklere izin (Bash'te aynı komut önekine, dosyada aynı yola)
+• ⛔ Reddet — izin yok
+• 🔓 İzin ver + tam yetki — izin verir ve o sohbete süreli tam yetki açar
+
+Yanıt vermediğiniz sorular bir gün geçerlidir. Sorular sohbette kaybolduysa /bekleyen yazın: her birinin altına bir not düşer, nota dokununca soruya gidersiniz.""",
+    "komut": """▶ Komut onayı
+
+Bir oturumun yanıtı çalıştırılacak bir komutla biterse altında ✅ Onayla / ❌ Reddet çıkar. Onaylarsanız komut isteyen oturuma iletilir; oturum komutu kendi kabuğunda çalıştırır ve çıktısı size döner. Reddederseniz oturuma çalıştırmaması söylenir.
+
+Asistan "onaylıyor musun?" gibi evet/hayır sorusu sorarsa da düğme çıkar. Düğmeler bir kez çalışır.""",
+    "yetki": """🔓 Tam yetki
+
+Tam yetki açık olan sohbette izin istekleri size sorulmadan onaylanır ve kısa bir "Otomatik izin" notu düşer.
+
+• /yetki — asistana varsayılan süreyle tam yetki (düğmeyle onaylarsınız)
+• /yetki 30dk, /yetki 2sa, /yetki 1.5 — süre seçerek (15 dk – 24 sa)
+• /yetki kapat — asistanda geri al
+• /yetki hepsini kapat — tüm sohbetlerde geri al
+
+Botun kendi dosyaları ve kimlik bilgileri (ssh, gpg vb.) tam yetkide de sorulur.""",
+    "ses": """🎤 Sesli mesaj
+
+Sesli mesaj gönderdiğinizde bu makinede metne çevrilir, 🎤 ile size yankılanır ve asistana gider. Sesli başlayan konuşmada yanıt hem metin hem sesli mesaj olarak gelir. Konuşma anlaşılamazsa hiçbir şey gönderilmez; yeniden deneyin ya da yazın.
+
+Fotoğraf ve dosyalar aktarılmaz; açıklaması varsa yalnız açıklama gider.""",
+}
+_YARDIM_ESLERI = {"izinler": "izin", "onay": "komut", "komutlar": "komut", "calistir": "komut",
+                  "tam": "yetki", "tamyetki": "yetki", "sesli": "ses", "ses mesaji": "ses"}
+
+KARSILAMA = ("✅ Eşleşme tamam. Bu bot artık yalnız bu hesabı dinliyor.\n\n"
+             "Başlamak için bir şey yazın, ör. \"bugün açık işlerim neler?\" ya da \"şu depoda testleri çalıştır\".")
 
 
 KOMUTLAR = [
     # /yeni bilerek listede yok: varsayılan akış değil, yalnız elle yazılan kaçış kapısı (menüde görünmez).
     ("aktif", "Asistan oturumu, modeli ve eforu"),
-    ("model", "Asistanın modelini değiştir"),
-    ("efor", "Asistanın efor (düşünme) seviyesini değiştir"),
     ("son", "Asistanın son yanıtı"),
     ("dur", "Asistanın çalışmasını durdur"),
+    ("calisan", "Şu an çalışan oturumlar"),
+    ("bekleyen", "Yanıt bekleyen izin ve onay soruları"),
+    ("model", "Asistanın modelini değiştir"),
+    ("efor", "Asistanın efor (düşünme) seviyesini değiştir"),
     ("yetki", "Asistana süreli tam yetki ver / geri al"),
     ("kota", "Kota göstergesi (Claude, Go, Evren, agy)"),
-    ("calisan", "Şu an çalışan oturumlar"),
     ("oneriler", "Bellek önerileri: onayla / reddet"),
     ("yardim", "Yardım"),
 ]
+
+# Telefonda Türkçe harfle yazılan komutlar (/yardım, /çalışan, /öneriler) ve yaygın eş adlar aynı komuta gider.
+_KOMUT_ESLERI = {"/help": "/yardim", "/start": "/yardim", "/oneri": "/oneriler", "/durdur": "/dur",
+                 "/bekleyenler": "/bekleyen", "/sorular": "/bekleyen", "/calisanlar": "/calisan"}
+_TR_KATLA = str.maketrans({"ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u",
+                           "Ç": "c", "Ğ": "g", "I": "i", "İ": "i", "Ö": "o", "Ş": "s", "Ü": "u"})
+
+
+def tr_katla(s: str) -> str:
+    """Türkçe harfleri ASCII karşılığına indirir ve küçültür (/Yardım → /yardim)."""
+    return s.translate(_TR_KATLA).lower()
+
+
+def _duzenleme_uzakligi(a: str, b: str) -> int:
+    onceki = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        simdi = [i]
+        for j, cb in enumerate(b, 1):
+            simdi.append(min(onceki[j] + 1, simdi[j - 1] + 1, onceki[j - 1] + (ca != cb)))
+        onceki = simdi
+    return onceki[-1]
+
+
+def benzer_komut(ad: str) -> str | None:
+    """Tanınmayan argümansız komut bilinen tek bir komuta çok yakınsa (bir harf eksik/fazla/yanlış ya da açık bir
+    kısaltma) o komutun adı; yoksa None. "/kot" → "kota", "/yardm" → "yardim"."""
+    ad = ad.lstrip("/")
+    if len(ad) < 3:
+        return None
+    adlar = [k for k, _ in KOMUTLAR]
+    adaylar = {k for k in adlar if _duzenleme_uzakligi(ad, k) <= (1 if len(k) <= 5 else 2)}
+    adaylar |= {k for k in adlar if len(ad) >= 3 and k.startswith(ad)}
+    return adaylar.pop() if len(adaylar) == 1 else None
 
 
 def komutlari_kaydet(tg) -> None:
@@ -891,18 +960,24 @@ class Bot:
             self.durum.v["user_id"] = gonderen_id
             self.durum.kaydet()
         gunluk("eşleşme tamam")
-        self.yaz("✅ Eşleşme tamam. Bu bot artık yalnız bu hesabı dinliyor.\n\n" + YARDIM)
+        self.yaz(KARSILAMA + "\n\n" + YARDIM)
 
     # ------------------------------------------------------------------ komutlar
     def komut(self, metin: str, msg: dict) -> bool:
         # Komut adı her tür boşlukla ayrılır: telefonda "/yeni⏎metin" de komuttur.
         m = re.match(r"(/\S+)(?:\s+([\s\S]*))?$", metin)
         ad, arg = (m.group(1), m.group(2) or "") if m else (metin, "")
-        ad = ad.split("@")[0].lower()
+        yazilan = ad.split("@")[0]
+        ad = tr_katla(yazilan)
+        if ad == "/start":
+            arg = ""  # /start <yük> (derin bağlantı) yardım konusu sayılmaz
+        ad = _KOMUT_ESLERI.get(ad, ad)
         arg = arg.strip()
         mid = msg["message_id"]
-        if ad in ("/start", "/yardim", "/help"):
-            self.yaz(YARDIM)
+        if ad == "/yardim":
+            self.yaz(self.yardim_metni(arg), yanitla=mid if arg else None)
+        elif ad == "/bekleyen":
+            self._arka_planda(self.bekleyen_komutu, mid)
         elif ad == "/yeni":
             if arg:
                 self._asistana_ilet(arg + YENI_NOTU, mid, ham=arg)
@@ -949,8 +1024,79 @@ class Bot:
         elif ad == "/yetki":
             self.yetki_komutu(arg, mid)
         else:
+            oneri = None if arg else benzer_komut(ad)
+            if oneri:  # yazım hatası: asistana boşuna gitmesin, doğru komut dokunulabilir biçimde önerilir
+                self.yaz(f"❓ {_kisalt(yazilan, 40)} diye bir komut yok. Bunu mu demek istediniz: /{oneri}\n"
+                         "Asistana yazmak istediyseniz başına / koymadan yazın. Tüm komutlar: /yardim", yanitla=mid)
+                return True
             return False  # tanınmayan komut: asistana düz metin olarak gider
         return True
+
+    @staticmethod
+    def yardim_metni(konu: str = "") -> str:
+        """/yardim ya da /yardim <konu>; bilinmeyen konuda genel yardım ve konu listesi."""
+        k = tr_katla(konu).strip()
+        k = _YARDIM_ESLERI.get(k, k)
+        if not k:
+            return YARDIM
+        if k in YARDIM_KONULARI:
+            return YARDIM_KONULARI[k] + "\n\nTüm komutlar: /yardim"
+        return (f"'{_kisalt(konu, 30)}' için ayrı bir yardım yok. Konular: " +
+                " · ".join(f"/yardim {x}" for x in YARDIM_KONULARI) + "\n\n" + YARDIM)
+
+    # ------------------------------------------------------------------ /bekleyen
+    _BEKLEYEN_TURLERI = {"izin": "🔐 İzin isteği", "komut": "▶ Komut onayı", "onay": "🔐 Kasa onayı",
+                         "evet": "❔ Evet/hayır sorusu", "tam_yetki": "🔓 Tam yetki sorusu", "oneri": "🗂 Bellek önerisi"}
+    BEKLEYEN_AZAMI = 8
+
+    def bekleyen_komutu(self, mid: int) -> None:
+        """Düğmesine henüz dokunulmamış soruların her birinin altına kısa bir not düşer: Telegram'da nota dokununca
+        özgün soru (ve düğmeleri) açılır. OpenCode'da artık beklemeyen izin soruları ayıklanır."""
+        simdi = time.time()
+        with self.durum.kilit:
+            adaylar = sorted(((bid, dict(k)) for bid, k in self.durum.v["bekleyen"].items()
+                              if k.get("tur") in self._BEKLEYEN_TURLERI and A._tam_sayi(k.get("mesaj_id"))
+                              and simdi - k.get("t", 0) <= BEKLEYEN_OMUR_SN), key=lambda x: x[1].get("t", 0))
+        bayat, izin_onbellek = [], {}
+        for bid, k in adaylar:
+            if k["tur"] != "izin" or not isinstance(k.get("oturum"), str):
+                continue
+            sid = k["oturum"]
+            if sid not in izin_onbellek:
+                try:
+                    izin_onbellek[sid] = {str(i.get("id")) for i in (self.oc.izinler(sid) or []) if isinstance(i, dict)}
+                except OpenCodeHata:
+                    izin_onbellek[sid] = None  # bilinmiyor: soru listede kalsın
+            if izin_onbellek[sid] is not None and str(k.get("izin")) not in izin_onbellek[sid]:
+                bayat.append(bid)
+        if bayat:
+            with self.durum.kilit:
+                for bid in bayat:
+                    self.durum.v["bekleyen"].pop(bid, None)
+                self.durum.kaydet()
+        kalan = [(bid, k) for bid, k in adaylar if bid not in bayat]
+        if not kalan:
+            self._yaz_sessiz("✓ Yanıt bekleyen soru yok.", mid)
+            return
+        gosterilen = kalan[-self.BEKLEYEN_AZAMI:]
+        ust = f"⏳ {len(kalan)} soru yanıt bekliyor."
+        if len(kalan) > len(gosterilen):
+            ust += f" En yeni {len(gosterilen)} tanesini gösteriyorum."
+        self._yaz_sessiz(ust + " Her birinin altına bir not düştüm; nottaki alıntıya dokunarak soruya gidebilirsiniz.", mid)
+        for bid, k in gosterilen:
+            ne = self._BEKLEYEN_TURLERI[k["tur"]]
+            if k["tur"] == "oneri":
+                kim = str(k.get("id") or "")
+            elif isinstance(k.get("oturum"), str):
+                kim = _kisalt(self.baslik(k["oturum"]), 40)
+            else:
+                kim = ""
+            dk = max(0, int((simdi - k.get("t", simdi)) // 60))
+            ne_zaman = f"{dk} dk önce" if dk < 60 else f"{dk // 60} sa önce"
+            try:
+                self.tg.gonder(self.chat, f"⬆️ {ne}{' · ' + kim if kim else ''} · {ne_zaman}", yanitla=k["mesaj_id"])
+            except TelegramHata as e:
+                gunluk("bekleyen notu gönderilemedi:", e)
 
     # ------------------------------------------------------------------ model / efor
     def _mevcut_ref(self, hedef: str) -> dict | None:
@@ -2762,14 +2908,49 @@ def ana(argv: list[str]) -> int:
     if komut == "eslestir":
         d = A.Durum()
         kod = eslestirme_kodu_olustur(d)
-        print(f"Eşleştirme kodu (15 dk geçerli): {kod}\nTelegram'da botunuza şunu yazın: /start {kod}")
+        print(f"Eşleştirme kodu (15 dk geçerli, tek kullanımlık): {kod}\n"
+              f"Telegram'da {_bot_adi() or 'botunuza'} şunu yazın: /start {kod}")
         return 0
     if komut == "durum":
-        d = A.Durum()
-        print({k: v for k, v in d.v.items() if k in ("chat_id", "asistan_sid", "offset")} | {"eşleme": len(d.v["mesaj_oturum"])})
+        print(durum_ozeti(A.Durum()))
         return 0
-    print("kullanım: python -m yonlendirici calistir | eslestir | durum | servis")
-    return 2
+    if komut == "kontrol":
+        from .kontrol import ana as kontrol_ana
+        return kontrol_ana(argv[1:])
+    print(KULLANIM)
+    return 0 if komut in ("yardim", "-h", "--help") else 2
+
+
+KULLANIM = """kullanım: python3 -m yonlendirici <komut>
+
+  kontrol    kurulumu denetler, her sorun için ne yapılacağını söyler (--cevrimdisi: Telegram'a sormaz)
+  eslestir   Telegram hesabını eşleştirmek için 15 dakikalık kod üretir
+  servis     systemd kullanıcı servis dosyasını yazar
+  calistir   botu ön planda çalıştırır
+  durum      eşleşme, asistan oturumu ve izlenen işlerin kısa özeti"""
+
+
+def _bot_adi() -> str | None:
+    """Eşleştirme iletisi için botun @kullanıcı adı; token ya da ağ yoksa None (sessizce)."""
+    try:
+        ben = Telegram(A.token_oku()).cagir("getMe", zaman_asimi=10) or {}
+    except Exception:  # noqa: BLE001 — yalnız kolaylık; eşleştirme kodu yine basılır
+        return None
+    ad = ben.get("username") if isinstance(ben, dict) else None
+    return f"@{ad}'a" if isinstance(ad, str) and re.fullmatch(r"\w{3,64}", ad) else None
+
+
+def durum_ozeti(d: A.Durum) -> str:
+    v = d.v
+    tam = [k for k, b in (v.get("tam_yetki") or {}).items() if isinstance(b, (int, float)) and not isinstance(b, bool) and b > time.time()]
+    return "\n".join([
+        "Eşleşme: " + ("var" if v.get("chat_id") else "yok (python3 -m yonlendirici eslestir)"),
+        "Asistan oturumu: " + (str(v.get("asistan_sid")) if v.get("asistan_sid") else "henüz açılmadı"),
+        f"İzlenen iş: {len(v.get('isler') or {})}, beklenen yanıt: {len(v.get('izlenen') or {})}",
+        f"Yanıt bekleyen düğme: {len(v.get('bekleyen') or {})}",
+        f"Tam yetkili sohbet: {len(tam)}",
+        f"Telegram konumu (offset): {v.get('offset')}",
+    ])
 
 
 if __name__ == "__main__":

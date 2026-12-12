@@ -348,20 +348,40 @@ echo '{"dizinler": ["/yol/proje"]}' > ~/.config/telegram-yonlendirici/ayar.json
 # 3) servis (Linux, systemd kullanıcı birimi; Python, bu klasör ve kurulu arka uçların (opencode, claude, agy) yolu kurulumdan alınır)
 python3 -m yonlendirici servis
 systemctl --user daemon-reload && systemctl --user enable --now telegram-yonlendirici
-# 4) eşleştirme: kodu Telegram'da /start <kod> olarak yazın
+# 4) denetim: her sorun için ne yapılacağını söyler (salt okunur; --cevrimdisi Telegram'a sormaz)
+python3 -m yonlendirici kontrol
+# 5) eşleştirme: kodu Telegram'da /start <kod> olarak yazın (botun @adı da yazılır)
 python3 -m yonlendirici eslestir
 ```
 
 systemd olmayan sistemlerde `python3 -m yonlendirici calistir` ön planda çalışır.
 
+`kontrol` hiçbir dosyayı değiştirmez; sırayla Python sürümünü, `ayar.json`u (JSON hatası satırıyla, dizinlerin
+varlığı), token dosyasını (varlık, `0600`, biçim; token yazdırılmaz), Telegram'ın token'ı kabul edip etmediğini
+(`getMe`, botun @adı), arka uçları ve PATH'i, `asistan-oc`u, asistan yönergesini, agy asistan onayını, eşleşmeyi,
+systemd servisini ve sesli mesaj önkoşullarını denetler. Her ✗ ve ⚠ satırının altında ne yapılacağı yazar; ✗ varsa
+çıkış kodu 1'dir.
+
 `asistan` ajanını `~/.config/opencode/agents/asistan.md` olarak, `asistan-oc` sarmalayıcısını `PATH`te
-(`~/.local/bin/asistan-oc`) kurun. `python3 -m yonlendirici durum` `chat_id`, `asistan_sid` ve `offset` değerlerini
-gösterir.
+(`~/.local/bin/asistan-oc`) kurun. `python3 -m yonlendirici durum` eşleşmeyi, asistan oturumunu, izlenen işleri ve
+yanıt bekleyen düğmeleri kısaca gösterir; `python3 -m yonlendirici` tek başına komutları listeler.
 
 Komutlar: `/yeni <metin>`, `/aktif` (asistan oturumu, modeli, eforu), `/model` (sağlayıcı → model → efor düğmeleri ya
 da `/model claude-agent/opus high`), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır (bir iş iletisine yanıt olarak yazılan `/dur`
 o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum açmaz); `/kota`,
-`/calisan`, `/oneriler`, `/yardim`. Başka `/` ile başlayan metinler komut sayılmaz, asistana mesaj olarak gider.
+`/calisan`, `/bekleyen`, `/oneriler`, `/yardim [konu]`.
+
+- `/yardim` kısa bir özet ve komut listesidir; `/yardim izin`, `/yardim komut`, `/yardim yetki`, `/yardim ses`
+  o konuyu ayrıca anlatır. Eşleşince kısa bir karşılama ve bu özet gelir.
+- `/bekleyen` düğmesine henüz dokunulmamış soruların (izin, komut onayı, kasa onayı, evet/hayır, tam yetki, bellek
+  önerisi; en yeni 8 tanesi) her birinin altına yanıt olarak kısa bir not düşer: Telegram'da nottaki alıntıya
+  dokununca özgün soru ve düğmeleri açılır. OpenCode'da artık beklemeyen izin soruları listeden ayıklanır. Model
+  seçimi düğmeleri sayılmaz.
+- Komutlar Türkçe harfle de yazılabilir (`/yardım`, `/çalışan`, `/öneriler`); `/help`, `/durdur`, `/oneri`,
+  `/bekleyenler` eş addır.
+- Argümansız ve bilinen tek bir komuta çok yakın bir yazım hatası (`/kot`, `/yardm`, `/calsan`) asistana gitmez;
+  bot doğru komutu dokunulabilir biçimde önerir. Başka `/` ile başlayan metinler komut sayılmaz, asistana mesaj
+  olarak gider.
 
 ## Ayar (`~/.config/telegram-yonlendirici/ayar.json`)
 

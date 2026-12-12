@@ -193,13 +193,22 @@ systemctl --user is-active telegram-yonlendirici
 servis PATH'ine eklenir; hiçbiri bulunamazsa komut durur, o zaman önce kurulu oldukları yeri kullanıcıyla bul.
 Claude Code ve agy turları botun yanında ayrı `systemd-run` birimlerinde çalışır (`ty-cli-…`). Klasör sonradan taşınırsa `servis` komutunu yeniden çalıştır.
 
-## 8. Eşleştirme ve uçtan uca deneme
+## 8. Denetim, eşleştirme ve uçtan uca deneme
+
+Önce kurulumu denetle (salt okunur; token yazdırılmaz, Telegram'a yalnız botun adı sorulur):
+
+```sh
+python3 -m yonlendirici kontrol
+```
+
+Her satır ✓, ⚠ ya da ℹ olmalı; ✗ varsa altındaki `→` satırı ne yapılacağını söyler, düzeltip yeniden çalıştır.
+"Telegram hesabı henüz eşleşmemiş" uyarısı bu adımda beklenir. Sonra:
 
 ```sh
 python3 -m yonlendirici eslestir
 ```
 
-Çıkan 6 haneli kodu kullanıcıya göster: Telegram'da bota `/start <kod>` yazsın. Kod 15 dakika geçerlidir, tek
+Çıkan 6 haneli kodu kullanıcıya göster: Telegram'da bota (`eslestir` botun @adını da yazar) `/start <kod>` yazsın. Kod 15 dakika geçerlidir, tek
 kullanımlıktır. Bir hesap en çok 5 kez yanlış dener; toplam 20 yanlışta kod iptal olur. Sonra kullanıcıdan
 Telegram'a "neler çalışıyor?" gibi bir soru yazmasını iste ve günlüğe bak:
 
@@ -208,7 +217,7 @@ journalctl --user -u telegram-yonlendirici -n 20 --no-pager -o cat
 python3 -m yonlendirici durum
 ```
 
-"eşleşme tamam" görünmeli; `durum` çıktısında `asistan_sid` dolu olmalı (asistan oturumu açıldı) ve kullanıcı
+"eşleşme tamam" görünmeli; `durum` çıktısında "Asistan oturumu" satırı dolu olmalı (asistan oturumu açıldı) ve kullanıcı
 Telegram'da asistanın yanıtını almalı. Ardından küçük bir iş (ör. "/yeni 2+2 kaç, kısaca yaz") deneyin: asistan
 bir iş oturumu açar, iş bitince özet Telegram'a gelir. Komut listesi Telegram'ın "/" menüsünde görünür.
 
