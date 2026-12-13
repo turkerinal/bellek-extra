@@ -165,3 +165,33 @@ class OpenCodeIzinDugmeleriTest(OcOrtam):
     def test_tam_yetki(self):
         self._bas("tam", "once")
         self.assertIsNotNone(self.bot.tam_yetki_bitis("ses_cat"))
+
+
+class IzinSonrasiBilgiTest(OcOrtam):
+    """Onaydan sonra düzenlenen soru, izlenen oturumda modelin sürdüğünü ve yanıtın geleceğini söyler."""
+
+    def _duzenleme(self, secim, izlenen=True):
+        self.tg.cevapla = lambda cid, metin=None: None
+        if izlenen:
+            with self.durum.kilit:
+                self.durum.v.setdefault("izlenen", {})["m1"] = {"sid": "ses_cat", "mesaj_id": "m1"}
+        self.bot._izin_sor("ses_cat", {"id": "per_5", "action": "bash"}, 5)
+        soru = self.tg.giden[-1]
+        veri = next(d["callback_data"] for s in soru["dugmeler"] for d in s if d["callback_data"].endswith("|" + secim))
+        self.bot.geri_cagri({"id": "c", "data": veri, "from": {"id": 7},
+                             "message": {"message_id": soru["id"], "chat": {"id": 42}}})
+        self.assertTrue(kosul_bekle(lambda: any(m == soru["id"] for m, _, _ in self.tg.duzenlenen)))
+        return next(t for m, t, _ in self.tg.duzenlenen if m == soru["id"])
+
+    def test_onaylarda_surdugu_soylenir(self):
+        for secim in ("once", "always", "tam"):
+            with self.subTest(secim=secim):
+                self.tg.duzenlenen.clear()
+                self.assertIn("bitince yanıtını buraya ileteceğim", self._duzenleme(secim))
+
+    def test_retde_ve_izlenmeyen_oturumda_soylenmez(self):
+        self.assertNotIn("ileteceğim", self._duzenleme("reject"))
+        with self.durum.kilit:
+            self.durum.v["izlenen"] = {}
+        self.tg.duzenlenen.clear()
+        self.assertNotIn("ileteceğim", self._duzenleme("once", izlenen=False))

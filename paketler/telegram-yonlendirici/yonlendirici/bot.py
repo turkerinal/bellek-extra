@@ -1750,6 +1750,9 @@ class Bot:
                     ad = {"once": "bir kez izin verildi", "always": "her zaman izin verildi",
                           "reject": "reddedildi"}.get(secim, secim)
                 self._cevapla(cq["id"], ad)
+                if secim != "reject" and self._izleniyor(sid):
+                    # "Her zaman"/tam yetkide sonraki izinler sorulmaz: model sessizce sürer; yanıtın geleceği söylenir.
+                    ad += "; model kaldığı yerden sürüyor, bitince yanıtını buraya ileteceğim"
                 self._duzenle_sessiz(mesaj["message_id"], f"{kayit['metin']}\n\n→ {ad}")
             except OpenCodeHata as e:
                 self._ilk_kez(sid, izin_id, unut=True)  # sonraki yoklamada yeniden sorulsun; oturum takılmasın
