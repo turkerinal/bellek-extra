@@ -222,6 +222,26 @@ için yine sorması söylenir, ama bu bir davranış kuralıdır, teknik engel d
 geçen son cümle bir istekse (istek fiili ya da soru) ve olumsuz değilse düğme açar.
 Yetki `durum.json`da bitiş zamanıyla tutulur; süresi dolan ya da geçersiz kayıt kendiliğinden silinir.
 
+## Uzak onay (bellek, düğme + PIN)
+
+bellek hassas bir işlem için masaüstünde onay penceresi açar. Bilgisayar başında değilseniz aynı isteği Telegram'dan
+iki adımda yanıtlayabilirsiniz. Özellik varsayılan kapalıdır ve **bellek tarafında**, kendi terminalinizde
+`bellek uzak-onay kur` ile açılır (PIN orada belirlenir; bot PIN'i bilmez, saklamaz). Bot yalnız bellek'in
+`${XDG_CONFIG_HOME:-~/.config}/bellek/uzak-onay.json` dosyasındaki `etkin` ve `sohbetler` alanlarını okur;
+dosya yoksa ya da `etkin` true değilse hiçbir şey yapmaz. Botta `"uzak_onay": false` özelliği tamamen kapatır.
+
+- bellek bekleyen istekleri `${XDG_STATE_HOME:-~/.local/state}/bellek/uzak-onay/istek-<id>.json` olarak yazar.
+  Bot bu dizini birkaç saniyede bir tarar ve her isteği bir kez, hem bellek'in `sohbetler` listesinde hem botun
+  eşleşmiş sohbeti olan sohbete **✅ Onayla** / **❌ Reddet** düğmeleriyle duyurur. Mesajda başlık, açıklama,
+  bağlam alanları, son geçerlilik zamanı ve **özet kodu** (masaüstündeki pencerede de görünen ilk 12 hane) vardır.
+- **Reddet** hemen uygulanır. **Onayla** yalnız ilk adımdır: bot PIN ister (2 dakika, isteğin süresini aşmaz).
+  Yazdığınız PIN asistana gitmez, günlüğe yazılmaz, okununca sohbetten silinir ve isteğin Unix soketine iletilir;
+  doğrulamayı bellek yapar. Yanlış PIN'de kalan deneme gösterilir; `/iptal` PIN adımından karar vermeden çıkar.
+  PIN adımı sürerken `/` ile başlayan komutlar her zamanki gibi çalışır.
+- İstek masaüstünden yanıtlanır ya da süresi dolarsa Telegram mesajı "kapandı" olarak düzenlenir.
+- Bu istekler hiçbir koşulda kendiliğinden onaylanmaz; **tam yetki de bu akışa dokunmaz**. Yalnız kuyruk dizini
+  içindeki soketler, bu kullanıcıya ait düzenli dosyalar (bağlantı değil) ve `surum: 1` istekleri kabul edilir.
+
 ## Sesli mesaj
 
 Bot iki yönlü yerel sesli mesajı destekler (yalnız stdlib kalır):
@@ -394,6 +414,7 @@ o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum aç
 | `bekleme_uyari_sn`, `izleme_azami_sn` | "hâlâ çalışıyor" bildirimi (900 sn) ve en uzun izleme (6 sa) |
 | `takip_saat`, `takip_aralik_sn` | yanıt sonrası takip süresi (6 sa; 0 kapatır) ve aralığı (20 sn) |
 | `tam_yetki_saat`, `komut_azami_sn`, `komut_dogrudan_calistir` | tam yetki süresi (6 sa), botun çalıştırdığı komutun süre sınırı (300 sn; yalnız doğrudan çalıştırma açıkken) ve eski doğrudan çalıştırma yolu (varsayılan `false`) |
+| `uzak_onay` | `true` (varsayılan): bellek'in uzak onay ayarını izler (bellek'te `bellek uzak-onay kur` ile açılmadıysa yine kapalı); `false`: bot uzak onaya hiç bakmaz |
 | `kota_kaynaklari` | `/kota`da gösterilen kaynaklar ve sırası |
 | `evren_base` | `/kota`daki EvrenLLM kotasının adresi (kuruma özgü). Anahtar yalnız bu sunucuyu gösteren sağlayıcılardan alınır |
 | `stt_python` | `stt_isci.py` için `faster-whisper` yüklü Python yolu (varsayılan `~/bellek-projects/video-yap/.venv/bin/python`) |

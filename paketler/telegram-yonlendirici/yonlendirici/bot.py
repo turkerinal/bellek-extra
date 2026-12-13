@@ -30,6 +30,7 @@ from .karar import Karar
 from .arka_uc import Bilesik, asistan_modeli, etkin_arka_uclar
 from .opencode import OpenCode, OpenCodeHata, ServisHata, _maskele, is_durumu, son_etkinlik, son_metin
 from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, telegram_duz
+from .uzak_onay import TARAMA_ARALIK_SN, UzakOnay
 
 YARDIM = """Ne yazarsanız asistana gider. Asistan işi kendisi yapmaz: sizin adınıza bir iş oturumu açar ya da süren bir oturuma yazar, iş bitince sonucu kısaca bildirir.
 
@@ -37,6 +38,7 @@ YARDIM = """Ne yazarsanız asistana gider. Asistan işi kendisi yapmaz: sizin ad
 • Bir iletiye "Yanıtla" ile yazarsanız asistan hangi işle ilgili olduğunu görür.
 • Sesli mesaj da gönderebilirsiniz.
 • İzin ya da onay soruları düğmeyle gelir; kaçırdıysanız /bekleyen yazın.
+• bellek'in masaüstü onayları da (uzak onay açıksa) düğme + PIN ile buradan verilir: /yardim uzak
 
 Komutlar:
 /aktif — asistan oturumu, modeli ve eforu
@@ -51,7 +53,7 @@ Komutlar:
 /oneriler — bellek'in açık önerileri (Onayla / Reddet)
 /yardim [konu] — bu yardım
 
-Ayrıntı için: /yardim izin · /yardim komut · /yardim yetki · /yardim ses"""
+Ayrıntı için: /yardim izin · /yardim komut · /yardim yetki · /yardim ses · /yardim uzak"""
 
 YARDIM_KONULARI = {
     "izin": """🔐 İzin soruları
@@ -83,9 +85,19 @@ Botun kendi dosyaları ve kimlik bilgileri (ssh, gpg vb.) tam yetkide de sorulur
 Sesli mesaj gönderdiğinizde bu makinede metne çevrilir, 🎤 ile size yankılanır ve asistana gider. Sesli başlayan konuşmada yanıt hem metin hem sesli mesaj olarak gelir. Konuşma anlaşılamazsa hiçbir şey gönderilmez; yeniden deneyin ya da yazın.
 
 Fotoğraf ve dosyalar aktarılmaz; açıklaması varsa yalnız açıklama gider.""",
+    "uzak": """📲 Uzak onay (bellek)
+
+bellek bir işlem için masaüstünde onay penceresi açtığında, uzak onay açıksa aynı istek buraya ✅ Onayla / ❌ Reddet düğmeleriyle gelir. Mesajdaki özet kodu masaüstündeki pencereyle aynıdır.
+
+• ❌ Reddet hemen uygulanır.
+• ✅ Onayla iki adımlıdır: ardından PIN'inizi yazarsınız. PIN mesajı asistana gitmez, okununca silinir; PIN'i bellek doğrular.
+• PIN adımından /iptal ile çıkılır; adım 2 dakika sürer.
+• Masaüstünden karar verilirse ya da süre dolarsa mesaj "kapandı" olarak düzenlenir.
+
+Tam yetki bu onayları hiçbir zaman kendiliğinden vermez. Uzak onayı bellek tarafında kendi terminalinizde `bellek uzak-onay kur` ile açarsınız.""",
 }
 _YARDIM_ESLERI = {"izinler": "izin", "onay": "komut", "komutlar": "komut", "calistir": "komut",
-                  "tam": "yetki", "tamyetki": "yetki", "sesli": "ses", "ses mesaji": "ses"}
+                  "tam": "yetki", "tamyetki": "yetki", "uzak onay": "uzak", "uzakonay": "uzak", "pin": "uzak", "sesli": "ses", "ses mesaji": "ses"}
 
 KARSILAMA = ("✅ Eşleşme tamam. Bu bot artık yalnız bu hesabı dinliyor.\n\n"
              "Başlamak için bir şey yazın, ör. \"bugün açık işlerim neler?\" ya da \"şu depoda testleri çalıştır\".")
@@ -588,6 +600,7 @@ class Bot:
         self.bellek_calistir = bellek_calistir
         self.stt_coz = lambda dosya: SES.stt_coz(dosya, self.ayar, dur_istegi=self.dur_istegi)
         self.tts_uret = lambda metin: SES.tts_uret(metin, self.ayar, self.durum.yol.parent)
+        self.uzak_onay = UzakOnay(self)  # bellek'in masaüstü onaylarını Telegram'dan düğme + PIN ile yanıtlama
 
     def _bekle(self, sn: float) -> None:
         self.dur_istegi.wait(sn)
@@ -715,6 +728,7 @@ class Bot:
             self.izlemeleri_surdur()
         self._arka_planda(self._takip_dongusu)
         self._arka_planda(self._isler_dongusu)
+        self._arka_planda(self._uzak_onay_dongusu)
         bekle = 1
         while not self.dur_istegi.is_set():
             try:
@@ -784,6 +798,8 @@ class Bot:
             return
         if sohbet.get("id") != self.chat or not self._yetkili(msg.get("from")):
             return  # yabancılara yanıt verilmez
+        if self.uzak_onay.mesaj_yakala(msg):
+            return  # uzak onay PIN'i: asistana gitmez, günlüğe yazılmaz, sohbetten silinir
         ses_alani = next((k for k in _SES_ALANLARI if isinstance(msg.get(k), dict) and msg[k].get("file_id")), None)
         if ses_alani:
             yanit_oturumu = None
@@ -1645,9 +1661,23 @@ class Bot:
                     gunluk("iş yoklaması:", e if isinstance(e, (OpenCodeHata, TelegramHata))
                            else "\n" + traceback.format_exc(limit=5))
 
+    def _uzak_onay_dongusu(self) -> None:
+        hata = 0
+        while not self.dur_istegi.wait(float(self.ayar.get("uzak_onay_aralik_sn", TARAMA_ARALIK_SN))):
+            try:
+                self.uzak_onay.tik()
+                hata = 0
+            except Exception:  # noqa: BLE001 — tarama hatası botu düşürmesin
+                hata += 1
+                if hata in (1, 30):
+                    gunluk("uzak onay taraması:\n" + traceback.format_exc(limit=5))
+
     def geri_cagri(self, cq: dict) -> None:
         veri = cq.get("data") or ""
         tur, _, kalan = veri.partition("|")
+        if tur == "uo":  # uzak onay düğmeleri: durum.json'daki bekleyen kayıtlarına girmez
+            self.uzak_onay.geri_cagri(cq)
+            return
         bid, _, secim = kalan.partition("|")
         mesaj = cq.get("message") or {}
         if tur in ("w", "q"):  # çalışan sohbetler / kota mesajındaki Yenile: kayıt tutmaz, aynı anda bir tane
