@@ -50,7 +50,7 @@ VARSAYILAN: dict = {
     "takip_aralik_sn": 20,
     # Telegram'dan verilen tam yetkinin süresi (saat; 0.25-24). Bu sürede oturumun izin istekleri sormadan onaylanır.
     "tam_yetki_saat": 6,
-    # Uzak onay (protokol v2): bellek'in onay isteklerini Telegram'da düğmeyle ya da düğme + 4 haneli kodla
+    # Uzak onay (protokol v2): bellek'in onay isteklerini Telegram'da tek dokunuşla ya da PIN tuş takımıyla
     # yanıtlama. true: bellek'in kendi ayarını izler (bellek tarafında `bellek uzak-onay kur` ile açılmadıysa yine
     # kapalıdır); false: bot hiç bakmaz.
     "uzak_onay": True,
