@@ -125,6 +125,37 @@ class UzakOnayOrtam(Ortam):
         return UzakOnayOrtam._uid
 
 
+class GuvenKaynagiTest(unittest.TestCase):
+    """bellek 0.89 (S-141): ayar root'a ait sabit dosyadır; ortam onu ve kuyruğu taşıyamaz."""
+
+    def test_yollar_ortamla_degismez(self):
+        with mock.patch.dict(os.environ):
+            for k in ("BELLEK_UZAK_ONAY_AYAR", "BELLEK_UZAK_ONAY_DIZIN", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
+                os.environ.pop(k, None)
+            once = (U.ayar_yolu(), U.kuyruk_dizini())
+        with mock.patch.dict(os.environ, {"BELLEK_UZAK_ONAY_AYAR": "/x/a", "BELLEK_UZAK_ONAY_DIZIN": "/x/q",
+                                          "XDG_CONFIG_HOME": "/x", "XDG_STATE_HOME": "/x", "HOME": "/x"}):
+            self.assertEqual((U.ayar_yolu(), U.kuyruk_dizini()), once)
+        self.assertEqual(str(once[0]), "/etc/bellek-uzak-onay.json")
+
+    def test_guvenilmez_dosya_kapali(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "uzak-onay.json"
+            p.write_text(json.dumps({"etkin": True, "sohbetler": [42]}))
+            p.chmod(0o640)
+            with mock.patch.object(U, "AYAR_YOLU", str(p)):
+                self.assertFalse(U.motor_ayari()[0] and os.getuid() != 0)  # sahibi root değil
+                with mock.patch.object(U, "AYAR_SAHIBI", os.getuid()):
+                    self.assertEqual(U.motor_ayari(), (True, frozenset({42})))
+                    p.chmod(0o660)
+                    self.assertFalse(U.motor_ayari()[0])
+                    p.chmod(0o640)
+                    asil = p.with_name("asil")
+                    p.rename(asil)
+                    p.symlink_to(asil)
+                    self.assertFalse(U.motor_ayari()[0])
+
+
 class VarsayilanKapaliTest(UzakOnayOrtam):
     def test_ayar_yoksa_hicbir_sey_yapmaz(self):
         self.istek_yaz()
