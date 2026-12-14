@@ -226,11 +226,11 @@ Yetki `durum.json`da bitiş zamanıyla tutulur; süresi dolan ya da geçersiz ka
 
 bellek hassas bir işlem için masaüstünde onay penceresi açar. Bilgisayar başında değilseniz aynı isteği Telegram'dan
 iki adımda yanıtlayabilirsiniz. Özellik varsayılan kapalıdır ve **bellek tarafında**, kendi terminalinizde
-`bellek uzak-onay kur` ile açılır (PIN orada belirlenir; bot PIN'i bilmez, saklamaz). Bot yalnız bellek'in
-`${XDG_CONFIG_HOME:-~/.config}/bellek/uzak-onay.json` dosyasındaki `etkin` ve `sohbetler` alanlarını okur;
+`bellek uzak-onay kur` ile açılır (PIN orada belirlenir; bot PIN'i bilmez, saklamaz). bellek 0.89.0 ve sonrası
+gerekir. Bot yalnız bellek'in root'a ait `/etc/bellek-uzak-onay.json` dosyasındaki `etkin` ve `sohbetler` alanlarını okur;
 dosya yoksa ya da `etkin` true değilse hiçbir şey yapmaz. Botta `"uzak_onay": false` özelliği tamamen kapatır.
 
-- bellek bekleyen istekleri `${XDG_STATE_HOME:-~/.local/state}/bellek/uzak-onay/istek-<id>.json` olarak yazar.
+- bellek bekleyen istekleri `~/.local/state/bellek/uzak-onay/istek-<id>.json` olarak yazar.
   Bot bu dizini birkaç saniyede bir tarar ve her isteği bir kez, hem bellek'in `sohbetler` listesinde hem botun
   eşleşmiş sohbeti olan sohbete **✅ Onayla** / **❌ Reddet** düğmeleriyle duyurur. Mesajda başlık, açıklama,
   bağlam alanları, son geçerlilik zamanı ve **özet kodu** (masaüstündeki pencerede de görünen ilk 12 hane) vardır.

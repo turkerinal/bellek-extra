@@ -2,10 +2,11 @@
 
 Özellik bellek tarafında, kullanıcının kendi terminalinde `bellek uzak-onay kur` ile açılır. Bot yalnız şunu yapar:
 
-1. Motor ayarını (${XDG_CONFIG_HOME:-~/.config}/bellek/uzak-onay.json; testte BELLEK_UZAK_ONAY_AYAR) okur. Yalnız
+1. Motor ayarını (bellek 0.89.0+: root'a ait /etc/bellek-uzak-onay.json; testte BELLEK_UZAK_ONAY_AYAR) okur. Yalnız
    `etkin` (bool) ve `sohbetler` (tam sayı sohbet kimlikleri) anahtarlarına bakar. Dosya yoksa, okunamıyorsa ya da
    `etkin` true değilse özellik kapalıdır ve bot hiçbir şey yapmaz.
-2. Kuyruk dizinindeki (BELLEK_UZAK_ONAY_DIZIN ya da ${XDG_STATE_HOME:-~/.local/state}/bellek/uzak-onay/)
+2. Kuyruk dizinindeki (motorla aynı: hesabın ev dizininde ~/.local/state/bellek/uzak-onay/; testte
+   BELLEK_UZAK_ONAY_DIZIN)
    `istek-<32 hex>.json` dosyalarını tarar; her yeni isteği hem motorun `sohbetler` listesinde hem botun eşleşmiş
    sohbeti olan sohbetlere ✅ Onayla / ❌ Reddet düğmeleriyle bir kez duyurur.
 3. Reddet hemen `hayir` gönderir. Onayla yalnız ilk adımdır: sohbetten PIN istenir; PIN mesajı asistana gitmez,
@@ -46,16 +47,25 @@ KAPANDI_NOTU = "⏹ Ekrandan ya da süre dolduğu için kapandı."
 IPTAL_SOZLERI = {"/iptal", "iptal", "/vazgec", "vazgeç", "vazgec"}
 
 
-def _xdg(var: str, yedek: str) -> Path:
-    return Path(os.environ.get(var) or Path.home() / yedek)
+MOTOR_AYAR_YOLU = "/etc/bellek-uzak-onay.json"  # bellek 0.89.0+ (S-141): root'a ait, sabit yol; eski ~/.config yok sayılır
+
+
+def _ev() -> Path:
+    """Motorla aynı ev dizini (parola veritabanı); HOME/XDG değişkenleri kuyruğu taşımasın."""
+    try:
+        import pwd
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError, AttributeError):
+        return Path.home()
 
 
 def ayar_yolu() -> Path:
-    return Path(os.environ.get("BELLEK_UZAK_ONAY_AYAR") or _xdg("XDG_CONFIG_HOME", ".config") / "bellek" / "uzak-onay.json")
+    """Motorun ayarı. Bot yalnız kimlere duyuracağını buradan öğrenir; PIN ve sohbet denetimini motor kendisi yapar."""
+    return Path(os.environ.get("BELLEK_UZAK_ONAY_AYAR") or MOTOR_AYAR_YOLU)
 
 
 def kuyruk_dizini() -> Path:
-    return Path(os.environ.get("BELLEK_UZAK_ONAY_DIZIN") or _xdg("XDG_STATE_HOME", ".local/state") / "bellek" / "uzak-onay")
+    return Path(os.environ.get("BELLEK_UZAK_ONAY_DIZIN") or _ev() / ".local" / "state" / "bellek" / "uzak-onay")
 
 
 def _tam_sayi(x) -> bool:

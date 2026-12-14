@@ -390,3 +390,16 @@ class YardimTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MotorYoluTest(unittest.TestCase):
+    """bellek 0.89.0+ (S-141): ayar root'a ait sabit /etc yolunda, kuyruk hesabın ev dizininde; XDG/HOME taşımaz."""
+
+    def test_varsayilan_yollar_motorla_ayni(self):
+        temiz = {k: v for k, v in os.environ.items() if k not in ("BELLEK_UZAK_ONAY_AYAR", "BELLEK_UZAK_ONAY_DIZIN")}
+        temiz.update({"XDG_CONFIG_HOME": "/tmp/yok-config", "XDG_STATE_HOME": "/tmp/yok-state", "HOME": "/tmp/yok-ev"})
+        with mock.patch.dict(os.environ, temiz, clear=True):
+            self.assertEqual(U.ayar_yolu(), Path("/etc/bellek-uzak-onay.json"))
+            kuyruk = U.kuyruk_dizini()
+        self.assertEqual(kuyruk, U._ev() / ".local" / "state" / "bellek" / "uzak-onay")
+        self.assertNotIn("yok-", str(kuyruk))
