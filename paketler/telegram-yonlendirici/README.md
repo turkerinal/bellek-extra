@@ -222,25 +222,32 @@ için yine sorması söylenir, ama bu bir davranış kuralıdır, teknik engel d
 geçen son cümle bir istekse (istek fiili ya da soru) ve olumsuz değilse düğme açar.
 Yetki `durum.json`da bitiş zamanıyla tutulur; süresi dolan ya da geçersiz kayıt kendiliğinden silinir.
 
-## Uzak onay (bellek, düğme + PIN)
+## Uzak onay (bellek, düğme / düğme + 4 haneli kod)
 
-bellek hassas bir işlem için masaüstünde onay penceresi açar. Bilgisayar başında değilseniz aynı isteği Telegram'dan
-iki adımda yanıtlayabilirsiniz. Özellik varsayılan kapalıdır ve **bellek tarafında**, kendi terminalinizde
-`bellek uzak-onay kur` ile açılır (PIN orada belirlenir; bot PIN'i bilmez, saklamaz). bellek 0.89.0 ve sonrası
-gerekir. Bot yalnız bellek'in root'a ait `/etc/bellek-uzak-onay.json` dosyasındaki `etkin` ve `sohbetler` alanlarını okur;
-dosya yoksa ya da `etkin` true değilse hiçbir şey yapmaz. Botta `"uzak_onay": false` özelliği tamamen kapatır.
+bellek hassas bir işlem için onay istediğinde, bilgisayar başında değilseniz aynı isteği Telegram'dan
+yanıtlayabilirsiniz. Özellik varsayılan kapalıdır ve **bellek tarafında**, kendi terminalinizde
+`bellek uzak-onay kur` ile açılır. **bellek 0.91.0 ve sonrası** gerekir (uzak onay protokolü v2; eski PIN'li v1
+ayarı kapalı sayılır, `kur` yeniden çalıştırılmalıdır). Bot yalnız bellek'in root'a ait `/etc/bellek-uzak-onay.json`
+dosyasındaki `surum` (2), `etkin` ve `sohbetler` alanlarını okur; `token` alanına bakmaz. Dosya yoksa, `surum` 2
+değilse ya da `etkin` true değilse hiçbir şey yapmaz. Botta `"uzak_onay": false` özelliği tamamen kapatır.
 
-- bellek bekleyen istekleri `~/.local/state/bellek/uzak-onay/istek-<id>.json` olarak yazar.
-  Bot bu dizini birkaç saniyede bir tarar ve her isteği bir kez, hem bellek'in `sohbetler` listesinde hem botun
-  eşleşmiş sohbeti olan sohbete **✅ Onayla** / **❌ Reddet** düğmeleriyle duyurur. Mesajda başlık, açıklama,
-  bağlam alanları, son geçerlilik zamanı ve **özet kodu** (masaüstündeki pencerede de görünen ilk 12 hane) vardır.
-- **Reddet** hemen uygulanır. **Onayla** yalnız ilk adımdır: bot PIN ister (2 dakika, isteğin süresini aşmaz).
-  Yazdığınız PIN asistana gitmez, günlüğe yazılmaz, okununca sohbetten silinir ve isteğin Unix soketine iletilir;
-  doğrulamayı bellek yapar. Yanlış PIN'de kalan deneme gösterilir; `/iptal` PIN adımından karar vermeden çıkar.
-  PIN adımı sürerken `/` ile başlayan komutlar her zamanki gibi çalışır.
-- İstek masaüstünden yanıtlanır ya da süresi dolarsa Telegram mesajı "kapandı" olarak düzenlenir.
+- Onay mesajını **bellek kendisi gönderir** (bot duyuru yapmaz): başlık, özet, son geçerlilik zamanı, **özet kodu**
+  (masaüstündeki pencerede de görünen ilk 12 hane) ve **✅ Onayla** / **❌ Reddet** düğmeleri. Onayı taşıyan sır
+  (anahtar) **yalnız düğmenin içindedir**; hiçbir dosyaya ya da sokete yazılmaz, bu yüzden aynı hesapta çalışan bir
+  ajan düğmeye basılmadan onu göremez.
+- Düğmeye basıldığında bot, sohbet hem botun eşleşmiş sohbeti hem bellek'in `sohbetler` listesindeyse,
+  `~/.local/state/bellek/uzak-onay/istek-<id>.json` dosyasını doğrular ve kararı anahtarla birlikte isteğin Unix
+  soketine iletir; sonucu düğmenin kısa yanıtında gösterir. Karar verilince bellek kendi mesajını düzenler.
+- **Basit onaylar:** ✅ Onayla yeterlidir. **❌ Reddet** her zaman hemen uygulanır.
+- **Tam yetkili (root dahil) onaylar:** ✅ Onayla'dan sonra bellek sohbete rastgele **4 haneli bir kod** gönderir;
+  aynı 4 haneyi sohbete yazınca onaylanır. Bu adım sürerken yalnız 4 rakamdan oluşan mesaj kod sayılır: asistana
+  gitmez, günlüğe yazılmaz, okununca sohbetten silinir ve sokete iletilir. Yanlış kodda kalan deneme gösterilir;
+  `/iptal` adımdan karar vermeden çıkar; diğer mesajlar ve komutlar her zamanki gibi asistana gider. Kod adımı
+  yalnız botun belleğinde tutulur (diske yazılmaz) ve isteğin süresi dolunca kendiliğinden düşer.
+- Eski sürümden (PIN'li v1) kalan bir düğmeye basılırsa bot yalnız "bellek'i güncelleyin" der.
 - Bu istekler hiçbir koşulda kendiliğinden onaylanmaz; **tam yetki de bu akışa dokunmaz**. Yalnız kuyruk dizini
-  içindeki soketler, bu kullanıcıya ait düzenli dosyalar (bağlantı değil) ve `surum: 1` istekleri kabul edilir.
+  içindeki soketler, bu kullanıcıya ait düzenli dosyalar (bağlantı değil) ve `surum: 2` istekleri kabul edilir.
+  Anahtar ve kod `durum.json`'a, günlüğe ya da hata iletilerine yazılmaz.
 
 ## Sesli mesaj
 

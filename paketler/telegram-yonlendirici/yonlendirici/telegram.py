@@ -390,7 +390,7 @@ class Telegram:
                 raise
 
     def mesaj_sil(self, chat_id: int, mesaj_id: int) -> None:
-        """deleteMessage: ör. uzak onay PIN'i okununca sohbetten kaldırılır."""
+        """deleteMessage: ör. uzak onay kodu okununca sohbetten kaldırılır."""
         self.cagir("deleteMessage", chat_id=chat_id, message_id=mesaj_id)
 
     def cevapla(self, callback_id: str, metin: str | None = None) -> None:

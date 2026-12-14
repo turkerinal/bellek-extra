@@ -38,7 +38,7 @@ YARDIM = """Ne yazarsanız asistana gider. Asistan işi kendisi yapmaz: sizin ad
 • Bir iletiye "Yanıtla" ile yazarsanız asistan hangi işle ilgili olduğunu görür.
 • Sesli mesaj da gönderebilirsiniz.
 • İzin ya da onay soruları düğmeyle gelir; kaçırdıysanız /bekleyen yazın.
-• bellek'in masaüstü onayları da (uzak onay açıksa) düğme + PIN ile buradan verilir: /yardim uzak
+• bellek'in onayları da (uzak onay açıksa) düğmeyle, tam yetkililerde düğme + 4 haneli kodla buradan verilir: /yardim uzak
 
 Komutlar:
 /aktif — asistan oturumu, modeli ve eforu
@@ -87,17 +87,18 @@ Sesli mesaj gönderdiğinizde bu makinede metne çevrilir, 🎤 ile size yankıl
 Fotoğraf ve dosyalar aktarılmaz; açıklaması varsa yalnız açıklama gider.""",
     "uzak": """📲 Uzak onay (bellek)
 
-bellek bir işlem için masaüstünde onay penceresi açtığında, uzak onay açıksa aynı istek buraya ✅ Onayla / ❌ Reddet düğmeleriyle gelir. Mesajdaki özet kodu masaüstündeki pencereyle aynıdır.
+bellek bir işlem için onay istediğinde, uzak onay açıksa bellek bu sohbete ✅ Onayla / ❌ Reddet düğmeli bir mesajı kendisi gönderir. Mesajdaki özet kodu masaüstündeki pencereyle aynıdır.
 
 • ❌ Reddet hemen uygulanır.
-• ✅ Onayla iki adımlıdır: ardından PIN'inizi yazarsınız. PIN mesajı asistana gitmez, okununca silinir; PIN'i bellek doğrular.
-• PIN adımından /iptal ile çıkılır; adım 2 dakika sürer.
-• Masaüstünden karar verilirse ya da süre dolarsa mesaj "kapandı" olarak düzenlenir.
+• Basit onaylarda ✅ Onayla yeterlidir.
+• Tam yetkili onaylarda ✅ Onayla'dan sonra bellek 4 haneli bir kod gönderir; aynı 4 haneyi buraya yazınca onaylanır. Kod mesajınız asistana gitmez, okununca silinir; kodu bellek doğrular.
+• Kod adımından /iptal ile çıkılır; adım isteğin süresi dolunca kendiliğinden düşer.
+• Karar verilince bellek kendi mesajını düzenler.
 
 Tam yetki bu onayları hiçbir zaman kendiliğinden vermez. Uzak onayı bellek tarafında kendi terminalinizde `bellek uzak-onay kur` ile açarsınız.""",
 }
 _YARDIM_ESLERI = {"izinler": "izin", "onay": "komut", "komutlar": "komut", "calistir": "komut",
-                  "tam": "yetki", "tamyetki": "yetki", "uzak onay": "uzak", "uzakonay": "uzak", "pin": "uzak", "sesli": "ses", "ses mesaji": "ses"}
+                  "tam": "yetki", "tamyetki": "yetki", "uzak onay": "uzak", "uzakonay": "uzak", "onay kodu": "uzak", "sesli": "ses", "ses mesaji": "ses"}
 
 KARSILAMA = ("✅ Eşleşme tamam. Bu bot artık yalnız bu hesabı dinliyor.\n\n"
              "Başlamak için bir şey yazın, ör. \"bugün açık işlerim neler?\" ya da \"şu depoda testleri çalıştır\".")
@@ -600,7 +601,7 @@ class Bot:
         self.bellek_calistir = bellek_calistir
         self.stt_coz = lambda dosya: SES.stt_coz(dosya, self.ayar, dur_istegi=self.dur_istegi)
         self.tts_uret = lambda metin: SES.tts_uret(metin, self.ayar, self.durum.yol.parent)
-        self.uzak_onay = UzakOnay(self)  # bellek'in masaüstü onaylarını Telegram'dan düğme + PIN ile yanıtlama
+        self.uzak_onay = UzakOnay(self)  # bellek'in onaylarını Telegram'dan düğmeyle (gerekirse + 4 haneli kod) yanıtlama
 
     def _bekle(self, sn: float) -> None:
         self.dur_istegi.wait(sn)
@@ -799,7 +800,7 @@ class Bot:
         if sohbet.get("id") != self.chat or not self._yetkili(msg.get("from")):
             return  # yabancılara yanıt verilmez
         if self.uzak_onay.mesaj_yakala(msg):
-            return  # uzak onay PIN'i: asistana gitmez, günlüğe yazılmaz, sohbetten silinir
+            return  # uzak onay kodu (ya da /iptal): asistana gitmez, günlüğe yazılmaz, sohbetten silinir
         ses_alani = next((k for k in _SES_ALANLARI if isinstance(msg.get(k), dict) and msg[k].get("file_id")), None)
         if ses_alani:
             yanit_oturumu = None
@@ -1670,12 +1671,12 @@ class Bot:
             except Exception:  # noqa: BLE001 — tarama hatası botu düşürmesin
                 hata += 1
                 if hata in (1, 30):
-                    gunluk("uzak onay taraması:\n" + traceback.format_exc(limit=5))
+                    gunluk("uzak onay kod adımı denetimi:\n" + traceback.format_exc(limit=5))
 
     def geri_cagri(self, cq: dict) -> None:
         veri = cq.get("data") or ""
         tur, _, kalan = veri.partition("|")
-        if tur == "uo":  # uzak onay düğmeleri: durum.json'daki bekleyen kayıtlarına girmez
+        if tur in ("uo", "uo2"):  # uzak onay düğmeleri: durum.json'a girmez (uo2 anahtar taşır; uo eski sürüm)
             self.uzak_onay.geri_cagri(cq)
             return
         bid, _, secim = kalan.partition("|")
