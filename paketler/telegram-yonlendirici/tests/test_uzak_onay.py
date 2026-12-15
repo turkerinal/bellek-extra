@@ -1,4 +1,5 @@
-"""Uzak onay (protokol v2): bellek'in onay isteklerini Telegram'dan düğmeyle ya da düğme + 4 haneli kodla yanıtlama.
+"""Uzak onay (protokol v2): bellek'in onay isteklerini Telegram'dan düğmeyle, düğme + PIN tuş takımıyla ya da (bellek 0.91–0.92)
+düğme + 4 haneli kodla yanıtlama.
 
 Gerçek Telegram ya da ağ yok: sahte Telegram istemcisi ve geçici dizinde gerçek bir AF_UNIX soketiyle çalışan
 sahte bellek motoru kullanılır. Ortam değişkenleri yalnız geçici dizinleri gösterir. v2'de duyuruyu bellek
@@ -244,7 +245,7 @@ class DugmeTest(UzakOnayOrtam):
             "e" * 32: {"soket": str(self.kok / "dis.sock")},  # kuyruk dışı soket
             "1" * 32: {"soket": str(self.kuyruk / ".." / "dis.sock")},
             "2" * 32: {"ozet_sha256": "kisa"},
-            "3" * 32: {"seviye": "pin"},
+            "3" * 32: {"seviye": "bilinmeyen"},
             "4" * 32: {"bitis": "2026-12-14T10:00:00+03:00"},  # sayı olmayan bitiş
         }
         for kimlik, ek in durumlar.items():
@@ -287,10 +288,19 @@ class DugmeTest(UzakOnayOrtam):
         self.assertEqual(self.motor.alinan, [])
         self.assertEqual(self.tg.giden, [])
 
-    def test_islenirken_ikinci_dokunus_gitmez(self):
+    def test_islenirken_gelen_basis_sirada_bekler(self):
         self.etkinlestir()
         self.istek_yaz(yanitlar=[{"sonuc": "onaylandi"}])
-        self.bot.uzak_onay.isleniyor.add(KIMLIK)
+        self.bot.uzak_onay.isleniyor[KIMLIK] = []  # önceki basış hâlâ iletiliyor
+        self.bas("e")
+        self.assertEqual(self.motor.alinan, [])  # şimdi gitmez: önceki basışı işleyen iş parçacığı sırayla iletir
+        self.assertEqual(len(self.bot.uzak_onay.isleniyor[KIMLIK]), 1)
+        self.assertEqual(self.cevaplar, [])
+
+    def test_sira_doluysa_basis_duser(self):
+        self.etkinlestir()
+        self.istek_yaz(yanitlar=[{"sonuc": "onaylandi"}])
+        self.bot.uzak_onay.isleniyor[KIMLIK] = [None] * U.SIRA_AZAMI
         self.bas("e")
         self.assertEqual(self.motor.alinan, [])
         self.assertEqual(self.cevaplar, ["İşleniyor…"])
@@ -444,14 +454,124 @@ class TamYetkiTest(UzakOnayOrtam):
         self.assertIn(42, self.bot.uzak_onay.kod_bekleyen)
 
 
+def tus_anahtari(i: int) -> str:
+    return f"tus{i:019d}"  # 22 karakter, token_urlsafe(16) alfabesinde
+
+
+class PinTest(UzakOnayOrtam):
+    """bellek 0.93.0+ (S-144): geri alınamaz işlerde Onayla'dan sonra motor PIN tuş takımı gönderir; tuşlar da
+    "uo2|<id>|e|<anahtar>" düğmesidir."""
+
+    def test_pin_seviyesi_kabul_edilir_ve_onayla_iletilir(self):
+        self.etkinlestir()
+        self.istek_yaz(seviye="pin", yanitlar=[{"sonuc": "pin_istendi", "kalan_deneme": 3}])
+        self.assertIsNotNone(U.istek_bul(KIMLIK))
+        self.bas("e")
+        self.assertEqual(self.motor.alinan, [{"surum": 2, "id": KIMLIK, "karar": "evet", "anahtar": ANAHTAR_E,
+                                              "sohbet": 42}])
+        self.assertEqual(self.cevaplar, [U.DUGME_NOTLARI["pin_istendi"]])
+        self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})  # PIN mesajla yazılmaz: kod adımı açılmaz
+
+    def test_tuslar_sirayla_iletilir_yalniz_hane_sayisi_gorunur(self):
+        self.etkinlestir()
+        yanitlar = [{"sonuc": "pin_istendi", "kalan_deneme": 3}] + \
+                   [{"sonuc": "tus", "hane": i} for i in range(1, 7)] + [{"sonuc": "onaylandi"}]
+        self.istek_yaz(seviye="pin", yanitlar=yanitlar)
+        self.bas("e")
+        for i in range(7):
+            self.bas("e", anahtar=tus_anahtari(i))
+        self.assertEqual([a["anahtar"] for a in self.motor.alinan], [ANAHTAR_E] + [tus_anahtari(i) for i in range(7)])
+        self.assertEqual(self.cevaplar[1], "🔐 ● (1 hane)")
+        self.assertEqual(self.cevaplar[6], "🔐 ●●●●●● (6 hane)")
+        self.assertEqual(self.cevaplar[-1], "✅ Onaylandı.")
+        for c in self.cevaplar:
+            self.assertFalse(any(ch.isdigit() for ch in c.split("(")[0]), c)  # rakam gösterilmez
+        self.assertEqual(self.bot.uzak_onay.isleniyor, {})
+
+    def test_hizli_basislar_dusmez_sirasi_korunur(self):
+        self.etkinlestir()
+        n = 8
+        self.istek_yaz(seviye="pin", yanitlar=[{"sonuc": "tus", "hane": i % 13} for i in range(1, n + 1)])
+        uo = self.bot.uzak_onay
+        engel = threading.Event()
+        asil = U.karar_gonder
+
+        def yavas(*a, **k):
+            engel.wait(2)
+            return asil(*a, **k)
+        with mock.patch.object(U, "karar_gonder", yavas):
+            for i in range(n):  # ilk basış iletilirken gelenler sıraya girer
+                UzakOnayOrtam._uid += 1
+                self.bot.isle({"update_id": UzakOnayOrtam._uid,
+                               "callback_query": {"id": f"c{i}", "data": f"uo2|{KIMLIK}|e|{tus_anahtari(i)}",
+                                                  "from": {"id": 7}, "message": {"message_id": 9, "chat": {"id": 42}}}})
+            self.assertEqual(len(uo.isleniyor[KIMLIK]), n - 1)
+            engel.set()
+            self.bekle()
+        self.assertEqual([a["anahtar"] for a in self.motor.alinan], [tus_anahtari(i) for i in range(n)])
+        self.assertNotIn("İşleniyor…", self.cevaplar)
+        self.assertEqual(len(self.cevaplar), n)
+        self.assertEqual(uo.isleniyor, {})
+
+    def test_yanlis_pin_kalan_deneme_gosterilir(self):
+        self.etkinlestir()
+        self.istek_yaz(seviye="pin", yanitlar=[{"sonuc": "yanlis_pin", "kalan_deneme": 2},
+                                               {"sonuc": "yanlis_pin", "kalan_deneme": 0}])
+        self.bas("e", anahtar=tus_anahtari(1))
+        self.bas("e", anahtar=tus_anahtari(2))
+        self.assertEqual(self.cevaplar[0], "❌ Yanlış PIN. Kalan deneme: 2.")
+        self.assertIn("deneme hakkı bitti", self.cevaplar[1])
+
+    def test_bozuk_hane_gosterilmez(self):
+        self.assertEqual(U.dugme_notu({"sonuc": "tus", "hane": 0}), "🔐 PIN boş.")
+        self.assertEqual(U.dugme_notu({"sonuc": "tus"}), "🔐 Tuş alındı.")
+        self.etkinlestir()
+        self.istek_yaz(seviye="pin", yanitlar=[{"sonuc": "tus", "hane": 999}, {"sonuc": "tus", "hane": "3"}])
+        self.bas("e", anahtar=tus_anahtari(1))
+        self.bas("e", anahtar=tus_anahtari(2))
+        self.assertEqual(self.cevaplar, ["🔐 Tuş alındı."] * 2)
+
+    def test_reddet_tus_takiminda_da_iletilir(self):
+        self.etkinlestir()
+        self.istek_yaz(seviye="pin", yanitlar=[{"sonuc": "pin_istendi"}, {"sonuc": "reddedildi"}])
+        self.bas("e")
+        self.bas("h")
+        self.assertEqual([a["karar"] for a in self.motor.alinan], ["evet", "hayir"])
+        self.assertEqual(self.cevaplar[-1], "❌ Reddedildi.")
+
+    def test_bir_basisin_hatasi_sirayi_kilitlemez(self):
+        self.etkinlestir()
+        self.istek_yaz(seviye="pin", yanitlar=[{"sonuc": "tus", "hane": 1}])
+        uo = self.bot.uzak_onay
+        with mock.patch.object(U, "karar_gonder", side_effect=RuntimeError("x")):
+            self.bas("e", anahtar=tus_anahtari(1))
+        self.assertEqual(uo.isleniyor, {})
+        self.bas("e", anahtar=tus_anahtari(2))
+        self.assertEqual(self.cevaplar[-1], "🔐 ● (1 hane)")
+
+    def test_tus_anahtari_diske_ve_gunluge_yazilmaz(self):
+        self.etkinlestir()
+        self.istek_yaz(seviye="pin", yanitlar=[{"sonuc": "pin_istendi"}, {"sonuc": "tus", "hane": 1},
+                                               {"sonuc": "onaylandi"}])
+        self.bas("e")
+        self.bas("e", anahtar=tus_anahtari(5))
+        self.bas("e", anahtar=tus_anahtari(6))
+        for dosya in Path(self.tmp.name).rglob("*"):
+            if dosya.is_file() and dosya.suffix in (".json", ".jsonl", ".log", ".txt"):
+                icerik = dosya.read_text(errors="ignore")
+                self.assertNotIn(ANAHTAR_E, icerik, dosya)
+                self.assertNotIn(tus_anahtari(5), icerik, dosya)
+
+
 class YardimTest(unittest.TestCase):
     def test_yardim_konusu(self):
         from yonlendirici.bot import YARDIM, Bot
         self.assertIn("/yardim uzak", YARDIM)
         metin = Bot.yardim_metni("uzak onay")
         self.assertIn("bellek uzak-onay kur", metin)
-        self.assertIn("4 haneli", metin)
-        self.assertNotIn("PIN", metin)
+        self.assertIn("PIN tuş takımı", metin)
+        self.assertIn("mesaj olarak yazmayın", metin)
+        self.assertIn("4 haneli", metin)  # bellek 0.91–0.92 ile uyum notu
 
 
 class MotorYoluTest(unittest.TestCase):

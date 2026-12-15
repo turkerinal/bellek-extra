@@ -222,7 +222,7 @@ için yine sorması söylenir, ama bu bir davranış kuralıdır, teknik engel d
 geçen son cümle bir istekse (istek fiili ya da soru) ve olumsuz değilse düğme açar.
 Yetki `durum.json`da bitiş zamanıyla tutulur; süresi dolan ya da geçersiz kayıt kendiliğinden silinir.
 
-## Uzak onay (bellek, düğme / düğme + 4 haneli kod)
+## Uzak onay (bellek, düğme / düğme + PIN tuş takımı)
 
 bellek hassas bir işlem için onay istediğinde, bilgisayar başında değilseniz aynı isteği Telegram'dan
 yanıtlayabilirsiniz. Özellik varsayılan kapalıdır ve **bellek tarafında**, kendi terminalinizde
@@ -239,8 +239,15 @@ değilse ya da `etkin` true değilse hiçbir şey yapmaz. Botta `"uzak_onay": fa
   `~/.local/state/bellek/uzak-onay/istek-<id>.json` dosyasını doğrular ve kararı anahtarla birlikte isteğin Unix
   soketine iletir; sonucu düğmenin kısa yanıtında gösterir. Karar verilince bellek kendi mesajını düzenler.
 - **Basit onaylar:** ✅ Onayla yeterlidir. **❌ Reddet** her zaman hemen uygulanır.
-- **Tam yetkili (root dahil) onaylar:** ✅ Onayla'dan sonra bellek sohbete rastgele **4 haneli bir kod** gönderir;
-  aynı 4 haneyi sohbete yazınca onaylanır. Bu adım sürerken yalnız 4 rakamdan oluşan mesaj kod sayılır: asistana
+- **Geri alınamaz işler (bellek 0.93.0+, yönlendirici 0.9.0+):** ✅ Onayla'dan sonra bellek sohbete bir **PIN tuş
+  takımı** gönderir. Rakamlara basıp **✅ Tamam**'a basınca PIN'i bellek'in root yardımcısı doğrular; PIN sohbete mesaj
+  olarak yazılmaz. Tuşlar da `uo2|<id>|e|<anahtar>` düğmesidir (her tuşun anahtarı isteğe özel ve rastgele); bot
+  aynı isteğin basışlarını **sırayla** sokete iletir, hızlı basışlar düşmez. Düğme yanıtında yalnız girilen hane
+  sayısı (●●●) görünür; rakamlar hiçbir yerde gösterilmez ya da yazılmaz. Yanlış PIN'de kalan deneme gösterilir.
+  PIN bellek'te kendi terminalinizde `bellek pin kur` ile kurulur. Yönlendirici 0.8.0 PIN isteklerini tanımaz;
+  bu sürümde o işler yalnız bilgisayardan onaylanabilir.
+- **bellek 0.91–0.92 ile:** tam yetkili onaylarda ✅ Onayla'dan sonra bellek sohbete rastgele **4 haneli bir kod**
+  gönderir; aynı 4 haneyi sohbete yazınca onaylanır. Bu adım sürerken yalnız 4 rakamdan oluşan mesaj kod sayılır: asistana
   gitmez, günlüğe yazılmaz, okununca sohbetten silinir ve sokete iletilir. Yanlış kodda kalan deneme gösterilir;
   `/iptal` adımdan karar vermeden çıkar; diğer mesajlar ve komutlar her zamanki gibi asistana gider. Kod adımı
   yalnız botun belleğinde tutulur (diske yazılmaz) ve isteğin süresi dolunca kendiliğinden düşer.

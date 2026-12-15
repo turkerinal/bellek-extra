@@ -38,7 +38,7 @@ YARDIM = """Ne yazarsanız asistana gider. Asistan işi kendisi yapmaz: sizin ad
 • Bir iletiye "Yanıtla" ile yazarsanız asistan hangi işle ilgili olduğunu görür.
 • Sesli mesaj da gönderebilirsiniz.
 • İzin ya da onay soruları düğmeyle gelir; kaçırdıysanız /bekleyen yazın.
-• bellek'in onayları da (uzak onay açıksa) düğmeyle, tam yetkililerde düğme + 4 haneli kodla buradan verilir: /yardim uzak
+• bellek'in onayları da (uzak onay açıksa) düğmeyle, geri alınamaz işlerde düğme + PIN tuş takımıyla buradan verilir: /yardim uzak
 
 Komutlar:
 /aktif — asistan oturumu, modeli ve eforu
@@ -91,8 +91,8 @@ bellek bir işlem için onay istediğinde, uzak onay açıksa bellek bu sohbete 
 
 • ❌ Reddet hemen uygulanır.
 • Basit onaylarda ✅ Onayla yeterlidir.
-• Tam yetkili onaylarda ✅ Onayla'dan sonra bellek 4 haneli bir kod gönderir; aynı 4 haneyi buraya yazınca onaylanır. Kod mesajınız asistana gitmez, okununca silinir; kodu bellek doğrular.
-• Kod adımından /iptal ile çıkılır; adım isteğin süresi dolunca kendiliğinden düşer.
+• Geri alınamaz işlerde (bellek 0.93.0+) ✅ Onayla'dan sonra bellek bir PIN tuş takımı gönderir: rakamlara basın, sonra ✅ Tamam. PIN'i mesaj olarak yazmayın; düğme yanıtında yalnız hane sayısı görünür, PIN'i bellek doğrular. PIN bellek'te `bellek pin kur` ile kurulur.
+• bellek 0.91–0.92'de bu işler için ✅ Onayla'dan sonra 4 haneli bir kod gelir; aynı 4 haneyi buraya yazınca onaylanır (mesajınız asistana gitmez, silinir). Kod adımından /iptal ile çıkılır.
 • Karar verilince bellek kendi mesajını düzenler.
 
 Tam yetki bu onayları hiçbir zaman kendiliğinden vermez. Uzak onayı bellek tarafında kendi terminalinizde `bellek uzak-onay kur` ile açarsınız.""",
@@ -601,7 +601,7 @@ class Bot:
         self.bellek_calistir = bellek_calistir
         self.stt_coz = lambda dosya: SES.stt_coz(dosya, self.ayar, dur_istegi=self.dur_istegi)
         self.tts_uret = lambda metin: SES.tts_uret(metin, self.ayar, self.durum.yol.parent)
-        self.uzak_onay = UzakOnay(self)  # bellek'in onaylarını Telegram'dan düğmeyle (gerekirse + 4 haneli kod) yanıtlama
+        self.uzak_onay = UzakOnay(self)  # bellek'in onaylarını Telegram'dan düğmeyle (gerekirse + PIN tuş takımı) yanıtlama
 
     def _bekle(self, sn: float) -> None:
         self.dur_istegi.wait(sn)
