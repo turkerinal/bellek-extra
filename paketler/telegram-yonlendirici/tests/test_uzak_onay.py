@@ -573,6 +573,108 @@ class KodTest(UzakOnayOrtam):
         self.assertEqual(U.karar_gonder(str(self.kuyruk / "yok.sock"), {"x": 1}), {"sonuc": "kapandi"})
 
 
+class KodKlavyeTest(UzakOnayOrtam):
+    """0.10.0: PIN düzeyinde (seviye "kod") Onayla'dan sonra motor kodu gönderir; kod yazılı ya da tuş takımıyla girilir.
+    Basışlar sırayla ve eksiksiz iletilir; yazılı kod ve tuş takımı aynı adımı paylaşır; kod asistana ASLA gitmez."""
+
+    def tus(self, n):
+        return f"{n:02d}" + "t" * 20
+
+    def test_onayla_kod_adimi_acar_tuslar_sirayla_iletilir(self):
+        self.etkinlestir()
+        self.istek_yaz(seviye="kod", yanitlar=[{"sonuc": "kod_gonderildi", "kalan_deneme": 3},
+                                               {"sonuc": "tus", "hane": 1}, {"sonuc": "tus", "hane": 2},
+                                               {"sonuc": "onaylandi"}])
+        self.bas("e")
+        self.assertIn(42, self.bot.uzak_onay.kod_bekleyen)
+        self.assertIn("Kod gönderildi", self.cevaplar[0])
+        for n in range(3):
+            self.bas("e", anahtar=self.tus(n))
+        self.assertEqual(self.cevaplar[1:3], ["•", "••"])
+        self.assertEqual(self.cevaplar[3], "✅ Onaylandı.")
+        self.assertEqual([a["anahtar"] for a in self.motor.alinan], [ANAHTAR_E] + [self.tus(n) for n in range(3)])
+        self.assertTrue(all(a["karar"] == "evet" for a in self.motor.alinan))
+        self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})  # onaylandı: adım kapandı
+
+    def test_yanlis_kod_tuslarla_adim_surer_hak_bitince_duser(self):
+        self.etkinlestir()
+        self.istek_yaz(seviye="kod", yanitlar=[{"sonuc": "kod_gonderildi"}, {"sonuc": "yanlis_kod", "kalan_deneme": 2},
+                                               {"sonuc": "yanlis_kod", "kalan_deneme": 0}])
+        self.bas("e")
+        self.bas("e", anahtar=self.tus(1))
+        self.assertIn("Kod yanlış. Kalan deneme: 2", self.cevaplar[-1])
+        self.assertIn(42, self.bot.uzak_onay.kod_bekleyen)
+        self.bas("e", anahtar=self.tus(2))
+        self.assertIn("deneme hakkı kalmadı", self.cevaplar[-1])
+        self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
+
+    def test_yazili_kod_tus_takimindan_sonra_da_gecer(self):
+        self.etkinlestir()
+        self.istek_yaz(seviye="kod", yanitlar=[{"sonuc": "kod_gonderildi"}, {"sonuc": "tus", "hane": 1},
+                                               {"sonuc": "onaylandi"}])
+        self.bas("e")
+        self.bas("e", anahtar=self.tus(1))
+        oc_once = list(self.oc.gonderilen)
+        mid = self.yaz_mesaj(KOD)
+        self.assertEqual(self.oc.gonderilen, oc_once)
+        self.assertIn((42, mid), self.silinen)
+        self.assertEqual(self.motor.alinan[-1], {"surum": 2, "id": KIMLIK, "karar": "kod", "anahtar": ANAHTAR_E,
+                                                 "kod": KOD, "sohbet": 42})
+
+    def test_cift_onayla_ikinci_kod_istemez(self):
+        self.etkinlestir()
+        self.istek_yaz(seviye="kod", yanitlar=[{"sonuc": "kod_gonderildi"}, {"sonuc": "kod_gonderildi"}])
+        asil = U.karar_gonder
+
+        def yavas(*a, **k):
+            time.sleep(0.2)
+            return asil(*a, **k)
+        with mock.patch.object(U, "karar_gonder", yavas):
+            for _ in range(2):
+                UzakOnayOrtam._uid += 1
+                self.bot.isle({"update_id": UzakOnayOrtam._uid,
+                               "callback_query": {"id": "c", "data": f"uo2|{KIMLIK}|e|{ANAHTAR_E}", "from": {"id": 7},
+                                                  "message": {"message_id": 501, "chat": {"id": 42}}}})
+            self.bekle()
+        self.assertEqual(len(self.motor.alinan), 1)
+
+    def test_onayla_kod_istemeden_onaylandi_derse_gecersiz_degil_motor_kararidir(self):
+        """Botun kararı yok: motor ne derse o. Ama kod adımı açılmaz (kod gönderilmedi)."""
+        self.etkinlestir()
+        self.istek_yaz(seviye="kod", yanitlar=[{"sonuc": "onaylandi"}])
+        self.bas("e")
+        self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
+
+    def test_bot_yeniden_basladiysa_acik_kod_isteginde_dort_hane_silinir_asistana_gitmez(self):
+        """Adım bellekte yok (bot yeniden başladı) ama motor kod isteği açık: yazılan 4 hane canlı kod olabilir; asistana
+        gitmemeli."""
+        self.etkinlestir()
+        self.istek_yaz(seviye="kod", yanitlar=None)
+        oc_once = list(self.oc.gonderilen)
+        with mock.patch("yonlendirici.bot.gunluk") as g:
+            mid = self.yaz_mesaj(KOD)
+        self.assertEqual(self.oc.gonderilen, oc_once)
+        self.assertIn((42, mid), self.silinen)
+        self.assertIn("iletilmedi", self.tg.giden[-1]["metin"])
+        self.assertNotIn(KOD, self.tg.giden[-1]["metin"] + " ".join(str(c) for c in g.call_args_list))
+
+    def test_acik_kod_istegi_yoksa_dort_hane_normal_akar(self):
+        self.etkinlestir()
+        self.istek_yaz(seviye="dugme", yanitlar=None)  # tek dokunuşluk istek kod beklemez
+        self.assertFalse(self.bot.uzak_onay.mesaj_yakala({"text": KOD, "chat": {"id": 42}, "message_id": 1}))
+
+    def test_baska_sohbetin_dort_hanesi_acik_istekte_de_yakalanmaz(self):
+        self.etkinlestir()
+        self.istek_yaz(seviye="kod", yanitlar=None)
+        self.assertFalse(self.bot.uzak_onay.mesaj_yakala({"text": KOD, "chat": {"id": 999}, "message_id": 1}))
+
+    def test_yardim_metni_pin_kurmayi_istemez(self):
+        from yonlendirici.bot import Bot
+        metin = Bot.yardim_metni("uzak onay")
+        self.assertNotIn("pin kur", metin)
+        self.assertIn("4 haneli", metin)
+
+
 class TamYetkiTest(UzakOnayOrtam):
     def test_tam_yetki_kod_adimini_atlamaz(self):
         sid = self.bot._asistan_oturumu(None, ac=True, uyar=False) or "ses_cat"
@@ -593,7 +695,7 @@ class YardimTest(unittest.TestCase):
         self.assertIn("/yardim uzak", YARDIM)
         metin = Bot.yardim_metni("uzak onay")
         self.assertIn("bellek uzak-onay kur", metin)
-        self.assertIn("bellek pin kur", metin)
+        self.assertIn("4 haneli", metin)
         self.assertIn("tuş takımı", metin)
 
 

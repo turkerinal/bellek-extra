@@ -91,8 +91,8 @@ bellek bir işlem için onay istediğinde, uzak onay açıksa bellek bu sohbete 
 
 • ❌ Reddet hemen uygulanır.
 • Geri alınabilir işlerde ✅ Onayla yeterlidir.
-• Geri alınamaz işlerde (root komutu, kalıcı silme, geçmişi değiştiren gönderim) ✅ Onayla'dan sonra bellek bir tuş takımı gönderir; PIN'i düğmelerle girip ✅ Tamam'a basarsınız. PIN'i mesaj olarak yazmayın; yazarsanız siler, kimseye iletmem.
-• PIN bir kez, kendi terminalinizde `bellek pin kur` ile kurulur. Kurulana kadar bu işler yalnız bilgisayarda onaylanır.
+• Geri alınamaz işlerde (root komutu, kalıcı silme, geçmişi değiştiren gönderim) ✅ Onayla'dan sonra bellek bu sohbete rastgele 4 haneli bir kod gönderir. Aynı 4 haneyi yazın ya da kodun altındaki tuş takımından girip ✅ Tamam'a basın. Yazdığınız rakamları siler, asistana ve günlüğe iletmem.
+• PIN kurmanız gerekmez. Kod bir kez geçer, 5 dakika yaşar; 3 yanlış denemede istek iptal olur. Kodu kimseyle paylaşmayın.
 • Karar verilince bellek kendi mesajını düzenler.
 
 Tam yetki bu onayları hiçbir zaman kendiliğinden vermez. Uzak onayı bellek tarafında kendi terminalinizde `bellek uzak-onay kur` ile açarsınız.""",

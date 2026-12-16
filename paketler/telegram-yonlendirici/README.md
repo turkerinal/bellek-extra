@@ -222,11 +222,11 @@ için yine sorması söylenir, ama bu bir davranış kuralıdır, teknik engel d
 geçen son cümle bir istekse (istek fiili ya da soru) ve olumsuz değilse düğme açar.
 Yetki `durum.json`da bitiş zamanıyla tutulur; süresi dolan ya da geçersiz kayıt kendiliğinden silinir.
 
-## Uzak onay (bellek, tek dokunuş / PIN tuş takımı)
+## Uzak onay (bellek, tek dokunuş / rastgele 4 haneli kod)
 
 bellek hassas bir işlem için onay istediğinde, bilgisayar başında değilseniz aynı isteği Telegram'dan
 yanıtlayabilirsiniz. Özellik varsayılan kapalıdır ve **bellek tarafında**, kendi terminalinizde
-`bellek uzak-onay kur` ile açılır. **bellek 0.91.0 ve sonrası**, PIN tuş takımı için **0.93.0 ve sonrası** gerekir
+`bellek uzak-onay kur` ile açılır. **bellek 0.91.0 ve sonrası**, PIN düzeyindeki işler için **0.94.0 ve sonrası** gerekir
 (uzak onay protokolü v2; v1 ayarı kapalı sayılır, `kur` yeniden çalıştırılmalıdır). Bot yalnız bellek'in root'a ait
 `/etc/bellek-uzak-onay.json` dosyasındaki `surum` (2), `etkin` ve `sohbetler` alanlarını okur; `token` alanına bakmaz.
 Yol sabittir, ortam değişkeni değiştiremez; dosya root'a ait değilse, başkası yazabiliyorsa ya da bağlantıysa yok
@@ -240,13 +240,15 @@ sayılır. Dosya yoksa, `surum` 2 değilse ya da `etkin` true değilse hiçbir �
   `~/.local/state/bellek/uzak-onay/istek-<id>.json` dosyasını doğrular ve kararı anahtarla birlikte isteğin Unix
   soketine iletir; sonucu düğmenin kısa yanıtında gösterir. Karar verilince bellek kendi mesajını düzenler.
 - **Geri alınabilir işler:** ✅ Onayla yeterlidir. **❌ Reddet** her zaman hemen uygulanır.
-- **Geri alınamaz işler (root, kalıcı silme, geçmişi değiştiren gönderim):** ✅ Onayla'dan sonra bellek sohbete düğmeli
-  bir **tuş takımı** gönderir; PIN düğmelerle girilir, ✅ Tamam ile bitirilir. PIN'i root'a ait bir yardımcı doğrular;
-  bot onu saklamaz, günlüğe yazmaz. Hızlı basışlar sırayla ve eksiksiz iletilir. PIN yanlışlıkla mesaj olarak yazılırsa
-  bot mesajı siler, asistana da bellek'e de iletmez. PIN bir kez, kendi terminalinizde `bellek pin kur` ile kurulur;
-  kurulana kadar bu işler yalnız bilgisayarda onaylanır.
-- **bellek 0.91-0.92 ile:** tuş takımı yerine sohbete 4 haneli bir kod gelir; aynı 4 haneyi yazınca onaylanır. Mesaj
-  asistana gitmez, okununca silinir; `/iptal` adımdan karar vermeden çıkar.
+- **Geri alınamaz işler (root, kalıcı silme, geçmişi değiştiren gönderim; bellek 0.94.0+):** ✅ Onayla'dan sonra bellek
+  bu sohbete **rastgele 4 haneli bir kod** ve altında bir tuş takımı gönderir; PIN gerekmez. Aynı 4 haneyi sohbete
+  yazarsınız ya da tuşlayıp ✅ Tamam'a basarsınız. Kodu bellek üretir ve doğrular (tek kullanımlık, 5 dakika, 3 deneme,
+  sabit zamanlı karşılaştırma); bot onu bilmez. Yazılan rakamlar asistana gitmez, günlüğe yazılmaz, sohbetten silinir;
+  `/iptal` adımdan karar vermeden çıkar. Hızlı basışlar sırayla ve eksiksiz iletilir. Bot yeniden başlayıp adımı
+  unutsa bile açık bir `kod` isteği varken yazılan 4 rakam silinir ve hiçbir yere iletilmez (canlı kod asistana
+  sızmasın); ✅ Onayla'ya yeniden basılır.
+- **bellek 0.93.x ile:** PIN tuş takımı (PIN `bellek pin kur` ile kurulur); yazılan 6-12 rakamlık mesaj silinir. Bu
+  yönlendirici sürümü hâlâ okur, ama 0.94.0'dan sonra bellek bu akışı kullanmaz.
 - Eski sürümden (PIN'li v1) kalan bir düğmeye basılırsa bot yalnız "bellek'i güncelleyin" der.
 - Bu istekler hiçbir koşulda kendiliğinden onaylanmaz; **tam yetki de bu akışa dokunmaz**. Yalnız kuyruk dizini
   içindeki soketler, bu kullanıcıya ait düzenli dosyalar (bağlantı değil) ve `surum: 2` istekleri kabul edilir.

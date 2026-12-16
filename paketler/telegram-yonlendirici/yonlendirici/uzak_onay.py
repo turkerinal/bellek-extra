@@ -10,12 +10,14 @@ bellek Telegram mesajını kendisi gönderir ve onayı taşıyan sır (anahtar) 
 2. "uo2|" düğmesine basılınca, sohbet hem botun eşleşmiş sohbeti hem motorun `sohbetler` listesindeyse, kuyruktaki
    (hesabın ev dizininde ~/.local/state/bellek/uzak-onay/) istek-<id>.json dosyasını doğrular ve kararı anahtarla
    birlikte isteğin Unix soketine iletir; sonucu düğme yanıtında kısaca gösterir.
-3. PIN isteyen istekte (`seviye: pin`, bellek 0.93.0+) tuş takımını da bellek gönderir; her tuş yukarıdaki gibi bir
-   düğmedir. Basışlar sırayla ve eksiksiz iletilir. Bu adım sürerken sohbete yalnız 6-12 rakamdan oluşan bir mesaj
-   yazılırsa PIN sanılır: silinir, asistana ve günlüğe gitmez, motora da iletilmez.
-4. bellek 0.91-0.92 `kod_gonderildi` derse o sohbet için bekleyen kod adımını YALNIZ BELLEKTE tutar. Bu adım sürerken
-   sohbette yalnız 4 rakamdan oluşan mesaj koddur: asistana gitmez, günlüğe yazılmaz, Telegram'dan silinir ve sokete
-   iletilir. /iptal adımı bırakır; isteğin bitişi geçince adım düşer.
+3. PIN düzeyindeki istekte (`seviye: kod`, bellek 0.94.0+) Onayla'dan sonra bellek sohbete rastgele 4 haneli kodu ve
+   bir tuş takımını gönderir (PIN yoktur) ve `kod_gonderildi` yanıtlar. Tuş takımının her tuşu yukarıdaki gibi bir
+   düğmedir; basışlar sırayla ve eksiksiz iletilir. (Eski `seviye: pin`, bellek 0.93.x: PIN tuş takımı, 6-12 rakamlık
+   yazılan mesaj silinir.)
+4. `kod_gonderildi` gelince bot o sohbet için bekleyen kod adımını YALNIZ BELLEKTE tutar. Bu adım sürerken sohbette
+   yalnız 4 rakamdan oluşan mesaj koddur: asistana gitmez, günlüğe yazılmaz, Telegram'dan silinir ve Onayla anahtarıyla
+   sokete iletilir. Bot yeniden başlayıp adım kaybolsa bile kuyrukta açık bir `kod` isteği varken 4 rakamlık mesaj
+   silinir ve iletilmez (canlı kod asistana sızmasın). /iptal adımı bırakır; isteğin bitişi geçince adım düşer.
 5. Eski "uo|" (v1) düğmesine yalnız "bellek'i güncelleyin" notuyla yanıt verilir.
 
 Anahtar ve kod hiçbir yere (durum.json, günlük, hata iletisi) yazılmaz. İstekler hiçbir koşulda kendiliğinden
@@ -43,7 +45,7 @@ _OZET = re.compile(r"[0-9a-f]{64}")
 _ANAHTAR = re.compile(r"[A-Za-z0-9_-]{22}")  # secrets.token_urlsafe(16)
 _KOD = re.compile(r"[0-9]{4}")
 _PIN = re.compile(r"[0-9]{6,12}")
-SEVIYELER = {"dugme", "pin", "kod"}  # kod: yalnız bellek 0.91-0.92
+SEVIYELER = {"dugme", "pin", "kod"}  # pin: yalnız bellek 0.93.x (PIN tuş takımı); kod: bellek 0.94.0+
 ISTEK_AZAMI_BAYT = 256 * 1024  # motor 14.000 karakterlik metni kesmeden sorar; JSON kaçışlarıyla 64 KB aşılır
 TUS_SIRASI_AZAMI = 64  # bir istek için bekleyen en çok basış
 SOKET_ZAMAN_ASIMI = 10.0
@@ -65,7 +67,7 @@ DUGME_NOTLARI = {
     "onaylandi": "✅ Onaylandı.",
     "reddedildi": "❌ Reddedildi.",
     "pin_istendi": "🔐 Tuş takımı geldi: PIN'i düğmelerle girin, mesaj olarak yazmayın.",
-    "kod_gonderildi": "🔐 Kod gönderildi; aynı 4 haneyi bu sohbete yazın.",
+    "kod_gonderildi": "🔐 Kod gönderildi; aynı 4 haneyi yazın ya da tuş takımından girin.",
     "suresi_doldu": "⌛ İsteğin süresi dolmuş; karar verilmedi.",
     "kilitli": "🔒 Telegram'dan onay kilitli; masaüstünden karar verin.",
     "gecersiz": "⚠️ bellek bunu geçersiz saydı; karar verilmedi.",
@@ -284,6 +286,10 @@ def dugme_notu(yanit: dict) -> str:
     sonuc = yanit.get("sonuc")
     if sonuc == "tus":
         return "•" * yanit.get("hane", 0) or "PIN boş"
+    if sonuc == "yanlis_kod":
+        kalan = yanit.get("kalan_deneme", 0)
+        return (f"❌ Kod yanlış. Kalan deneme: {kalan}. Tuşları yeniden girin ya da kodu yazın." if kalan
+                else "❌ Kod yanlış ve deneme hakkı kalmadı; istek reddedildi.")
     if sonuc == "yanlis_pin":
         kalan = yanit.get("kalan_deneme", 0)
         return (f"❌ PIN yanlış. Kalan deneme: {kalan}. Baştan girin." if kalan
@@ -312,6 +318,7 @@ class UzakOnay:
         # sohbet → {"id", "anahtar", "soket", "bitis", "gonderiliyor"}; sohbet başına tek kod adımı
         self.kod_bekleyen: dict[int, dict] = {}
         self.isleniyor: set[str] = set()  # soketine düğme kararı giden istekler (çift dokunuş tek gitsin)
+        self.kod_gorulen: set[str] = set()  # bu süreçte kod adımı açılmış istekler (yeniden başlama güvenlik ağı dışında)
         self.basislar: dict[str, deque] = {}  # PIN'li istek → sırada bekleyen basışlar (sıra bozulmasın)
         self.pin_bekleyen: dict[int, tuple[str, float]] = {}  # sohbet → (istek, bitiş): tuş takımı açık
 
@@ -404,7 +411,7 @@ class UzakOnay:
             self._cevapla(cq["id"], "Bu istek artık açık değil.")
             return
         karar = "evet" if secim == "e" else "hayir"
-        if istek["seviye"] == "pin":
+        if istek["seviye"] in ("pin", "kod"):
             self._basis_ekle(cq["id"], sohbet, istek, karar, anahtar)
             return
         with self.kilit:
@@ -455,7 +462,16 @@ class UzakOnay:
                     if sonuc == "pin_istendi":
                         acan = anahtar
                         self.pin_bekleyen[sohbet] = (iid, istek_bitisi(istek))
-                    elif sonuc != "tus" and not (sonuc == "yanlis_pin" and yanit.get("kalan_deneme")):
+                    elif sonuc == "kod_gonderildi" and karar == "evet":
+                        # Kod adımı: yalnız bellekte; yazılı kod ve tuş takımı aynı adımı paylaşır.
+                        acan = anahtar
+                        self.kod_gorulen.add(iid)
+                        self.kod_bekleyen[sohbet] = {"id": iid, "anahtar": anahtar, "soket": istek["soket"],
+                                                     "bitis": istek_bitisi(istek), "gonderiliyor": False}
+                    elif sonuc == "kod_gonderildi":
+                        self._adimi_birak(iid)
+                        yanit = {"sonuc": "gecersiz"}
+                    elif sonuc != "tus" and not (sonuc in ("yanlis_pin", "yanlis_kod") and yanit.get("kalan_deneme")):
                         self._adimi_birak(iid)
                 self._cevapla(cq_id, dugme_notu(yanit))
             except Exception as e:  # noqa: BLE001 — bir basışın hatası sırayı kilitlemesin
@@ -488,6 +504,7 @@ class UzakOnay:
             with self.kilit:
                 if kod_adimi:
                     # Kod adımı: yalnız bellekte; sohbet başına tek adım (yeni Onayla eskisinin yerini alır).
+                    self.kod_gorulen.add(iid)
                     self.kod_bekleyen[sohbet] = {"id": iid, "anahtar": anahtar, "soket": istek["soket"],
                                                  "bitis": istek_bitisi(istek), "gonderiliyor": False}
                 else:
@@ -510,11 +527,11 @@ class UzakOnay:
             return True
         with self.kilit:
             p = self.kod_bekleyen.get(sohbet)
-            if not p:
-                return False
-            if time.time() >= p["bitis"]:
+            if p and time.time() >= p["bitis"]:
                 del self.kod_bekleyen[sohbet]
                 return False
+        if not p:
+            return self._adimsiz_kodu_yakala(msg, sohbet, metin)
         if not self.izinli(sohbet):
             with self.kilit:
                 self.kod_bekleyen.pop(sohbet, None)
@@ -542,6 +559,27 @@ class UzakOnay:
             self._gonder(sohbet, "Bu istek artık açık değil; kod iletilmedi.")
         else:
             self.bot._arka_planda(self._kod_karari, sohbet, adim, temiz)
+        return True
+
+    def _acik_kod_istegi_var(self) -> bool:
+        """Kuyrukta yanıt bekleyen geçerli bir `kod` istek dosyası var mı?"""
+        try:
+            dosyalar = list(kuyruk_dizini().glob("istek-*.json"))
+        except OSError:
+            return False
+        dizin = kuyruk_dizini()
+        return any((v := istek_oku(d, dizin)) and v["seviye"] == "kod" and v["id"] not in self.kod_gorulen
+                   for d in dosyalar)
+
+    def _adimsiz_kodu_yakala(self, msg: dict, sohbet, metin: str) -> bool:
+        """Kod adımı bellekte yokken (bot yeniden başladı, adım düştü) açık bir `kod` isteği varken yazılan 4 rakam canlı
+        kod olabilir: asistana GİTMEZ; silinir ve iletilmez. Açık kod isteği yoksa mesaj her zamanki gibi akar."""
+        if not _KOD.fullmatch(metin.strip()) or not self.izinli(sohbet) or not self._acik_kod_istegi_var():
+            return False
+        self._sil(sohbet, msg.get("message_id"))
+        self._gonder(sohbet, "🔐 Yazdığınız 4 rakamı sildim; kimseye iletilmedi: bu bot sürecinde kod adımı açık değil (bot "
+                             "yeniden başlamış olabilir). Kodu iletmek için ✅ Onayla'ya yeniden basın ya da isteği "
+                             "bilgisayardan onaylayın.", yanitla=msg.get("message_id"))
         return True
 
     def _kod_karari(self, sohbet: int, adim: dict, kod: str) -> None:
