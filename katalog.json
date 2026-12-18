@@ -151,6 +151,40 @@
     "bellek on PATH (optional, task bridge)"
    ],
    "kurulum": "AGENTS.md"
+  },
+  {
+   "ad": "ses",
+   "surum": "1.0.0",
+   "yol": "paketler/ses",
+   "ozet": {
+    "tr": "Türkçe metni yerelde EMA Lightning ile seslendirir; OpenChamber'ın sesli okuması ve ajanların seslendirme işleri için OpenAI uyumlu sunucu.",
+    "en": "Reads Turkish text aloud locally with EMA Lightning; an OpenAI-compatible server for OpenChamber read-aloud and agent voiceover tasks."
+   },
+   "aciklama": {
+    "tr": "8,6M parametreli, Apache-2.0, yalnız Türkçe tek sesli EMA Lightning modelini ayrı bir sanal ortamda kurar ve yalnız 127.0.0.1'de dinleyen bir systemd --user servisi (ema-tts.service) açar. Root gerekmez, bulut anahtarı gerekmez, metin makineden çıkmaz. Model ilk istekte yüklenir ve 2 saat boşta kalınca RAM'i geri verir. Yerleşik telaffuz sözlüğü ve kişisel sözlük (~/.config/bellek/ses-sozluk.json) desteklenir. bellek 0.106.0'a kadar motorun yerleşik `bellek ses` komutuydu; yollar aynıdır, eski kurulum yeniden kurulmadan tanınır.",
+    "en": "Installs the 8.6M-parameter, Apache-2.0, Turkish-only single-voice EMA Lightning model in its own virtual environment and starts a systemd --user service (ema-tts.service) that listens only on 127.0.0.1. No root, no cloud key, and text never leaves the machine. The model loads on the first request and gives its RAM back after 2 idle hours. A built-in pronunciation lexicon and a personal one (~/.config/bellek/ses-sozluk.json) are supported. Until bellek 0.106.0 it was the engine's built-in `bellek ses` command; the paths are unchanged, so an existing install is recognised without reinstalling."
+   },
+   "anahtarlar": [
+    "ses",
+    "seslendirme",
+    "sesli okuma",
+    "metni oku",
+    "turkce ses",
+    "tts",
+    "text to speech",
+    "voiceover",
+    "read aloud",
+    "ema",
+    "ema lightning",
+    "openchamber ses",
+    "konusma sentezi"
+   ],
+   "gerekenler": [
+    "Python >= 3.11",
+    "~0.5 GB download (CPU torch + model), ~0.5 GB RAM while the model is loaded",
+    "systemd --user (optional; without it the server is started by hand)"
+   ],
+   "kurulum": "AGENTS.md"
   }
  ]
 }

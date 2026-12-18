@@ -1,0 +1,6 @@
+#!/bin/sh
+# ses CLI sarmalayıcısı (bellek-extra/ses).
+# Kurulum: @SES_DIZIN@ yer tutucusunu bu paketin (ses/ klasörünü içeren dizinin) mutlak yoluyla değiştirip dosyayı
+# PATH'teki bir dizine (ör. ~/.local/bin/ses) 0755 izniyle kopyalayın. Ortamdaki SES_DIZIN verilirse o kullanılır.
+DIZIN="${SES_DIZIN:-@SES_DIZIN@}"
+exec /usr/bin/python3 -s -E -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from ses.cli import ana; sys.exit(ana(sys.argv[1:]))' "$DIZIN" "$@"
