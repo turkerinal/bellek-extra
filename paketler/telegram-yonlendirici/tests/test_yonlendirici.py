@@ -338,7 +338,7 @@ class BotTest(unittest.TestCase):
         yontem, param = self.tg.cagrilar[-1]
         self.assertEqual(yontem, "setMyCommands")
         adlar = [c["command"] for c in param["commands"]]
-        for ad in ("model", "efor", "aktif", "son", "dur", "yetki", "kota", "calisan", "oneriler", "yardim"):
+        for ad in ("model", "efor", "aktif", "son", "dur", "yetki", "kota", "pano", "calisan", "oneriler", "yardim"):
             self.assertIn(ad, adlar)
         for ad in ("liste", "kilit", "serbest", "gizle", "gizliler", "durum", "yeni"):
             self.assertNotIn(ad, adlar)

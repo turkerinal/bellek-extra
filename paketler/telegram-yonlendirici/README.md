@@ -1,6 +1,6 @@
 # telegram-yonlendirici
 
-Tek Telegram sohbeti üzerinden kişisel bir asistanla konuşursunuz. Telegram'dan gelen her mesaj tek, hiç kapanmayan
+Tek Telegram sohbeti üzerinden kişisel bir asistanla konuşursunuz. Botun kendi işlediği komutlar dışında mesajlar tek, hiç kapanmayan
 bir **asistan oturumuna** (OpenCode `asistan` ajanı) gider. Asistan işi kendisi yapmaz: sizin adınıza OpenChamber'da
 yeni bir iş oturumu açar ya da süren bir oturuma yazar; bot o işleri izler, iş bitince sonucu asistana iletir,
 asistanın kısa özeti Telegram'a gelir.
@@ -76,7 +76,7 @@ bekleme; varsayılan 6 sa). Claude Code izin sorusunda bekleme `YONLENDIRICI_IZI
 ## Akış
 
 1. Telegram mesajı gelir. Bot yalnız eşleştirilmiş hesabı dinler, başkalarına yanıt vermez.
-2. Mesaj asistan oturumuna gider (`POST /api/session/:id/prompt`). Asistan oturumu yoksa, silinmiş ya da
+2. Bot `/pano` gibi yerel komutları kendisi yanıtlar. Sohbet mesajı asistan oturumuna gider (`POST /api/session/:id/prompt`). Asistan oturumu yoksa, silinmiş ya da
    arşivlenmişse bot `dizinler`in ilkinde `asistan_ajan` ajanı ve `asistan_model` modeliyle yenisini açar,
    başlığını `asistan_baslik` yapar ve kimliğini `durum.json`daki `asistan_sid` alanına yazar (kayıp oturumun yerine
    açıldıysa size söyler). OpenCode'a ulaşılamazsa mesaj iletilmez ve bunu Telegram'da görürsünüz.
@@ -163,6 +163,21 @@ düzenlemez, kod yazmaz; işi açtığı oturumlara yaptırır, iş oturumunun m
 🔴 %95 ve üstü; yanında yenilenme süresi yazar. **🔄 Yenile** düğmesi mesajı yerinde günceller. LLM çağrısı yapmaz:
 her kaynak kendi kullanım ucundan okunur. Kimlikler yalnız okunur, yenilenmez, günlüğe yazılmaz; kimliği olmayan kaynak
 gösterilmez. Kaynakları ve sırayı `kota_kaynaklari` ayarı belirler.
+
+## Bellek panosu (/pano)
+
+Eşleşmiş hesap `/pano` yazdığında bot güncel durumu (🟢 yeşil, 🟡 sarı, 🔴 kırmızı), Açık, Eski ve Çözülen
+sayaçlarını, öneri sayısını, bayat kayıt oranını ve senkron durumunu tek mesajda gösterir. `—` verinin bulunmadığını
+ya da senkron ifadesinin tanınmadığını belirtir. Kayıt metinleri, dosya yolları, ham çıktı ve hata ayrıntıları
+Telegram'a gönderilmez. Komut model çağırmaz, asistan oturumu açmaz ve onay yetkisi vermez.
+
+`ayar.json` içinde `bellek_vault` alanına güvendiğiniz kasanın mutlak yolunu yazın (ör. `"bellek_vault": "~/bellek-vault"`).
+Kasa dizini ve içindeki çalıştırılabilir `bellek` dosyası bot kullanıcısına veya root'a ait olmalı, grup ve diğer
+kullanıcılar bunlara yazamamalıdır. Kasa yolunda ve `bellek` dosyasında sembolik bağlantı kullanmayın. `/pano` ilk proje dizinini yedek olarak
+kullanmaz ve argüman kabul etmez.
+
+Bot her istekte bu kasada `./bellek status --json` çalıştırır. Süre sınırı 10 saniyedir. Süre dolarsa yeniden
+deneyin. JSON çıktısında `pano` alanı yoksa bot bellek motorunu güncellemenizi önerir.
 
 ## Bellek önerileri (/oneriler)
 
@@ -401,9 +416,9 @@ yanıt bekleyen düğmeleri kısaca gösterir; `python3 -m yonlendirici` tek ba�
 Komutlar: `/yeni <metin>`, `/aktif` (asistan oturumu, modeli, eforu), `/model` (sağlayıcı → model → efor düğmeleri ya
 da `/model claude-agent/opus high`), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır (bir iş iletisine yanıt olarak yazılan `/dur`
 o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum açmaz); `/kota`,
-`/calisan`, `/bekleyen`, `/oneriler`, `/yardim [konu]`.
+`/calisan`, `/bekleyen`, `/pano`, `/oneriler`, `/yardim [konu]`.
 
-- `/yardim` kısa bir özet ve komut listesidir; `/yardim izin`, `/yardim komut`, `/yardim yetki`, `/yardim ses`
+- `/yardim` kısa bir özet ve komut listesidir; `/yardim izin`, `/yardim komut`, `/yardim yetki`, `/yardim ses`, `/yardim uzak`, `/yardim pano`
   o konuyu ayrıca anlatır. Eşleşince kısa bir karşılama ve bu özet gelir.
 - `/bekleyen` düğmesine henüz dokunulmamış soruların (izin, komut onayı, kasa onayı, evet/hayır, tam yetki, bellek
   önerisi; en yeni 8 tanesi) her birinin altına yanıt olarak kısa bir not düşer: Telegram'da nottaki alıntıya
@@ -420,6 +435,7 @@ o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum aç
 | alan | anlam |
 | --- | --- |
 | `dizinler` | OpenChamber proje dizinleri; asistan oturumu ve asistanın açtığı işler ilkinde açılır (zorunlu) |
+| `bellek_vault` | Güvenilir bellek kasasının yolu. `/pano` için zorunlu. Alan boşsa `/oneriler` ve `asistan-oc bellek` ilk proje dizinini kullanır. |
 | `asistan_model`, `asistan_ajan`, `asistan_baslik` | asistan oturumunun modeli (varsayılan `opencode-go/deepseek-v4.1-flash`), ajanı (`asistan`) ve başlığı |
 | `isler_aralik_sn` | `asistan_isler.jsonl` kuyruğunun ve izlenen işlerin yoklama aralığı (varsayılan 10 sn) |
 | `is_sonucu_azami` | asistana iletilen iş sonucunun en uzun metni (varsayılan 6000 karakter) |

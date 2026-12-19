@@ -24,6 +24,7 @@ from pathlib import Path
 from . import ayar as A
 from . import golge as GOLGE
 from . import kota as KOTA
+from . import pano as PANO
 from . import ses as SES
 from .asistan_cli import KUYRUK_ADI
 from .karar import Karar
@@ -32,7 +33,7 @@ from .opencode import OpenCode, OpenCodeHata, ServisHata, _maskele, is_durumu, s
 from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, telegram_duz
 from .uzak_onay import TARAMA_ARALIK_SN, UzakOnay
 
-YARDIM = """Ne yazarsanız asistana gider. Asistan işi kendisi yapmaz: sizin adınıza bir iş oturumu açar ya da süren bir oturuma yazar, iş bitince sonucu kısaca bildirir.
+YARDIM = """Mesajlarınızı asistan alır. Sizin adınıza bir iş oturumu açar ya da süren bir oturuma yazar, iş bitince sonucu kısaca bildirir.
 
 İpuçları:
 • Bir iletiye "Yanıtla" ile yazarsanız asistan hangi işle ilgili olduğunu görür.
@@ -50,12 +51,18 @@ Komutlar:
 /efor [seviye] — asistanın düşünme seviyesini değiştirir
 /yetki [süre | kapat | hepsini kapat] — süreli tam yetki (ör. /yetki 30dk) ya da geri alma
 /kota — Claude, OpenCode Go, EvrenLLM ve agy kotaları
+/pano — güncel bellek durumu (model çağırmaz)
 /oneriler — bellek'in açık önerileri (Onayla / Reddet)
 /yardim [konu] — bu yardım
 
-Ayrıntı için: /yardim izin · /yardim komut · /yardim yetki · /yardim ses · /yardim uzak"""
+Ayrıntı için: /yardim izin · /yardim komut · /yardim yetki · /yardim ses · /yardim uzak · /yardim pano"""
 
 YARDIM_KONULARI = {
+    "pano": """📊 Bellek panosu
+
+/pano ile güncel durumu, Açık, Eski ve Çözülen sayaçlarını, öneri sayısını, bayat kayıt oranını ve senkron durumunu görebilirsiniz. “—” veri yok veya tanınmıyor demektir.
+
+Botun bellek_vault ayarında güvenilir kasanızı belirtin. Bot kayıt metinlerini paylaşmaz ve model çağırmaz.""",
     "izin": """🔐 İzin soruları
 
 Bir iş oturumu komut çalıştırmak ya da dosya yazmak isterse size düğmeyle sorulur:
@@ -115,6 +122,7 @@ KOMUTLAR = [
     ("efor", "Asistanın efor (düşünme) seviyesini değiştir"),
     ("yetki", "Asistana süreli tam yetki ver / geri al"),
     ("kota", "Kota göstergesi (Claude, Go, Evren, agy)"),
+    ("pano", "Güncel bellek panosu"),
     ("oneriler", "Bellek önerileri: onayla / reddet"),
     ("yardim", "Yardım"),
 ]
@@ -1034,6 +1042,11 @@ class Bot:
                     self.yaz(f"⚠️ Durdurulamadı: {_kisalt(str(e), 200)}", yanitla=mid, oturum=sid)
         elif ad == "/kota":
             self._arka_planda(self._kota_gonder, mid, None)
+        elif ad == "/pano":
+            if arg:
+                self._yaz_sessiz("Kullanım: /pano", mid)
+            elif not self._tekil_arka_planda("pano", self._pano_gonder, mid):
+                self._yaz_sessiz("⏳ Bellek panosu hazırlanıyor.", mid)
         elif ad == "/calisan":
             self._arka_planda(self._calisan_gonder, mid, None)
         elif ad in ("/oneriler", "/oneri"):
@@ -2752,6 +2765,10 @@ class Bot:
             self.yaz(metin, yanitla=yanitla, dugmeler=dugmeler)
         except TelegramHata as e:
             gunluk("çalışan mesajı gönderilemedi:", e)
+
+    def _pano_gonder(self, mid: int) -> None:
+        # _bellek_dizini() ilk projeye düşebilir; panoda yalnız açık kasa ayarına güvenilir.
+        self._yaz_sessiz(PANO.pano_metni(self.ayar.get("bellek_vault")), mid)
 
     # ------------------------------------------------------------------ bellek önerileri
     def _bellek_dizini(self) -> str:
