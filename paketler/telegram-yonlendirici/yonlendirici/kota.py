@@ -2,11 +2,14 @@
 okunur (OpenChamber'ın Kullanım sayfasıyla aynı kaynaklar). Kimlik bilgileri yalnız okunur, yenilenmez, günlüğe
 yazılmaz; Authorization başlığı yönlendirmeyle başka adrese taşınmaz.
 
-Kaynaklar (yapılandırılmamış olan sessizce atlanır):
+Kaynaklar (bağlı olmayan "bağlı değil" satırında nedeniyle görünür; sessizce gizlenmez):
   claude      ~/.claude/.credentials.json (Claude Code girişi) → api.anthropic.com/api/oauth/usage
   opencode-go OpenCode kimlik deposu: Console girişi (opencode) ya da Go API anahtarı (opencode-go)
   evren       OpenCode ayarındaki EvrenLLM hesapları → <evren_base>/quota (günlük token kotası)
   agy         Antigravity CLI'nin kendi `/usage` komutu (Google OAuth'una dokunulmaz)
+  codex       Codex CLI'nin kendi app-server arayüzü: `account/rateLimits/read` (model çağrısı yok; kimliğe
+              Codex kendisi bakar, bu modül Codex kimlik dosyasını okumaz). OpenCode `openai` grubu aynı ChatGPT
+              hesabındaysa aynı havuzdur, ayrı kaynak olarak çoğaltılmaz.
 """
 
 from __future__ import annotations
@@ -31,7 +34,8 @@ CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage"
 GO_KONSOL_URL = "https://opencode.ai/console/api/go/status"
 GO_ANAHTAR_URL = "https://opencode.ai/zen/go/v1/usage"
 GO_KONSOL_SUNUCU = "https://opencode.ai/console"
-KAYNAKLAR = ("claude", "opencode-go", "evren", "agy")
+KAYNAKLAR = ("claude", "opencode-go", "evren", "agy", "codex")
+ESKI_VARSAYILAN = ("claude", "opencode-go", "evren", "agy")  # bunu aynen yazan ayar yeni kaynakları da alır
 ZAMAN_ASIMI = 15
 SARI, KIRMIZI = 80, 95  # evren-kota ile aynı eşikler
 _GUNLER = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
@@ -42,7 +46,7 @@ class KotaHata(Exception):
 
 
 class Yapilandirilmamis(Exception):
-    """Kaynağın kimliği yok: mesajda hiç görünmez."""
+    """Kaynak bağlı değil (CLI kurulu değil ya da giriş yok): mesajda "bağlı değil" satırında nedeniyle görünür."""
 
 
 @dataclass
@@ -450,6 +454,179 @@ def agy(calistir=agy_calistir, simdi: float | None = None) -> Kaynak:
     return Kaynak("Antigravity (agy)", pen)
 
 
+def codex_yolu() -> str | None:
+    aday = os.environ.get("CODEX_BIN")
+    return aday if aday and os.access(aday, os.X_OK) else shutil.which("codex")
+
+
+def codex_cagir(sure: float = ZAMAN_ASIMI) -> dict:
+    """Codex CLI app-server (stdio JSON-RPC): initialize → account/rateLimits/read. Model çağrısı yapmaz, kota
+    harcamaz; kimliğe Codex kendisi bakar. Durum klasöründe çalışır; süreç her durumda kapatılır."""
+    yol = codex_yolu()
+    if not yol:
+        raise Yapilandirilmamis("Codex CLI kurulu değil")
+    from .ayar import DURUM_DIZINI
+    dizin = DURUM_DIZINI / "codex"
+    try:
+        dizin.mkdir(parents=True, exist_ok=True)
+        p = subprocess.Popen([yol, "app-server"], cwd=dizin, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True, errors="replace")
+    except OSError as e:
+        raise KotaHata(f"codex çalıştırılamadı ({type(e).__name__})") from None
+    import selectors
+    son = time.monotonic() + sure
+    sec = selectors.DefaultSelector()
+    try:
+        sec.register(p.stdout, selectors.EVENT_READ)
+
+        def yaz(o):
+            p.stdin.write(json.dumps(o) + "\n")
+            p.stdin.flush()
+
+        def bekle(kimlik):
+            while True:
+                kalan = son - time.monotonic()
+                if kalan <= 0:
+                    raise KotaHata("codex zaman aşımına uğradı")
+                if not sec.select(kalan):
+                    continue
+                satir = p.stdout.readline()
+                if not satir:
+                    raise KotaHata("codex app-server yanıt vermeden kapandı")
+                try:
+                    o = json.loads(satir)
+                except ValueError:
+                    continue
+                if isinstance(o, dict) and o.get("id") == kimlik:
+                    if "error" in o:
+                        hata = str((o.get("error") or {}).get("message") or "hata")
+                        from .opencode import _maskele
+                        if any(k in hata.lower() for k in ("login", "auth", "sign in", "not logged")):
+                            raise Yapilandirilmamis("Codex'e giriş yapılmamış (codex login)")
+                        raise KotaHata(_maskele(hata)[:160])
+                    return o.get("result")
+
+        try:
+            yaz({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                 "params": {"clientInfo": {"name": "telegram-yonlendirici-kota", "version": "1"}}})
+            bekle(1)
+            yaz({"jsonrpc": "2.0", "method": "initialized"})
+            yaz({"jsonrpc": "2.0", "id": 2, "method": "account/rateLimits/read",
+                 "params": {"excludeResetCreditDetails": True}})
+            sonuc = bekle(2)
+        except (OSError, ValueError):
+            raise KotaHata("codex app-server ile konuşulamadı") from None
+    finally:
+        sec.close()
+        try:
+            p.stdin.close()
+        except OSError:
+            pass
+        p.terminate()
+        try:
+            p.wait(3)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait(3)
+    if not isinstance(sonuc, dict):
+        raise KotaHata("codex geçersiz kota yanıtı döndürdü")
+    return sonuc
+
+
+def opencode_openai_hesabi() -> tuple[str, str | None] | None:
+    """OpenCode'daki `openai` kaydının türü ve (OAuth ise) ChatGPT hesap kimliği. Yalnız bu iki alan okunur
+    (json_extract); belirteçler okunmaz. Kayıt yoksa None."""
+    db = _opencode_db()
+    if not db.is_file():
+        return None
+    try:
+        conn = sqlite3.connect(f"file:{urllib.parse.quote(str(db))}?mode=ro", uri=True, timeout=5)
+        try:
+            row = conn.execute("SELECT json_extract(value, '$.type'), json_extract(value, '$.metadata.accountID') "
+                               "FROM credential WHERE integration_id='openai' AND IFNULL(active,1)=1 "
+                               "ORDER BY time_updated DESC LIMIT 1").fetchone()
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError):
+        return None
+    if not row or not isinstance(row[0], str):
+        return None
+    return row[0], (row[1] if isinstance(row[1], str) and row[1] else None)
+
+
+def _pencere_adi(dk) -> str:
+    dk = _sayi(dk)
+    if dk is None:
+        return "pencere"
+    dk = int(dk)
+    return {300: "5 saat", 1440: "gün", 10080: "hafta"}.get(dk) or (f"{dk // 60} sa" if dk % 60 == 0 else f"{dk} dk")
+
+
+def codex(cagir=codex_cagir, openai_hesap=opencode_openai_hesabi) -> Kaynak:
+    veri = cagir()
+    kovalar = veri.get("rateLimitsByLimitId") if isinstance(veri.get("rateLimitsByLimitId"), dict) else None
+    if not kovalar:
+        tek = veri.get("rateLimits")
+        kovalar = {"codex": tek} if isinstance(tek, dict) else {}
+    pen: list[Pencere] = []
+    plan = None
+    sirali = sorted(kovalar.items(), key=lambda kv: (kv[0] != "codex", kv[0]))
+    for kimlik, k in sirali:
+        if not isinstance(k, dict):
+            continue
+        plan = plan or k.get("planType")
+        on = "" if kimlik == "codex" else f"{k.get('limitName') or kimlik} · "
+        ulasildi = "sınıra ulaşıldı" if k.get("rateLimitReachedType") else ""
+        for alan in ("primary", "secondary"):
+            w = k.get(alan)
+            if isinstance(w, dict) and _sayi(w.get("usedPercent")) is not None:
+                pen.append(Pencere(on + _pencere_adi(w.get("windowDurationMins")), _sinirla(_sayi(w.get("usedPercent"))),
+                                   _zaman(w.get("resetsAt")), ek=ulasildi))
+    if not pen:
+        raise KotaHata("Codex kota penceresi döndürmedi")
+    if veri.get("ordinaryUsageAllowed") is False:
+        pen.append(Pencere("durum", None, None, hata="olağan kullanım kapalı (Codex arka ucu bildirdi)"))
+    ad = f"OpenAI Codex ({plan})" if isinstance(plan, str) and plan else "OpenAI Codex"
+    try:
+        oc = openai_hesap()
+    except Exception:  # noqa: BLE001 — eşleştirme yardımcıdır; kota yine gösterilir
+        oc = None
+    hesap = veri.get("accountId")
+    if oc and oc[0] == "oauth":
+        if oc[1] and hesap and oc[1] == hesap:
+            ad += " · Codex CLI ve OpenCode openai aynı havuz"
+        else:
+            pen.append(Pencere("OpenCode openai", None, None,
+                               hata="farklı ya da doğrulanamayan ChatGPT hesabı; bu havuz ölçülmüyor"))
+    elif oc and oc[0] == "api":
+        pen.append(Pencere("OpenCode openai", None, None, hata="API anahtarı: abonelik kotası yok, kullanım ücretli"))
+    return Kaynak(ad, pen)
+
+
+def kaynak_sirasi(ayar: dict) -> list[str]:
+    """`kota_kaynaklari` ayarı; yoksa ya da eski varsayılanın aynısıysa bütün kaynaklar (yeni kaynak kaybolmasın)."""
+    liste = ayar.get("kota_kaynaklari")
+    if not isinstance(liste, list) or not liste or tuple(liste) == ESKI_VARSAYILAN:
+        return list(KAYNAKLAR)
+    return [str(x) for x in liste]
+
+
+# Model seçicideki grup → kota kaynağı. Evren hesapları ayrıca (evren kümesi) eşlenir.
+GRUP_KAYNAGI = {"claude-agent": "claude", "claude-code": "claude", "opencode-go": "opencode-go", "agy": "agy",
+                "openai": "codex"}
+
+
+def kapsam_notu(gruplar, sira, evren=None) -> str:
+    """Model seçicide olup kota mesajında karşılığı olmayan gruplar (boşsa boş metin)."""
+    evren = set(evren or ())
+    eksik = []
+    for g in sorted(set(gruplar)):
+        kaynak = "evren" if g in evren else GRUP_KAYNAGI.get(g)
+        if kaynak is None or kaynak not in sira:
+            eksik.append(g)
+    return ("ℹ️ Kota kaynağı olmayan model grupları: " + ", ".join(eksik)) if eksik else ""
+
+
 # ---------------------------------------------------------------- biçim
 def _sure(t: float, simdi: float) -> str:
     kalan = max(0, int(t - simdi))
@@ -465,7 +642,8 @@ def _isaret(p: float) -> str:
     return "🔴" if p >= KIRMIZI else "🟡" if p >= SARI else "🟢"
 
 
-def bicimle(kaynaklar: list[Kaynak], hatalar: list[tuple[str, str]], simdi: float) -> str:
+def bicimle(kaynaklar: list[Kaynak], hatalar: list[tuple[str, str]], simdi: float,
+            baglisiz: list[tuple[str, str]] | None = None, notlar: list[str] | None = None) -> str:
     lt = time.localtime(simdi)
     bolumler = [f"📊 Kotalar (kullanılan) · {lt.tm_hour:02d}:{lt.tm_min:02d}"]
     for k in kaynaklar:
@@ -485,18 +663,22 @@ def bicimle(kaynaklar: list[Kaynak], hatalar: list[tuple[str, str]], simdi: floa
         bolumler.append(f"⚠️ {ad}: okunamadı ({neden})")
     if len(bolumler) == 1:
         bolumler.append("Okunabilen kota kaynağı yok.")
+    if baglisiz:
+        bolumler.append("⚪ bağlı değil: " + "; ".join(f"{ad} ({neden})" for ad, neden in baglisiz))
+    bolumler += [n for n in (notlar or []) if n]
     return "\n\n".join(bolumler)
 
 
-def kota_metni(okuyucular: dict, sira: list[str], simdi: float | None = None, sure: float = 25) -> str:
+def kota_metni(okuyucular: dict, sira: list[str], simdi: float | None = None, sure: float = 25,
+               notlar: list[str] | None = None) -> str:
     """Kaynakları paralel okur; biri yavaşsa ya da bozuksa diğerleri yine gösterilir."""
     sonuc: dict[str, object] = {}
 
     def oku(ad):
         try:
             sonuc[ad] = okuyucular[ad]()
-        except Yapilandirilmamis:
-            sonuc[ad] = None
+        except Yapilandirilmamis as e:
+            sonuc[ad] = e
         except KotaHata as e:
             sonuc[ad] = e
         except Exception as e:  # noqa: BLE001 — bir kaynağın beklenmedik hatası mesajı düşürmesin
@@ -509,21 +691,37 @@ def kota_metni(okuyucular: dict, sira: list[str], simdi: float | None = None, su
     son = time.monotonic() + sure
     for t in isler:
         t.join(max(0.0, son - time.monotonic()))
-    kaynaklar, hatalar = [], []
+    kaynaklar, hatalar, baglisiz = [], [], []
     for a in adlar:
         r = sonuc.get(a, KotaHata("zaman aşımı"))
         if isinstance(r, Kaynak):
             kaynaklar.append(r)
         elif isinstance(r, KotaHata):
             hatalar.append((a, str(r)))
-    return bicimle(kaynaklar, hatalar, time.time() if simdi is None else simdi)
+        elif isinstance(r, Yapilandirilmamis):
+            baglisiz.append((a, str(r) or "giriş/kimlik yok"))
+    bilinmeyen = [a for a in dict.fromkeys(sira) if a not in okuyucular]
+    if bilinmeyen:
+        hatalar += [(a, "bilinmeyen kaynak adı (kota_kaynaklari)") for a in bilinmeyen]
+    return bicimle(kaynaklar, hatalar, time.time() if simdi is None else simdi, baglisiz, notlar)
 
 
-def ayardan_metin(ayar: dict) -> str:
+def ayardan_metin(ayar: dict, gruplar=None) -> str:
+    """`gruplar`: model seçicideki gruplar (verilirse kota karşılığı olmayanlar bir satırda söylenir)."""
     okuyucular = {
         "claude": claude,
         "opencode-go": opencode_go,
         "evren": lambda: evren(taban=ayar.get("evren_base") or ""),
         "agy": agy,
+        "codex": lambda: codex(),
     }
-    return kota_metni(okuyucular, list(ayar.get("kota_kaynaklari") or KAYNAKLAR))
+    sira = kaynak_sirasi(ayar)
+    notlar = []
+    if gruplar:
+        try:
+            ev = set(ayar["evren_hesaplari"]) if isinstance(ayar.get("evren_hesaplari"), list) else \
+                set(evren_hesaplari(taban=ayar.get("evren_base") or None))
+        except Exception:  # noqa: BLE001
+            ev = set()
+        notlar.append(kapsam_notu(gruplar, sira, ev))
+    return kota_metni(okuyucular, sira, notlar=notlar)

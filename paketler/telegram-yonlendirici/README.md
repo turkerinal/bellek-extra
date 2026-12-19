@@ -161,8 +161,13 @@ düzenlemez, kod yazmaz; işi açtığı oturumlara yaptırır, iş oturumunun m
 `/kota` tek mesajda kullanılan kotaları gösterir: Claude (Claude Code girişi; 5 saat ve haftalık), OpenCode Go
 (5 saat, hafta, ay), EvrenLLM hesapları (günlük token) ve Antigravity CLI (`agy /usage`). 🟢 %80 altı, 🟡 %80-94,
 🔴 %95 ve üstü; yanında yenilenme süresi yazar. **🔄 Yenile** düğmesi mesajı yerinde günceller. LLM çağrısı yapmaz:
-her kaynak kendi kullanım ucundan okunur. Kimlikler yalnız okunur, yenilenmez, günlüğe yazılmaz; kimliği olmayan kaynak
-gösterilmez. Kaynakları ve sırayı `kota_kaynaklari` ayarı belirler.
+her kaynak kendi kullanım ucundan okunur. Kimlikler yalnız okunur, yenilenmez, günlüğe yazılmaz. OpenAI Codex
+(ChatGPT aboneliği; 5 saat ve haftalık pencere, yenilenme zamanı) Codex CLI'nin kendi app-server arayüzündeki
+`account/rateLimits/read` ile okunur: model çağrısı yok, kota harcamaz, Codex kimlik dosyası bu bot tarafından okunmaz.
+OpenCode `openai` grubu aynı ChatGPT hesabındaysa aynı havuz olarak tek satırda söylenir; farklı hesap ya da API
+anahtarıysa ayrıca belirtilir. Bağlı olmayan kaynak (CLI kurulu değil, giriş yok) `⚪ bağlı değil` satırında nedeniyle
+görünür; okunamayan kaynak `⚠️ okunamadı` der, sıfır sayılmaz. Model seçicide olup kota kaynağı olmayan gruplar `ℹ️`
+satırında listelenir. Kaynakları ve sırayı `kota_kaynaklari` ayarı belirler (eski dörtlü varsayılan Codex'i de alır).
 
 ## Bellek panosu (/pano)
 

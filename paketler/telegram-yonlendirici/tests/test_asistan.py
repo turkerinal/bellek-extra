@@ -440,7 +440,7 @@ class ModelDogrulamaTest(AsistanOrtam):
 
     def test_kota_komutu(self):
         eski = C.kota_metni
-        C.kota_metni = lambda ayar: "🟢 Claude 5 sa: %12"
+        C.kota_metni = lambda ayar, gruplar=None: "🟢 Claude 5 sa: %12"
         try:
             rc, out, err = self.sessiz("kota")
         finally:

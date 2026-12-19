@@ -388,14 +388,18 @@ def k_model(oc: OpenCode, ayar: dict, args) -> int:
     return 0
 
 
-def kota_metni(ayar: dict) -> str:
+def kota_metni(ayar: dict, gruplar=None) -> str:
     from .kota import ayardan_metin
-    return ayardan_metin(ayar)
+    return ayardan_metin(ayar, gruplar)
 
 
 def k_kota(oc: OpenCode, ayar: dict, args) -> int:
     """/kota ile aynı salt okunur özet (LLM çağrısı yok, kimlikler yalnız okunur)."""
-    print(kota_metni(ayar))
+    try:
+        gruplar = sorted({m["providerID"] for m in _katalog(oc, ayar)[0]})
+    except Exception:  # noqa: BLE001 — kapsam notu yardımcıdır
+        gruplar = None
+    print(kota_metni(ayar, gruplar))
     return 0
 
 

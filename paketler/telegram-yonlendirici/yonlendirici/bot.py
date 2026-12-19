@@ -612,7 +612,7 @@ class Bot:
         self._yetki_izlenen: set[str] = set()  # tam yetki için izin yoklayan oturumlar (izleyicisi olmayan)
         self._komut_iptal: dict[str, threading.Event] = {}  # komut_dur kaydı → çalışan komutun durdurma olayı
         self.komut_calistir = komut_calistir
-        self.kota_metni = lambda: KOTA.ayardan_metin(self.ayar)
+        self.kota_metni = lambda: KOTA.ayardan_metin(self.ayar, self._kota_gruplari())
         self.agy_ps = _agy_ps
         self.bellek_calistir = bellek_calistir
         self.stt_coz = lambda dosya: SES.stt_coz(dosya, self.ayar, dur_istegi=self.dur_istegi)
@@ -1168,6 +1168,13 @@ class Bot:
 
     def _modeller(self) -> list[dict]:
         return self._model_katalogu()[0]
+
+    def _kota_gruplari(self) -> list[str] | None:
+        """/kota kapsam notu için model seçicideki gruplar; katalog okunamazsa None (kota yine gösterilir)."""
+        try:
+            return sorted({m["providerID"] for m in self._model_katalogu()[0]})
+        except Exception:  # noqa: BLE001
+            return None
 
     def _model_bul(self, metin: str) -> tuple[dict | None, str]:
         """'sağlayıcı/model' ya da tekil 'model' adı → (model, hata iletisi)."""

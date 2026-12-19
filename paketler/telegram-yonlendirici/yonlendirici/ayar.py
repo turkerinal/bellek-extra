@@ -60,8 +60,9 @@ VARSAYILAN: dict = {
     "komut_dogrudan_calistir": False,
     # Yalnız komut_dogrudan_calistir açıkken: botun çalıştırdığı komutun süre sınırı (sn).
     "komut_azami_sn": 300,
-    # /kota'da gösterilen kaynaklar ve sırası; kimliği olmayan kaynak sessizce atlanır.
-    "kota_kaynaklari": ["claude", "opencode-go", "evren", "agy"],
+    # /kota'da gösterilen kaynaklar ve sırası; bağlı olmayan kaynak "bağlı değil" satırında nedeniyle görünür.
+    # Eski dörtlü varsayılanı aynen yazan ayar yeni kaynakları (codex) da alır (kota.kaynak_sirasi).
+    "kota_kaynaklari": ["claude", "opencode-go", "evren", "agy", "codex"],
     # Sesli mesaj: gelen STT (faster-whisper, ayrı Python ve transient systemd biriminde), giden TTS (yerel EMA).
     "stt_python": "~/bellek-projects/video-yap/.venv/bin/python",
     "stt_systemd_run": True,

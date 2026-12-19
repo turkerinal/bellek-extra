@@ -151,6 +151,7 @@ class MetinTest(unittest.TestCase):
         self.assertIn("🟢 x: %5", m)
         self.assertIn("b: okunamadı (HTTP 500)", m)
         self.assertNotIn("c:", m)
+        self.assertIn("bağlı değil: c (giriş/kimlik yok)", m)  # 2026-12-20: sessizce gizlenmez
 
 
 class KotaKomutuTest(Ortam):

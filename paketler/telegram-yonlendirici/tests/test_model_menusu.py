@@ -162,6 +162,16 @@ class KatalogGorunurlukTest(MenuOrtam):
         self.assertIn("claude-code/opus", cikti.getvalue())
 
 
+class KotaGruplariTest(MenuOrtam):
+    def test_kota_kapsami_model_secicideki_gruplarla(self):
+        self.kur(OC_KATALOG)
+        g = self.bot._kota_gruplari()
+        self.assertIn("claude-agent", g)
+        self.assertIn("agy", g)  # CLI grupları da kota kapsamına sorulur
+        self.kur(OpenCodeHata("bağlantı reddedildi"))
+        self.assertNotIn("claude-agent", self.bot._kota_gruplari() or [])
+
+
 class SayfalamaTest(MenuOrtam):
     def test_butun_gruplar_ve_modeller_sayfali_kaybolmadan(self):
         katalog = [oc_modeli(f"hesap{i:02d}", "m") for i in range(25)]
