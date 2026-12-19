@@ -26,9 +26,9 @@ from . import golge as GOLGE
 from . import kota as KOTA
 from . import pano as PANO
 from . import ses as SES
-from .asistan_cli import KUYRUK_ADI
+from .asistan_cli import KUYRUK_ADI, evren_saglayicilari
 from .karar import Karar
-from .arka_uc import Bilesik, asistan_modeli, etkin_arka_uclar
+from .arka_uc import Bilesik, asistan_modeli, etkin_arka_uclar, sohbet_modeli
 from .opencode import OpenCode, OpenCodeHata, ServisHata, _maskele, is_durumu, son_etkinlik, son_metin
 from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, telegram_duz
 from .uzak_onay import TARAMA_ARALIK_SN, UzakOnay
@@ -174,7 +174,12 @@ def ref_metni(ref: dict | None) -> str:
 
 
 def varyantlar(model: dict) -> list[str]:
-    return [v["id"] for v in (model.get("variants") or []) if v.get("id")]
+    """Efor seçenekleri: OpenCode `[{"id": …}]`, CLI modelleri `["low", …]` (eskiden CLI modelinde çöküyordu)."""
+    var = model.get("variants") or []
+    if isinstance(var, dict):
+        var = list(var)
+    return [str(v.get("id") if isinstance(v, dict) else v) for v in var
+            if (v.get("id") if isinstance(v, dict) else v)]
 
 
 def gunluk(*a) -> None:
@@ -529,6 +534,7 @@ _EK_ALANLARI = ("photo", "document", "video", "animation", "sticker", "location"
 EK_NOTU = "\n\n[Not: kullanıcı Telegram'dan bir ek (fotoğraf/dosya) gönderdi; ek aktarılamadı, yalnız açıklaması bu.]"
 SES_NOTU = "\n\n[Sesli mesajdan çevrildi; yazım hataları olabilir.]"
 DUGME_AZAMI = 100  # Telegram'ın tek satır içi klavyedeki düğme sınırı
+GRUP_SAYFA, MODEL_SAYFA = 10, 20  # /model menüsünde sayfa başına grup ve model düğmesi (kesilmez, sayfalanır)
 YENI_NOTU = "\n\n[Kullanıcı bunun için açıkça YENİ bir oturum açılmasını istedi]"
 
 
@@ -554,6 +560,8 @@ def _secim_gecerli(tur: str, kayit: dict, secim: str) -> bool:
         return secim == "s"
     if (ktur in ("mp", "mm", "me") and secim == "x") or (ktur == "me" and secim == "d"):
         return True
+    if ktur in ("mp", "mm") and (secim == "g" or re.fullmatch(r"s\d{1,3}", secim)):
+        return True  # grup menüsüne dönüş ya da sayfa (sayfa sınırı çizimde kırpılır)
     liste = kayit.get(_GERI_CAGRI_LISTESI[ktur]) or []
     return secim.isdigit() and int(secim) < len(liste)
 
@@ -1018,10 +1026,11 @@ class Bot:
                 bitis = self.tam_yetki_bitis(sid)
                 yetki = f"\n🔓 Tam yetki: kalan {self._sure_metni(bitis)} (/yetki kapat)" if bitis else ""
                 self.yaz(f"Asistan: {self.baslik(sid)}\nModel: {ref_metni(ref)}{yetki}", yanitla=mid, oturum=sid)
-        elif ad == "/model":
-            self.model_komutu(arg, mid)
-        elif ad == "/efor":
-            self.efor_komutu(arg, mid)
+        elif ad in ("/model", "/efor"):
+            # Bir iş iletisine yanıt olarak yazılırsa o işin (süren oturumun) modeli; değilse asistan oturumu.
+            hedef = self._model_hedefi(msg, mid)
+            if hedef:
+                (self.model_komutu if ad == "/model" else self.efor_komutu)(arg, mid, hedef)
         elif ad == "/son":
             self.son_yanit(mid)
         elif ad == "/dur":
@@ -1135,9 +1144,30 @@ class Bot:
         except OpenCodeHata:
             return None
 
+    def _model_katalogu(self) -> tuple[list[dict], list[str]]:
+        """Açık sohbet modelleri + görünür katalog uyarıları. Arka uç kataloğu okunamaz/boş dönerse ya da son tam
+        listede olan bir grup gelmezse menü bunu söyler; seçenekler sessizce eksilmez."""
+        dizin = self.ayar["dizinler"][0]
+        if hasattr(self.oc, "modeller_ayrintili"):
+            liste, uyarilar = self.oc.modeller_ayrintili(dizin)
+        else:
+            liste, uyarilar = self.oc.modeller(dizin), []
+        ms = [m for m in liste if sohbet_modeli(m)]
+        gruplar = sorted({m["providerID"] for m in ms})
+        uyarilar = list(uyarilar)
+        with self.durum.kilit:
+            onceki = self.durum.v.get("model_gruplari")
+            kayip = sorted(set(onceki) - set(gruplar)) if isinstance(onceki, list) else []
+            if kayip:
+                uyarilar.append("Son tam listede olan şu gruplar bu kez gelmedi (katalog eksik olabilir): "
+                                + ", ".join(kayip))
+            if not [u for u in uyarilar if not u.startswith("Son tam listede")] and onceki != gruplar:
+                self.durum.v["model_gruplari"] = gruplar  # yalnız arka uç uyarısı yokken "tam liste" sayılır
+                self.durum.kaydet()
+        return ms, uyarilar
+
     def _modeller(self) -> list[dict]:
-        return [m for m in self.oc.modeller(self.ayar["dizinler"][0])
-                if m.get("type", "chat") == "chat" and m.get("enabled", True) is not False]
+        return self._model_katalogu()[0]
 
     def _model_bul(self, metin: str) -> tuple[dict | None, str]:
         """'sağlayıcı/model' ya da tekil 'model' adı → (model, hata iletisi)."""
@@ -1154,9 +1184,25 @@ class Bot:
                 f"{m['providerID']}/{m['id']}" for m in bulunan)
         return None, f"Model bulunamadı: {metin}. Seçmek için yalnız /model yazın."
 
+    def _grup_sirasi(self, gruplar) -> list[str]:
+        """Hesap grupları asistan-oc modeller ile aynı sırada: Claude, OpenCode Go, agy, Evren, ötekiler."""
+        try:
+            evren = evren_saglayicilari(self.ayar)
+        except Exception:  # noqa: BLE001 — sıralama yardımcıdır; gruplar yine gösterilir
+            evren = set()
+        oncelik = {"claude-agent": 0, "claude-code": 1, "opencode-go": 2, "agy": 3}
+        return sorted(set(gruplar), key=lambda p: (oncelik.get(p, 5 if p not in evren else 4), p))
+
+    def _gecis_engeli(self, hedef: str, saglayici_id: str) -> str | None:
+        f = getattr(self.oc, "gecis_engeli", None)
+        return f(hedef, saglayici_id) if callable(f) else None
+
     def _uygula(self, hedef: str, ref: dict) -> str:
         """Seçimi uygular; kullanıcıya gösterilecek sonuç metnini döner."""
         ref = {k: v for k, v in ref.items() if k in ("providerID", "id", "variant") and v}
+        engel = self._gecis_engeli(hedef, ref.get("providerID"))
+        if engel:
+            return f"⚠️ Model değiştirilemedi: {engel}."
         try:
             self.oc.model_degistir(hedef, ref)
         except OpenCodeHata as e:
@@ -1177,11 +1223,91 @@ class Bot:
                          {"text": "✖ Kapat", "callback_data": f"me|{bid}|x"}])
         return dugmeler
 
-    def model_komutu(self, arg: str, mid: int) -> None:
-        hedef = self._asistan_oturumu(mid)
+    def _model_hedefi(self, msg: dict, mid: int) -> str | None:
+        """Bir iş iletisine yanıt olarak yazılan /model ve /efor o işin oturumuna, değilse asistan oturumuna uygulanır."""
+        rt = msg.get("reply_to_message") or {}
+        sid = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id"))) if rt else None
+        return sid or self._asistan_oturumu(mid)
+
+    @staticmethod
+    def _sayfa_dugmeleri(tur: str, bid: str, sayfa: int, sayfa_sayisi: int, geri: bool = False) -> list:
+        satir = []
+        if sayfa > 0:
+            satir.append({"text": "◀ Önceki", "callback_data": f"{tur}|{bid}|s{sayfa - 1}"})
+        if sayfa < sayfa_sayisi - 1:
+            satir.append({"text": "Sonraki ▶", "callback_data": f"{tur}|{bid}|s{sayfa + 1}"})
+        alt = ([{"text": "◀ Gruplar", "callback_data": f"{tur}|{bid}|g"}] if geri else []) + \
+              [{"text": "✖ Kapat", "callback_data": f"{tur}|{bid}|x"}]
+        return ([satir] if satir else []) + [alt]
+
+    def _grup_menusu(self, hedef: str, sayfa: int = 0) -> tuple[str, list, str]:
+        """Grup (sağlayıcı/CLI) seçimi; sayfalı. Hedef oturuma geçilemeyen gruplar 🚫 ile görünür kalır."""
+        ms, uyarilar = self._model_katalogu()
+        sayilar = collections.Counter(m["providerID"] for m in ms)
+        gruplar = self._grup_sirasi(sayilar)
+        sayfa_sayisi = max(1, math.ceil(len(gruplar) / GRUP_SAYFA))
+        sayfa = min(max(0, sayfa), sayfa_sayisi - 1)
+        parca = gruplar[sayfa * GRUP_SAYFA:(sayfa + 1) * GRUP_SAYFA]
+        mevcut = self._mevcut_ref(hedef)
+        sim = (mevcut or {}).get("providerID")
+        bid = self.bekleyen_ekle({"tur": "mp", "hedef": hedef, "saglayicilar": parca, "sayfa": sayfa})
+        dugmeler, satir, engelli = [], [], 0
+        for i, p in enumerate(parca):
+            engel = self._gecis_engeli(hedef, p)
+            engelli += bool(engel)
+            cli = " (CLI)" if p in ("claude-code", "agy") else ""
+            satir.append({"text": f"{'• ' if p == sim else ''}{'🚫 ' if engel else ''}{p}{cli} · {sayilar[p]}",
+                          "callback_data": f"mp|{bid}|{i}"})
+            if len(satir) == 2:
+                dugmeler.append(satir)
+                satir = []
+        if satir:
+            dugmeler.append(satir)
+        dugmeler += self._sayfa_dugmeleri("mp", bid, sayfa, sayfa_sayisi)
+        tur = "asistan oturumu" if self._asistan_mi(hedef) else "iş oturumu"
+        satirlar = [f"'{self.baslik(hedef)}' ({tur})", f"Şu an: {ref_metni(mevcut)}"]
+        satirlar += [f"⚠️ {u}" for u in uyarilar]
+        satirlar.append(f"\n{len(gruplar)} grup, {len(ms)} model"
+                        + (f" · sayfa {sayfa + 1}/{sayfa_sayisi}" if sayfa_sayisi > 1 else "") + ". Grup seçin:")
+        if engelli or any(self._gecis_engeli(hedef, p) for p in gruplar if p not in parca):
+            satirlar.append("🚫 = bu oturum o gruba geçemez (dokununca nedeni ve modelleri görünür).")
+        return "\n".join(satirlar), dugmeler, bid
+
+    def _model_listesi_menusu(self, hedef: str, p: str, sayfa: int = 0) -> tuple[str, list]:
+        """Bir grubun modelleri; sayfalı, kesilmeden. Geçilemeyen grupta seçim düğmesi yerine neden ve liste."""
+        ms, uyarilar = self._model_katalogu()
+        ms = [m for m in ms if m["providerID"] == p]
+        engel = self._gecis_engeli(hedef, p)
+        if engel or not ms:
+            bid = self.bekleyen_ekle({"tur": "mp", "hedef": hedef, "saglayicilar": [], "sayfa": 0})
+            if engel:
+                adlar = ", ".join(m["id"] for m in ms) or "yok"
+                metin = (f"🚫 {p}: {engel}.\n\nModeller ({len(ms)}): {_kisalt(adlar, 3000)}\n\n"
+                         f"Yeni iş için asistana yazın, ör.: \"{p}/{ms[0]['id'] if ms else '<model>'} ile yeni iş: …\"")
+            else:
+                metin = f"{p} grubunda şu an model yok." + "".join(f"\n⚠️ {u}" for u in uyarilar)
+            return metin, self._sayfa_dugmeleri("mp", bid, 0, 1, geri=True)
+        sayfa_sayisi = max(1, math.ceil(len(ms) / MODEL_SAYFA))
+        sayfa = min(max(0, sayfa), sayfa_sayisi - 1)
+        parca = ms[sayfa * MODEL_SAYFA:(sayfa + 1) * MODEL_SAYFA]
+        bid = self.bekleyen_ekle({"tur": "mm", "hedef": hedef, "saglayici": p, "sayfa": sayfa,
+                                  "modeller": [[m["providerID"], m["id"]] for m in parca]})
+        dugmeler, satir = [], []
+        for i, m in enumerate(parca):
+            satir.append({"text": _kisalt(m.get("name") or m["id"], 30), "callback_data": f"mm|{bid}|{i}"})
+            if len(satir) == 2:
+                dugmeler.append(satir)
+                satir = []
+        if satir:
+            dugmeler.append(satir)
+        dugmeler += self._sayfa_dugmeleri("mm", bid, sayfa, sayfa_sayisi, geri=True)
+        ek = f" · sayfa {sayfa + 1}/{sayfa_sayisi}" if sayfa_sayisi > 1 else ""
+        return f"{p} — {len(ms)} model{ek}. Model seçin:", dugmeler
+
+    def model_komutu(self, arg: str, mid: int, hedef: str | None = None) -> None:
+        hedef = hedef or self._asistan_oturumu(mid)
         if not hedef:
             return
-        mevcut = self._mevcut_ref(hedef)
         try:
             if arg:
                 parca = arg.split()
@@ -1198,26 +1324,14 @@ class Bot:
                     ref["variant"] = parca[1]
                 self.yaz(self._uygula(hedef, ref), yanitla=mid, oturum=hedef)
                 return
-            ms = self._modeller()
+            metin, dugmeler, bid = self._grup_menusu(hedef)
         except OpenCodeHata as e:
-            self.yaz(f"⚠️ OpenCode modelleri okunamadı: {_kisalt(str(e), 200)}", yanitla=mid)
+            self.yaz(f"⚠️ Model kataloğu okunamadı: {_kisalt(str(e), 200)}", yanitla=mid)
             return
-        saglayicilar = sorted({m["providerID"] for m in ms})[:DUGME_AZAMI]
-        bid = self.bekleyen_ekle({"tur": "mp", "hedef": hedef, "saglayicilar": saglayicilar})
-        sim = (mevcut or {}).get("providerID")
-        dugmeler, satir = [], []
-        for i, p in enumerate(saglayicilar):
-            satir.append({"text": ("• " if p == sim else "") + p, "callback_data": f"mp|{bid}|{i}"})
-            if len(satir) == 2:
-                dugmeler.append(satir)
-                satir = []
-        if satir:
-            dugmeler.append(satir)
-        self.yaz(f"'{self.baslik(hedef)}'\nŞu an: {ref_metni(mevcut)}\n\nSağlayıcı seçin:", yanitla=mid, dugmeler=dugmeler, oturum=hedef,
-                 bidler=[bid])
+        self.yaz(metin, yanitla=mid, dugmeler=dugmeler, oturum=hedef, bidler=[bid])
 
-    def efor_komutu(self, arg: str, mid: int) -> None:
-        hedef = self._asistan_oturumu(mid)
+    def efor_komutu(self, arg: str, mid: int, hedef: str | None = None) -> None:
+        hedef = hedef or self._asistan_oturumu(mid)
         if not hedef:
             return
         mevcut = self._mevcut_ref(hedef)
@@ -1227,7 +1341,7 @@ class Bot:
         try:
             m, hata = self._model_bul(f"{mevcut['providerID']}/{mevcut['id']}")
         except OpenCodeHata as e:
-            self.yaz(f"⚠️ OpenCode modelleri okunamadı: {_kisalt(str(e), 200)}", yanitla=mid)
+            self.yaz(f"⚠️ Model kataloğu okunamadı: {_kisalt(str(e), 200)}", yanitla=mid)
             return
         vs = varyantlar(m) if m else []
         if not vs:
@@ -1252,24 +1366,23 @@ class Bot:
             self._duzenle_sessiz(mesaj_id, "Kapatıldı; değişiklik yok.")
             return
         try:
-            if tur == "mp":
-                p = kayit["saglayicilar"][int(secim)]
-                ms = [m for m in self._modeller() if m["providerID"] == p]
-                fazla = len(ms) - (DUGME_AZAMI - 2)  # Telegram 100 düğme sınırı (Kapat düğmesine yer kalsın)
-                ms = ms[:DUGME_AZAMI - 2]
-                bid = self.bekleyen_ekle({"tur": "mm", "hedef": hedef, "modeller": [[m["providerID"], m["id"]] for m in ms]})
-                dugmeler, satir = [], []
-                for i, m in enumerate(ms):
-                    satir.append({"text": _kisalt(m.get("name") or m["id"], 30), "callback_data": f"mm|{bid}|{i}"})
-                    if len(satir) == 2:
-                        dugmeler.append(satir)
-                        satir = []
-                if satir:
-                    dugmeler.append(satir)
-                dugmeler.append([{"text": "✖ Kapat", "callback_data": f"mm|{bid}|x"}])
+            if tur in ("mp", "mm") and secim == "g":
+                metin, dugmeler, _ = self._grup_menusu(hedef)
                 self._cevapla(cq["id"])
-                ek = f"\n(+{fazla} model daha: /model {p}/<model> yazın)" if fazla > 0 else ""
-                self._duzenle_sessiz(mesaj_id, f"{p} — model seçin:{ek}", dugmeler)
+                self._duzenle_sessiz(mesaj_id, metin, dugmeler)
+            elif tur == "mp" and secim.startswith("s"):
+                metin, dugmeler, _ = self._grup_menusu(hedef, int(secim[1:]))
+                self._cevapla(cq["id"])
+                self._duzenle_sessiz(mesaj_id, metin, dugmeler)
+            elif tur == "mm" and secim.startswith("s"):
+                metin, dugmeler = self._model_listesi_menusu(hedef, kayit["saglayici"], int(secim[1:]))
+                self._cevapla(cq["id"])
+                self._duzenle_sessiz(mesaj_id, metin, dugmeler)
+            elif tur == "mp":
+                p = kayit["saglayicilar"][int(secim)]
+                metin, dugmeler = self._model_listesi_menusu(hedef, p)
+                self._cevapla(cq["id"])
+                self._duzenle_sessiz(mesaj_id, metin, dugmeler)
             elif tur == "mm":
                 p, i = kayit["modeller"][int(secim)]
                 m, _ = self._model_bul(f"{p}/{i}")
@@ -1281,7 +1394,8 @@ class Bot:
                     bid = self.bekleyen_ekle({"tur": "me", "hedef": hedef, "ref": ref, "secenekler": vs})
                     self._duzenle_sessiz(mesaj_id, sonuc + "\n\nEfor seçin:", self._efor_dugmeleri(bid, vs))
                 else:
-                    self._duzenle_sessiz(mesaj_id, sonuc + ("" if vs else "\n(bu modelde efor seçeneği yok)"))
+                    self._duzenle_sessiz(mesaj_id, sonuc + ("" if vs or sonuc.startswith("⚠️")
+                                                            else "\n(bu modelde efor seçeneği yok)"))
             elif tur == "me":
                 ref = dict(kayit["ref"])
                 if secim != "d":
@@ -1289,8 +1403,8 @@ class Bot:
                 self._cevapla(cq["id"])
                 self._duzenle_sessiz(mesaj_id, self._uygula(hedef, ref))
         except OpenCodeHata as e:
-            self._cevapla(cq["id"], "OpenCode erişilemiyor")
-            self._duzenle_sessiz(mesaj_id, f"⚠️ OpenCode modelleri okunamadı: {_kisalt(str(e), 200)}")
+            self._cevapla(cq["id"], "Model kataloğu okunamadı")
+            self._duzenle_sessiz(mesaj_id, f"⚠️ Model kataloğu okunamadı: {_kisalt(str(e), 200)}")
 
     def son_yanit(self, mid: int) -> None:
         """/son: asistan oturumunun son yanıtı ve çalışıp çalışmadığı."""

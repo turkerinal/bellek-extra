@@ -25,6 +25,11 @@ def etkin_arka_uclar(ayar: dict) -> list[str]:
     return [a for a in ARKA_UCLAR if shutil.which(ikili[a])]
 
 
+def sohbet_modeli(m: dict) -> bool:
+    """Botun /model'i ve asistan-oc ile aynı süzgeç: yalnız açık sohbet modelleri."""
+    return isinstance(m, dict) and m.get("type", "chat") == "chat" and m.get("enabled", True) is not False
+
+
 def asistan_modeli(ayar: dict, etkin: list[str]) -> dict | None:
     """Ayardaki asistan modeli; arka ucu kapalıysa kurulu CLI'ye düşer (yalnız Claude Code ya da yalnız agy kullanan
     biri ayarı değiştirmeden başlayabilsin): önce Claude Code sonnet, sonra agy gemini-4-neon-low."""
@@ -101,6 +106,43 @@ class Bilesik:
         liste += [m for m in self.cli.modeller(dizin) if m.get("providerID") in self.etkin]
         return liste
 
+    def modeller_ayrintili(self, dizin: str) -> tuple[list[dict], list[str]]:
+        """Modeller + katalog uyarıları. Bir arka ucun kataloğu okunamaz ya da boş dönerse öteki arka uçların
+        modelleri yine listelenir ve eksiklik uyarı olarak söylenir (sessizce eksilmez). Açılıştan hemen sonra
+        OpenCode `/api/model` hata vermeden boş liste dönebiliyor (2026-12-20: menüde yalnız agy ve claude-code)."""
+        liste: list[dict] = []
+        uyarilar: list[str] = []
+        if self.oc is not None:
+            try:
+                oc_liste = self.oc.modeller(dizin)
+            except OpenCodeHata as e:
+                oc_liste = []
+                uyarilar.append(f"OpenCode model kataloğu okunamadı; OpenCode modelleri listede yok ({str(e)[:160]}).")
+            else:
+                if not [m for m in oc_liste if sohbet_modeli(m)]:
+                    uyarilar.append("OpenCode model kataloğu boş döndü (servis yeni açılmış ya da ağ henüz yok "
+                                    "olabilir); OpenCode modelleri listede yok, biraz sonra yeniden deneyin.")
+            liste += oc_liste
+        cli = self.cli.modeller(dizin)
+        liste += [m for m in cli if m.get("providerID") in self.etkin]
+        for sag, ikili in (("claude-code", "claude"), ("agy", "agy")):
+            if sag in self.etkin and not any(m.get("providerID") == sag for m in cli):
+                uyarilar.append(f"{sag} etkin ama {ikili} CLI'si bulunamadı (PATH); {sag} modelleri listede yok.")
+        return liste, uyarilar
+
+    def gecis_engeli(self, sid: str, saglayici_id: str) -> str | None:
+        """Süren `sid` oturumu `saglayici_id` modeline geçemiyorsa nedeni; geçebiliyorsa None (model_degistir kuralı)."""
+        kendi = saglayici(sid)
+        if kendi:
+            if saglayici_id != kendi:
+                return (f"{kendi} oturumu yalnız kendi CLI modelleri arasında geçer; {saglayici_id} modeliyle "
+                        "yeni iş olarak açılabilir")
+            return None
+        if saglayici_id in ONEK:
+            return (f"OpenCode oturumu bir CLI modeline ({saglayici_id}) geçirilemez; {saglayici_id} modeliyle "
+                    "yeni iş olarak açılabilir")
+        return None
+
     def model_degistir(self, sid: str, ref: dict) -> None:
         h = self._hedef(sid)
         if h is self.oc and (ref or {}).get("providerID") in ONEK:
@@ -155,4 +197,4 @@ class Bilesik:
         return self._hedef(sid).durdur(sid)
 
 
-__all__ = ["Bilesik", "etkin_arka_uclar", "ARKA_UCLAR", "ServisHata"]
+__all__ = ["Bilesik", "etkin_arka_uclar", "sohbet_modeli", "ARKA_UCLAR", "ServisHata"]

@@ -82,20 +82,30 @@ def model_ref(metin: str) -> dict:
     return ref
 
 
-def _sohbet_modelleri(oc: OpenCode, ayar: dict) -> list[dict]:
-    """Botun /model'iyle aynı süzgeç: yalnız açık sohbet modelleri."""
+def _katalog(oc: OpenCode, ayar: dict) -> tuple[list[dict], list[str]]:
+    """Botun /model'iyle aynı süzgeç (yalnız açık sohbet modelleri) + katalog uyarıları (eksik arka uç)."""
+    from .arka_uc import sohbet_modeli
     dizin = (ayar.get("dizinler") or [os.getcwd()])[0]
-    return [m for m in oc.modeller(dizin)
-            if m.get("type", "chat") == "chat" and m.get("enabled", True) is not False]
+    if hasattr(oc, "modeller_ayrintili"):
+        liste, uyarilar = oc.modeller_ayrintili(dizin)
+    else:
+        liste, uyarilar = oc.modeller(dizin), []
+    return [m for m in liste if sohbet_modeli(m)], uyarilar
+
+
+def _sohbet_modelleri(oc: OpenCode, ayar: dict) -> list[dict]:
+    return _katalog(oc, ayar)[0]
 
 
 def model_dogrula(oc: OpenCode, ayar: dict, metin: str) -> dict:
     """Başvuruyu kullanılabilir modeller ve eforlarına karşı doğrular; oturum açmadan ÖNCE çağrılır."""
     ref = model_ref(metin)
-    m = next((m for m in _sohbet_modelleri(oc, ayar)
+    modeller, uyarilar = _katalog(oc, ayar)
+    m = next((m for m in modeller
               if m.get("providerID") == ref["providerID"] and m.get("id") == ref["id"]), None)
     if m is None:
-        raise ValueError(f"böyle bir model yok: {ref['providerID']}/{ref['id']} (asistan-oc modeller ile bak)")
+        ek = "".join(f"; uyarı: {u}" for u in uyarilar)
+        raise ValueError(f"böyle bir model yok: {ref['providerID']}/{ref['id']} (asistan-oc modeller ile bak){ek}")
     if "variant" in ref:
         var = _efor(m)
         if ref["variant"] not in var:
@@ -322,8 +332,11 @@ def _model_satiri(m: dict, oneri: bool = True) -> str:
 
 def k_modeller(oc: OpenCode, ayar: dict, args) -> int:
     ara = (args.ara or "").lower()
-    modeller = [m for m in _sohbet_modelleri(oc, ayar)
+    tum, uyarilar = _katalog(oc, ayar)
+    modeller = [m for m in tum
                 if not ara or ara in f"{m.get('providerID')}/{m.get('id')} {m.get('name') or ''}".lower()]
+    for u in uyarilar:  # katalog eksikse sessizce eksik liste basılmaz
+        print(f"# ⚠️ {u}")
     if args.ham:
         for m in modeller:
             print(_model_satiri(m, oneri=False))

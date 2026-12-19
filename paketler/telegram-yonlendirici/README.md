@@ -413,8 +413,11 @@ systemd servisini ve sesli mesaj önkoşullarını denetler. Her ✗ ve ⚠ sat�
 (`~/.local/bin/asistan-oc`) kurun. `python3 -m yonlendirici durum` eşleşmeyi, asistan oturumunu, izlenen işleri ve
 yanıt bekleyen düğmeleri kısaca gösterir; `python3 -m yonlendirici` tek başına komutları listeler.
 
-Komutlar: `/yeni <metin>`, `/aktif` (asistan oturumu, modeli, eforu), `/model` (sağlayıcı → model → efor düğmeleri ya
-da `/model claude-agent/opus high`), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır (bir iş iletisine yanıt olarak yazılan `/dur`
+Komutlar: `/yeni <metin>`, `/aktif` (asistan oturumu, modeli, eforu), `/model` (grup → model → efor düğmeleri ya
+da `/model claude-agent/opus high`; gruplar ve modeller sayfalıdır, kesilmez; bir arka ucun kataloğu okunamaz ya da boş
+dönerse ya da son tam listede olan bir grup gelmezse menü ⚠️ ile söyler; oturumun geçemeyeceği grup (OpenCode → CLI,
+bir CLI → başka CLI/OpenCode) 🚫 ile görünür kalır, dokununca nedeni ve modelleri gelir; bir iş iletisine yanıt olarak
+yazılan `/model` ve `/efor` o işin modelini değiştirir), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır (bir iş iletisine yanıt olarak yazılan `/dur`
 o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum açmaz); `/kota`,
 `/calisan`, `/bekleyen`, `/pano`, `/oneriler`, `/yardim [konu]`.
 

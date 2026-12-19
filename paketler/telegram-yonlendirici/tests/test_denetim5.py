@@ -315,7 +315,10 @@ class DugmeSiniriTest(Ortam):
         dokun(self.bot, veri_bul(m, "|0"), m["id"])
         _, metin, dugmeler = self.tg.duzenlenen[-1]
         self.assertLessEqual(sum(len(s) for s in dugmeler), 100)
-        self.assertIn("model daha", metin)
+        # 2026-12-20: kesilmez, sayfalanır (eskiden "+N model daha" ile 98'den sonrası menüde yoktu)
+        self.assertIn("150 model", metin)
+        self.assertIn("sayfa 1/", metin)
+        self.assertNotIn("model daha", metin)
 
 
 class JsoncTest(unittest.TestCase):
