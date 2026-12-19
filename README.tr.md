@@ -8,6 +8,7 @@ kullanıcının onayıyla izlenerek kurulur.
 
 | Paket | Ne yapar |
 | --- | --- |
+| [`openchamber-ayar`](paketler/openchamber-ayar) | Bellek ile gelen isteğe bağlı OpenChamber/OpenCode ayar eklentisini denetler ve etkinleştirir. |
 | [`evren-kota`](paketler/evren-kota) | EvrenLLM hesaplarının günlük kotasını OpenChamber'ın Ayarlar → Kullanım sayfasında gösterir. |
 | [`agy-kota`](paketler/agy-kota) | Antigravity CLI (`agy`) kotasını (Gemini ve Claude/GPT havuzları, 5 saatlik ve haftalık) Kullanım sayfasında gösterir. |
 | [`guvenlik`](paketler/guvenlik) | Kendi uygulamalarınızın ve ev ağınızın güvenliği: kapsam bekçili taramalar (sırlar, bağımlılıklar, kod, web başlıkları/TLS, portlar, cihazlar, bu makine) ve Cloudflare'in security-audit-skill'inden uyarlanan kaynak öncelikli ajan denetimi — kapsama defteri, bağımsız doğrulama ve bwrap kumu. Kurulacak yığın yok; bulgular düzeltme döngüsüne ve bellek görevlerine bağlanır. |
