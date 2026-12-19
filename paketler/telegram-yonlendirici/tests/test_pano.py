@@ -53,6 +53,11 @@ cat durum
         self.assertIn("🟢 yeşil", self.tg.giden[-1]["metin"])
         self.assertIn("Öneriler: — · Bayat kayıt oranı: —", self.tg.giden[-1]["metin"])
 
+    def test_motor_senkron_etiketleri(self):
+        for etiket in ("kritik", "okunamadı", "uyarı", "kapalı", "bekliyor", "tamam", "hata"):
+            with self.subTest(etiket=etiket):
+                self.assertIn("Senkron: " + etiket, pano._ozet({"pano": dict(PANO, senkron=etiket)}))
+
     def test_yabanci_ve_eslesmemis_hesap_sessiz(self):
         with mock.patch.object(pano, "pano_metni") as oku:
             self.komut(kim=8)

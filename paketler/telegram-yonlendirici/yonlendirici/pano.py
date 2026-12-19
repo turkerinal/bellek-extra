@@ -10,7 +10,7 @@ ZAMAN_ASIMI_SN = 10
 _DURUM = {"yeşil": "🟢 yeşil", "sarı": "🟡 sarı", "kırmızı": "🔴 kırmızı"}
 # Kısa bir metin bile hassas olabilir; tanınmayan senkron ifadelerini aktarma.
 _SENKRON = {"güncel", "eşit", "ileride", "geride", "ayrışmış", "bekliyor", "kapalı", "açık",
-            "yerel", "uzak yok", "çakışma", "hata", "bilinmiyor"}
+            "yerel", "uzak yok", "çakışma", "hata", "bilinmiyor", "kritik", "okunamadı", "uyarı", "tamam"}
 _KASA_UYARISI = "⚠️ Pano için bellek_vault ayarında güvenilir bir kasa belirtin ve izinlerini kontrol edin."
 _OKUNAMADI = "⚠️ Bellek panosu okunamadı. Bellek kurulumunu kontrol edin."
 _ESKI_MOTOR = "ℹ️ Bu bellek sürümü pano bilgisi vermiyor. Panoyu görmek için bellek motorunu güncelleyin."
