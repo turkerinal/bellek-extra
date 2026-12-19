@@ -8,6 +8,7 @@ it, by following the package's `AGENTS.md` with the user's consent.
 
 | Package | What it does |
 | --- | --- |
+| [`openchamber-ayar`](paketler/openchamber-ayar) | Check and enable the optional OpenChamber/OpenCode settings module supplied with bellek. |
 | [`evren-kota`](paketler/evren-kota) | Shows EvrenLLM account daily quota on OpenChamber's Settings → Usage page. |
 | [`agy-kota`](paketler/agy-kota) | Shows Antigravity CLI (`agy`) quota — Gemini and Claude/GPT pools, 5-hour and weekly — on the Usage page. |
 | [`telegram-yonlendirici`](paketler/telegram-yonlendirici) | A personal assistant in one Telegram chat: every message goes to a single, never-ending assistant session, which opens OpenCode/OpenChamber work sessions on your behalf or writes to ongoing ones. The bot tracks those jobs, asks permission requests with buttons and brings the assistant's short summary back; `/dur` as a reply to a job's message stops that job. Optionally answers bellek's remote approval requests (a button, plus a 4-digit code for root actions; needs bellek 0.91.0+). Optional local voice messages. Python standard library only; listens to one paired account. |

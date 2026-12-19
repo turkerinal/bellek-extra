@@ -3,6 +3,22 @@
  "depo": "https://github.com/turkerinal/bellek-extra",
  "paketler": [
   {
+   "ad": "openchamber-ayar",
+   "surum": "1.0.0",
+   "yol": "paketler/openchamber-ayar",
+   "ozet": {
+    "tr": "OpenChamber ve OpenCode için bellek ayarlarını denetler, isteğe bağlı ayar eklentisini etkinleştirir.",
+    "en": "Checks OpenChamber and OpenCode settings and enables the optional bellek integration."
+   },
+   "aciklama": {
+    "tr": "Kullanıcı onayıyla motorla aynı sürümdeki ayar eklentisini kullanır. Sıkıştırma, sıcak tutma ve çakışan araçları denetler. Oturum kancası ek paket deposundan kod çalıştırmaz.",
+    "en": "Uses the matching settings module shipped with the engine, with user consent. Checks compaction, warming and conflicting tools. Session hooks never load code from the extra repository."
+   },
+   "anahtarlar": ["openchamber-ayar", "openchamber ayarlari", "openchamber settings", "openchamber entegrasyonu"],
+   "gerekenler": ["bellek >= 0.121.0", "OpenChamber or OpenCode"],
+   "kurulum": "AGENTS.md"
+  },
+  {
    "ad": "evren-kota",
    "surum": "2.1.0",
    "yol": "paketler/evren-kota",
