@@ -217,9 +217,12 @@ class KotaKomutuTest(Ortam):
 
     def test_menude_ve_yardimda(self):
         from yonlendirici.bot import KOMUTLAR, YARDIM
-        self.assertIn("kota", [k for k, _ in KOMUTLAR])
+        komutlar = dict(KOMUTLAR)
+        self.assertIn("kota", komutlar)
+        self.assertNotIn("(", komutlar["kota"])
+        self.assertEqual(komutlar["kota"], "Kota göstergesi")
         self.assertIn("/kota", YARDIM)
-        self.assertIn("calisan", [k for k, _ in KOMUTLAR])
+        self.assertIn("calisan", komutlar)
         self.assertIn("/calisan", YARDIM)
 
 

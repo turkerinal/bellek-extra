@@ -420,9 +420,10 @@ yanıt bekleyen düğmeleri kısaca gösterir; `python3 -m yonlendirici` tek ba�
 
 Komutlar: `/yeni <metin>`, `/aktif` (asistan oturumu, modeli, eforu), `/model` (grup → model → efor düğmeleri ya
 da `/model claude-agent/opus high`; gruplar ve modeller sayfalıdır, kesilmez; bir arka ucun kataloğu okunamaz ya da boş
-dönerse ya da son tam listede olan bir grup gelmezse menü ⚠️ ile söyler; oturumun geçemeyeceği grup (OpenCode → CLI,
-bir CLI → başka CLI/OpenCode) 🚫 ile görünür kalır, dokununca nedeni ve modelleri gelir; bir iş iletisine yanıt olarak
-yazılan `/model` ve `/efor` o işin modelini değiştirir), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır (bir iş iletisine yanıt olarak yazılan `/dur`
+dönerse ya da son tam listede olan bir grup gelmezse menü ⚠️ ile söyler; asistan oturumu OpenCode, Claude Code CLI
+(`claude-code`) ve Antigravity CLI (`agy`, ilk seçimde açık risk onayıyla) arasında geçebilir ve her arka uçtaki
+asistan oturumunu yeniden kullanır; bir iş iletisine yanıt olarak yazılan `/model` ve `/efor` o işin modelini
+değiştirir ve iş oturumu yalnız kendi arka ucundaki modellere geçer, ötekiler 🚫 ile nedeni ve modelleriyle görünür), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır (bir iş iletisine yanıt olarak yazılan `/dur`
 o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum açmaz); `/kota`,
 `/calisan`, `/bekleyen`, `/pano`, `/oneriler`, `/yardim [konu]`.
 

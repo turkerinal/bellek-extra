@@ -28,7 +28,7 @@ from . import pano as PANO
 from . import ses as SES
 from .asistan_cli import KUYRUK_ADI, evren_saglayicilari
 from .karar import Karar
-from .arka_uc import Bilesik, asistan_modeli, etkin_arka_uclar, sohbet_modeli
+from .arka_uc import Bilesik, arka_uc_adi, asistan_modeli, etkin_arka_uclar, oturum_arka_ucu, sohbet_modeli
 from .opencode import OpenCode, OpenCodeHata, ServisHata, _maskele, is_durumu, son_etkinlik, son_metin
 from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, telegram_duz
 from .uzak_onay import TARAMA_ARALIK_SN, UzakOnay
@@ -50,7 +50,7 @@ Komutlar:
 /model [sağlayıcı/model [efor]] — asistanın modelini değiştirir
 /efor [seviye] — asistanın düşünme seviyesini değiştirir
 /yetki [süre | kapat | hepsini kapat] — süreli tam yetki (ör. /yetki 30dk) ya da geri alma
-/kota — Claude, OpenCode Go, EvrenLLM ve agy kotaları
+/kota — Kota göstergesi
 /pano — güncel bellek durumu (model çağırmaz)
 /oneriler — bellek'in açık önerileri (Onayla / Reddet)
 /yardim [konu] — bu yardım
@@ -121,7 +121,7 @@ KOMUTLAR = [
     ("model", "Asistanın modelini değiştir"),
     ("efor", "Asistanın efor (düşünme) seviyesini değiştir"),
     ("yetki", "Asistana süreli tam yetki ver / geri al"),
-    ("kota", "Kota göstergesi (Claude, Go, Evren, agy)"),
+    ("kota", "Kota göstergesi"),
     ("pano", "Güncel bellek panosu"),
     ("oneriler", "Bellek önerileri: onayla / reddet"),
     ("yardim", "Yardım"),
@@ -212,8 +212,8 @@ def eslestirme_kodu_olustur(durum: A.Durum, gecerlilik_sn: int = 900) -> str:
     return kod
 
 
-_GERI_CAGRI_TURU = {"p": "izin", "mp": "mp", "mm": "mm", "me": "me", "c": "komut", "o": "oneri", "y": "onay",
-                    "v": "evet", "ty": "tam_yetki", "cd": "komut_dur"}
+_GERI_CAGRI_TURU = {"p": "izin", "mp": "mp", "mm": "mm", "me": "me", "ma": "ma", "c": "komut", "o": "oneri",
+                    "y": "onay", "v": "evet", "ty": "tam_yetki", "cd": "komut_dur"}
 # Ajan yanıtının sonunda tam yetki istiyorsa (ör. "tam yetki verir misiniz?") düğme çıkar. Yalnız son kısma bakılır:
 # yanıtın ortasında geçen "tam yetki" sözü (ör. bir özelliği anlatırken) düğme açmaz.
 _TAM_YETKI_RE = re.compile(r"(?<!\w)tam\s+yetki")
@@ -527,7 +527,7 @@ def komut_calistir(komut: str, dizin: str, sure: float,
 
 # Bu türlerin düğmesi yalnız bağlı olduğu mesajdan çalışır; mesaj kimliği kayda yazılmadıysa da çalışmaz (fail-closed):
 # komut çalıştırır, kasa onayı verir, tam yetki açar, OpenCode izni verir ya da bellek önerisini karara bağlar.
-FAIL_CLOSED_TURLER = ("komut", "onay", "tam_yetki", "izin", "oneri", "komut_dur")
+FAIL_CLOSED_TURLER = ("komut", "onay", "tam_yetki", "izin", "oneri", "komut_dur", "ma")
 _GERI_CAGRI_LISTESI = {"mp": "saglayicilar", "mm": "modeller", "me": "secenekler"}
 _SES_ALANLARI = ("voice", "audio", "video_note")
 _EK_ALANLARI = ("photo", "document", "video", "animation", "sticker", "location", "contact", "poll", "venue")
@@ -558,6 +558,8 @@ def _secim_gecerli(tur: str, kayit: dict, secim: str) -> bool:
         return secim in ("a", "r")
     if ktur == "komut_dur":
         return secim == "s"
+    if ktur == "ma":
+        return secim in ("e", "x")
     if (ktur in ("mp", "mm", "me") and secim == "x") or (ktur == "me" and secim == "d"):
         return True
     if ktur in ("mp", "mm") and (secim == "g" or re.fullmatch(r"s\d{1,3}", secim)):
@@ -1037,6 +1039,14 @@ class Bot:
             # Bir iş oturumunun iletisine yanıt olarak yazılan /dur o işi durdurur; değilse asistanı.
             rt = msg.get("reply_to_message") or {}
             sid = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id"))) if rt else None
+            if sid and self._asistan_mi(sid):
+                try:
+                    eski_calisiyor = (self.oc.calisiyor(sid) if hasattr(self.oc, "calisiyor")
+                                      else sid in self.oc.calisanlar())
+                except OpenCodeHata:
+                    eski_calisiyor = False
+                if not eski_calisiyor:
+                    sid = None
             if not sid:
                 sid = self._asistan_oturumu(mid, ac=False)
             if sid:
@@ -1200,22 +1210,125 @@ class Bot:
         oncelik = {"claude-agent": 0, "claude-code": 1, "opencode-go": 2, "agy": 3}
         return sorted(set(gruplar), key=lambda p: (oncelik.get(p, 5 if p not in evren else 4), p))
 
-    def _gecis_engeli(self, hedef: str, saglayici_id: str) -> str | None:
+    def _ham_gecis_engeli(self, hedef: str, saglayici_id: str) -> str | None:
         f = getattr(self.oc, "gecis_engeli", None)
         return f(hedef, saglayici_id) if callable(f) else None
 
-    def _uygula(self, hedef: str, ref: dict) -> str:
-        """Seçimi uygular; kullanıcıya gösterilecek sonuç metnini döner."""
+    def _gecis_engeli(self, hedef: str, saglayici_id: str) -> str | None:
+        """Süren iş oturumunda arka uç değişimi engellidir; asistan oturumunda etkin arka uçlar arasında geçilir."""
+        engel = self._ham_gecis_engeli(hedef, saglayici_id)
+        if not engel:
+            return None
+        if self._asistan_mi(hedef):
+            etkin = getattr(self.oc, "etkin", None)
+            hedef_uc = arka_uc_adi(saglayici_id)
+            if isinstance(etkin, list) and hedef_uc not in etkin:
+                return f"{hedef_uc} arka ucu kapalı (arka_uclar ayarı)"
+            return None
+        return engel
+
+    def _agy_asistan_onayli(self) -> bool:
+        if self.ayar.get("agy_asistan_onay") is True:
+            return True
+        with self.durum.kilit:
+            return self.durum.v.get("agy_asistan_onay") is True
+
+    def _agy_onay_gerekli(self, hedef: str, ref: dict) -> bool:
+        return (self._asistan_mi(hedef)
+                and (ref or {}).get("providerID") == "agy"
+                and not self._agy_asistan_onayli())
+
+    @staticmethod
+    def _agy_onay_metni(ref: dict) -> str:
+        return (
+            "⚠️ agy'yi Telegram asistanı olarak kullanmak kişisel planlarda Google SSS nedeniyle hesap askıya "
+            "alınma riski taşır (her Telegram mesajı agy'ye gider; agy iş oturumları bu onayı gerektirmez).\n\n"
+            f"Riski kabul edip asistanı {ref_metni(ref)} modeline bağlamak istiyor musunuz?"
+        )
+
+    @staticmethod
+    def _agy_onay_dugmeleri(bid: str) -> list:
+        return [[
+            {"text": "✅ Riski kabul ediyorum, bağla", "callback_data": f"ma|{bid}|e"},
+            {"text": "✖ Vazgeç", "callback_data": f"ma|{bid}|x"},
+        ]]
+
+    def _oturum_ac_asistan(self, model: dict | None, *, agy_onay: bool = False) -> dict:
+        dizin = self.ayar["dizinler"][0]
+        ajan = self.ayar.get("asistan_ajan")
+        if isinstance(self.oc, Bilesik):
+            return self.oc.oturum_ac(dizin, model, ajan, agy_onay=(agy_onay or self._agy_asistan_onayli()))
+        return self.oc.oturum_ac(dizin, model, ajan)
+
+    def _asistan_arka_uca_gecir(self, ref: dict, *, agy_onay: bool = False) -> tuple[str, str]:
+        """Asistan oturumunu başka bir arka uca (OpenCode / Claude Code CLI / agy CLI) bağlar.
+        Önce o arka uçta kayıtlı ve canlı bir asistan oturumu varsa onu yeniden kullanır, yoksa yenisini açar."""
+        hedef_uc = arka_uc_adi(ref.get("providerID"))
+        with self.durum.kilit:
+            eski_sid = self.durum.v.get("asistan_sid")
+            kayitli = (self.durum.v.get("asistan_oturumlari") or {}).get(hedef_uc)
+        eski_uc = oturum_arka_ucu(eski_sid) if eski_sid else None
+        yeni_sid = None
+        durum_notu = ""
+        if isinstance(kayitli, str) and kayitli and oturum_arka_ucu(kayitli) == hedef_uc:
+            try:
+                s = self.oc.oturum(kayitli)
+                if not (s.get("time") or {}).get("archived"):
+                    self.oc.model_degistir(kayitli, ref)
+                    yeni_sid = kayitli
+                    durum_notu = f"{hedef_uc} asistan oturumuna geçildi"
+            except OpenCodeHata as e:
+                if "notfound" not in (e.etiket or "").lower().replace("_", ""):
+                    return f"⚠️ Model değiştirilemedi: {e}", (eski_sid or "")
+        if not yeni_sid:
+            try:
+                s = self._oturum_ac_asistan(ref, agy_onay=agy_onay)
+            except OpenCodeHata as e:
+                return f"⚠️ Model değiştirilemedi: {e}", (eski_sid or "")
+            yeni_sid = s["id"]
+            try:
+                self.oc.baslik_ver(yeni_sid, self.ayar.get("asistan_baslik") or "Telegram Asistanı")
+            except OpenCodeHata as e:
+                gunluk("asistan başlığı verilemedi:", e)
+            durum_notu = f"{hedef_uc} arka ucuna bağlandı"
+        with self.durum.kilit:
+            ao = self.durum.v.setdefault("asistan_oturumlari", {})
+            if eski_sid and eski_uc:
+                ao[eski_uc] = eski_sid
+            ao[hedef_uc] = yeni_sid
+            self.durum.v["asistan_sid"] = yeni_sid
+            if agy_onay and ref.get("providerID") == "agy":
+                self.durum.v["agy_asistan_onay"] = True
+            self.durum.kaydet()
+        gunluk(f"model (arka uç): {(eski_sid or '?')[-8:]} → {yeni_sid[-8:]} ({ref_metni(ref)})")
+        return f"✓ '{self.baslik(yeni_sid)}' → {ref_metni(ref)}\n({durum_notu}; sonraki mesajdan itibaren geçerli)", yeni_sid
+
+    def _uygula_sonuc(self, hedef: str, ref: dict, *, agy_onay: bool = False) -> tuple[str, str]:
+        """Seçimi uygular; (sonuç metni, etkin hedef oturum kimliği) döner."""
+        if self._asistan_mi(hedef):
+            etkin = self.durum.v.get("asistan_sid")
+            if isinstance(etkin, str) and etkin:
+                hedef = etkin
         ref = {k: v for k, v in ref.items() if k in ("providerID", "id", "variant") and v}
         engel = self._gecis_engeli(hedef, ref.get("providerID"))
         if engel:
-            return f"⚠️ Model değiştirilemedi: {engel}."
+            return f"⚠️ Model değiştirilemedi: {engel}.", hedef
+        if self._asistan_mi(hedef) and self._ham_gecis_engeli(hedef, ref.get("providerID")):
+            return self._asistan_arka_uca_gecir(ref, agy_onay=agy_onay)
         try:
             self.oc.model_degistir(hedef, ref)
         except OpenCodeHata as e:
-            return f"⚠️ Model değiştirilemedi: {e}"
+            return f"⚠️ Model değiştirilemedi: {e}", hedef
+        if agy_onay and self._asistan_mi(hedef) and ref.get("providerID") == "agy":
+            with self.durum.kilit:
+                self.durum.v["agy_asistan_onay"] = True
+                self.durum.kaydet()
         gunluk(f"model: {hedef[-8:]} → {ref_metni(ref)}")
-        return f"✓ '{self.baslik(hedef)}' → {ref_metni(ref)}\n(sonraki yanıttan itibaren geçerli)"
+        return f"✓ '{self.baslik(hedef)}' → {ref_metni(ref)}\n(sonraki yanıttan itibaren geçerli)", hedef
+
+    def _uygula(self, hedef: str, ref: dict) -> str:
+        """Seçimi uygular; kullanıcıya gösterilecek sonuç metnini döner."""
+        return self._uygula_sonuc(hedef, ref)[0]
 
     def _efor_dugmeleri(self, bid: str, secenekler: list[str], mevcut: str | None = None) -> list:
         satir, dugmeler = [], []
@@ -1234,7 +1347,13 @@ class Bot:
         """Bir iş iletisine yanıt olarak yazılan /model ve /efor o işin oturumuna, değilse asistan oturumuna uygulanır."""
         rt = msg.get("reply_to_message") or {}
         sid = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id"))) if rt else None
-        return sid or self._asistan_oturumu(mid)
+        if sid and not self._asistan_mi(sid):
+            return sid
+        with self.durum.kilit:
+            mevcut = self.durum.v.get("asistan_sid")
+        if mevcut:
+            return self._asistan_oturumu(mid, uyar=False) or mevcut
+        return self._asistan_oturumu(mid)
 
     @staticmethod
     def _sayfa_dugmeleri(tur: str, bid: str, sayfa: int, sayfa_sayisi: int, geri: bool = False) -> list:
@@ -1309,7 +1428,9 @@ class Bot:
             dugmeler.append(satir)
         dugmeler += self._sayfa_dugmeleri("mm", bid, sayfa, sayfa_sayisi, geri=True)
         ek = f" · sayfa {sayfa + 1}/{sayfa_sayisi}" if sayfa_sayisi > 1 else ""
-        return f"{p} — {len(ms)} model{ek}. Model seçin:", dugmeler
+        not_ = (f"\n(Farklı arka uç: seçince asistan {arka_uc_adi(p)} oturumuna bağlanır.)"
+                if self._asistan_mi(hedef) and self._ham_gecis_engeli(hedef, p) else "")
+        return f"{p} — {len(ms)} model{ek}. Model seçin:{not_}", dugmeler
 
     def model_komutu(self, arg: str, mid: int, hedef: str | None = None) -> None:
         hedef = hedef or self._asistan_oturumu(mid)
@@ -1329,7 +1450,13 @@ class Bot:
                         self.yaz(f"'{parca[1]}' bu modelde yok. Efor seçenekleri: {', '.join(vs) or 'yok'}", yanitla=mid)
                         return
                     ref["variant"] = parca[1]
-                self.yaz(self._uygula(hedef, ref), yanitla=mid, oturum=hedef)
+                if self._agy_onay_gerekli(hedef, ref):
+                    bid = self.bekleyen_ekle({"tur": "ma", "hedef": hedef, "ref": ref})
+                    self.yaz(self._agy_onay_metni(ref), yanitla=mid, dugmeler=self._agy_onay_dugmeleri(bid),
+                             oturum=hedef, bidler=[bid])
+                    return
+                sonuc, yeni_hedef = self._uygula_sonuc(hedef, ref)
+                self.yaz(sonuc, yanitla=mid, oturum=yeni_hedef)
                 return
             metin, dugmeler, bid = self._grup_menusu(hedef)
         except OpenCodeHata as e:
@@ -1368,6 +1495,10 @@ class Bot:
     def _model_geri_cagri(self, tur: str, kayit: dict, secim: str, cq: dict) -> None:
         mesaj_id = (cq.get("message") or {}).get("message_id")
         hedef = kayit.get("hedef")
+        if self._asistan_mi(hedef):
+            etkin = self.durum.v.get("asistan_sid")
+            if isinstance(etkin, str) and etkin:
+                hedef = etkin
         if secim == "x":
             self._cevapla(cq["id"])
             self._duzenle_sessiz(mesaj_id, "Kapatıldı; değişiklik yok.")
@@ -1394,14 +1525,34 @@ class Bot:
                 p, i = kayit["modeller"][int(secim)]
                 m, _ = self._model_bul(f"{p}/{i}")
                 ref = {"providerID": p, "id": i}
-                sonuc = self._uygula(hedef, ref)
+                if self._agy_onay_gerekli(hedef, ref):
+                    bid = self.bekleyen_ekle({"tur": "ma", "hedef": hedef, "ref": ref, "mesaj_id": mesaj_id})
+                    self._cevapla(cq["id"])
+                    self._duzenle_sessiz(mesaj_id, self._agy_onay_metni(ref), self._agy_onay_dugmeleri(bid))
+                    return
+                sonuc, yeni_hedef = self._uygula_sonuc(hedef, ref)
                 self._cevapla(cq["id"])
                 vs = varyantlar(m) if m else []
                 if vs and not sonuc.startswith("⚠️"):
-                    bid = self.bekleyen_ekle({"tur": "me", "hedef": hedef, "ref": ref, "secenekler": vs})
+                    bid = self.bekleyen_ekle({"tur": "me", "hedef": yeni_hedef, "ref": ref, "secenekler": vs})
                     self._duzenle_sessiz(mesaj_id, sonuc + "\n\nEfor seçin:", self._efor_dugmeleri(bid, vs))
                 else:
                     self._duzenle_sessiz(mesaj_id, sonuc + ("" if vs or sonuc.startswith("⚠️")
+                                                            else "\n(bu modelde efor seçeneği yok)"))
+            elif tur == "ma":
+                ref = dict(kayit["ref"])
+                sonuc, yeni_hedef = self._uygula_sonuc(hedef, ref, agy_onay=True)
+                self._cevapla(cq["id"])
+                try:
+                    m, _ = self._model_bul(f"{ref['providerID']}/{ref['id']}")
+                except OpenCodeHata:
+                    m = None
+                vs = varyantlar(m) if m and not ref.get("variant") else []
+                if vs and not sonuc.startswith("⚠️"):
+                    bid = self.bekleyen_ekle({"tur": "me", "hedef": yeni_hedef, "ref": ref, "secenekler": vs})
+                    self._duzenle_sessiz(mesaj_id, sonuc + "\n\nEfor seçin:", self._efor_dugmeleri(bid, vs))
+                else:
+                    self._duzenle_sessiz(mesaj_id, sonuc + ("" if vs or sonuc.startswith("⚠️") or ref.get("variant")
                                                             else "\n(bu modelde efor seçeneği yok)"))
             elif tur == "me":
                 ref = dict(kayit["ref"])
@@ -1441,7 +1592,7 @@ class Bot:
         if not sid:
             return
         ham = metin
-        if yanit_oturumu and yanit_oturumu != sid:
+        if yanit_oturumu and not self._asistan_mi(yanit_oturumu):
             metin += (f"\n\n[Kullanıcı bu mesajı '{self.baslik(yanit_oturumu)}' ({yanit_oturumu}) oturumuyla ilgili "
                       "bir Telegram iletisine yanıt olarak yazdı.]")
         self._asistana_ilet(metin, mid, sesli=sesli, ham=ham)
@@ -1471,7 +1622,7 @@ class Bot:
                 self._yaz_sessiz(f"ℹ️ Asistan oturumu yok ({neden if sid else 'henüz açılmadı'}); bir mesaj yazınca açılır.", mid)
             return None
         try:
-            s = self.oc.oturum_ac(self.ayar["dizinler"][0], self._asistan_modeli(), self.ayar.get("asistan_ajan"))
+            s = self._oturum_ac_asistan(self._asistan_modeli())
         except OpenCodeHata as e:
             self._yaz_sessiz(f"⚠️ Asistan oturumu açılamadı; mesaj iletilmedi: {_kisalt(str(e), 200)}", mid)
             return None
@@ -1482,6 +1633,7 @@ class Bot:
             gunluk("asistan başlığı verilemedi:", e)
         with self.durum.kilit:
             self.durum.v["asistan_sid"] = yeni
+            self.durum.v.setdefault("asistan_oturumlari", {})[oturum_arka_ucu(yeni)] = yeni
             self.durum.kaydet()
         gunluk(f"asistan oturumu açıldı: {yeni} ({neden})")
         if sid:  # ilk kurulumda değil, kayıp oturumun yerine açıldıysa haber ver
@@ -1493,8 +1645,19 @@ class Bot:
         etkin = getattr(self.oc, "etkin", None)
         return asistan_modeli(self.ayar, etkin) if isinstance(etkin, list) else self.ayar.get("asistan_model")
 
+    def _asistan_sidleri(self) -> set[str]:
+        with self.durum.kilit:
+            kume: set[str] = set()
+            s = self.durum.v.get("asistan_sid")
+            if isinstance(s, str) and s:
+                kume.add(s)
+            ao = self.durum.v.get("asistan_oturumlari")
+            if isinstance(ao, dict):
+                kume.update(x for x in ao.values() if isinstance(x, str) and x)
+            return kume
+
     def _asistan_mi(self, sid: str | None) -> bool:
-        return bool(sid) and sid == self.durum.v.get("asistan_sid")
+        return bool(sid) and sid in self._asistan_sidleri()
 
     def _asistana_ilet(self, metin: str, mid: int | None, sesli: bool = False, sessiz: bool = False,
                        ham: str | None = None, kaynak_is: str | None = None) -> bool:
@@ -1853,7 +2016,7 @@ class Bot:
                     pass
             self._cevapla(cq["id"], "Bu seçim artık geçerli değil.")
             return
-        if tur in ("mp", "mm", "me"):
+        if tur in ("mp", "mm", "me", "ma"):
             self._model_geri_cagri(tur, kayit, secim, cq)
         elif tur == "c":
             try:  # düğmeler kalkar: seçim bir kez işlenir
@@ -2802,13 +2965,13 @@ class Bot:
                 kimlikler = sorted(bot_isleri)
         else:
             kimlikler = sorted({o["id"] for o in servis} | bot_isleri)
-        asistan = self.durum.v.get("asistan_sid")
-        # Botun eşleşmiş asistan oturumu ve alt ajanları /calisan'da hiç görünmez: kullanıcının işi değil.
-        gizli: set[str] = {asistan} if isinstance(asistan, str) and asistan else set()
+        asistanlar = self._asistan_sidleri()
+        # Botun eşleşmiş asistan oturumları (tüm arka uçlar) ve alt ajanları /calisan'da hiç görünmez: kullanıcının işi değil.
+        gizli: set[str] = set(asistanlar)
         for sid in kimlikler:
             o, adim = oku(sid), 0
             while o.get("parentID") and adim < 8:
-                if o.get("parentID") == asistan:
+                if o.get("parentID") in asistanlar:
                     gizli.add(sid)
                     break
                 o, adim = oku(o["parentID"]), adim + 1

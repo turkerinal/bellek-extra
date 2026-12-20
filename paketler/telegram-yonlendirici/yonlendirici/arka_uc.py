@@ -16,6 +16,16 @@ from .opencode import OpenCode, OpenCodeHata, ServisHata
 ARKA_UCLAR = ("opencode", "claude-code", "agy")
 
 
+def arka_uc_adi(saglayici_id: str | None) -> str:
+    """Sağlayıcı kimliğinin arka ucu: 'claude-code', 'agy' ya da 'opencode'."""
+    return saglayici_id if saglayici_id in ONEK else "opencode"
+
+
+def oturum_arka_ucu(sid: str | None) -> str:
+    """Oturum kimliğinin arka ucu: 'claude-code', 'agy' ya da 'opencode'."""
+    return saglayici(sid or "") or "opencode"
+
+
 def etkin_arka_uclar(ayar: dict) -> list[str]:
     """Ayardaki `arka_uclar` (yoksa kurulu CLI'ler): sırası önemsizdir; yalnız hangilerinin açık olduğunu söyler."""
     liste = ayar.get("arka_uclar")
@@ -85,12 +95,12 @@ class Bilesik:
     def oturum(self, sid: str) -> dict:
         return self._hedef(sid).oturum(sid)
 
-    def oturum_ac(self, dizin: str, model: dict | None, ajan: str | None) -> dict:
+    def oturum_ac(self, dizin: str, model: dict | None, ajan: str | None, *, agy_onay: bool = False) -> dict:
         sag = (model or {}).get("providerID")
         if sag in ONEK:
             if sag not in self.etkin:
                 raise OpenCodeHata(f"{sag} arka ucu kapalı (arka_uclar ayarı)")
-            if sag == "agy" and ajan == "asistan" and self.ayar.get("agy_asistan_onay") is not True:
+            if sag == "agy" and ajan == "asistan" and not (agy_onay or self.ayar.get("agy_asistan_onay") is True):
                 raise OpenCodeHata(
                     "agy asistan olarak açık onay olmadan kullanılmaz: Google SSS'si agy'yi üçüncü taraf yazılıma "
                     "sarmayı kişisel planlarda desteklemiyor (hesap askıya alınabilir) ve her Telegram mesajı agy'ye "
@@ -197,4 +207,4 @@ class Bilesik:
         return self._hedef(sid).durdur(sid)
 
 
-__all__ = ["Bilesik", "etkin_arka_uclar", "sohbet_modeli", "ARKA_UCLAR", "ServisHata"]
+__all__ = ["Bilesik", "arka_uc_adi", "oturum_arka_ucu", "etkin_arka_uclar", "sohbet_modeli", "ARKA_UCLAR", "ServisHata"]

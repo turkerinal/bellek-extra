@@ -1,3 +1,3 @@
 """Telegram tek kanal → kişisel asistan oturumu (OpenCode `asistan` ajanı); asistan OpenChamber oturumlarını yönetir."""
 
-__version__ = "0.13.0"
+__version__ = "0.14.0"

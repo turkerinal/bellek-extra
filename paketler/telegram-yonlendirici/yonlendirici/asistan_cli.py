@@ -58,6 +58,19 @@ def asistan_sid() -> str | None:
     return s if isinstance(s, str) and s else None
 
 
+def asistan_sidleri() -> set[str]:
+    """Etkin ve öteki arka uçlarda kayıtlı tüm asistan oturumu kimlikleri."""
+    v = _durum_oku()
+    kume: set[str] = set()
+    s = v.get("asistan_sid")
+    if isinstance(s, str) and s:
+        kume.add(s)
+    ao = v.get("asistan_oturumlari")
+    if isinstance(ao, dict):
+        kume.update(x for x in ao.values() if isinstance(x, str) and x)
+    return kume
+
+
 def su_anki_tur() -> dict | None:
     """Asistanın şu an işlediği tur: botun asistana gönderip yanıtını henüz teslim etmediği EN ESKİ ileti
     (OpenCode iletileri sırayla işler). `mid` (Telegram iletisi) ve kullanıcı iletisiyse `ham` (değişmemiş metin)
@@ -228,7 +241,7 @@ def _calisan_kokler(oc: OpenCode, calisan: set[str]) -> set[str]:
 
 
 def k_liste(oc: OpenCode, ayar: dict, args) -> int:
-    kendi = asistan_sid()
+    kendi = asistan_sidleri()
     calisan = _calisan_kokler(oc, oc.calisanlar())
     satirlar = []
     # Süzgeç varsa sınır süzgeçten SONRA uygulanır: daha geniş pencere çekilir.
@@ -236,7 +249,7 @@ def k_liste(oc: OpenCode, ayar: dict, args) -> int:
     for d in ayar.get("dizinler") or []:
         for s in oc.oturumlar(d, pencere):
             sid = s.get("id")
-            if not sid or sid == kendi:
+            if not sid or sid in kendi:
                 continue
             baslik = s.get("title") or "(başlıksız)"
             if args.ara and args.ara.lower() not in baslik.lower():
@@ -379,7 +392,7 @@ def k_modeller(oc: OpenCode, ayar: dict, args) -> int:
 
 def k_model(oc: OpenCode, ayar: dict, args) -> int:
     """Süren iş oturumunun modelini/eforunu değiştirir (bağlam korunur; sonraki model çağrısından itibaren)."""
-    if args.sid == asistan_sid():
+    if args.sid in asistan_sidleri():
         raise ValueError("asistan oturumunun modeli buradan değişmez (kullanıcı Telegram'da /model kullanır)")
     ref = model_dogrula(oc, ayar, args.model)
     baslik = _kisa(oc.oturum(args.sid).get("title") or "(başlıksız)", 70)
@@ -405,7 +418,7 @@ def k_kota(oc: OpenCode, ayar: dict, args) -> int:
 
 def k_durdur(oc: OpenCode, ayar: dict, args) -> int:
     """Çalışan turu keser. Çalışmayan oturumda API'ye gitmeden hata verir; çıktı tek satır."""
-    if args.sid == asistan_sid():
+    if args.sid in asistan_sidleri():
         raise ValueError("asistan oturumu kendini durduramaz (kullanıcı Telegram'da /dur kullanır)")
     baslik = _kisa(oc.oturum(args.sid).get("title") or "(başlıksız)", 70)
     if not (oc.calisiyor(args.sid) if hasattr(oc, "calisiyor") else args.sid in oc.calisanlar()):
@@ -466,7 +479,7 @@ def k_ac(oc: OpenCode, ayar: dict, args) -> int:
 
 
 def k_gonder(oc: OpenCode, ayar: dict, args) -> int:
-    if args.sid == asistan_sid():
+    if args.sid in asistan_sidleri():
         raise ValueError("asistan oturumunun kendisine yazılamaz")
     metin = _metin_al(args)
     s = oc.oturum(args.sid)
