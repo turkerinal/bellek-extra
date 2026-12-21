@@ -175,8 +175,9 @@ Kullanıcı isterse:
   4 GB bellek sınırlı geçici birimde başlatır; systemd yoksa `false` yap.
 - **Giden ses (TTS):** Yalnız yerel (`127.0.0.1`) çalışan, OpenAI uyumlu bir `/v1/audio/speech` sunucusu
   (`tts_url`, varsayılan `http://127.0.0.1:8890/v1/audio/speech`; WAV döndürmeli) ve `ffmpeg` (`ffmpeg` alanı)
-  gerekir. Sesli başlayan turların yanıtı metne ek olarak sesli mesajla da gelir. Sunucu kapalıysa metin yanıtı
-  korunur. İstemiyorsa `sesli_yanit: false`.
+  gerekir. Sesli başlayan turların ve yazılı mesajda açıkça sesli yanıt istenen turların yanıtı (iş oturumuna
+  iletilirse iş sonucu özeti de) metne ek olarak sesli mesajla da gelir. Sunucu kapalıysa metin yanıtı korunur
+  (yazılı ses isteğinde kısa hata bildirilir). İstemiyorsa `sesli_yanit: false`.
 
 Bu kurulumlar ağdan paket ve model indirir, disk ve bellek kullanır; başlamadan önce kullanıcıya söyle ve onay al.
 

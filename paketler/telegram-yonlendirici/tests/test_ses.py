@@ -17,10 +17,11 @@ from unittest import mock
 from test_denetim import Ortam, SessizOC
 from test_yonlendirici import SahteOC, SahteTG, ayar, oturum
 
+from yonlendirici import asistan_cli as C
 from yonlendirici import ayar as A
 from yonlendirici import ses as SES
 from yonlendirici import stt_isci
-from yonlendirici.bot import SES_NOTU, Bot
+from yonlendirici.bot import SES_NOTU, SESLI_ISTEK_NOTU, YARDIM_KONULARI, Bot
 from yonlendirici.telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, multipart_kodla
 
 
@@ -580,6 +581,436 @@ class BotSesAkisiTest(Ortam):
         })
         self.assertIn("ekler aktarılmıyor", self.tg.giden[-1]["metin"])
         self.assertEqual(self.oc.gonderilen, [])
+
+
+class SesliYanitIstegiTest(unittest.TestCase):
+    def test_turkce_dogal_soyleyisler_ve_cekimler_tetikler(self):
+        pozitifler = [
+            "bugünkü gelişmeleri sesli özetle",
+            "Bunu sesli özetler misin?",
+            "Raporu sesli özetleyebilir misiniz",
+            "kısaca sesli özetlesene",
+            "son durumu sesli özetleyin",
+            "sesli ozetle",
+            "bunu sesli olarak anlat",
+            "olanları sesli olarak anlatır mısın?",
+            "sesli bir şekilde anlatabilir misin",
+            "sesli biçimde aktarır mısın",
+            "şu notu sesli oku",
+            "bunu sesli okur musun?",
+            "metni sesli okuyabilir misin",
+            "şunu bana sesli okusana",
+            "bana ses at",
+            "kısa bir ses atar mısın",
+            "ses atabilir misin?",
+            "ses atsana",
+            "ses de at",
+            "ses gönderir misin",
+            "ses yollar mısın",
+            "ses kaydı at",
+            "kısa bir ses kaydı gönder",
+            "ses mesajı atar mısın",
+            "sesli mesaj gönder",
+            "sesli yanıt ver",
+            "sesli yanıt verir misin?",
+            "sesli cevap verebilir misin",
+            "sesli yanıtla",
+            "sesli cevaplar mısın",
+            "sesli dön",
+            "sesli döner misin?",
+            "sesli dönüş yapar mısın?",
+            "sesli açıklama yap",
+            "sesli açıklama verir misin",
+            "sesli özet ver",
+            "sesli özet yap",
+            "sesli özet geç",
+            "bana sesli özet geçer misin",
+            "sesli özet çıkarır mısın",
+            "sesli özet istiyorum",
+            "sesli yanıt istiyorum",
+            "cevabı sesli istiyorum",
+            "bana sesli özet lazım",
+            "yanıt sesli olsun",
+            "özet sesli gelsin",
+            "sesli de gelsin",
+            "sesli alabilir miyim?",
+            "cevabı sesli alayım",
+            "ses olarak gönder",
+            "ses olarak özetle",
+            "sesle anlatır mısın",
+            "sesli mesajla özetle",
+            "sesli olarak raporla",
+            "sesli özetleyip atar mısın",
+            "sesli özetlemeni istiyorum",
+            "SESLİ ÖZETLE",
+            "bugünü özetle, sesli olarak",
+            "raporu anlatır mısın, sesli",
+            "yazıyla değil, sesli",
+            "yazılı değil, sesli özetle",
+            "uzun yazma, sesli özetle",
+            "bunu sesli özetle, uzun olmasın",
+            "sesli özet",
+            "günün sesli özeti",
+            "sesli yanıt lütfen",
+            "özeti seslendir",
+            "yanıtı seslendirir misin?",
+            "sesli özetle hata neymiş",
+        ]
+        for cumle in pozitifler:
+            with self.subTest(cumle=cumle):
+                self.assertTrue(SES.sesli_yanit_istegi(cumle), f"tetiklemeliydi: {cumle!r}")
+
+    def test_olumsuz_ve_sistem_sorulari_tetiklemez(self):
+        negatifler = [
+            "",
+            "merhaba, bugün ne yaptık?",
+            "sesli istemiyorum",
+            "sesli yanıt istemiyorum",
+            "sesli özet istemiyorum, yazılı özetle",
+            "sesli yazma",
+            "sesli olarak yazma",
+            "ses atma",
+            "bana ses atma, metin olarak yaz",
+            "ses kaydı gönderme",
+            "sesli mesaj gönderme",
+            "sesli özetleme, yazılı at",
+            "sesli okuma, ben kendim okurum",
+            "sesli anlatma, kısa yaz",
+            "sesli yanıt verme",
+            "sesli cevap verme",
+            "sesli olmasın",
+            "bu sefer sesli olmasın",
+            "ses gelmesin",
+            "sesli yanıt gelmesin",
+            "sesli değil, yazılı özetle",
+            "sesli yanıt değil yazılı yanıt istiyorum",
+            "sesli gerekmiyor",
+            "sesli gerek yok",
+            "ses atmana gerek yok",
+            "sesli özetlemene gerek yok",
+            "sesli açıklama yapma",
+            "sesli özet geçme",
+            "sesli açıklama",
+            "sesli konuşma özelliği nasıl çalışıyor?",
+            "ses sistemi nasıl çalışıyor?",
+            "EMA TTS servisi ayakta mı?",
+            "sesli mesajları hangi model çözüyor?",
+            "sesli yanıt özelliği neden çalışmıyor?",
+            "sesli yanıt ayarı açık mı?",
+            "sesli yanıtı kapat",
+            "yazılı mesajda sesli yanıt verebiliyor musun?",
+            "ses atabiliyor musun?",
+            "sesli özetleyebiliyor musun?",
+            "bot ses atar mı?",
+            "bot sesli yanıt verir mi?",
+            "sistem sesli özetler mi?",
+            "sesli özet lazım mı?",
+            "sesli yanıt gerekiyor mu?",
+            "yanıt sesli olsun mu?",
+            "neden sesli yanıt gelmiyor?",
+            "neden ses atmadın?",
+            "dün sesli özetledin, teşekkürler",
+            "dün bana ses attın mı?",
+            "sesli özet isteyince ses atabilmen lazım, bunu düzelt",
+            "telegram-yonlendirici'ye sesli özet özelliği ekle",
+            "telegram paketinde sesli yanıtı yap",
+            "sesli yanıt testlerini çalıştır",
+            "sesli mesaj akışını anlat",
+            "sesli yanıt sistemini özetle",
+            "sesli mesaj gölge kıyas raporunu özetle",
+            "sesli mesajın metnini gönder",
+            "sesli mesaj loglarını gönder",
+            "ses kaydı nerede saklanıyor?",
+            "sesli özet?",
+            "sesli özet özelliği",
+            "sesli harfler hangileri?",
+            "sesli özetle deyince neden ses gelmiyor?",
+            '"sesli özetle" yazınca neden çalışmıyor?',
+            "Kodda `sesli özetle` geçiyor, kontrol et",
+            "```\nsesli özetle\n```",
+            "bu videoyu seslendir ve mp3 kaydet",
+            "bu senaryoyu seslendir",
+            "sesli moda geç",
+            "sisli özet",
+        ]
+        for cumle in negatifler:
+            with self.subTest(cumle=cumle):
+                self.assertFalse(SES.sesli_yanit_istegi(cumle), f"tetiklememeliydi: {cumle!r}")
+
+
+class _CokTurSessizOC(SessizOC):
+    """Birden çok turda benzersiz asistan/idle kimliği üreten SessizOC."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._tur_n = 0
+
+    def yanitla(self, sid, adim_sayisi, son_metin):
+        self._tur_n += 1
+        n = self._tur_n
+        for i in range(adim_sayisi):
+            self.msj[sid].insert(0, {"id": f"a{n}_{i}", "type": "assistant", "content": [{"type": "tool", "name": "bash"}]})
+        self.msj[sid].insert(0, {"id": f"a_son_{n}", "type": "assistant", "content": [{"type": "text", "text": son_metin}]})
+        self.msj[sid].insert(0, {"id": f"idle_son_{n}", "type": "idle", "outcome": "succeeded"})
+
+
+class YaziliSesliYanitAkisTest(Ortam):
+    oc_sinifi = SahteOC
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self._eski_ayar_dizini = A.AYAR_DIZINI
+        self._eski_durum_dizini = A.DURUM_DIZINI
+        A.AYAR_DIZINI = Path(self.tmp.name) / "ayar"
+        A.DURUM_DIZINI = Path(self.tmp.name)
+        A.AYAR_DIZINI.mkdir(parents=True, exist_ok=True)
+        (A.AYAR_DIZINI / "ayar.json").write_text(json.dumps({"dizinler": ["/d"]}), encoding="utf-8")
+        self.yol = Path(self.tmp.name) / "durum.json"
+        self.durum = A.Durum(self.yol)
+        self.durum.v.update(chat_id=42, user_id=7, asistan_sid="ses_cat")
+        self.oc = self.oc_sinifi([oturum("ses_cat", "🤖 Telegram Asistanı", 1), oturum("ses_mid", "#34 Midas API", 1)])
+        self.tg = SahteSesTG()
+        self.ayar = ayar(dizinler=["/d"], izleme_azami_sn=1.5)
+        self.botlar = []
+        self.bot = self.yeni_bot()
+        self.tts_cagrilar = []
+        self.tts_hatasi = None
+        self.tts_donus = b"OggS-sesli-yanit"
+        self._kancala(self.bot)
+
+    def tearDown(self):
+        A.AYAR_DIZINI = self._eski_ayar_dizini
+        A.DURUM_DIZINI = self._eski_durum_dizini
+        super().tearDown()
+
+    def _kancala(self, b: Bot):
+        def _tts(metin):
+            self.tts_cagrilar.append(metin)
+            if self.tts_hatasi is not None:
+                raise self.tts_hatasi
+            return self.tts_donus
+
+        b.tts_uret = _tts
+
+    def bekle_hepsi(self, bot: Bot | None = None, sure: float = 5.0):
+        b = bot or self.bot
+        son = time.time() + sure
+        while time.time() < son:
+            canli = [t for t in list(b.izleyiciler) if t.is_alive()]
+            if not canli:
+                return
+            for t in canli:
+                t.join(0.1)
+        self.fail("arka plan iş parçacıkları zamanında bitmedi")
+
+    def metin_guncelleme(self, metin: str, uid=100, mid=100, reply_to=None):
+        msg = {"message_id": mid, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, "text": metin}
+        if reply_to is not None:
+            msg["reply_to_message"] = {"message_id": reply_to}
+        return {"update_id": uid, "message": msg}
+
+    def test_yazili_sesli_istek_metin_ve_tts_gonderir_sonraki_tur_yazili_kalir(self):
+        self.bot.isle(self.metin_guncelleme("bugünkü işleri sesli özetle", uid=101, mid=101))
+        self.bekle_hepsi()
+
+        # Asistana SES_NOTU değil, SESLI_ISTEK_NOTU gider
+        giden_metin = self.oc.gonderilen[-1][1]
+        self.assertIn("bugünkü işleri sesli özetle", giden_metin)
+        self.assertNotIn(SES_NOTU.strip(), giden_metin)
+        self.assertIn(SESLI_ISTEK_NOTU.strip(), giden_metin)
+
+        # Hem metin yanıtı hem sendVoice gelir
+        self.assertTrue(any(g["metin"].startswith("yanıt:") for g in self.tg.giden))
+        self.assertEqual(len(self.tg.sesler), 1)
+        self.assertEqual(self.tg.sesler[0]["ogg"], b"OggS-sesli-yanit")
+        self.assertEqual(self.tg.sesler[0]["yanitla"], 101)
+
+        # Sonraki normal yazılı mesajda ses üretilmez (tek tur kapsamı)
+        self.tg.giden.clear()
+        self.tg.sesler.clear()
+        self.tts_cagrilar.clear()
+        self.bot.isle(self.metin_guncelleme("tamam teşekkürler", uid=102, mid=102))
+        self.bekle_hepsi()
+        self.assertTrue(any(g["metin"].startswith("yanıt:") for g in self.tg.giden))
+        self.assertEqual(self.tg.sesler, [])
+        self.assertEqual(self.tts_cagrilar, [])
+
+    def test_yazili_olumsuz_ve_sistem_sorusu_ses_uretmez(self):
+        for i, metin in enumerate(("sesli istemiyorum, sadece yaz", "sesli yazma", "ses sistemi nasıl çalışıyor?"), 1):
+            self.tg.sesler.clear()
+            self.tts_cagrilar.clear()
+            self.bot.isle(self.metin_guncelleme(metin, uid=110 + i, mid=110 + i))
+            self.bekle_hepsi()
+            self.assertEqual(self.tg.sesler, [], metin)
+            self.assertEqual(self.tts_cagrilar, [], metin)
+            self.assertNotIn(SESLI_ISTEK_NOTU.strip(), self.oc.gonderilen[-1][1], metin)
+
+    def test_yazili_sesli_istekte_tts_hatasinda_metin_ulasir_ve_kisa_hata_gorunur(self):
+        self.tts_hatasi = SES.SesHatasi("TTS bağlantı hatası (ConnectionRefusedError)")
+        self.bot.isle(self.metin_guncelleme("durumu sesli olarak anlat", uid=120, mid=120))
+        self.bekle_hepsi()
+
+        yanitlar = [g["metin"] for g in self.tg.giden if g["metin"].startswith("yanıt:")]
+        self.assertEqual(len(yanitlar), 1)
+        self.assertEqual(self.tg.sesler, [])
+        hatalar = [g["metin"] for g in self.tg.giden if "Sesli yanıt üretilemedi" in g["metin"]]
+        self.assertEqual(len(hatalar), 1, self.tg.giden)
+        self.assertIn("ConnectionRefusedError", hatalar[0])
+
+    def test_yazili_sesli_istekte_send_voice_hatasinda_metin_ulasir_ve_hata_gorunur(self):
+        self.tg.ses_hatasi = TelegramHata("sendVoice: ağ hatası")
+        self.bot.isle(self.metin_guncelleme("bana ses at", uid=121, mid=121))
+        self.bekle_hepsi()
+
+        yanitlar = [g["metin"] for g in self.tg.giden if g["metin"].startswith("yanıt:")]
+        self.assertEqual(len(yanitlar), 1)
+        hatalar = [g["metin"] for g in self.tg.giden if "Sesli yanıt gönderilemedi" in g["metin"]]
+        self.assertEqual(len(hatalar), 1, self.tg.giden)
+
+    def test_yazili_sesli_istekte_yalniz_kod_yaniti_uyari_verir(self):
+        self.oc = _CokTurSessizOC([oturum("ses_cat", "🤖 Telegram Asistanı", 1)])
+        self.bot = self.yeni_bot()
+        self.bot.tts_uret = lambda metin: SES.tts_uret(metin, self.ayar, self.yol.parent)
+        self.bot.isle(self.metin_guncelleme("bunu sesli özetle", uid=125, mid=125))
+        son = time.time() + 5
+        while time.time() < son and not self.durum.v.get("izlenen"):
+            time.sleep(0.01)
+        self.oc.yanitla("ses_cat", 1, "```bash\ngit status\n```")
+        self.bekle_hepsi()
+        self.assertTrue(any("git status" in g["metin"] for g in self.tg.giden))
+        self.assertEqual(self.tg.sesler, [])
+        self.assertTrue(any("Seslendirilecek düz metin bulunamadı" in g["metin"] for g in self.tg.giden))
+
+    def test_yazili_sesli_istekte_sesli_yanit_kapaliysa_uyari_verir_tts_calismaz(self):
+        self.ayar["sesli_yanit"] = False
+        self.bot.isle(self.metin_guncelleme("bunu sesli oku", uid=122, mid=122))
+        self.bekle_hepsi()
+
+        self.assertTrue(any(g["metin"].startswith("yanıt:") for g in self.tg.giden))
+        self.assertEqual(self.tts_cagrilar, [])
+        self.assertEqual(self.tg.sesler, [])
+        self.assertTrue(any("sesli_yanit" in g["metin"] and "kapalı" in g["metin"] for g in self.tg.giden))
+
+    def test_yeni_komutunda_ve_ek_aciklamasinda_sesli_istek_calisir(self):
+        self.bot.isle(self.metin_guncelleme("/yeni günün olaylarını sesli özetle", uid=123, mid=123))
+        self.bekle_hepsi()
+        self.assertEqual(len(self.tg.sesler), 1)
+        self.assertEqual(self.tg.sesler[0]["yanitla"], 123)
+
+        self.tg.sesler.clear()
+        self.bot.isle({
+            "update_id": 126,
+            "message": {"message_id": 126, "chat": {"id": 42, "type": "private"}, "from": {"id": 7},
+                        "photo": [{"file_id": "p1"}], "caption": "sesli özet"},
+        })
+        self.bekle_hepsi()
+        self.assertEqual(len(self.tg.sesler), 1)
+        self.assertEqual(self.tg.sesler[0]["yanitla"], 126)
+
+    def test_yeniden_baslatmada_yazili_sesli_istek_kaliciligi(self):
+        self.oc = _CokTurSessizOC([oturum("ses_cat", "CatBoost", 1)])
+        self.bot = self.yeni_bot()
+        self._kancala(self.bot)
+        self.bot.isle(self.metin_guncelleme("raporu sesli özetle", uid=124, mid=124))
+        son = time.time() + 5
+        while time.time() < son and not self.durum.v.get("izlenen"):
+            time.sleep(0.01)
+        iz_kayit = next(iter(self.durum.v["izlenen"].values()))
+        self.assertTrue(iz_kayit.get("sesli_istek"))
+        self.assertFalse(iz_kayit.get("sesli"))
+
+        self.bot.dur_istegi.set()
+        self.bekle_hepsi(self.bot)
+        self.oc.yanitla("ses_cat", 1, "Yazılı sesli isteğin özeti hazır.")
+
+        yeni = self.yeni_bot(A.Durum(self.yol))
+        self._kancala(yeni)
+        yeni.izlemeleri_surdur()
+        self.bekle_hepsi(yeni)
+        self.assertTrue(any("Yazılı sesli isteğin özeti hazır." in g["metin"] for g in self.tg.giden))
+        self.assertEqual(len(self.tg.sesler), 1)
+
+    def test_is_oturumuna_iletilen_sesli_istek_is_sonucu_ozetini_de_sesli_getirir(self):
+        # 1) Kullanıcı yazılı olarak sesli özet ister; asistan turu sürerken asistan-oc ac ile iş oturumu açar.
+        self.oc = _CokTurSessizOC([oturum("ses_cat", "🤖 Telegram Asistanı", 1), oturum("ses_mid", "#34 Midas API", 1)])
+        self.bot = self.yeni_bot()
+        self._kancala(self.bot)
+        self.bot.isle(self.metin_guncelleme("depoyu incele ve sesli özetle", uid=130, mid=130))
+        son = time.time() + 5
+        while time.time() < son and not self.durum.v.get("izlenen"):
+            time.sleep(0.01)
+
+        # --kullanici-mesaji ham metni bozulmadan taşır ve kuyruk kaydı sesli_istek=True taşır
+        rc = C.ana(["ac", "--baslik", "Depo özeti", "--kullanici-mesaji", "--metin", "Bağlam"], oc=self.oc)
+        self.assertEqual(rc, 0)
+        is_sid = self.oc.liste[0]["id"]
+        self.assertIn("depoyu incele ve sesli özetle", self.oc.gonderilen[-1][1])
+        self.assertNotIn(SESLI_ISTEK_NOTU.strip(), self.oc.gonderilen[-1][1])
+
+        # Asistan başlangıç yanıtını verir
+        self.oc.yanitla("ses_cat", 1, "Depo özeti oturumunu açtım.")
+        self.bekle_hepsi()
+        self.assertEqual(len(self.tg.sesler), 1)
+        self.tg.sesler.clear()
+        self.tg.giden.clear()
+
+        # 2) İş oturumu tamamlanır -> bot sonucu asistana iletir -> asistan özetini verir -> sesli de gelir
+        self.bot._isler_oku()
+        self.assertTrue(self.durum.v["isler"][is_sid].get("sesli_istek"))
+        self.oc.yanitla(is_sid, 1, "Depoda 3 dosya değişti, tüm testler yeşil.")
+        self.bot._isleri_yokla()
+        # Asistana iletilen [İŞ SONUCU] mesajında sesli özet notu bulunur
+        self.assertIn("[İŞ SONUCU", self.oc.gonderilen[-1][1])
+        self.assertIn("yerel TTS", self.oc.gonderilen[-1][1])
+
+        self.oc.yanitla("ses_cat", 1, "Depoda üç dosya değişmiş ve tüm testler geçmiş.")
+        self.bekle_hepsi()
+
+        self.assertTrue(any("üç dosya değişmiş" in g["metin"] for g in self.tg.giden), self.tg.giden)
+        self.assertEqual(len(self.tg.sesler), 1)
+        self.assertEqual(self.tg.sesler[0]["yanitla"], 130)
+        self.assertEqual(self.durum.v["mesaj_oturum"].get(str(self.tg.sesler[0]["id"])), is_sid)
+        # İş takip evresine geçince sesli_istek temizlenir (saatler sonraki arka plan turları ses üretmez)
+        self.assertEqual(self.durum.v["isler"][is_sid]["evre"], "takip")
+        self.assertNotIn("sesli_istek", self.durum.v["isler"][is_sid])
+
+    def test_suren_is_oturumuna_gonder_ile_sesli_istek_yayilir(self):
+        self.oc = _CokTurSessizOC([oturum("ses_cat", "🤖 Telegram Asistanı", 1), oturum("ses_mid", "#34 Midas API", 1)])
+        self.bot = self.yeni_bot()
+        self._kancala(self.bot)
+        self.bot.isle(self.metin_guncelleme("Midas işinin sonucunu sesli anlatır mısın?", uid=135, mid=135))
+        son = time.time() + 5
+        while time.time() < son and not self.durum.v.get("izlenen"):
+            time.sleep(0.01)
+        rc = C.ana(["gonder", "ses_mid", "--metin", "Son durumu özetle"], oc=self.oc)
+        self.assertEqual(rc, 0)
+        self.oc.yanitla("ses_cat", 1, "Midas oturumuna sordum.")
+        self.bekle_hepsi()
+        self.tg.sesler.clear()
+        self.bot._isler_oku()
+        self.assertTrue(self.durum.v["isler"]["ses_mid"].get("sesli_istek"))
+        self.oc.yanitla("ses_mid", 1, "Midas API canlı ve temiz.")
+        self.bot._isleri_yokla()
+        self.oc.yanitla("ses_cat", 1, "Midas API canlı ve sorunsuz çalışıyor.")
+        self.bekle_hepsi()
+        self.assertEqual(len(self.tg.sesler), 1)
+        self.assertEqual(self.tg.sesler[0]["yanitla"], 135)
+
+    def test_is_sonucu_asistana_gidemezse_dogrudan_teslimde_de_sesli_gelir(self):
+        iz = {"sid": "ses_mid", "baslik": "Midas API", "mid": 140, "sesli_istek": True, "ilet_hata": 2}
+        self.durum.v.setdefault("isler", {})["ses_mid"] = dict(iz)
+        self.bot._is_sonucu_ilet = lambda *a, **k: False
+        self.assertTrue(self.bot._is_sonucu_gonder("ses_mid", iz, "Doğrudan gelen iş sonucu.", "succeeded"))
+        self.bekle_hepsi()
+        self.assertTrue(any("Doğrudan gelen iş sonucu." in g["metin"] for g in self.tg.giden))
+        self.assertEqual(len(self.tg.sesler), 1)
+        self.assertEqual(self.tg.sesler[0]["yanitla"], 140)
+
+    def test_yardim_ve_sablon_yonergesi_yetenege_yer_verir(self):
+        self.assertIn("sesli özetle", YARDIM_KONULARI["ses"])
+        sablon = (Path(__file__).resolve().parent.parent / "sablon" / "asistan.md").read_text(encoding="utf-8")
+        self.assertIn("yerel TTS", sablon)
+        self.assertIn("sesli özetle", sablon)
 
 
 if __name__ == "__main__":

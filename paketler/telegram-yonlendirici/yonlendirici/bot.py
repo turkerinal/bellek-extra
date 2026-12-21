@@ -91,6 +91,8 @@ Botun kendi dosyaları ve kimlik bilgileri (ssh, gpg vb.) tam yetkide de sorulur
 
 Sesli mesaj gönderdiğinizde bu makinede metne çevrilir, 🎤 ile size yankılanır ve asistana gider. Sesli başlayan konuşmada yanıt hem metin hem sesli mesaj olarak gelir. Konuşma anlaşılamazsa hiçbir şey gönderilmez; yeniden deneyin ya da yazın.
 
+Yazılı mesajda açıkça sesli yanıt isterseniz ("sesli özetle", "sesli olarak anlat", "sesli oku", "ses at" gibi) o turun yanıtı — iş oturumuna iletilirse iş sonucu özeti de — metne ek olarak yerel TTS ile sesli gelir.
+
 Fotoğraf ve dosyalar aktarılmaz; açıklaması varsa yalnız açıklama gider.""",
     "uzak": """📲 Uzak onay (bellek)
 
@@ -533,6 +535,9 @@ _SES_ALANLARI = ("voice", "audio", "video_note")
 _EK_ALANLARI = ("photo", "document", "video", "animation", "sticker", "location", "contact", "poll", "venue")
 EK_NOTU = "\n\n[Not: kullanıcı Telegram'dan bir ek (fotoğraf/dosya) gönderdi; ek aktarılamadı, yalnız açıklaması bu.]"
 SES_NOTU = "\n\n[Sesli mesajdan çevrildi; yazım hataları olabilir.]"
+SESLI_ISTEK_NOTU = ("\n\n[Not: kullanıcı sesli yanıt istedi; bu turun metin yanıtı bot tarafından yerel TTS ile "
+                    "sesli mesaj olarak da gönderilecek. Ses gönderemediğini söyleme ve ses üretmek için ayrı "
+                    "iş açma; doğrudan okunur düz Türkçe yanıt ver.]")
 DUGME_AZAMI = 100  # Telegram'ın tek satır içi klavyedeki düğme sınırı
 GRUP_SAYFA, MODEL_SAYFA = 10, 20  # /model menüsünde sayfa başına grup ve model düğmesi (kesilmez, sayfalanır)
 YENI_NOTU = "\n\n[Kullanıcı bunun için açıkça YENİ bir oturum açılmasını istedi]"
@@ -846,13 +851,14 @@ class Bot:
         if metin.startswith("/"):
             if self.komut(metin, msg):
                 return
+        ham_metin = metin
         if ek_var:
             metin += EK_NOTU
         yanit_oturumu = None
         rt = msg.get("reply_to_message")
         if rt:
             yanit_oturumu = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id")))
-        self.yonlendir(metin, msg["message_id"], yanit_oturumu)
+        self.yonlendir(metin, msg["message_id"], yanit_oturumu, sesli_istek=SES.sesli_yanit_istegi(ham_metin))
 
     def _eylem(self, ad: str = "typing") -> None:
         try:
@@ -920,8 +926,10 @@ class Bot:
         # Transkript "/" ile başlasa bile bot komutu sayılmaz: doğrudan yonlendir() yoluna gider.
         self.yonlendir(metin, mid, yanit_oturumu, sesli=True)
 
-    def _sesli_yanit_gonder(self, sid: str, cevap: str, mid: int) -> None:
-        """Sesli mesajla başlayan turun metin yanıtını ek olarak Telegram sesli mesajı (sendVoice) olarak yollar."""
+    def _sesli_yanit_gonder(self, sid: str, cevap: str, mid: int, hata_bildir: bool = False) -> None:
+        """Metin yanıtını ek olarak Telegram sesli mesajı (sendVoice) olarak yollar.
+        `hata_bildir=True` (yazılı mesajda açıkça sesli yanıt istendiğinde) ise TTS/gönderim hatasında kısa bir
+        hata mesajı da iletilir; sesli mesajla başlayan otomatik akışta (`False`) gürültü yapılmaz."""
         if self.dur_istegi.is_set():
             return
         self._eylem("record_voice")
@@ -929,16 +937,24 @@ class Bot:
             ogg = self.tts_uret(cevap)
         except SES.SesHatasi as e:
             gunluk("sesli yanıt üretilemedi:", e)
+            if hata_bildir:
+                self._yaz_sessiz(f"⚠️ Sesli yanıt üretilemedi: {_kisalt(str(e), 160)}", mid, sid)
             return
         except Exception as e:  # noqa: BLE001
             gunluk("sesli yanıt üretilemedi:", type(e).__name__)
+            if hata_bildir:
+                self._yaz_sessiz(f"⚠️ Sesli yanıt üretilemedi ({type(e).__name__}).", mid, sid)
             return
         if not ogg or self.dur_istegi.is_set():
+            if not ogg and hata_bildir and not self.dur_istegi.is_set():
+                self._yaz_sessiz("⚠️ Seslendirilecek düz metin bulunamadı.", mid, sid)
             return
         try:
             ses_mid = self.tg.ses_gonder(self.chat, ogg, yanitla=mid)
         except TelegramHata as e:
             gunluk("sesli yanıt gönderilemedi:", e)
+            if hata_bildir:
+                self._yaz_sessiz(f"⚠️ Sesli yanıt gönderilemedi: {_kisalt(str(e), 160)}", mid, sid)
             return
         if ses_mid:
             self.durum.esle([ses_mid], sid)
@@ -1015,7 +1031,7 @@ class Bot:
             self._arka_planda(self.bekleyen_komutu, mid)
         elif ad == "/yeni":
             if arg:
-                self._asistana_ilet(arg + YENI_NOTU, mid, ham=arg)
+                self._asistana_ilet(arg + YENI_NOTU, mid, ham=arg, sesli_istek=SES.sesli_yanit_istegi(arg))
             else:
                 self.yaz("Kullanım: /yeni <metin> — asistan bu iş için yeni bir oturum açar.", yanitla=mid)
         elif ad == "/aktif":
@@ -1586,16 +1602,19 @@ class Bot:
                  yanitla=mid, oturum=aktif)
 
     # ------------------------------------------------------------------ yönlendirme
-    def yonlendir(self, metin: str, mid: int, yanit_oturumu: str | None = None, sesli: bool = False) -> None:
+    def yonlendir(self, metin: str, mid: int, yanit_oturumu: str | None = None, sesli: bool = False,
+                  sesli_istek: bool | None = None) -> None:
         """Her mesaj tek asistan oturumuna gider; hangi işe/oturuma gideceğine asistan karar verir."""
         sid = self._asistan_oturumu(mid)
         if not sid:
             return
         ham = metin
+        if sesli_istek is None:
+            sesli_istek = SES.sesli_yanit_istegi(ham)
         if yanit_oturumu and not self._asistan_mi(yanit_oturumu):
             metin += (f"\n\n[Kullanıcı bu mesajı '{self.baslik(yanit_oturumu)}' ({yanit_oturumu}) oturumuyla ilgili "
                       "bir Telegram iletisine yanıt olarak yazdı.]")
-        self._asistana_ilet(metin, mid, sesli=sesli, ham=ham)
+        self._asistana_ilet(metin, mid, sesli=sesli, ham=ham, sesli_istek=bool(sesli_istek))
 
     # ------------------------------------------------------------------ asistan kipi
     def _asistan_oturumu(self, mid: int | None = None, ac: bool = True, uyar: bool = True) -> str | None:
@@ -1660,15 +1679,19 @@ class Bot:
         return bool(sid) and sid in self._asistan_sidleri()
 
     def _asistana_ilet(self, metin: str, mid: int | None, sesli: bool = False, sessiz: bool = False,
-                       ham: str | None = None, kaynak_is: str | None = None) -> bool:
+                       ham: str | None = None, kaynak_is: str | None = None,
+                       sesli_istek: bool = False) -> bool:
         """Metni asistan oturumuna yollar ve yanıtını izler (yanıt Telegram'a gelir). Gidemezse False.
         ham: kullanıcının değiştirilmemiş metni (asistan-oc --kullanici-mesaji bunu taşır; C6).
-        kaynak_is: iş sonucu iletiliyorsa işin oturumu; yanıttaki düğmeler ve Telegram yanıt eşlemesi ona bağlanır."""
+        kaynak_is: iş sonucu iletiliyorsa işin oturumu; yanıttaki düğmeler ve Telegram yanıt eşlemesi ona bağlanır.
+        sesli_istek: kullanıcı bu turda açıkça sesli yanıt istedi (metne ek olarak yerel TTS ile ses gönderilir)."""
         sid = self._asistan_oturumu(mid, uyar=not sessiz)
         if not sid:
             return False
         if sesli:
             metin += SES_NOTU
+        if sesli_istek and not kaynak_is:
+            metin += SESLI_ISTEK_NOTU
         try:
             mesaj = self.oc.gonder(sid, metin)
         except OpenCodeHata as e:
@@ -1680,6 +1703,8 @@ class Bot:
                  "gonderim_ms": time.time() * 1000, "basla": time.time()}
         if sesli:
             kayit["sesli"] = True
+        if sesli_istek:
+            kayit["sesli_istek"] = True
         if ham is not None:
             kayit["ham"] = ham
         if kaynak_is:
@@ -1747,6 +1772,8 @@ class Bot:
                     "basla": time.time(), "evre": "bekliyor",
                     # İşi isteyen Telegram iletisi asistanın o anki turundan gelir (asistan_mid yarışı).
                     "mid": kmid if isinstance(kmid, int) and not isinstance(kmid, bool) else self.durum.v.get("asistan_mid")}
+                if k.get("sesli_istek"):
+                    yeni["sesli_istek"] = True
                 eski = isler.get(k["sid"])
                 if isinstance(eski, dict) and eski.get("evre") != "takip":
                     # Aynı oturuma ikinci iş: öncekinin sonucu beklenirken üzerine yazılmaz, sıraya girer.
@@ -1812,6 +1839,11 @@ class Bot:
         except TelegramHata as e:
             gunluk("iş sonucu Telegram'a da gönderilemedi:", e)
             return False
+        if iz.get("sesli_istek") and (cevap or "").strip():
+            if self.ayar.get("sesli_yanit", True):
+                self._arka_planda(self._sesli_yanit_gonder, sid, cevap, iz.get("mid"), True)
+            else:
+                self._yaz_sessiz("⚠️ Sesli yanıt ayarı (sesli_yanit) kapalı.", iz.get("mid"), sid)
         return True
 
     def _is_tamam(self, sid: str, sonu: str, iid: str | None = None) -> None:
@@ -1831,6 +1863,7 @@ class Bot:
             else:
                 g.update(evre="takip", takip_bitis=time.time() + saat * 3600, ilet_hata=0, bakilan_idle=iid)
                 g.pop("sonraki", None)
+                g.pop("sesli_istek", None)
             self.durum.kaydet()
 
     def _tur_mesajlari(self, sid: str, iid: str) -> list[dict] | None:
@@ -1857,10 +1890,13 @@ class Bot:
         govde = (cevap or "").strip() or "(metin yanıtı yok)"
         if len(govde) > azami:
             govde = govde[:azami] + f"\n…(kısaltıldı; tamamı: asistan-oc durum {iz['sid']} --uzunluk 20000)"
+        sesli_istek = bool(iz.get("sesli_istek"))
+        ses_notu = (" Kullanıcı özeti sesli istedi; yazdığın metin bot tarafından yerel TTS ile sesli mesaj olarak "
+                    "da gönderilecek, okunur düz Türkçe yaz." if sesli_istek else "")
         metin = (f"[İŞ SONUCU — bunu bot iletti, kullanıcı yazmadı]\nOturum: {iz.get('baslik') or '?'} ({iz['sid']})\n"
                  f"Tur sonucu: {sonu or 'succeeded'}\n\n{govde}\n\n[Kullanıcıya kısa özetle bildir; kullanıcıdan "
-                 "beklenen bir şey varsa açıkça söyle.]")
-        return self._asistana_ilet(metin, iz.get("mid"), sessiz=True, kaynak_is=iz["sid"])
+                 f"beklenen bir şey varsa açıkça söyle.{ses_notu}]")
+        return self._asistana_ilet(metin, iz.get("mid"), sessiz=True, kaynak_is=iz["sid"], sesli_istek=sesli_istek)
 
     def _is_yoklama_hatasi(self, sid: str, iz: dict, e: OpenCodeHata) -> None:
         """Silinen iş oturumu izlemeden düşer ve bir kez bildirilir; geçici hatada iş izlemede kalır (sonraki
@@ -2387,6 +2423,9 @@ class Bot:
         b = self.baslik(sid)
         bid = None
         sesli_gonder = False
+        sesli_kapali_uyari = False
+        sesli_istek = bool(kayit.get("sesli_istek"))
+        hedef = sid
         try:
             if not tekrar:
                 ek = "" if sonu in ("", "succeeded") else f"\n\n(tur sonucu: {sonu})"
@@ -2440,8 +2479,11 @@ class Bot:
                         son[sid] = yeni_gecmis[-SON_YANIT_GECMIS:]
                     self._takip_ekle(sid, kayit["mid"], idle_id, bool(kayit.get("sesli")))
                     self.durum.kaydet()
-                if kayit.get("sesli") and self.ayar.get("sesli_yanit", True) and (cevap or "").strip():
-                    sesli_gonder = True
+                if (kayit.get("sesli") or sesli_istek) and (cevap or "").strip():
+                    if self.ayar.get("sesli_yanit", True):
+                        sesli_gonder = True
+                    elif sesli_istek:
+                        sesli_kapali_uyari = True
         finally:
             if kilidi_aldi:
                 with self.durum.kilit:
@@ -2453,7 +2495,9 @@ class Bot:
                 pass
         self._izleme_bitti(kayit)
         if sesli_gonder:
-            self._arka_planda(self._sesli_yanit_gonder, sid, cevap, kayit["mid"])
+            self._arka_planda(self._sesli_yanit_gonder, hedef, cevap, kayit["mid"], sesli_istek)
+        elif sesli_kapali_uyari:
+            self._yaz_sessiz("⚠️ Sesli yanıt ayarı (sesli_yanit) kapalı.", kayit["mid"], hedef)
         return True
 
     def _durdur_dugmesi(self, iptal: threading.Event, komut: str, mid: int, sid: str) -> dict:

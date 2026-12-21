@@ -437,9 +437,12 @@ def _isi_kaydet(oc: OpenCode, sid: str, baslik: str, metin: str, onceki_idle: st
     gonderim_ms = time.time() * 1000
     mesaj = oc.gonder(sid, metin)
     # İşi isteyen Telegram iletisi: asistanın şu an işlediği tur (bot asistana yeni ileti yazsa da değişmez).
+    su_tur = su_anki_tur() or {}
     kayit = {"t": int(time.time()), "tur": tur, "sid": sid, "baslik": baslik, "mesaj_id": mesaj["id"],
              "metin": metin, "gonderim_ms": gonderim_ms, "onceki_idle": onceki_idle,
-             "mid": (su_anki_tur() or {}).get("mid")}
+             "mid": su_tur.get("mid")}
+    if su_tur.get("sesli_istek"):
+        kayit["sesli_istek"] = True
     try:
         kuyruga_ekle(kayit)
     except OSError as e:

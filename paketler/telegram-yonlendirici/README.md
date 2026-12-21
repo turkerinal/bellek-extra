@@ -287,12 +287,19 @@ Bot iki yönlü yerel sesli mesajı destekler (yalnız stdlib kalır):
   `[Sesli mesajdan çevrildi; yazım hataları olabilir.]` notuyla yazılı mesaj gibi asistana gider ("Yanıtla" ile
   yazıldıysa oturum notu da eklenir). `/` ile başlayan çözüm hiçbir zaman bot komutu sayılmaz; boş çözüm ya da hata
   durumunda hiçbir şey iletilmez.
-- **Giden ses (TTS):** Yalnız sesli mesajla başlayan turlarda (bu bilgi `durum.json` içindeki `izlenen` kaydında
-  saklanır) oturumun son yanıtı önce her zamanki gibi metin olarak, ardından yerel EMA Lightning sunucusundan
-  (`tts_url`, yalnız `127.0.0.1`) üretilip `ffmpeg` ile mono 32k OGG/Opus'a çevrilerek `sendVoice` ile gönderilir.
-  Yazılı mesajlar yalnız metin yanıtı alır. Seslendirmeden önce kod blokları (sondaki `bash` bloğu dahil), URL'ler,
-  Markdown işaretleri ve yalnız emoji içeren satırlar temizlenir; metin `tts_azami_karakter` sınırında cümle sonundan
-  kesilir. TTS sunucusu kapalıysa ya da hata verirse metin yanıtı korunur, gürültülü hata mesajı atılmaz.
+- **Giden ses (TTS):** Sesli mesajla başlayan turlarda ve yazılı mesajda açıkça sesli yanıt istenen turlarda
+  ("sesli özetle", "sesli olarak anlat", "sesli oku", "ses at", "ses kaydı gönder", "yanıt sesli olsun" gibi
+  Türkçe çekimler ve doğal söyleyişler; bu bilgi `durum.json` içindeki `izlenen` kaydında saklanır) oturumun son
+  yanıtı önce her zamanki gibi metin olarak, ardından yerel EMA Lightning sunucusundan (`tts_url`, yalnız
+  `127.0.0.1`) üretilip `ffmpeg` ile mono 32k OGG/Opus'a çevrilerek `sendVoice` ile gönderilir. İstek asistan
+  tarafından bir iş oturumuna (`asistan-oc ac`/`gonder`) iletilirse `sesli_istek` iş kaydına da taşınır ve iş
+  bitince gelen sonuç özeti de sesli gönderilir (iş takip evresine geçince temizlenir). "sesli istemiyorum",
+  "sesli yazma", "ses atma", "sesli değil" gibi olumsuz ifadeler, ses sistemi hakkındaki sorular ve yeterlik
+  soruları ("ses atabiliyor musun?") ses üretmez; normal yazılı mesajlar yalnız metin yanıtı alır. Seslendirmeden
+  önce kod blokları (sondaki `bash` bloğu dahil), URL'ler, Markdown işaretleri ve yalnız emoji içeren satırlar
+  temizlenir; metin `tts_azami_karakter` sınırında cümle sonundan kesilir. TTS hata verirse metin yanıtı her
+  zaman korunur: sesli başlayan otomatik akışta gürültülü hata mesajı atılmaz, yazılı mesajda açıkça sesli yanıt
+  istendiyse kısa bir hata notu da gönderilir.
 - Fotoğraf, belge gibi diğer ekler eski davranışını korur.
 
 ### Gölge STT kıyası (`ses.golge`)
@@ -459,7 +466,7 @@ o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum aç
 | `stt_azami_sn` | STT zaman aşımı (sn; varsayılan 300) |
 | `stt_model` | `faster-whisper` model adı (varsayılan `mobiuslabsgmbh/faster-whisper-large-v3-turbo`) |
 | `tts_url` | yerel EMA Lightning OpenAI-uyumlu TTS adresi (varsayılan `http://127.0.0.1:8890/v1/audio/speech`; yalnız loopback) |
-| `sesli_yanit` | `true` ise sesli mesajla başlayan turların yanıtı ek olarak sesli mesaj (`sendVoice`) ile gönderilir |
+| `sesli_yanit` | `true` ise sesli mesajla başlayan ve yazılı mesajda açıkça sesli yanıt istenen turların yanıtı (iş oturumuna iletilirse iş sonucu özeti de) ek olarak sesli mesaj (`sendVoice`) ile gönderilir |
 | `tts_azami_karakter` | seslendirilecek en uzun metin (varsayılan 1500; cümle sonundan kesilir) |
 | `tts_azami_sn` | TTS isteği zaman aşımı (sn; varsayılan 120) |
 | `ffmpeg` | ses çözme ve OGG/Opus dönüşümü için `ffmpeg` yolu (varsayılan `/usr/bin/ffmpeg`) |

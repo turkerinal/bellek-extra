@@ -379,3 +379,220 @@ def tts_uret(metin: str, ayar: dict, durum_dizini: Path, opener=None, cevir=None
     wav = tts_wav_uret(temiz, url=url, sure=sure, opener=opener)
     cevirici = cevir or wav_opus_cevir
     return cevirici(wav, gecici_dizin_hazirla(durum_dizini), ffmpeg=ffmpeg, sure=min(60.0, sure))
+
+
+# ------------------------------------------------------------------ Yazılı mesajda sesli yanıt isteği
+_TR_SES_KATLA = str.maketrans({
+    "ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u",
+    "Ç": "c", "Ğ": "g", "I": "i", "İ": "i", "Ö": "o", "Ş": "s", "Ü": "u",
+})
+_KOD_CIT_RE = re.compile(r"```[\s\S]*?```")
+_KOD_SATIR_RE = re.compile(r"`[^`\n]+`")
+_ALINTI_RE = re.compile(r'"[^"\n]+"|“[^”\n]+”|«[^»\n]+»')
+
+
+def _istek_fiil_deseni(fiiller: tuple[tuple[str, str, bool, bool, bool], ...]) -> str:
+    """Türkçe fiil köklerinden yalnız açık istek kiplerini (emir, -r misin, -ebilir misin, -sana, -rsan, -iver,
+    -mani istiyorum) üretir. Olumsuz (-ma/-me), geçmiş (-di), yeterlik sorusu (-ebiliyor musun) ve mastar dışlanır."""
+    parcalar: list[str] = []
+    for kok, genis, kalin, unlu_sonu, yuvarlak in fiiller:
+        y = "y" if unlu_sonu else ""
+        cogul = ("un(?:uz)?" if yuvarlak else "in(?:iz)?")
+        soru = "musun(?:uz)?" if (genis.startswith("u") or (genis == "r" and kok.endswith("u"))) else "misin(?:iz)?"
+        sart = "san(?:iz)?" if kalin else "sen(?:iz)?"
+        sana = "sana|saniza" if kalin else "sene|senize"
+        yabil = f"{y}abilir" if kalin else f"{y}ebilir"
+        u_ek = "u" if yuvarlak else "i"
+        iver = f"(?:ver|{y}{u_ek}ver)" if (unlu_sonu and yuvarlak) else f"{y}{u_ek}ver"
+        iver += r"(?:in(?:iz)?|ir\s*misin(?:iz)?)?"
+        mani = "mani" if kalin else "meni"
+        parcalar.append(
+            f"{kok}(?:"
+            f"{y}{cogul}"
+            f"|{sana}"
+            f"|{genis}(?:\\s*{soru}|{sart})"
+            f"|{yabil}(?:\\s*misin(?:iz)?|sen(?:iz)?)"
+            f"|{iver}"
+            f"|{mani}\\s+(?:istiyorum|isterim|rica\\s+ed(?:erim|iyorum))"
+            f")?"
+        )
+    return "(?:" + "|".join(parcalar) + ")"
+
+
+# (kök, geniş zaman eki, kalın ünlü mü, ünlüyle mi biter, yuvarlak ünlü mü)
+_KONUSMA_FIILLERI = (
+    ("ozetle", "r", False, True, False),
+    ("anlat", "ir", True, False, False),
+    ("oku", "r", True, True, True),
+    ("acikla", "r", True, True, False),
+    ("yanitla", "r", True, True, False),
+    ("cevapla", "r", True, True, False),
+    ("soyle", "r", False, True, False),
+    ("aktar", "ir", True, False, False),
+    ("bildir", "ir", False, False, False),
+    ("gonder", "ir", False, False, False),
+    ("yolla", "r", True, True, False),
+    ("at", "ar", True, False, False),
+    ("ilet", "ir", False, False, False),
+    ("ver", "ir", False, False, False),
+    ("don", "er", False, False, True),
+    ("konus", "ur", True, False, True),
+    ("raporla", "r", True, True, False),
+)
+_TESLIM_FIILLERI = (
+    ("at", "ar", True, False, False),
+    ("gonder", "ir", False, False, False),
+    ("yolla", "r", True, True, False),
+    ("ver", "ir", False, False, False),
+    ("ilet", "ir", False, False, False),
+    ("cikar", "ir", True, False, False),
+    ("hazirla", "r", True, True, False),
+    ("gec", "er", False, False, False),
+)
+_YAP_FIILLERI = (
+    ("yap", "ar", True, False, False),
+)
+_SES_TESLIM_FIILLERI = (
+    ("at", "ar", True, False, False),
+    ("gonder", "ir", False, False, False),
+    ("yolla", "r", True, True, False),
+)
+_SESLENDIR_FIILLERI = (
+    ("seslendir", "ir", False, False, False),
+)
+
+_KONUSMA_RE_S = _istek_fiil_deseni(_KONUSMA_FIILLERI)
+_TESLIM_RE_S = _istek_fiil_deseni(_TESLIM_FIILLERI)
+_YAP_RE_S = _istek_fiil_deseni(_YAP_FIILLERI)
+_SES_TESLIM_RE_S = _istek_fiil_deseni(_SES_TESLIM_FIILLERI)
+_SESLENDIR_RE_S = _istek_fiil_deseni(_SESLENDIR_FIILLERI)
+
+# Yalnız güvenli zarf/zamir dolguları `sesli` ile fiil arasına girebilir: "sesli mesaj akışını anlat" gibi
+# sistem/konu tamlamaları bu listede olmadığı için yanlış tetiklemez.
+_DOLGU_S = (
+    r"(?:de|da|bana|bize|bunu|sunu|onu|bunlari|sunlari|hepsini|tamamini|"
+    r"kisaca|kisa|hizlica|hizli|detayli|ayrintili|hemen|simdi|tekrar|yeniden|"
+    r"biraz|sadece|yalniz|yalnizca|lutfen|bi|bir|iki|uc|cumleyle|cumlede|"
+    r"buraya|buradan|ozetleyip|anlatip|okuyup|aciklayip|soyleyip|hazirlayip)"
+)
+_OLUMSUZ_DOLGU_S = (
+    r"(?:olarak|(?:bir\s+)?sekilde|bicimde|halde|de|da|bana|bize|bunu|sunu|"
+    r"lutfen|hic|sakin|artik|simdi|tekrar|yeniden|kisa|kisaca|bu\s+sefer|buraya)"
+)
+_BICIM_S = (
+    r"(?:sesli(?:\s+(?:olarak|(?:bir\s+)?sekilde|bicimde|halde|mesajla|"
+    r"(?:mesaj|yanit|cevap)\s+olarak))?|"
+    r"ses\s+(?:olarak|kaydiyla|mesajiyla|(?:kaydi|mesaji)\s+olarak)|sesle)"
+)
+_AD_S = (
+    r"(?:sesli\s+(?:(?:bir|bi|kisa|kisaca|hizli|detayli|ayrintili|de|da|bana|bize)\s+){0,3}"
+    r"(?:ozet(?:i|ini)?|yanit(?:i|ini)?|cevap|cevab(?:i|ini)|mesaj|kayit|kayd(?:i|ini)|"
+    r"anlatim(?:i|ini)?|aciklama(?:si|sini)?|bilgi(?:si|sini)?|bilgilendirme|donus|rapor(?:u|unu)?)|"
+    r"ses\s+(?:(?:bir|bi|kisa|hizli|de|da|bana|bize)\s+){0,2}"
+    r"(?:kayd(?:i|ini)|kayit|mesaj(?:i|ini)?|yanit(?:i|ini)?|ozet(?:i|ini)?))"
+)
+_YAP_AD_S = (
+    r"sesli\s+(?:(?:bir|bi|kisa|kisaca|hizli|detayli|ayrintili|de|da|bana|bize)\s+){0,3}"
+    r"(?:ozet|aciklama|donus|bilgilendirme|anlatim)"
+)
+_META_SONRASI_S = (
+    r"(?!\s+(?:degil|deyince|dedigimde|dersem|yazinca|yazdigimda|yazarsam|"
+    r"isteyince|istedigimde|istersem|gibi|ifade\w*|kelime\w*|komut\w*)\b)"
+)
+_ISTEK_HAL_S = (
+    r"(?:istiyorum|isterim|alabilir\s*miyim|alayim|olur\s*mu|lutfen|"
+    r"rica\s+ed(?:erim|iyorum)|gelsin(?!\s*mi\b)|olsun(?!\s*mu\b)|"
+    r"lazim(?!\s*mi\b)|gerek(?:iyor)?(?!\s*m[iu]\b))"
+)
+
+# Olumsuz / vazgeçme kalıpları önce kontrol edilir (fail-closed).
+# Not: `aciklama` aynı zamanda isimdir ("sesli açıklama yap"), bu yüzden yalın olumsuz fiil listesinde yoktur;
+# tek başına "sesli açıklama" zaten pozitif kalıplarla eşleşmez, "sesli açıklama yapma/istemiyorum" ise yakalanır.
+_OLUMSUZ_FIIL_S = (
+    r"(?:yaz|at|gonder|yolla|ver|ozetle|anlat|oku|yanitla|cevapla|soyle|"
+    r"aktar|bildir|ilet|don|yap|cikar|hazirla|konus|seslendir|gec|raporla)"
+    r"(?:ma|me)(?:yin(?:iz)?|s[ae]n(?:iz)?|n[ae]\s+gerek|ye\s+gerek|sin)?"
+)
+_SESLI_OLUMSUZ_RE = re.compile(
+    r"(?<!\w)(?:"
+    + _AD_S + r"|" + _BICIM_S + r"|ses)"
+    r"(?:\s+" + _OLUMSUZ_DOLGU_S + r"){0,3}\s+"
+    r"(?:istem(?:iyorum|em|ez|iyoruz|eyiz|e|eyin(?:iz)?)|"
+    r"olmasin|olmasa(?:\s+da\s+olur)?|gelmesin|degil|"
+    r"gerek(?:miyor|mez|siz|\s+yok)|lazim\s+degil|"
+    r"kapali\s+kalsin|kapat(?!ma\b)\w*|" + _OLUMSUZ_FIIL_S + r")(?!\w)"
+)
+
+_SESLI_POZITIF_RELER = (
+    # 1) "sesli özetle", "sesli olarak anlatır mısın", "sesle oku", "sesli mesajla özetle"
+    re.compile(
+        r"(?<!\w)" + _BICIM_S + r"(?:\s+" + _DOLGU_S + r"){0,4}\s+"
+        + _KONUSMA_RE_S + r"(?!\w)" + _META_SONRASI_S
+    ),
+    # 2) "sesli özet ver", "sesli yanıt istiyorum", "ses kaydı gönderir misin", "sesli özet geç"
+    re.compile(
+        r"(?<!\w)" + _AD_S + r"(?:\s+" + _DOLGU_S + r"){0,3}\s+"
+        r"(?:" + _TESLIM_RE_S + r"|" + _ISTEK_HAL_S + r")(?!\w)" + _META_SONRASI_S
+    ),
+    # 2b) "sesli özet yap", "sesli açıklama yap", "sesli dönüş yapar mısın"
+    re.compile(
+        r"(?<!\w)" + _YAP_AD_S + r"(?:\s+" + _DOLGU_S + r"){0,3}\s+"
+        + _YAP_RE_S + r"(?!\w)" + _META_SONRASI_S
+    ),
+    # 3) "yanıt sesli olsun", "sesli gelsin", "cevabı sesli istiyorum", "sesli alabilir miyim", "sesli lütfen"
+    re.compile(
+        r"(?<!\w)" + _BICIM_S + r"(?:\s+(?:de|da|bana|bize|hemen|simdi|buraya)){0,2}\s+"
+        r"(?:" + _ISTEK_HAL_S + r"|gonderilsin|atilsin|yollansin|verilsin)(?!\w)" + _META_SONRASI_S
+    ),
+    # 4) "ses at", "bana bir ses atar mısın", "ses de gönder", "ses yollar mısın"
+    re.compile(
+        r"(?<!\w)ses(?:\s+(?:de|da|bana|bize|hemen|simdi|lutfen|tekrar|yeniden|buraya)){0,2}\s+"
+        + _SES_TESLIM_RE_S + r"(?!\w)" + _META_SONRASI_S
+    ),
+    # 5) Fiil önde: "özetle sesli", "bugünü anlat, sesli olarak", "oku bunu sesli"
+    re.compile(
+        r"(?<!\w)" + _KONUSMA_RE_S + r"(?:[,\s]+(?:bunu|sunu|onu|bana|bize|de|da|ama|kisa|kisaca)){0,3}"
+        r"[,\s]+sesli(?:\s+(?:olarak|(?:bir\s+)?sekilde|bicimde|halde|lutfen))?(?=[.!?\s]*$)"
+    ),
+    # 6) Karşıt kısa ifade: "yazıyla değil, sesli"
+    re.compile(r"(?<!\w)(?:yazili|yaziyla|metin\w*)\s+degil\s*,?\s*sesli(?:\s+olarak)?(?=[.!\s]*$)"),
+    # 7) Kısa başlık biçiminde yalın istek (soru işareti olmadan): "sesli özet", "günün sesli özeti", "sesli yanıt"
+    re.compile(
+        r"^\s*(?:(?:bana|bize|bir|bi|kisa|kisaca|hizli|bugunun|gunun|bunun|sunun|onun|"
+        r"durumun|sonucun|raporun|islerin|hepsinin|de|da|lutfen|ama|bir\s+de)\s+)*"
+        r"(?:sesli\s+(?:ozet|ozeti|yanit|cevap|mesaj|anlatim|bilgi|kayit|olarak|lutfen)|"
+        r"ses\s+(?:kaydi|mesaji|ozeti))(?:\s+lutfen)?[.!\s]*$"
+    ),
+)
+
+_SESLENDIR_DOSYA_RE = re.compile(r"(?<!\w)(?:video\w*|senaryo\w*|mp3|wav|ogg|dosya\w*|kaydet\w*|slayt\w*|sunum\w*)(?!\w)")
+_SESLENDIR_POZITIF_RE = re.compile(
+    r"(?<!\w)(?:yanit\w*|cevap\w*|cevab\w*|ozet\w*|durum\w*|sonuc\w*|rapor\w*|bunu|sunu|onu|bana|bize)\s+"
+    r"(?:(?:de|da|kisaca|hemen|lutfen|tekrar|yeniden)\s+){0,2}"
+    + _SESLENDIR_RE_S + r"(?!\w)" + _META_SONRASI_S
+)
+
+
+def sesli_yanit_istegi(metin: str) -> bool:
+    """Yazılı kullanıcı mesajında bu turun yanıtının sesli de gönderilmesi açıkça isteniyor mu?
+
+    - Türkçe çekimleri ve doğal söyleyişleri kapsar ("sesli özetle", "sesli olarak anlatır mısın", "sesli oku",
+      "ses at", "ses kaydı gönder", "yanıt sesli olsun", "özeti seslendir" vb.).
+    - Olumsuz/vazgeçme ("sesli istemiyorum", "sesli yazma", "ses atma", "sesli değil") ve ses sistemi/özelliği
+      hakkındaki soruları, kod/alıntı içi geçişleri ve yeterlik sorularını ("ses atabiliyor musun?") reddeder.
+    """
+    if not metin or not isinstance(metin, str):
+        return False
+    temiz = _KOD_CIT_RE.sub(" ", metin)
+    temiz = _KOD_SATIR_RE.sub(" ", temiz)
+    temiz = _ALINTI_RE.sub(" ", temiz)
+    katli = temiz.replace("\u0307", "").translate(_TR_SES_KATLA).lower()
+    if "ses" not in katli:
+        return False
+    if _SESLI_OLUMSUZ_RE.search(katli):
+        return False
+    if any(r.search(katli) for r in _SESLI_POZITIF_RELER):
+        return True
+    if not _SESLENDIR_DOSYA_RE.search(katli) and _SESLENDIR_POZITIF_RE.search(katli):
+        return True
+    return False
