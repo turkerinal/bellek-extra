@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { agyBin, createServer, handleQuota, parseUsage, readUsage, resetCache, windowsOf } from '../service/main.js';
+import { agyBin, createServer, handleQuota, parseUsage, readUsage, resetCache, tonePercent, windowsOf } from '../service/main.js';
 
 // 2026-11-25'te agy 1.5.17'den alınan gerçek çıktı.
 const SAMPLE = [
@@ -29,14 +29,24 @@ test('kalan yüzde kullanılan yüzdeye çevrilir; sıra: Gemini, Claude/GPT, he
   assert.equal(w['Gemini · 5 saat'].usedPercent, 0);
   assert.equal(w['Gemini · 5 saat'].valueLabel, '%0');
   assert.equal(w['Gemini · 5 saat'].windowSeconds, 18_000);
-  assert.equal(w['Claude / GPT · haftalık'].usedPercent, 50);
+  assert.equal(w['Claude / GPT · haftalık'].usedPercent, tonePercent(50));
   assert.equal(w['Claude / GPT · haftalık'].valueLabel, '%50');
   assert.equal(w['Claude / GPT · 5 saat'].valueLabel, '%100');
 });
 
+test('renk eşikleri: %80 sarı (50), %95 kırmızı (80) olacak şekilde ölçeklenir', () => {
+  assert.equal(tonePercent(0), 0);
+  assert.ok(tonePercent(50) < 50, '50 yeşil kalır');
+  assert.ok(tonePercent(79.9) < 50, '79.9 yeşil kalır');
+  assert.equal(tonePercent(80), 50);
+  assert.ok(tonePercent(94.9) >= 50 && tonePercent(94.9) < 80, '94.9 sarı kalır');
+  assert.equal(tonePercent(95), 80);
+  assert.equal(tonePercent(100), 100);
+});
+
 test('model başına sayaçlar da görünür (tanınmayan grup adı olduğu gibi)', () => {
   const w = windowsOf(parseUsage(`${SAMPLE}Gemini 4 Argon\tWeekly Limit Remaining\t73%\t2026-11-30T00:00:00Z\n`));
-  assert.equal(w['Gemini 4 Argon · haftalık'].usedPercent, 27);
+  assert.equal(w['Gemini 4 Argon · haftalık'].usedPercent, tonePercent(27));
   assert.equal(w['Gemini 4 Argon · haftalık'].valueLabel, '%27');
   assert.equal(Object.keys(w).at(-1), 'Gemini 4 Argon · haftalık');
 });
@@ -47,7 +57,8 @@ test('sıfırlanma 1970 ise bilinmiyor sayılır; tanınmayan pencere adı oldu�
   assert.equal(w['Claude / GPT · 5 saat'].usedPercent, 0);
   const u = windowsOf(parseUsage('Gemini 4 Argon\tMonthly Limit Remaining\t20%\n'));
   assert.equal(Object.keys(u)[0], 'Gemini 4 Argon · monthly');
-  assert.equal(u['Gemini 4 Argon · monthly'].usedPercent, 80);
+  assert.equal(u['Gemini 4 Argon · monthly'].usedPercent, tonePercent(80));
+  assert.equal(u['Gemini 4 Argon · monthly'].valueLabel, '%80');
   assert.equal(u['Gemini 4 Argon · monthly'].windowSeconds, null);
 });
 

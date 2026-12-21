@@ -62,6 +62,25 @@ class CodexOkuyucuTest(unittest.TestCase):
         self.assertIn("sınıra ulaşıldı", m)
         self.assertIn("olağan kullanım kapalı", m)
 
+    def test_sinira_ulasildi_yalniz_dolu_pencereye_yazilir(self):
+        # Kök neden: kova düzeyindeki rateLimitReachedType %43 olan haftalık pencereye de yapıştırılıyordu.
+        k = K.codex(cagir=lambda: yanit(birincil=(100, 300, SIMDI + 60), ikincil=(43, 10080, SIMDI + 86400),
+                                        ulasildi="rate_limit_reached"), openai_hesap=lambda: None)
+        adlar = {p.ad: p for p in k.pencereler}
+        self.assertEqual(adlar["5 saat"].ek, "sınıra ulaşıldı")
+        self.assertEqual(adlar["hafta"].ek, "")
+        m = K.bicimle([k], [], SIMDI)
+        self.assertIn("5 saat: %100 (sınıra ulaşıldı)", m)
+        self.assertNotIn("hafta: %43 (sınıra ulaşıldı)", m)
+
+        # Hiçbir pencere %100 değilse (ör. harcama/kredi sınırı) ayrı durum satırına yazılır.
+        k2 = K.codex(cagir=lambda: yanit(birincil=(40, 300, SIMDI + 60), ikincil=(43, 10080, SIMDI + 86400),
+                                         ulasildi="workspace_member_credits_depleted"), openai_hesap=lambda: None)
+        adlar2 = {p.ad: p for p in k2.pencereler}
+        self.assertEqual(adlar2["5 saat"].ek, "")
+        self.assertEqual(adlar2["hafta"].ek, "")
+        self.assertEqual(adlar2["durum"].hata, "sınıra ulaşıldı")
+
     def test_pencere_yoksa_hata(self):
         with self.assertRaises(K.KotaHata):
             K.codex(cagir=lambda: yanit(birincil=None, ikincil=None), openai_hesap=lambda: None)

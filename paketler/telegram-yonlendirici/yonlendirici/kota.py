@@ -576,12 +576,23 @@ def codex(cagir=codex_cagir, openai_hesap=opencode_openai_hesabi) -> Kaynak:
             continue
         plan = plan or k.get("planType")
         on = "" if kimlik == "codex" else f"{k.get('limitName') or kimlik} · "
-        ulasildi = "sınıra ulaşıldı" if k.get("rateLimitReachedType") else ""
+        ulasildi = bool(k.get("rateLimitReachedType"))
+        kova_pen: list[Pencere] = []
         for alan in ("primary", "secondary"):
             w = k.get(alan)
             if isinstance(w, dict) and _sayi(w.get("usedPercent")) is not None:
-                pen.append(Pencere(on + _pencere_adi(w.get("windowDurationMins")), _sinirla(_sayi(w.get("usedPercent"))),
-                                   _zaman(w.get("resetsAt")), ek=ulasildi))
+                kova_pen.append(Pencere(on + _pencere_adi(w.get("windowDurationMins")),
+                                        _sinirla(_sayi(w.get("usedPercent"))), _zaman(w.get("resetsAt"))))
+        if ulasildi:
+            dolu = [p for p in kova_pen if p.yuzde is not None and p.yuzde >= 100]
+            if dolu:
+                for p in dolu:
+                    p.ek = "sınıra ulaşıldı"
+            elif len(kova_pen) == 1:
+                kova_pen[0].ek = "sınıra ulaşıldı"
+            elif kova_pen:
+                kova_pen.append(Pencere(on + "durum", None, None, hata="sınıra ulaşıldı"))
+        pen.extend(kova_pen)
     if not pen:
         raise KotaHata("Codex kota penceresi döndürmedi")
     if veri.get("ordinaryUsageAllowed") is False:

@@ -45,6 +45,18 @@ export function parseUsage(text) {
 
 const groupName = (g) => GROUP_NAMES[g.toLowerCase()] ?? g;
 
+// OpenChamber çubuğu usedPercent'e göre boyar ve eşikleri sabittir: ≥50 sarı, ≥80 kırmızı. Bizim eşiklerimiz
+// %80 sarı, %95 kırmızı olduğu için gerçek yüzde parça parça doğrusal olarak o ölçeğe taşınır:
+// [0,80) → [0,50), [80,95) → [50,80), [95,100] → [80,100]. Gerçek yüzde valueLabel'da yazar.
+export const WARN = 80;
+export const CRITICAL = 95;
+export function tonePercent(p) {
+  const scaled = p < WARN ? (p / WARN) * 50 : p < CRITICAL ? 50 + ((p - WARN) / (CRITICAL - WARN)) * 30 : 80 + ((p - CRITICAL) / (100 - CRITICAL)) * 20;
+  // Bant sınırındaki yuvarlama rengi erkenden değiştirmesin.
+  const band = p < WARN ? 49.9 : p < CRITICAL ? 79.9 : 100;
+  return Math.min(band, Math.round(scaled * 10) / 10);
+}
+
 /** Satırları Kullanım sayfası pencerelerine çevirir. Evren kotası gibi "kullanılan" yüzde gösterilir: 100 − kalan. */
 export function windowsOf(rows) {
   const entries = rows.map((r) => {
@@ -54,7 +66,7 @@ export function windowsOf(rows) {
     const used = 100 - r.remaining;
     return {
       name, group, rank: w ? w.rank : 9,
-      window: { usedPercent: Math.round(used * 10) / 10, windowSeconds: w ? w.seconds : null, resetAt: r.resetAt, valueLabel: `%${Math.floor(used)}` },
+      window: { usedPercent: tonePercent(used), windowSeconds: w ? w.seconds : null, resetAt: r.resetAt, valueLabel: `%${Math.floor(used)}` },
     };
   });
   const groupRank = (g) => { const i = GROUP_ORDER.indexOf(g); return i === -1 ? GROUP_ORDER.length : i; };
