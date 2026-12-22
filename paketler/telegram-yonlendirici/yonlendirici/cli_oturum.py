@@ -59,6 +59,9 @@ IZIN_BEKLEME_SN = 6 * 3600   # agy'nin reddettiği eylem için kullanıcı yanı
 AGY_VERILEBILIR = frozenset({"command", "write_file", "read_file", "read_url"})
 # agy asistanında (sandbox'sız) yalnız command(asistan-oc) açık; dosya, web, MCP ve sandbox dışı hepsi kapalı.
 AGY_ASISTAN_RET = ("write_file(*)", "read_file(*)", "read_url(*)", "execute_url(*)", "mcp(*)", "unsandboxed(*)")
+# İzin düğmesinden sonra işi sürdüren iletinin ilk satırı: bellek (bellek/hosts/hook.py BOT_IZIN_ONEKI) yalnız iletinin
+# başında ve birebir tanır, bu iletide kayıt aramaz. Metni değiştirme; tanımayan eski bellek iletiyi olağan işler.
+IZIN_ONEKI = "[İZİN YANITI — bunu bot iletti]\n"
 ASISTAN_RET_AZAMI = 3        # agy asistanı reddedilen eylemden sonra en çok bu kadar kez notla sürdürülür
 AGY_KILIT_BEKLEME_SN = 900   # agy çağrıları seri: başka bir agy işi sürerken en çok bu kadar beklenir
 
@@ -827,7 +830,7 @@ class AgySurucu:
                 cli["izinli"] = sorted(set((cli.get("izinli") or []) + yeni))
                 self.depo.meta_guncelle(self.sid, _cli=cli)
                 meta = self.depo.meta(self.sid)
-            metin = "Kullanıcı istediğin izni verdi. Kaldığın yerden devam et."
+            metin = IZIN_ONEKI + "Kullanıcı istediğin izni verdi. Kaldığın yerden devam et."
         return "\n\n".join(parcalar + ["(izin sınırı aşıldı: bu turda 20 izin soruldu)"]), "failed"
 
     def _izin_bekle(self, eylemler: list[str], adlar: str) -> str:

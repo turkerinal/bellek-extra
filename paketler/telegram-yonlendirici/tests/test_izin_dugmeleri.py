@@ -121,7 +121,10 @@ class IzinDugmeleriTest(unittest.TestCase):
             self.assertTrue(kosul_bekle(lambda: any("🔐" in g["metin"] for g in self.tg.giden)), self.tg.giden)
             self.bas(secim)
             self.assertTrue(self.yanit_geldi("izinle devam ettim"), [g["metin"] for g in self.tg.giden])
-        self.assertIn("Kullanıcı istediğin izni verdi", self.sahte.komutlar[1][2])
+        # bellek'in tests/test_bot_is_sonucu.py dosyasındaki metinle birebir: işaret en başta ve kendi satırında
+        self.assertEqual(self.sahte.komutlar[1][2], "[İZİN YANITI — bunu bot iletti]\n"
+                                                    "Kullanıcı istediğin izni verdi. Kaldığın yerden devam et.")
+        self.assertNotIn("[İZİN YANITI", self.sahte.komutlar[0][2])
 
     def test_agy_bir_kez(self):
         self._agy("once")
