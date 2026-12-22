@@ -83,12 +83,12 @@ class DepoVeMesajTest(Ortam):
         g = self.cli.gonder(s["id"], "selam")
         self.assertEqual(self.baslatilan, [s["id"]])
         self.assertIn(s["id"], self.cli.calisanlar())  # kuyrukta: çalışıyor sayılır
-        sahte = SahteCLI([claude_json("merhaba efendim"), claude_json("ikinci")])
+        sahte = SahteCLI([claude_json("merhaba"), claude_json("ikinci")])
         self.isci(s["id"], sahte)
         msj = self.cli.mesajlar(s["id"], 10)
         self.assertEqual([m["type"] for m in msj], ["idle", "assistant", "user"])
         self.assertEqual(msj[2]["id"], g["id"])
-        self.assertEqual(msj[1]["content"][0]["text"], "merhaba efendim")
+        self.assertEqual(msj[1]["content"][0]["text"], "merhaba")
         self.assertEqual(msj[0]["outcome"], "succeeded")
         cmd = sahte.komutlar[0]
         self.assertEqual(cmd[:3], ["/usr/bin/claude", "-p", "selam"])
@@ -197,7 +197,7 @@ class AsistanKomutTest(Ortam):
         diye konuşma "bu izinli değil, kalanını bitir" notuyla sürdürülür (en çok 3 kez)."""
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, "asistan")
         ret = agy_json("", denied_actions=[{"action": "command", "display_name": "Bash"}])
-        sahte = SahteCLI([ret, agy_json("Efendim, ls izinli değil; modeller: …")])
+        sahte = SahteCLI([ret, agy_json("ls izinli değil; modeller: …")])
         with mock.patch.object(Path, "home", return_value=Path(self.tmp.name) / "ev"):
             yanit, sonuc = CO.AgySurucu(s["id"], self.depo, self.ayar, sahte).tur("ls / dene, modellere bak")
         self.assertEqual(sonuc, "succeeded")
@@ -641,7 +641,7 @@ class BotCliEntegrasyonTest(unittest.TestCase):
             t.join(5)
 
     def test_asistan_claude_code_da_yanit_telegrama_gelir(self):
-        self.sahte.yanitlar.append(claude_json("Efendim, merhaba."))
+        self.sahte.yanitlar.append(claude_json("Merhaba."))
         self.bot.isle({"update_id": 1, "message": {"message_id": 1, "chat": {"id": 42}, "from": {"id": 7},
                                                     "text": "selam"}})
         self.bekle()
@@ -649,7 +649,7 @@ class BotCliEntegrasyonTest(unittest.TestCase):
         self.assertTrue(sid.startswith("cc_"))
         self.assertEqual(self.cli.oturum(sid)["agent"], "asistan")
         self.assertIn("--append-system-prompt", self.sahte.komutlar[0])
-        self.assertTrue(any("Efendim, merhaba." in g["metin"] for g in self.tg.giden), self.tg.giden)
+        self.assertTrue(any("Merhaba." in g["metin"] for g in self.tg.giden), self.tg.giden)
 
     def test_asistan_oc_agy_isi_acar_bot_uyandirir_ve_izler(self):
         cli_oc = Bilesik(self.ayar, cli=CO.CliArkaUc(self.ayar, self.depo))  # asistan-oc: işçi başlatmaz
@@ -661,7 +661,7 @@ class BotCliEntegrasyonTest(unittest.TestCase):
         sid = out.getvalue().split()[1]
         self.assertTrue(sid.startswith("agy_"))
         self.assertEqual(self.sahte.komutlar, [])  # asistan-oc işçi başlatmadı
-        self.sahte.yanitlar += [agy_json("testler geçti"), claude_json("Efendim, testler geçti.")]
+        self.sahte.yanitlar += [agy_json("testler geçti"), claude_json("Testler geçti.")]
         with mock.patch.object(Path, "home", return_value=Path(self.tmp.name) / "ev"):
             self.bot._isleri_yokla()  # kuyruğu okur, işçiyi uyandırır
             for _ in range(200):
