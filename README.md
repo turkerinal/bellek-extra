@@ -1,8 +1,9 @@
 # bellek-extra
 
-Optional extra packages for the **bellek** memory engine. **Nothing in this repository is installed
-automatically.** Each package is a small, self-contained tool that an agent installs only when the user asks for
-it, by following the package's `AGENTS.md` with the user's consent.
+Optional extra packages for the **bellek** memory engine. **Only `bellek-servis` is installed
+automatically** (by bellek 0.133.0+ on Linux, pinned to a version and digest in the engine; turn it off with
+`./bellek extra kapat bellek-servis`). Every other package is a small, self-contained tool that an agent installs only
+when the user asks for it, by following the package's `AGENTS.md` with the user's consent.
 
 ## Packages
 
@@ -13,6 +14,7 @@ it, by following the package's `AGENTS.md` with the user's consent.
 | [`agy-kota`](paketler/agy-kota) | Shows Antigravity CLI (`agy`) quota — Gemini and Claude/GPT pools, 5-hour and weekly — on the Usage page. |
 | [`telegram-yonlendirici`](paketler/telegram-yonlendirici) | A personal assistant in one Telegram chat: a persistent assistant session opens OpenCode/OpenChamber work sessions on your behalf or writes to ongoing ones. The bot tracks those jobs, asks permission requests with buttons and brings the assistant's short summary back; `/dur` as a reply to a job's message stops that job. `/pano` shows the current bellek dashboard without calling a model. Optionally answers bellek's remote approval requests (a button, plus a 4-digit code for root actions; needs bellek 0.91.0+). Optional local voice messages. Python standard library only; listens to one paired account. |
 | [`guvenlik`](paketler/guvenlik) | Security for your own applications and home network: scope-guarded scans (secrets, dependencies, code, web headers/TLS, ports, devices, this machine) plus a source-first agent audit adapted from Cloudflare's security-audit-skill — coverage ledger, independent validation and a bwrap sandbox. No stack to host; findings go to a fix loop and bellek tasks. |
+| [`bellek-servis`](paketler/bellek-servis) | Installed by bellek itself on Linux: a systemd user timer that checks the vault every 15 minutes, runs safe repairs and takes a verified daily backup. Telegram notifications if the bot is paired; AI diagnosis is off by default. |
 | [`ses`](paketler/ses) | Reads Turkish text aloud locally with EMA Lightning: an OpenAI-compatible server on 127.0.0.1 only, for OpenChamber read-aloud and agent voiceover tasks. No root, no cloud key; until bellek 0.106.0 it was the built-in `bellek ses` command. |
 
 The machine-readable index is [`katalog.json`](katalog.json): one entry per package with version, folder, a short

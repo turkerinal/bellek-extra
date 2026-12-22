@@ -207,6 +207,33 @@
     "systemd --user (optional; without it the server is started by hand)"
    ],
    "kurulum": "AGENTS.md"
+  },
+  {
+   "ad": "bellek-servis",
+   "surum": "0.2.0",
+   "yol": "paketler/bellek-servis",
+   "ozet": {
+    "tr": "Kasayı 15 dakikada bir denetler, güvenli onarımları yapar, günlük yedek alır. bellek Linux'ta kendiliğinden kurar.",
+    "en": "Checks the vault every 15 minutes, runs safe repairs and takes a daily backup. bellek installs it by itself on Linux."
+   },
+   "aciklama": {
+    "tr": "systemd kullanıcı zamanlayıcısıdır; turlar arasında süreç çalışmaz. doctor, senkron, gece denetimi ve birimleri denetler, düşen senkronu yeniden dener, günlük yedeği açıp doğrular. telegram-yonlendirici eşleşmişse bildirim gönderir; yoksa yalnız günlüğe yazar. Yapay zekâ teşhisi ve motorun sormadan güncellenmesi varsayılan kapalıdır. Kapatmak: ./bellek extra kapat bellek-servis.",
+    "en": "It is a systemd user timer; no process runs between turns. It checks doctor, sync, the nightly audit and units, retries a failing sync, and unpacks and verifies the daily backup. It sends notifications when telegram-yonlendirici is paired and otherwise only writes to the journal. AI diagnosis and unattended engine updates are off by default. To turn it off: ./bellek extra kapat bellek-servis."
+   },
+   "anahtarlar": [
+    "bellek servisi",
+    "bellek-servis",
+    "kasa denetimi",
+    "gunluk yedek",
+    "vault monitoring",
+    "daily backup"
+   ],
+   "gerekenler": [
+    "bellek >= 0.133.0",
+    "Linux, systemd --user",
+    "Python >= 3.10"
+   ],
+   "kurulum": "AGENTS.md"
   }
  ]
 }

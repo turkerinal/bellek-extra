@@ -1,8 +1,10 @@
 # bellek-extra — instructions for an LLM
 
-This repository holds optional extra packages for the **bellek** memory engine. Nothing here is installed
-automatically and nothing here runs on its own.
+This repository holds optional extra packages for the **bellek** memory engine. Only
+`bellek-servis` is installed automatically, by bellek itself on Linux; nothing else here runs on its own.
 
+- `bellek-servis` is pinned in the engine (`bellek/servis_paketi.py`: version, commit, digest). Any change to that folder
+  needs a new version here and a new pin in an engine release; until then users keep the pinned version.
 - To install package `X`, read `paketler/X/AGENTS.md` and follow it **only with the user's consent**. The user
   must approve the install (and the extension permission dialog) before anything is executed.
 - The machine-readable index is `katalog.json`. Each entry has the package folder, version, summaries, trigger

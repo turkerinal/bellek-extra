@@ -1,7 +1,8 @@
 # bellek-extra
 
-**bellek** bellek motoru için isteğe bağlı ek paketler. **Bu depodaki hiçbir şey kendiliğinden kurulmaz.**
-Her paket küçük ve kendi kendine yeten bir araçtır; yalnız kullanıcı istediğinde, paketin `AGENTS.md` dosyası
+**bellek** bellek motoru için isteğe bağlı ek paketler. **Yalnız `bellek-servis` kendiliğinden kurulur**
+(bellek 0.133.0+ ile Linux'ta; sürümü ve özeti motorda sabittir; kapatmak: `./bellek extra kapat bellek-servis`).
+Öteki her paket küçük ve kendi kendine yeten bir araçtır; yalnız kullanıcı istediğinde, paketin `AGENTS.md` dosyası
 kullanıcının onayıyla izlenerek kurulur.
 
 ## Paketler
@@ -13,6 +14,7 @@ kullanıcının onayıyla izlenerek kurulur.
 | [`agy-kota`](paketler/agy-kota) | Antigravity CLI (`agy`) kotasını (Gemini ve Claude/GPT havuzları, 5 saatlik ve haftalık) Kullanım sayfasında gösterir. |
 | [`guvenlik`](paketler/guvenlik) | Kendi uygulamalarınızın ve ev ağınızın güvenliği: kapsam bekçili taramalar (sırlar, bağımlılıklar, kod, web başlıkları/TLS, portlar, cihazlar, bu makine) ve Cloudflare'in security-audit-skill'inden uyarlanan kaynak öncelikli ajan denetimi — kapsama defteri, bağımsız doğrulama ve bwrap kumu. Kurulacak yığın yok; bulgular düzeltme döngüsüne ve bellek görevlerine bağlanır. |
 | [`telegram-yonlendirici`](paketler/telegram-yonlendirici) | Tek Telegram sohbetinde kişisel asistan: sürekli açık bir asistan oturumu sizin adınıza OpenCode/OpenChamber iş oturumları açar ya da süren oturumlara yazar. Bot işleri izler, izin isteklerini düğmeyle sorar ve asistanın kısa özetini geri getirir; bir işin iletisine yanıt olarak `/dur` o işi durdurur. `/pano` model çağırmadan güncel bellek panosunu gösterir. İsteğe bağlı olarak bellek'in uzak onay isteklerini yanıtlar (düğme, root eylemlerinde ek olarak 4 haneli kod; bellek 0.91.0+ gerekir). Sesli mesaj isteğe bağlı ve yereldir. Yalnız Python standart kütüphanesi; tek eşleştirilmiş hesabı dinler. |
+| [`bellek-servis`](paketler/bellek-servis) | bellek Linux'ta kendisi kurar: kasayı 15 dakikada bir denetleyen, güvenli onarım yapan ve doğrulanmış günlük yedek alan systemd kullanıcı zamanlayıcısı. Bot eşleşmişse Telegram bildirimi; yapay zekâ teşhisi varsayılan kapalı. |
 | [`ses`](paketler/ses) | Türkçe metni yerelde EMA Lightning ile seslendirir: OpenChamber'ın sesli okuması ve ajanların seslendirme işleri için yalnız 127.0.0.1'de dinleyen OpenAI uyumlu sunucu. Root ve bulut anahtarı gerekmez; bellek 0.106.0'a kadar yerleşik `bellek ses` komutuydu. |
 
 Makine tarafından okunan dizin [`katalog.json`](katalog.json) dosyasıdır: her paket için sürüm, klasör, Türkçe ve
