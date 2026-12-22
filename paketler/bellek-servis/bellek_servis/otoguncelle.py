@@ -1,13 +1,11 @@
 """Yayımlanmış yeni motor sürümüne otomatik geçiş.
 
-Mevcut motor komutları kullanılır, yeniden yazılmaz: `bellek guncelleme kontrol` (tek `git ls-remote`, yalnız
-`vX.Y.Z` etiketleri) ve `bellek guncelleme uygula` (etikete ff-only ilerlet + update + doctor; duman testi düşerse
-update kendisi geri alır). Burada yalnız tetik kuralı vardır:
+Karar ve uygulama motorundur: `bellek guncelleme kontrol --oto` etiketleri denetler, yalnız gömülü anahtarla imzalı sürümü
+kurar, duman testi düşerse geri alır, aynı anda tek güncelleme çalıştırır. Burada yalnız tetik ve ileti vardır:
 
-- en çok `otomatik_guncelleme_aralik_saat` (6 sa) arayla; ağ hatasında 1 saat sonra yeniden, sessizce;
-- yalnız uzaktaki en yeni etiket canlı sürümden SAYISAL olarak büyükse uygular; eşit/düşük/bozuk ise hiçbir şey yapmaz;
-- force yok, geri sürüme düşme yok; başarısız bir sürüm yeni bir sürüm çıkana dek yeniden denenmez;
-- başarıda ve başarısızlıkta kuyruğa tek kısa ileti; güncel/ağ yok/uydu cihazda sessiz."""
+- en çok `otomatik_guncelleme_aralik_saat` (6 sa) arayla; ağ hatasında ya da başka bir güncelleme sürerken 1 saat sonra;
+- başarıda ve başarısızlıkta sürüm başına tek kısa ileti; güncel, kapalı, uydu, süren ve ertelenen durumda sessiz
+  (ertelenen sürümü ajan sohbette önerir)."""
 
 from __future__ import annotations
 
@@ -45,24 +43,22 @@ def calistir(durum: dict, ayar: dict, calis, canli_surum, saat: float, motor_olc
         return
     vault = ayar["vault"]
     bellek = f"{vault}/bellek"
-    rc, out, _ = calis([bellek, "guncelleme", "kontrol", "--json"], vault, 60)
+    rc, out, _ = calis([bellek, "guncelleme", "kontrol", "--oto", "--json"], vault, 1500)
     v = _json(out) if rc == 0 else None
     if not v or not v.get("yapildi") or not v.get("en_yeni"):
         kayit["sonraki"] = saat + HATA_BEKLEME  # ağ yok/kapalı/etiket yok: sessiz, mevcut sürüm bozulmaz
         return
-    yeni = v["en_yeni"]
-    if _sayilar(yeni) is None or _sayilar(yeni) <= _sayilar(canli):
+    oto = v.get("oto") if isinstance(v.get("oto"), dict) else {}
+    sonuc, yeni = oto.get("durum"), oto.get("surum") or v["en_yeni"]
+    if sonuc == "suruyor":
+        kayit["sonraki"] = saat + HATA_BEKLEME
         return
-    onceki = kayit.get("basarisiz")
-    if onceki and _sayilar(onceki) is not None and _sayilar(yeni) <= _sayilar(onceki):
-        return  # bu sürüm zaten denendi ve düştü; daha yeni çıkana dek elle ilgilenilir
-    rc, out, _ = calis([bellek, "guncelleme", "uygula", "--json"], vault, 1500)
-    s = _json(out)
-    if s and any(a.get("adim") == "rol" for a in s.get("adimlar", []) if isinstance(a, dict)):
-        return  # uydu cihaz: motoru yönetici günceller, yeni motor senkronla gelir
-    if rc == 0 and s and s.get("tamam") is True:
+    if _sayilar(yeni) is None:
+        return
+    if sonuc == "tamam":
         kayit.pop("basarisiz", None)
-        durum["kuyruk"].append(f"Otomatik güncelleme: motor {canli} → {yeni} (uygula + doctor tamam).")
+        durum["kuyruk"].append(f"Otomatik güncelleme: motor {canli} → {yeni}"
+                               + (" (doctor sorun bildirdi: `./bellek doctor`)." if oto.get("neden") else " (doctor tamam)."))
         taban = durum.get("surumler", {})
         if motor_olc and taban.get("motor"):
             try:  # aynı değişikliği sürüm izleyici ikinci kez haber vermesin
@@ -71,6 +67,8 @@ def calistir(durum: dict, ayar: dict, calis, canli_surum, saat: float, motor_olc
                     taban["motor"] = {"surum": m["surum"], "kimlik": m["kimlik"]}
             except Exception:  # noqa: BLE001 - yalnız tekrar haberi engeli; başarısız olursa izleyici haber verir
                 pass
+        return
+    if sonuc != "basarisiz" or kayit.get("basarisiz") == yeni:
         return
     kayit["basarisiz"] = yeni
     durum["kuyruk"].append(

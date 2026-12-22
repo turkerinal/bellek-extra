@@ -21,7 +21,7 @@ Kapatmak: `./bellek extra kapat bellek-servis`. Yeniden açmak: `./bellek extra 
 | Ayar | Ne yapar |
 | --- | --- |
 | `"teshis_zinciri": ["opencode", "claude:sonnet", "agy"]` | İkinci turda da süren hatayı salt okunur bir ajana inceletir (günde en çok 3). Sorun metinleri o modele gider ve kota harcar. |
-| `"otomatik_guncelleme": true` | Yayımlanan yeni motor sürümüne sormadan geçer (`bellek update uygula`; duman testi düşerse geri alınır). |
+| `"otomatik_guncelleme": true` | Yeni motor sürümünü ajan oturumu açılmasa da arar. Yalnız imzası doğrulanan sürüm kurulur; duman testi düşerse geri alınır. |
 
 Öteki alanlar: `bellek_servis/ayar.py`.
 
