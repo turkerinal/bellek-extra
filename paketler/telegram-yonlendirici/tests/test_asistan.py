@@ -492,6 +492,15 @@ class ModellerTest(AsistanOrtam):
         self.assertIn("evren-a/deepseek-v4.1-flash", out[evren:])
         self.assertIn("baska/m1", out)  # bilinmeyen sağlayıcı kaybolmaz
 
+    def test_takma_ad_surumu_gorunur(self):
+        """claude-agent/opus takma adı güncel sürüme çözülür (Opus 5.6); listede hangi sürüm olduğu yazar."""
+        self.oc.MODELLER.append({"providerID": "claude-agent", "id": "opus", "name": "Claude Opus 5.6"})
+        out = self.calistir()
+        satir = next(s for s in out.splitlines() if s.startswith("claude-agent/opus"))
+        self.assertIn("Claude Opus 5.6", satir)
+        ham = next(s for s in self.calistir("--ham").splitlines() if s.startswith("claude-agent/opus"))
+        self.assertIn("Claude Opus 5.6", ham)
+
     def test_oneri_isaretleri(self):
         out = self.calistir()
         satir = next(s for s in out.splitlines() if s.startswith("claude-agent/sonnet"))

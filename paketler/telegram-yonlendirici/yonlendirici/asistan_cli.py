@@ -339,6 +339,9 @@ def _model_satiri(m: dict, oneri: bool = True) -> str:
     ad = f"{m.get('providerID')}/{m.get('id')}"
     var = _efor(m)
     ek = f"  efor: {', '.join(var)}" if var else ""
+    # claude-agent takma adları (opus, sonnet…) güncel sürüme çözülür; hangi sürüm olduğu görünsün.
+    if m.get("providerID") == CLAUDE and str(m.get("id")) in ("opus", "sonnet", "haiku", "fable") and m.get("name"):
+        ek = f"  ({m['name']})" + ek
     o = (MODEL_ONERI.get(ad) or (AGY_ONERI.get(str(m.get("id"))) if m.get("providerID") == AGY else None)) if oneri else None
     return ad + ek + (f"  ← {o}" if o else "")
 
