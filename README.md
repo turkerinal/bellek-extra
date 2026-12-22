@@ -3,7 +3,7 @@
 Optional extra packages for the **bellek** memory engine. **Only `bellek-servis` is installed
 automatically** (by bellek 0.133.0+ on Linux, pinned to a version and digest in the engine; turn it off with
 `./bellek extra kapat bellek-servis`). Every other package is a small, self-contained tool that an agent installs only
-when the user asks for it, by following the package's `AGENTS.md` with the user's consent.
+when the user asks for it, by following the package's `AGENTS.md`. That request is the approval; the agent does not ask again.
 
 ## Packages
 
@@ -31,8 +31,9 @@ bellek extra kur <ad>         # copy the package into your projects folder
 ```
 
 `bellek extra kur` clones this repository, reads `katalog.json`, copies `paketler/<ad>` into your projects folder
-and then the agent reads that package's `AGENTS.md` and follows it with your consent. Nothing is executed before
-you approve it.
+and then the agent reads that package's `AGENTS.md` and follows it. Your request to install is the
+approval, so you are not asked a second time. Steps that need their own decision are still asked: root commands, entering a
+token, opening remote approval or wider permissions, overwriting your files.
 
 Without bellek: clone this repository and point an LLM (OpenCode, OpenChamber, Claude Code, ...) at
 `paketler/<ad>/AGENTS.md` with a request such as "install the extension in this folder for me".

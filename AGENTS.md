@@ -5,8 +5,11 @@ This repository holds optional extra packages for the **bellek** memory engine. 
 
 - `bellek-servis` is pinned in the engine (`bellek/servis_paketi.py`: version, commit, digest). Any change to that folder
   needs a new version here and a new pin in an engine release; until then users keep the pinned version.
-- To install package `X`, read `paketler/X/AGENTS.md` and follow it **only with the user's consent**. The user
-  must approve the install (and the extension permission dialog) before anything is executed.
+- To install package `X`, read `paketler/X/AGENTS.md` and follow it **only when the user asked for it**. That request
+  is the approval: say what you are doing, but do not ask "shall I install it?" again. Never install a package on your own.
+- Still ask at steps that need their own decision: root commands, entering a token, opening remote approval or wider
+  permissions, overwriting the user's files, and anything the package's own rules say to ask. The extension permission
+  dialog is answered by the user.
 - The machine-readable index is `katalog.json`. Each entry has the package folder, version, summaries, trigger
   phrases, requirements and the install file name (`AGENTS.md`).
 - When changing anything (a package, `katalog.json`, this file), run the tests:

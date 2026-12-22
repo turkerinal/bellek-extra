@@ -3,7 +3,7 @@
 **bellek** bellek motoru için isteğe bağlı ek paketler. **Yalnız `bellek-servis` kendiliğinden kurulur**
 (bellek 0.133.0+ ile Linux'ta; sürümü ve özeti motorda sabittir; kapatmak: `./bellek extra kapat bellek-servis`).
 Öteki her paket küçük ve kendi kendine yeten bir araçtır; yalnız kullanıcı istediğinde, paketin `AGENTS.md` dosyası
-kullanıcının onayıyla izlenerek kurulur.
+izlenerek kurulur. Bu istek onay sayılır, ajan ikinci kez sormaz.
 
 ## Paketler
 
@@ -31,7 +31,9 @@ bellek extra kur <ad>         # paketi projeler klasörüne kopyalar
 ```
 
 `bellek extra kur` bu depoyu klonlar, `katalog.json` okur, `paketler/<ad>` klasörünü projeler klasörüne kopyalar;
-ardından ajan paketin `AGENTS.md` dosyasını okur ve onayınla uygular. Onaylamadan hiçbir şey çalıştırılmaz.
+ardından ajan paketin `AGENTS.md` dosyasını okur ve uygular. Kurma isteğin onay sayılır, ikinci kez
+sorulmaz. Kendi kararını isteyen adımlar yine sorulur: root komutu, jeton girme, uzak onayı ya da geniş yetkiyi açma,
+dosyalarının üzerine yazma.
 
 bellek olmadan: bu depoyu klonla ve bir LLM'e (OpenCode, OpenChamber, Claude Code, ...) `paketler/<ad>/AGENTS.md`
 dosyasını göstererek "Bu klasördeki uzantıyı benim için kur" gibi bir istekte bulun.

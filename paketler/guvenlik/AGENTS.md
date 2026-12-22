@@ -6,8 +6,8 @@ ve kaynak koduna dayalı ajan denetimini yürüten bir araç takımıdır. Bir y
 
 Kullanıcı sizi bu klasöre yönlendirdiyse göreviniz şudur: önkoşulları denetle, testleri çalıştır, sarmalayıcıyı ve
 skill'i kur, eksik araçları kullanıcıya **resmi depolardan** kurdur, ilk kapsam kaydını birlikte yap ve küçük bir
-deneme taramasıyla çalıştığını göster. Kullanıcıyla Türkçe konuş. **Her adımdan önce ne yapacağınızı söyleyin ve
-onay alın.**
+deneme taramasıyla çalıştığını göster. Kullanıcıyla Türkçe konuş. **Kurulum isteği onay sayılır: ne yaptığınızı
+söyleyin, adım adım yeniden sormayın.** Kapsama hedef eklemeyi, taramayı ve aşağıda onay istenen adımları yine sorun.
 
 ## Kesin kurallar
 

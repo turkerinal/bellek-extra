@@ -10,8 +10,9 @@ asistanın kısa özeti Telegram'a gelir. Ayrıntılar `README.md` dosyasında.
 
 Kullanıcı seni bu klasöre yönlendirdiyse görevin şu: önkoşulları denetle, testleri çalıştır, asistan ajanını ve
 `asistan-oc` sarmalayıcısını kur, ayarı kullanıcıyla birlikte yaz, botu systemd kullanıcı servisi olarak kur ve
-Telegram eşleştirmesini tamamlat. İstersen sesli mesajı da kur. Kullanıcıyla Türkçe konuş. **Kurulumu yalnız
-kullanıcının onayıyla yap:** her adımdan önce ne yapacağını söyle ve onay al.
+Telegram eşleştirmesini tamamlat. İstersen sesli mesajı da kur. Kullanıcıyla Türkçe konuş. **Kurulum isteği
+onay sayılır:** ne yaptığını söyle, adım adım yeniden sorma. Aşağıda onay istenen adımları (agy asistanı, var olan dosyanın
+üzerine yazma, isteğe bağlı ses kurulumu), jeton girişini ve uzak onayı açmayı yine kullanıcıya bırak.
 
 ## Kesin kurallar
 

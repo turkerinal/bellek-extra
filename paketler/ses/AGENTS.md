@@ -6,15 +6,15 @@ makineden çıkmaz. bellek 0.106.0'a kadar motorun yerleşik `bellek ses` komutu
 yeniden kurulmadan tanınır.
 
 Kullanıcı sizi bu klasöre yönlendirdiyse göreviniz: testleri çalıştırmak, `ses` sarmalayıcısını ve `seslendirme`
-skill'ini kurmak, sunucuyu kullanıcı onaylarsa kurmak ve bir deneme sesiyle çalıştığını göstermek. Kullanıcıyla
+skill'ini kurmak, sunucuyu kurmak ve bir deneme sesiyle çalıştığını göstermek. Kullanıcıyla
 Türkçe konuşun.
 
 ## Kesin kurallar
 
 - **Root yok.** Paket `sudo` çalıştırmaz; servis `systemd --user`'dır, sanal ortam `~/.local/share/bellek/ses/` altındadır.
   Sistem Python'una paket kurulmaz.
-- **İndirme onayı.** `ses kur` yaklaşık 0,5 GB indirir (CPU torch + model) ve sunucu ~0,5 GB RAM tutar. Kurmadan önce
-  bunu kullanıcıya söyleyin ve onay alın.
+- **İndirme.** `ses kur` yaklaşık 0,5 GB indirir (CPU torch + model) ve sunucu ~0,5 GB RAM tutar. Kurmadan önce
+  bunu kullanıcıya söyleyin. Paketi kurmasını istemesi onay sayılır; yeniden sormayın.
 - Sesi proje klasörüne kaydedin, bellek kasasına (vault) değil.
 
 ## 1. Önkoşullar
@@ -65,7 +65,7 @@ Hedefte `SKILL.md` varsa önce kullanıcıya gösterin; kullanıcı düzenlemiş
 ses durum      # kurulu mu, çalışıyor mu, model RAM'de mi; OpenChamber'a girilecek 4 alan
 ```
 
-Kurulu değilse ve kullanıcı onayladıysa:
+Kurulu değilse:
 
 ```sh
 ses kur        # sanal ortam + CPU torch + ema-lightning + ema-tts.service (systemd --user)
