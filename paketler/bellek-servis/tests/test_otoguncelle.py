@@ -34,7 +34,7 @@ def kos(calis, durum=None, canli="0.93.1", ayar=None, saat=SAAT):
 
 class Tetik(unittest.TestCase):
     def test_karar_motorundur_uygula_dogrudan_cagrilmaz(self):
-        """Elle kullanılan `uygula` imzasız etiketi de kurar; servis onu asla çağırmaz."""
+        """Elle kullanılan `uygula` başka depodan da kurar; servis onu asla çağırmaz."""
         c = Calis("tamam")
         kos(c)
         self.assertEqual([x[1:] for x in c.cagrilar], [["guncelleme", "kontrol", "--oto", "--json"]])

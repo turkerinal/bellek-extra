@@ -1,6 +1,6 @@
 """Yayımlanmış yeni motor sürümüne otomatik geçiş.
 
-Karar ve uygulama motorundur: `bellek guncelleme kontrol --oto` etiketleri denetler, yalnız gömülü anahtarla imzalı sürümü
+Karar ve uygulama motorundur: `bellek guncelleme kontrol --oto` etiketleri denetler, yalnız resmi depodaki sürümü
 kurar, duman testi düşerse geri alır, aynı anda tek güncelleme çalıştırır. Burada yalnız tetik ve ileti vardır:
 
 - en çok `otomatik_guncelleme_aralik_saat` (6 sa) arayla; ağ hatasında ya da başka bir güncelleme sürerken 1 saat sonra;
