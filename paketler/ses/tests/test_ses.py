@@ -56,23 +56,18 @@ class Helpers(unittest.TestCase):
 
 
 class Telaffuz(unittest.TestCase):
-    """S-123 telaffuz katmanı: sözlük ve güvenli sıra sayısı; normalizer-tr'ye dokunmadan, EMA'dan önce."""
+    """S-123 telaffuz katmanı: sözlük (varsayılan + kişisel); sıra sayıları normalizer-tr>=0.9.0'a bırakılır."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.tmp.name})
         self.env.start()
         ses_sunucu._sozluk_onbellek = (None, None, None)
-        ses_sunucu._sira_gerekli = None
-        self.surum = mock.patch.object(ses_sunucu, "normalizer_surumu", return_value=None)  # eski/bilinmeyen kurulum
-        self.surum.start()
 
     def tearDown(self):
-        self.surum.stop()
         self.env.stop()
         self.tmp.cleanup()
         ses_sunucu._sozluk_onbellek = (None, None, None)
-        ses_sunucu._sira_gerekli = None
 
     def yaz(self, kelimeler):
         p = Path(ses_sunucu.sozluk_yolu())
@@ -80,51 +75,11 @@ class Telaffuz(unittest.TestCase):
         p.write_text(json.dumps({"kelimeler": kelimeler}, ensure_ascii=False), encoding="utf-8", newline="")
         return p
 
-    def test_sira_eki_follows_the_last_spoken_word(self):
-        beklenen = {1: "inci", 2: "nci", 3: "üncü", 4: "üncü", 5: "inci", 6: "ncı", 7: "nci", 8: "inci", 9: "uncu",
-                    10: "uncu", 12: "nci", 20: "nci", 30: "uncu", 40: "ıncı", 50: "nci", 60: "ıncı", 70: "inci",
-                    80: "inci", 90: "ıncı", 100: "üncü", 1100: "üncü", 2000: "inci", 1_000_000: "uncu", 0: "ıncı"}
-        self.assertEqual({n: ses_sunucu.sira_eki(n) for n in beklenen}, beklenen)
-
-    def test_reviewed_noun_licenses_the_ordinal(self):
+    def test_ordinals_pass_through_to_normalizer_tr(self):
+        """Sıra sayıları normalizer-tr 0.9.0+ (#74) tarafından okunur; telaffuz katmanı bunlara dokunmaz."""
         t = ses_sunucu.telaffuz
-        self.assertEqual(t("Dr. Ahmet Bey 3. kattaki toplantıda.", {}), "Dr. Ahmet Bey 3'üncü kattaki toplantıda.")
-        self.assertEqual(t("Ofis 12. katında, 2. kez arıyoruz.", {}), "Ofis 12'nci katında, 2'nci kez arıyoruz.")
-        self.assertEqual(t("Kanunun 40. maddesi", {}), "Kanunun 40'ıncı maddesi")
-
-    def test_noun_list_is_inside_the_released_upstream_list(self):
-        self.assertEqual(len(ses_sunucu.SIRA_ISIMLERI), 69)  # normalizer-tr 0.9.0: 75 yazım, bunların hepsi dahil
-        self.assertTrue({"kattaki", "sıradaki", "kademeden", "seanstan"} <= ses_sunucu.SIRA_ISIMLERI)
-        self.assertFalse({"yıl", "ifade", "kalem", "bölge", "yılında"} & ses_sunucu.SIRA_ISIMLERI)
-
-    def test_unlisted_word_or_sentence_end_keeps_the_period(self):
-        t = ses_sunucu.telaffuz
-        for s in ("2026. yıl", "Toplam 25. ifadesi", "Sonuç 3.", "Sonuç 3. Kat planı", "v1.2. kat", "3.5 kat",
-                  "12:30. kat"):
-            self.assertEqual(t(s, {}), s)
-
-    def test_released_normalizer_reads_ordinals_itself(self):
-        """normalizer-tr 0.9.0 ve sonrası #74 listesini kendisi okur: yerel kural metni değiştirmez, sözlük sürer."""
-        t = ses_sunucu.telaffuz
-        for surum, beklenen in (((0, 8, 2), "ci pi yu 3'üncü kat"), ((0, 9, 0), "ci pi yu 3. kat"),
-                                ((0, 10, 0), "ci pi yu 3. kat"), ((1, 0), "ci pi yu 3. kat")):
-            ses_sunucu._sira_gerekli = None
-            with mock.patch.object(ses_sunucu, "normalizer_surumu", return_value=surum):
-                self.assertEqual(t("GPU 3. kat", {}), beklenen, surum)
-
-    def test_normalizer_version_is_read_from_package_metadata(self):
-        self.surum.stop()
-        try:
-            with mock.patch("importlib.metadata.version", return_value="0.10.0"):
-                self.assertEqual(ses_sunucu.normalizer_surumu(), (0, 10, 0))
-            with mock.patch("importlib.metadata.version", return_value="0.9.0rc1"):
-                self.assertEqual(ses_sunucu.normalizer_surumu(), (0, 9, 0))
-            with mock.patch("importlib.metadata.version", side_effect=ImportError("yok")):
-                self.assertIsNone(ses_sunucu.normalizer_surumu())
-            with mock.patch("importlib.metadata.version", return_value="bozuk"):
-                self.assertIsNone(ses_sunucu.normalizer_surumu())
-        finally:
-            self.surum.start()
+        self.assertEqual(t("GPU 3. kattaki ofis, 12. taksiti.", {}), "ci pi yu 3. kattaki ofis, 12. taksiti.")
+        self.assertEqual(t("2026. yıl", {}), "2026. yıl")
 
     def test_default_lexicon_matches_whole_words_and_keeps_suffixes(self):
         t = ses_sunucu.telaffuz
@@ -151,7 +106,7 @@ class Telaffuz(unittest.TestCase):
         p = Path(ses_sunucu.sozluk_yolu())
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("{bozuk", encoding="utf-8", newline="")
-        self.assertEqual(ses_sunucu.telaffuz("GPU 3. kat"), "ci pi yu 3'üncü kat")
+        self.assertEqual(ses_sunucu.telaffuz("GPU 3. kat"), "ci pi yu 3. kat")
         with mock.patch.object(ses_sunucu, "sozluk_uygula", side_effect=RuntimeError("x")):
             self.assertEqual(ses_sunucu.telaffuz("GPU"), "GPU")
 
@@ -214,7 +169,7 @@ class ServerContract(WorkerFixture):
         with mock.patch.object(ses_sunucu, "synthesize", return_value=(b"A", "audio/x-test", 1.0)) as syn, \
                 mock.patch.object(ses_sunucu, "kisisel_sozluk", return_value={}):
             self.assertEqual(post(self.port, {"input": "GPU 3. katta"})[0], 200)
-        self.assertEqual(syn.call_args[0][0], "ci pi yu 3'üncü katta")
+        self.assertEqual(syn.call_args[0][0], "ci pi yu 3. katta")
 
     def test_wav_format(self):
         self.assertEqual(post(self.port, {"input": "a", "response_format": "wav"})[2], b"AUDIO-wav")

@@ -65,47 +65,7 @@ VARSAYILAN_SOZLUK = {
     "WiFi": "vayfay",
 }
 
-# "3. kat" gibi noktalı sayıyı ancak bu kapalı listedeki bir isim izlerse sıra sayısı okutur ("üçüncü kat").
-# Küçük harfli her kelime kanıt sayılmaz: "2026. yıl", "Toplam 25. ifadesi" cümle sonu olarak kalır. Liste
-# normalizer-tr #73/#74 (erdemtuna/normalizer-tr) ile aynı ilkededir. #74 normalizer-tr 0.9.0'da (2026-12-10)
-# yayımlandı: oradaki 75 yazımlık liste buradakilerin hepsini kapsar. Kurulu normalizer-tr 0.9.0 ya da yeniyse bu
-# kural atlanır; yalnız eski kurulumlar için kalır (`ses kur` ses ortamını 0.9.0'a yükseltir).
-SIRA_ISIMLERI = frozenset("""
-kat katı kata katta kattan katında katından katındaki
-taksit taksiti taksitte taksitten taksitler
-kez kezde kezden
-sıra sırası sırada sıradan sıraya sırayı
-seans seansı seansta seanstan seansa seansın
-ders dersi derste dersten derse dersin
-madde maddesi maddede maddeden maddeye maddenin maddeyi
-sınıf sınıfı sınıfta sınıftan sınıfa sınıfın
-sayfa sayfası sayfada sayfadan sayfaya sayfanın sayfayı
-bölüm bölümü bölümde bölümden bölüme bölümün
-kademe kademesi kademede kademeden kademeye kademenin kademeyi
-kattaki sıradaki
-""".split())  # 69 yazımın hepsi normalizer-tr 0.9.0'ın listesinde (son satır bizim önerimizdi, #74'e girdi)
-SIRA_UST_SURUM = (0, 9, 0)  # normalizer-tr bu sürümden başlayarak sıra kuralını kendisi uygular
-
-_BIRLER = {1: "inci", 2: "nci", 3: "üncü", 4: "üncü", 5: "inci", 6: "ncı", 7: "nci", 8: "inci", 9: "uncu"}
-_ONLAR = {10: "uncu", 20: "nci", 30: "uncu", 40: "ıncı", 50: "nci", 60: "ıncı", 70: "inci", 80: "inci", 90: "ıncı"}
-_SIRA_RE = re.compile(r"(?<![\w.,:/])(\d{1,7})\.(?=[ \t]+(\w+))")
 _sozluk_onbellek: tuple = (None, None, None)  # (yol, mtime, sözlük)
-_sira_gerekli: bool | None = None  # kurulu normalizer-tr'ye göre bir kez hesaplanır (sunucu kurulumda yeniden başlar)
-
-
-def sira_eki(n: int) -> str:
-    """Sıra sayısı eki, sayının okunuşundaki son kelimeye göre: 3 → üncü (üçüncü), 40 → ıncı, 2000 → inci."""
-    if n == 0:
-        return "ıncı"
-    if n % 10:
-        return _BIRLER[n % 10]
-    if n % 100:
-        return _ONLAR[n % 100]
-    if n % 1000:
-        return "üncü"   # yüz
-    if n % 1_000_000:
-        return "inci"   # bin
-    return "uncu"       # milyon
 
 
 def sozluk_yolu() -> str:
@@ -167,47 +127,16 @@ def sozluk_uygula(text: str, sozluk: dict) -> str:
     return text
 
 
-def sira_sayilari(text: str) -> str:
-    def degis(m):
-        return f"{m.group(1)}'{sira_eki(int(m.group(1)))}" if m.group(2) in SIRA_ISIMLERI else m.group(0)
-    return _SIRA_RE.sub(degis, text)
-
-
-def normalizer_surumu() -> tuple | None:
-    """Ses ortamında kurulu normalizer-tr sürümü (0, 9, 0) biçiminde; kurulu değilse ya da okunamıyorsa None."""
-    try:
-        from importlib.metadata import version
-        ham = version("normalizer-tr")
-    except Exception:  # noqa: BLE001 — paket yoksa ya da üst veri bozuksa yerel kural güvenli taraftır
-        return None
-    parca = []
-    for p in ham.split(".")[:3]:
-        m = re.match(r"\d+", p)
-        if not m:
-            break
-        parca.append(int(m.group(0)))
-    return tuple(parca) if parca else None
-
-
-def sira_kurali_gerekli() -> bool:
-    """Yerel sıra kuralı yalnız normalizer-tr 0.9.0'dan eskiyse (ya da sürüm bilinmiyorsa) uygulanır."""
-    global _sira_gerekli
-    if _sira_gerekli is None:
-        v = normalizer_surumu()
-        _sira_gerekli = v is None or v < SIRA_UST_SURUM
-    return _sira_gerekli
-
-
 def telaffuz(text: str, kisisel: dict | None = None) -> str:
-    """Metni seslendirmeye hazırlar: sözlük (varsayılan + kişisel) ve gerekiyorsa güvenli sıra sayısı kuralı.
+    """Metni seslendirmeye hazırlar: sözlük (varsayılan + kişisel) uygular. Hata vermez.
 
-    Hata vermez."""
+    Sıra sayıları (3. kat, 12. taksiti vb.) normalizer-tr>=0.9.0 (#74) tarafından okunur.
+    """
     try:
         soz = dict(VARSAYILAN_SOZLUK)
         soz.update(kisisel_sozluk() if kisisel is None else kisisel)
         soz = {k: v for k, v in soz.items() if k != v}
-        text = sozluk_uygula(text, soz)
-        return sira_sayilari(text) if sira_kurali_gerekli() else text
+        return sozluk_uygula(text, soz)
     except Exception as e:  # noqa: BLE001 — telaffuz katmanı sesi asla engellemesin
         print(f"[bellek-ses] telaffuz katmanı atlandı: {e!r}", flush=True)
         return text

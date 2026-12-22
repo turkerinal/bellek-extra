@@ -33,10 +33,9 @@ makinedeki başka istemciler de kullanabilir. Yalnız `127.0.0.1` dinler.
 - Aynı adlı (`ema-tts.service`) elle kurulmuş bir servis varsa `kur` onun birim dosyasının üstüne yazar; `kaldir` ise
   yalnız bu paketin kurduğu birim dosyası varsa servise dokunur.
 - **Telaffuz düzeltmeleri:** sunucu, metni EMA'nın metin normalleştiricisine (normalizer-tr) vermeden önce düzeltir.
-  Yerleşik küçük sözlük `MB`/`KB`/`TB`'yi okutur, `GPU`/`CPU`/`GitHub`/`Wi-Fi`'yi İngilizce okunuşuyla söyletir;
-  `3. kat`, `12. taksiti`, `2. kez` gibi noktalı sayıları yalnız kapalı bir isim listesinden biri izlerse sıra sayısı
-  okutur (`2026. yıl`, `Sonuç 3.` değişmez). normalizer-tr 0.9.0 bu sıra sayılarını kendisi okuduğu için kurulu sürüm
-  0.9.0 ya da yeniyse yerel sıra kuralı atlanır; `ses kur` eski bir ses ortamını yükseltir. Kendi kelimelerini `~/.config/bellek/ses-sozluk.json` dosyasına yaz:
+  Yerleşik küçük sözlük `MB`/`KB`/`TB`'yi okutur, `GPU`/`CPU`/`GitHub`/`Wi-Fi`'yi İngilizce okunuşuyla söyletir
+  (`3. kat`, `12. taksiti`, `2. kez` gibi sıra sayılarını normalizer-tr 0.9.0+ doğrudan okur; `ses kur`
+  `normalizer-tr>=0.9.0` kurar). Kendi kelimelerini `~/.config/bellek/ses-sozluk.json` dosyasına yaz:
   `{"kelimeler": {"OpenChamber": "opın çeymbır", "GPU": "GPU"}}`. Dosya değişince sunucu yeniden başlatılmadan okunur;
   büyük harfli kısaltmalar (`GPU`) yalnız aynı yazımla, diğerleri büyük/küçük harf fark etmeden eşleşir; kesmeli ek
   korunur (`GPU'yu` → `ci pi yu'yu`); bir yerleşik kaydı kapatmak için kelimeyi kendisine eşle. Bozuk dosya sesi
