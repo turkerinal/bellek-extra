@@ -6,7 +6,7 @@ nmap XML'i bulgu değil cihaz/port envanteri verir (`nmap.envanter`); bulgulara 
 syft SBOM'u bulgu üretmez; `syft.ozet` paket sayısını verir.
 """
 
-from . import (bandit, gitleaks, gobuster, lynis, nikto, nmap, nuclei, osv, semgrep, sqlmap, syft, testssl,
+from . import (_ortak, bandit, gitleaks, gobuster, lynis, nikto, nmap, nuclei, osv, semgrep, sqlmap, syft, testssl,
                trivy, zaproxy)
 
 AYRISTIRICILAR = {
@@ -26,9 +26,20 @@ AYRISTIRICILAR = {
 }
 
 
+# Bulgu olmasa da JSON rapor yazan araçlar: boş ya da bozuk çıktı "temiz" değildir.
+JSON_ARACLARI = ("gitleaks", "osv-scanner", "trivy", "bandit", "semgrep", "syft", "nikto", "testssl", "zaproxy")
+
+
+def coz(arac, metin, hedef, kok=None, ham=""):
+    """(bulgular, bozuk mu). Bozuk çıktı "bulgu yok" diye okunmasın diye ayrı bildirilir."""
+    if arac in JSON_ARACLARI and _ortak.json_coz(metin) is None:
+        return [], True
+    try:
+        return AYRISTIRICILAR[arac](metin, hedef, kok=kok, ham=ham), False
+    except Exception:  # bozuk/beklenmedik çıktı taramayı düşürmemeli
+        return [], True
+
+
 def ayristir(arac, metin, hedef, kok=None, ham=""):
     """Güvenli giriş noktası: ayrıştırıcı hata verirse boş liste."""
-    try:
-        return AYRISTIRICILAR[arac](metin, hedef, kok=kok, ham=ham)
-    except Exception:  # bozuk/beklenmedik çıktı taramayı düşürmemeli
-        return []
+    return coz(arac, metin, hedef, kok, ham)[0]

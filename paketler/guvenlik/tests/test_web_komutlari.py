@@ -68,9 +68,33 @@ class DisAracKomutlari(Temel):
             yetki.geri_al(k["id"])
             return asil(*a)
         web.yerlesik = geri_alan
-        with self.assertRaises(kapsam.KapsamHata):
-            web.tara(self.url(), "aktif")
+        bilgi = web.tara(self.url(), "aktif")
         self.assertFalse(iz.exists())
+        self.assertTrue(any(h.startswith("nikto: izin") for h in bilgi["hatalar"]))
+        self.assertGreater(bilgi["bulgu_sayisi"], 0)  # o ana kadarki bulgular kaybolmaz
+
+    def test_araca_giden_hedef_ikinci_hedef_tasiyamaz(self):
+        h = web.arac_hedefi(self.kok() + "x,192.168.1.0/24?id=1,2*&u=http://a/%0Ab")
+        self.assertNotRegex(h, r"[,*\s]")
+        self.assertTrue(h.startswith(self.kok() + "x%2C192.168.1.0/24?id=1%2C2%2A"))
+        self.assertNotIn("\n", web.arac_hedefi(self.kok() + "a%0Ab%20c"))
+
+    def test_zap_deseni_hedefin_disina_uymaz(self):
+        for hedef, uyan, uymayan in (
+                ("http://192.168.1.5/", ("http://192.168.1.5/x", "http://192.168.1.5:80/x?y", "http://192.168.1.5"),
+                 ("http://192.168.1.5:8080/", "http://192x168.1.5/", "http://192.168.1.50/")),
+                ("https://a.example.com/app?id=1|.*", ("https://a.example.com/app", "https://a.example.com:443/app/x"),
+                 ("https://a.example.com:4433/app", "https://a.example.com/app-admin", "http://192.168.1.1/admin"))):
+            for u in uyan:
+                self.assertRegex(u, web._zap_deseni(hedef))
+            for u in uymayan:
+                self.assertNotRegex(u, web._zap_deseni(hedef))
+
+    def test_parametre_sorguda_gecen_tek_ad_olmali(self):
+        self.cihaz(servisler=[self.kok()], turler=["web-enjeksiyon"])
+        for p in ("id,user-agent", "yok"):
+            with self.subTest(p=p), self.assertRaises(kapsam.KapsamHata):
+                web.tara(self.url(), "aktif", parametre=p)
 
     def _argv_kaydet(self, ad: str, cikti_arg: str | None = None):
         kayit = self.ev / f"{ad}-argv.json"
@@ -102,7 +126,7 @@ open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
 
     def test_nuclei_yonlendirme_izlemez(self):
         kayit = self._argv_kaydet("nuclei", "-o")
-        kapsam.ekle(kapsam.hazirla(self.url(), "kesif"))
+        kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
         web.tara(self.url(), "kesif")
         argv = json.loads(kayit.read_text(encoding="utf-8"))
         self.assertIn("-disable-redirects", argv)

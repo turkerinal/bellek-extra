@@ -91,11 +91,14 @@ with open({str(self.kayit)!r}, "w", encoding="utf-8") as f:
         self.assertLess(k["timeout"], onay.BEKLEME_SN)
         self.assertNotIn("cihaz", " ".join(k["argv"]))
 
-    def test_boru_kapasitesinden_buyuk_metin(self):
+    def test_kullaniciya_tamami_gosterilemeyen_metin_sorulmaz(self):
         self.kaydeden()
-        metin = "ğ\n" * 100_000
+        metin = "ğ\n" * (onay.AZAMI_METIN // 2)
         onay.iste(BASLIK, metin)
         self.assertEqual(json.loads(self.kayit.read_text(encoding="utf-8"))["metin"], metin)
+        self.kayit.unlink()
+        self.assertIn("en çok 600", self.ret(metin=metin + "x"))
+        self.assertFalse(self.kayit.exists())
 
     def test_onay_degiskenleri_gecer_kayit_yonlendirmeleri_gecmez(self):
         self.kaydeden()
@@ -104,7 +107,8 @@ with open({str(self.kayit)!r}, "w", encoding="utf-8") as f:
         onay.iste(BASLIK, METIN)
         ortam = json.loads(self.kayit.read_text(encoding="utf-8"))["ortam"]
         self.assertEqual((ortam["BELLEK_ONAY_KODU"], ortam["BELLEK_ONAY_BEKLE"]), ("0042", "1"))
-        self.assertFalse(set(onay.ENGELLI_ORTAM) & set(ortam))
+        self.assertNotIn("/sahte", [ortam.get(k) for k in onay.ENGELLI_ORTAM])
+        self.assertEqual(set(onay.ENGELLI_ORTAM) & set(ortam), {"HOME"})  # hesabın gerçek ev klasörü
 
     def test_kod_iletisi_aynen_tasinir(self):
         ileti = "kullanıcı onayı gerekiyor. Onay kodu: 0042.\nRun `BELLEK_ONAY_BEKLE=1 ` \"in front\" — ‹şimdi›"
@@ -211,7 +215,7 @@ return False""")
         self.ayarla(bellek_vault=self.kasa.name)
         self.assertIn("tam yolu değil", self.ret())
 
-    def test_pathteki_bellekten_kasa(self):
+    def test_pathteki_bellek_motor_sayilmaz(self):
         self.motor_yaz("return True")
         self.ayarla()
         asil = self.betik("bellek", "", self.kasa / ".bellek" / "motor" / "bin")
@@ -219,10 +223,7 @@ return False""")
         bin_.mkdir()
         (bin_ / "bellek").symlink_to(asil)
         os.environ["PATH"] = str(bin_)
-        onay.iste(BASLIK, METIN)
-        os.chdir(bin_)
-        os.environ["PATH"] = "."
-        self.assertIn("bulunamadı", self.ret())
+        self.assertIn("ayarlı değil", self.ret())
 
     def test_ayardaki_bozuk_kasa_pathe_dusmez(self):
         self.motor_yaz("return True")

@@ -143,7 +143,7 @@ def alt_sistem(yol: str) -> str:
 
 
 def _test_mi(alt: str) -> bool:
-    return Path(alt).parts[-1].lower() in TEST_DIZINLERI
+    return Path(alt).name.lower() in TEST_DIZINLERI
 
 
 def _metin_mi(yol: str) -> bool:

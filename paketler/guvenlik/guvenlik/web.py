@@ -9,11 +9,12 @@ aktif: yalnız kayıtlı cihazın servisinde ve türüne yetki verilmişse:
 
 import json
 import os
+import re
 import shutil
 import ssl
 import tempfile
 import time
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qsl, quote, urljoin, urlsplit
 
 from . import adim, ayar, bekci, bulgu, izin, kapsam, sinir
 from .kosu import Kosu
@@ -163,10 +164,7 @@ def cerez_denetimi(url, basliklar, hedef) -> list[dict]:
 
 
 def cors_denetimi(url, seviye, hedef) -> list[dict]:
-    try:
-        y = bekci.http_istek(url, seviye, basliklar={"Origin": SAHTE_KOKEN})
-    except OSError:
-        return []
+    y = bekci.http_istek(url, seviye, basliklar={"Origin": SAHTE_KOKEN})
     acao = (_baslik(y["basliklar"], "access-control-allow-origin") or "").strip()
     acac = (_baslik(y["basliklar"], "access-control-allow-credentials") or "").strip().lower() == "true"
     kanit = f"Origin: {SAHTE_KOKEN} → ACAO: {acao}; ACAC: {acac}"
@@ -283,24 +281,61 @@ def yerlesik(url, seviye, hedef, kosu) -> list[dict]:
         break
     if yanit is not None:
         sonuc += baslik_denetimi(simdiki, yanit, hedef)
-        sonuc += cors_denetimi(simdiki, seviye, hedef)
+        try:
+            sonuc += cors_denetimi(simdiki, seviye, hedef)
+        except OSError as e:
+            kosu.hata("yerlesik-cors", str(e))
         kosu.ek["http_durum"] = yanit["durum"]
     if url.startswith("https://"):
-        sonuc += tls_denetimi(url, seviye, hedef)
+        tls = tls_denetimi(url, seviye, hedef)
+        if any(b["kural"] == "tls-baglanti" for b in tls):
+            kosu.hata("yerlesik-tls", "TLS bağlantısı kurulamadı")
+        sonuc += tls
     return sonuc
 
 
 def arac_hedefi(url: str) -> str:
-    """Dış araçlara verilecek normalize edilmiş hedef (kontrol karakteri yok, yol normalize, sorgu korunur)."""
-    return kapsam.hedef_coz(url)["deger"]
+    """Dış araçlara verilecek hedef: yol normalize, özel karakterler yüzde kodlu.
+
+    Virgül kodlanmazsa nuclei ve nikto bunu hedef listesi, `*` kodlanmazsa sqlmap ek deneme noktası sayar.
+    """
+    c = kapsam.hedef_coz(url)
+    kok = c["deger"][:len(c["deger"]) - len(c["yol"] + c["sorgu"])]
+    return kok + quote(c["yol"], safe="/:@!$&'()+;=") + quote(c["sorgu"], safe="%/:@!$&'()+;=?")
 
 
-def _yetkili(url: str, turler: list[str], tur: str) -> bool:
-    """Araçlar dakikalarca sürebilir: süreli yetki dolmuş ya da IP el değiştirmiş olabilir, her araçtan önce bakılır."""
-    if tur not in turler:
-        return False
-    izin.aktif_dogrula(url, tur)
-    return True
+def _zap_deseni(url: str) -> str:
+    """ZAP'ın dışına çıkamayacağı adresler: hedefin kendisi, sorgusu ve altındaki yollar."""
+    c = kapsam.hedef_coz(url)
+    host = f"[{c['host']}]" if ":" in c["host"] else c["host"]
+    port = f":{c['port']}"
+    if c["port"] == {"http": 80, "https": 443}[c["sema"]]:
+        port = f"(?:{port})?"
+    yol = quote(c["yol"], safe="/:@!$&'()+;=").rstrip("/")
+    return f"^{c['sema']}://{re.escape(host)}{port}{re.escape(yol)}(?:[/?#].*)?$"
+
+
+def _parametre_denetle(url: str, parametre: str) -> None:
+    sorgu = kapsam.hedef_coz(url)["sorgu"].lstrip("?")
+    if parametre not in [ad for ad, _ in parse_qsl(sorgu, keep_blank_values=True)] or "," in parametre:
+        raise kapsam.KapsamHata(f"--parametre URL'nin sorgusunda geçen tek bir ad olmalı: {parametre!r}")
+
+
+def _izin(kosu, arac: str, url: str, turler: list[str], tur: str) -> bool | None:
+    """True: `tur` yetkisiyle, False: yalnız keşif düzeyinde çalışabilir, None: izin düştü, çalışmasın.
+
+    Araçlar dakikalarca sürebilir: süreli yetki dolmuş ya da IP el değiştirmiş olabilir, her araçtan önce bakılır.
+    O ana kadarki bulgular kaybolmasın diye koşu düşürülmez.
+    """
+    try:
+        izin.dogrula(url, "kesif")
+        if tur in turler:
+            izin.aktif_dogrula(url, tur)
+            return True
+    except kapsam.KapsamHata as e:
+        kosu.hata(arac, f"izin tarama sürerken düştü: {e}")
+        return None
+    return False
 
 
 def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
@@ -312,7 +347,9 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
     turler = izin.aktif_dogrula(url) if aktif else []
     taban = "kesif" if aktif else seviye
     izin.dogrula(url, taban)
-    hedef = kapsam.hedef_coz(url)["deger"]
+    if parametre:
+        _parametre_denetle(url, parametre)
+    hedef = arac_hedefi(url)
     komut = argv or ["web", url, "--seviye", seviye] + (["--parametre", parametre] if parametre else [])
     kosu = Kosu("web", url, komut, yineleme=[*komut, *turler])
     kosu.ek["seviye"] = seviye
@@ -323,49 +360,59 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
     if aktif:
         kosu.ek["yetkiler"] = ", ".join(turler)
     y = yerlesik(url, taban, hedef, kosu)
-    kosu.tamam("yerlesik-web", round(time.monotonic() - bas, 2), len(y))
+    if not any(a["durum"] == "hata" for a in kosu.adimlar):  # ulaşılamayan sunucu "temiz" sayılmasın
+        kosu.tamam("yerlesik-web", round(time.monotonic() - bas, 2), len(y))
     b += y
 
-    if kapsam.seviye_sira(seviye) >= 1:
-        if url.startswith("https://"):
+    if seviye == "pasif":
+        for ad in ("testssl", "nuclei", "zaproxy"):
+            kosu.atla(ad, "seviye pasif (kesif gerekir)")
+    else:
+        if not url.startswith("https://"):
+            kosu.atla("testssl", "HTTPS değil")
+        elif _izin(kosu, "testssl", url, [], "") is not None:
             b += adim.arac(kosu, "testssl", lambda yol: [yol, "--jsonfile", str(h("testssl.json")), "--quiet",
                                                           "--warnings", "off", "--color", "0", hedef],
                            h("testssl.json"), hedef)
-        else:
-            kosu.atla("testssl", "HTTPS değil")
-        etiket = ["-etags", "dos"] if _yetkili(url, turler, "web-tarama") else [
-            "-etags", "intrusive,dos,fuzz,bruteforce,sqli,xss,rce,lfi,ssrf",
-            "-severity", "info,low,medium,high,critical"]
-        b += adim.arac(kosu, "nuclei", lambda yol: [yol, "-u", hedef, "-jsonl", "-o", str(h("nuclei.jsonl")), "-silent", "-nc",
-                                                     "-disable-update-check", "-disable-redirects",
-                                                     *sinir.arac_bayraklari("nuclei"), *etiket],
-                       h("nuclei.jsonl"), hedef)
-        b += _zap(kosu, hedef, aktif=_yetkili(url, turler, "riskli"))
-    else:
-        for ad in ("testssl", "nuclei", "zaproxy"):
-            kosu.atla(ad, "seviye pasif (kesif gerekir)")
+        yetkili = _izin(kosu, "nuclei", url, turler, "web-tarama")
+        if yetkili is not None:
+            etiket = ["-etags", "dos"] if yetkili else [
+                "-etags", "intrusive,dos,fuzz,bruteforce,sqli,xss,rce,lfi,ssrf",
+                "-severity", "info,low,medium,high,critical"]
+            # -pt http, -ni: yalnız bu HTTP servisi; dış geri çağrı sunucusu yok
+            b += adim.arac(kosu, "nuclei", lambda yol: [yol, "-u", hedef, "-jsonl", "-o", str(h("nuclei.jsonl")),
+                                                         "-pt", "http", "-ni", "-silent", "-nc",
+                                                         "-disable-update-check", "-disable-redirects",
+                                                         *sinir.arac_bayraklari("nuclei"), *etiket],
+                           h("nuclei.jsonl"), hedef)
+        yetkili = _izin(kosu, "zaproxy", url, turler, "riskli")
+        if yetkili is not None:
+            b += _zap(kosu, hedef, aktif=yetkili)
 
-    if _yetkili(url, turler, "web-tarama"):
+    def kapali(ad: str, tur: str) -> bool:
+        if not aktif:
+            kosu.atla(ad, "seviye aktif değil")
+        elif tur not in turler:
+            kosu.atla(ad, f"{tur} yetkisi yok")
+        else:
+            return _izin(kosu, ad, url, turler, tur) is None
+        return True
+
+    if not kapali("nikto", "web-tarama"):
         b += adim.arac(kosu, "nikto", lambda yol: [yol, "-h", hedef, "-Format", "json", "-o", str(h("nikto.json")),
                                                     "-ask", "no", "-nointeractive", "-maxtime", "600s",
                                                     *sinir.arac_bayraklari("nikto")],
                        h("nikto.json"), hedef)
+    if not kapali("gobuster", "web-tarama"):
         liste = h("kelimeler.txt")
         ayar.metin_yaz(liste, KELIME_LISTESI)
         b += adim.arac(kosu, "gobuster", lambda yol: [yol, "dir", "-u", hedef, "-w", str(liste), "-q", "--no-color",
                                                        "--no-follow-redirects", *sinir.arac_bayraklari("gobuster"),
                                                        "-o", str(h("gobuster.txt"))],
                        h("gobuster.txt"), hedef)
-    else:
-        for ad in ("nikto", "gobuster"):
-            kosu.atla(ad, "web-tarama yetkisi yok" if aktif else "seviye aktif değil")
-    if not aktif:
-        kosu.atla("sqlmap", "seviye aktif değil")
-    elif not parametre:
+    if aktif and not parametre:
         kosu.atla("sqlmap", "--parametre verilmedi")
-    elif not _yetkili(url, turler, "web-enjeksiyon"):
-        kosu.atla("sqlmap", "web-enjeksiyon yetkisi yok")
-    else:
+    elif not kapali("sqlmap", "web-enjeksiyon"):
         b += adim.arac(kosu, "sqlmap", lambda yol: [yol, "-u", hedef, "-p", parametre, "--batch", "--level", "1",
                                                      "--risk", "1", "--ignore-redirects", "--disable-coloring",
                                                      *sinir.arac_bayraklari("sqlmap"),
@@ -385,11 +432,12 @@ def _zap(kosu, hedef: str, aktif: bool) -> list[dict]:
                              basarili_kodlar=(0, 1, 2))
         kosu.atla("zaproxy", "zaproxy yok")
         return []
-    kapsam_deseni = hedef.rstrip("/") + ".*"
+    kapsam_deseni = _zap_deseni(hedef)
     isler = ["  - type: spider\n    parameters: {maxDuration: 2, threadCount: 2}\n",
              "  - type: passiveScan-wait\n    parameters: {maxDuration: 5}\n"]
     if aktif:
-        isler.append("  - type: activeScan\n    parameters: {maxScanDurationInMins: 10, threadPerHost: 2, delayInMs: 100}\n")
+        isler.append("  - type: activeScan\n"
+                     "    parameters: {maxScanDurationInMins: 10, threadPerHost: 2, delayInMs: 100}\n")
     isler.append("  - type: report\n    parameters:\n      template: traditional-json\n"
                  f"      reportDir: {json.dumps(str(kosu.ham))}\n      reportFile: zaproxy\n")
     # Değerler YAML'e JSON dizesi olarak yazılır: tırnak/kontrol karakteri planı bozamaz.

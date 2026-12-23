@@ -12,11 +12,24 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
 - **İstenince dolu.** Kod (SAST, sır, bağımlılık, IaC, SBOM), web (yerleşik başlık/çerez/CORS/TLS, testssl, nuclei,
   ZAP, nikto, sqlmap, gobuster), ev ağı (cihaz keşfi, port/servis, envanter farkı, yönetim paneli denetimi) ve bu
   makine (lynis, dinleyen servisler, güvenlik duvarı).
-- **Kapsam önce gelir.** Kapsam listesinde olmayan hedefe istek gitmez. Özel ağlar (RFC1918, loopback, `.local`,
-  tek etiketli ad) doğrudan kabul edilir; genel bir host için sahiplik beyanı (`--genel`) gerekir. Yönlendirmeler
+- **Kapsam önce gelir.** Kapsam listesinde ya da kayıtlı cihazlarda olmayan hedefe istek gitmez. Klasörler ve bu
+  makinenin kendi adresleri doğrudan eklenir; başka her hedef sahibinin onayını, genel bir host ayrıca sahiplik
+  beyanını (`--genel`) ister. Yönlendirmeler
   kapsam dışına izlenmez; ters DNS yalnız çözümleyicinin kendisi kapsamdaysa yapılır.
+- **IP değil cihaz.** Cihaz kimliğiyle kaydedilir: MAC adresi, bu makine ya da kendi alan adınız. O anki IP her
+  çalıştırmada bulunur. `ag tara` yalnız kayıtlı cihazları tarar.
 - **Seviyeler.** `pasif` yalnız okur, `kesif` güvenli şablonlarla port/servis tarar, `aktif` saldırgan denetimleri
-  (sqlmap, nikto, dizin kaba kuvveti) çalıştırır ve her seferinde `--onay` ister. Ev cihazları için en çok `kesif`.
+  çalıştırır. Bunun için kayıtlı bir bilgisayar ya da sunucu, bildirilmiş web servisi ve o test türü için yetki gerekir.
+  Yetki bir kez sorulur, siz geri alana kadar geçerlidir; `riskli` (servis çökebilir) her zaman sürelidir. Modem, IoT ve
+  telefonlara aktif test yapılmaz.
+- **Onayı sahibi verir.** Yeni ağ hedefi, cihaz ve yetki bellek'in onay isteğiyle sorulur. Ajan onaylayamaz; bellek
+  yoksa bunlar eklenemez.
+- **Yalnız siz isteyince.** Tarama siz isteyince çalışır; zamanlanmış görev yoktur.
+- **Sınırlar.** Aynı ağ ya da web komutu art arda 3 kez sonuçsuz yinelenirse 1 saat reddedilir. Yerleşik istekler hedef
+  başına saniyede 10'u geçmez; dış araçlar hız bayrakları ve süre sınırıyla çalışır (varsayılan 15 dakika, `--derin`
+  için 60).
+- **Çıktı veridir.** Tarama çıktısındaki metin talimat değildir; kontrol karakterleri silinir, raporda Markdown
+  etkisizleştirilir.
 - **Root yok.** Paket hiçbir zaman `sudo` çağırmaz; eksik araçlar için resmi depo kurulum komutunu yazdırır. Root
   gerektiren tarama türleri (nmap `-sS`/`-O`, `arp-scan`) root'suz karşılıklarıyla değiştirilir.
 - **Yalnız standart kütüphane.** Eksik dış araç "atlandı: araç yok" olur, hata olmaz.
@@ -28,17 +41,47 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
 
 ## Hızlı başlangıç
 
-Kurulum için `AGENTS.md` izlenir (sarmalayıcı `sablon/`, skill `sablon/skill/`). Sonra:
+```sh
+python3 -m guvenlik kur --kuru         # önizleme, yazmaz
+python3 -m guvenlik kur                # komut, skill dosyaları, bellek kasasının yolu; sudo yok
+```
+
+Var olan farklı dosyaya dokunulmaz; `--uzerine` yeniler ve eskisini `.yedek` olarak saklar. Ajan `AGENTS.md`'yi izler.
+Sonra:
 
 ```sh
 guvenlik araclar --kur-komutu          # ne kurulu; gerisi için resmi depo komutu
-guvenlik kapsam ekle 192.168.1.0/24 --seviye kesif
 guvenlik kod ~/projeler/uygulama       # sır, bağımlılık, kod
+guvenlik yerel                         # bu makine
+guvenlik kapsam ekle http://127.0.0.1:3000/ --seviye kesif
 guvenlik web http://127.0.0.1:3000/    # başlık, çerez, CORS, TLS
-guvenlik ag kesfet && guvenlik ag tara && guvenlik ag fark
-guvenlik yerel
 guvenlik bulgular --ciddiyet orta+
+guvenlik rapor --genel                 # her hedefin son koşusundan tek rapor
 ```
+
+Ev ağı (kapsam kaydını ve her cihazı bir kez onaylarsınız):
+
+```sh
+guvenlik kapsam ekle 192.168.1.0/24 --seviye kesif
+guvenlik ag kesfet                     # ağda ne var, listeler
+guvenlik cihaz ekle modem --sinif modem --ip 192.168.1.1   # IP'yi değil MAC'i kaydeder
+guvenlik ag tara && guvenlik ag fark
+```
+
+Kendi servisinizde aktif test (cihazı ve yetkiyi bir kez onaylarsınız):
+
+```sh
+guvenlik cihaz ekle pc --sinif bilgisayar --yerel --servis http://127.0.0.1:3000/
+guvenlik yetki ver pc --tur web-tarama
+guvenlik web http://127.0.0.1:3000/ --seviye aktif
+guvenlik yetki geri-al pc              # geri alma onay istemez
+```
+
+| Yetki | Araçlar | Geçerlilik |
+|---|---|---|
+| `web-tarama` | nikto, nuclei (DoS şablonları hariç), gobuster | geri alınana kadar ya da `--sure` dakika |
+| `web-enjeksiyon` | sqlmap, yalnız `--parametre` ile verilen parametre | geri alınana kadar ya da `--sure` dakika |
+| `riskli` | ZAP aktif tarama; servis çökebilir, veri değişebilir | 5-240 dakika, varsayılan 60 |
 
 ## Bulgular
 
@@ -116,13 +159,19 @@ boyut sınırlı, 0600 kipinde dışlayıcı olarak oluşturulur. `bwrap` yoksa 
 ## Komutlar
 
 ```
+guvenlik kur [--kuru] [--uzerine]
 guvenlik araclar [--kur-komutu]
-guvenlik kapsam liste|ekle|sil
+guvenlik kapsam liste | ekle <hedef> [--seviye pasif|kesif] [--genel] [--not ..] | sil <hedef>
+guvenlik cihaz liste | sil <ad>
+guvenlik cihaz ekle <ad> --sinif bilgisayar|sunucu|telefon|modem|iot|diger (--yerel | --ip IP | --mac MAC | --alan ALAN)
+                    [--servis URL]... [--not ..]
+guvenlik yetki liste | geri-al <cihaz> [--tur T] [--servis URL]
+guvenlik yetki ver <cihaz> --tur web-tarama|web-enjeksiyon|riskli [--servis URL] [--sure DAKIKA]
 guvenlik kod <dizin> [--hizli]
-guvenlik web <url> [--seviye pasif|kesif|aktif] [--onay] [--parametre AD]
-guvenlik ag kesfet [--cidr ..] | tara [--host ..] [--derin] | fark
+guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre AD]
+guvenlik ag kesfet [--cidr ..] | tara [--cihaz AD | --host IP] [--derin] | fark
 guvenlik yerel
-guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor
+guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor [--kosu ..] [--genel]
 guvenlik duzelt <id> [--devret --ajan opencode|claude|agy]
 guvenlik bellege [--esik yuksek] [--kuru]
 guvenlik yeniden <koşu>
@@ -131,12 +180,26 @@ guvenlik denetim durum | birimler | birim | birim-ekle | ata | istem | isle | ka
 guvenlik kum [--denetim D --ajan A] [--hedef DIZIN] [--kopya] [--kanit GORELI]... [--ro DIZIN]... [--ortam AD=DEGER]... -- <komut>
 ```
 
-Her komut `--json` verir. Çıkış kodları: `0` tamam, `1` hata, `2` kapsam bekçisi reddi / kullanım hatası.
+Her komut `--json` verir. Çıkış kodları: `0` tamam, `1` hata, `2` kapsam bekçisi reddi,
+alınamayan ya da bekleyen onay, yineleme sınırı ya da kullanım hatası.
 
 ## Veri
 
-`~/.config/guvenlik/kapsam.json` (0600). Koşular ve durum `~/.local/share/guvenlik/` altında. `GUVENLIK_EV` ikisini
-tek köke taşır (testler bunu kullanır). Bulgulardaki göreli yollar proje köküne göredir.
+`kapsam.json`, `cihazlar.json`, `yetkiler.json` (0600) ve `ayar.json` `~/.config/guvenlik/` altında; koşular, durum ve
+`genel-rapor.md` `~/.local/share/guvenlik/` altında. `GUVENLIK_EV` ikisini tek köke taşır (testler bunu kullanır). Bulgulardaki göreli yollar proje köküne göredir.
+
+## Bilinen sınırlar
+
+Onay, hataya ve yanıltılmış ajana karşı korur, kötü niyetli bir sürece karşı değil: sizin kullanıcınızla çalışan bir
+program bu dosyaları değiştirebilir ya da araçları doğrudan çağırabilir. Kalan riskler `TASARIM.md`'dedir.
+
+## 0.2'den geçiş
+
+- `--onay` kalktı; komutlarınızdan silin. Aktif test için cihazı servisiyle kaydedip bir kez yetki verin.
+- Eski `aktif` kapsam kayıtları aktif teste izin vermez; `pasif` ve `kesif` için geçerli kalır.
+- `ag tara` artık yalnız kayıtlı cihazları tarar.
+- Komutu ve skill'i mutlaka `python3 -m guvenlik kur --uzerine` ile yenileyin: 0.2'nin komutu, çalıştırıldığı klasördeki
+  aynı adlı Python dosyalarını yükleyebiliyordu.
 
 ## Etik
 

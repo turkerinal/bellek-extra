@@ -3,6 +3,7 @@
 import contextlib
 import io
 import unittest
+from unittest import mock
 
 from yardim import Temel
 
@@ -58,6 +59,37 @@ class Karar(Temel):
         self.assertFalse(izin.izinli_mi("8.8.8.8", "pasif"))
         with self.assertRaises(kapsam.KapsamHata):
             izin.tara_hedefleri()
+
+    def test_cikis_noktasi_sunucu_diye_kaydedilemez(self):
+        k = cihaz.hazirla("Laptop", "sunucu", MAC, ["http://cihaz:80/"])
+        self.komsu(**{"192_168_1_1": MAC})
+        self.assertEqual(izin.ekleme_denetle(k), "192.168.1.1")
+        self.assertIn("192.168.1.1", cihaz.onay_metni(k, "192.168.1.1")[1])
+        self.cihaz("Laptop", "sunucu", MAC, ["http://cihaz:80/"], ["web-tarama"])
+        izin.aktif_dogrula("http://192.168.1.1:80/")
+        izin._onbellek["gecit"] = {"192.168.1.1"}
+        self.addCleanup(izin._onbellek.update, gecit=frozenset())
+        with self.assertRaises(kapsam.KapsamHata):
+            izin.ekleme_denetle(k)
+        with self.assertRaises(kapsam.KapsamHata):
+            izin.aktif_dogrula("http://192.168.1.1:80/")
+
+    def test_ev_agina_cozulen_alan_adi_aktif_teste_kapali(self):
+        self.cihaz(kimlik="ornek.com", servisler=["https://ornek.com/"], turler=["web-tarama"])
+        for ip, izinli in (("8.8.8.8", True), ("192.168.1.1", False), ("127.0.0.1", False)):
+            with self.subTest(ip=ip), mock.patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", (ip, 0))]):
+                if izinli:
+                    izin.aktif_dogrula("https://ornek.com/")
+                else:
+                    with self.assertRaises(kapsam.KapsamHata):
+                        izin.aktif_dogrula("https://ornek.com/")
+
+    def test_onay_metinleri_en_uzun_girdiyle_sigar(self):
+        k = cihaz.hazirla("a" * 60, "sunucu", "yerel", ["http://127.0.0.1:65535/" + "x" * 177])
+        for t in yetki.TURLER:
+            metin = yetki.onay_metni(k, yetki.hazirla(k, k["servisler"][0], t))[1]
+            self.assertLessEqual(len(metin), 600)
+            self.assertIn(yetki.TURLER[t], metin)
 
     def test_alan_servisi_yalniz_kendi_portunda(self):
         self.cihaz(kimlik="ornek.com", servisler=["https://ornek.com/"])

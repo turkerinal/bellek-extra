@@ -111,6 +111,11 @@ class Kesfet(TemelAg):
         bilgi = ag.kesfet()
         self.assertEqual(bilgi["hedef"], CIDR)
 
+    def test_degismeyen_agda_kesif_engellenmez(self):
+        self.nmap(NMAP_KESIF)
+        for _ in range(6):
+            ag.kesfet(CIDR)
+
     def test_yarim_kesif_envantere_yazilmaz(self):
         self.betik("nmap", "import sys\nsys.exit(1)\n")
         self.assertTrue(ag.kesfet(CIDR)["hatalar"])
@@ -177,6 +182,20 @@ sys.exit(1)
         bilgi = ag.tara("192.168.77.2")
         self.assertTrue(bilgi["hatalar"])
         self.assertGreater(bilgi["bulgu_sayisi"], 0)
+
+    def test_hedef_acik_cihaz_sayisina_gore_degismez(self):
+        self.nmap(NMAP_TARA)
+        tek = ag.tara()["hedef"]
+        self.cihaz("NAS", "sunucu", "ba:22:33:44:55:66")
+        izin._onbellek.update(zaman=float("inf"), tablo={"192.168.77.2": "aa:11:22:33:44:55",
+                                                         "192.168.77.3": "ba:22:33:44:55:66"})
+        self.assertEqual(ag.tara()["hedef"], tek)
+
+    def test_sifir_kodlu_bozuk_xml_temiz_sayilmaz(self):
+        for xml in ("", "<nmaprun><host></nmaprun>"):
+            self.nmap(xml)
+            with self.subTest(xml=xml):
+                self.assertTrue(ag.tara("192.168.77.2")["hatalar"])
 
     def test_derin_tek_cihaz_ister(self):
         with self.assertRaises(kapsam.KapsamHata):

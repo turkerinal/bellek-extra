@@ -178,13 +178,16 @@ def _nmap(kosu, dosya: str, bayraklar: list[str], hedefler: list[str], sure: int
                          *hedefler],
                          zaman_asimi=sure)
     metin = cikti.read_text(encoding="utf-8", errors="replace") if cikti.is_file() else ""
-    if "</nmaprun>" not in metin and "</host>" in metin:
+    tam = "</nmaprun>" in metin and ayristicilar.nmap.gecerli(metin)
+    if not tam and "</host>" in metin:
         metin = metin[:metin.rindex("</host>")] + "</host></nmaprun>"
     cihazlar = ayristicilar.nmap.envanter(metin)
     if r["zaman_asimi"]:
         kosu.hata("nmap", "zaman aşımı")
     elif r["kod"] != 0:
         kosu.hata("nmap", f"çıkış kodu {r['kod']}: {(r['stderr'].strip().splitlines() or ['?'])[-1]}")
+    elif not tam:
+        kosu.hata("nmap", "çıktısı boş ya da yarım")
     else:
         kosu.tamam("nmap", r["sure"], len(cihazlar))
         return cihazlar, True
@@ -274,11 +277,13 @@ def _yerlesik_port_tarama(ip: str) -> list[dict]:
             for p in acik]
 
 
-def _panel_denetimi(ip: str, port: int, sema: str, hedef: str) -> list[dict]:
+def _panel_denetimi(ip: str, port: int, sema: str, hedef: str, yanitsiz: list | None = None) -> list[dict]:
     url = f"{sema}://{ip}:{port}/"
     try:
         y = bekci.http_istek(url, "kesif", zaman=5, azami_govde=200_000)
     except (OSError, kapsam.KapsamHata):
+        if yanitsiz is not None:  # bakılamadı: eski panel bulgusu düzelmiş sayılmasın
+            yanitsiz.append(f"{ip}:{port}")
         return []
     govde = y["govde"].decode("utf-8", errors="replace")
     if not PANEL_DESENI.search(govde):
@@ -295,7 +300,7 @@ def _panel_denetimi(ip: str, port: int, sema: str, hedef: str) -> list[dict]:
                        oneri="Varsayılan parolayı değiştirin; WAN'dan erişimi kapatın; misafir ağından erişilemesin.")]
 
 
-def port_bulgulari(c: dict, hedef: str, panel: bool = True) -> list[dict]:
+def port_bulgulari(c: dict, hedef: str, panel: bool = True, yanitsiz: list | None = None) -> list[dict]:
     sonuc = []
     ip = c["ip"]
     for p in c.get("portlar", []):
@@ -316,7 +321,7 @@ def port_bulgulari(c: dict, hedef: str, panel: bool = True) -> list[dict]:
         if panel and (port in WEB_PORTLARI or p.get("servis") in ("http", "https", "http-proxy", "https-alt")):
             sema = WEB_PORTLARI.get(port) or ("https" if "https" in p.get("servis", "") or "ssl" in
                                               p.get("servis", "") else "http")
-            sonuc += _panel_denetimi(ip, port, sema, hedef)
+            sonuc += _panel_denetimi(ip, port, sema, hedef, yanitsiz)
     return sonuc
 
 
@@ -328,7 +333,8 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
     onceki = son_envanter() or {"cihazlar": [], "cidr": ""}
     hedefler = izin.tara_hedefleri(host, ad)
     hostlar = [ip for ip, _ in hedefler]
-    hedef = hostlar[0] if len(hostlar) == 1 else onceki.get("cidr") or ",".join(hostlar)
+    # Hedef parmak izine girer: o an kaç cihazın açık olduğuna göre değişmemeli.
+    hedef = hostlar[0] if host or ad else onceki.get("cidr") or "kayitli-cihazlar"
     komut = argv or ["ag", "tara"] + (["--host", host] if host else []) + (["--cihaz", ad] if ad else []) + (
         ["--derin"] if derin else [])
     kosu = Kosu("ag-tara", hedef, komut, yineleme=["ag", "tara", str(derin), *sorted(k["id"] for _, k in hedefler)])
@@ -350,9 +356,13 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
     for ip in sorted(set(hostlar) - ayni):
         kosu.hata("cihaz-kimligi", f"{ip} tarama sırasında başka bir cihaza geçti; sonucu atıldı")
     cihazlar = [c for c in cihazlar if c["ip"] in ayni]
-    b = []
+    b, yanitsiz = [], []
     for c in cihazlar:
-        b += port_bulgulari(c, hedef)
+        b += port_bulgulari(c, hedef, yanitsiz=yanitsiz)
+    kimlikler = {ip: k["id"] for ip, k in hedefler}
+    kosu.ek["taranan"] = {c["ip"]: kimlikler[c["ip"]] for c in cihazlar}
+    if yanitsiz:
+        kosu.ek["yanitsiz_panel"] = yanitsiz
     macler = {ip: k["kimlik"]["deger"] for ip, k in hedefler if k["kimlik"]["tur"] == "mac"}
     # envanteri port bilgisiyle güncelle (fark için)
     eski = {c["ip"]: c for c in onceki.get("cihazlar", [])}

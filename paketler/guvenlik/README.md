@@ -12,12 +12,24 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
 - **Full when asked.** Code (SAST, secrets, dependencies, IaC, SBOM), web (built-in header/cookie/CORS/TLS checks,
   testssl, nuclei, ZAP, nikto, sqlmap, gobuster), home network (device discovery, port/service scan, inventory
   diff, management-panel checks) and this machine (lynis, listening services, firewall state).
-- **Scope first.** No request leaves for a target that is not in the scope list. Private networks (RFC1918,
-  loopback, `.local`, single-label names) are accepted directly; a public host needs an explicit ownership
-  declaration (`--genel`). Redirects are not followed out of scope; the resolver's reverse lookups run only when
-  the resolver itself is in scope.
-- **Levels.** `pasif` reads only, `kesif` scans ports/services with safe templates, `aktif` runs intrusive checks
-  (sqlmap, nikto, directory brute force) and needs `--onay` on every run. Home devices: `kesif` at most.
+- **Scope first.** No request leaves for a target that is neither in the scope list nor a registered device. Folders
+  and this machine's own addresses are added directly; every other target needs the owner's approval, and a public
+  host also needs an ownership declaration (`--genel`). Redirects are not followed out of scope; the resolver's
+  reverse lookups run only when the resolver itself is in scope.
+- **Devices, not IPs.** A device is registered by its identity: MAC address, this machine or your own domain name. The
+  current IP is looked up on each run. `ag tara` scans registered devices only.
+- **Levels.** `pasif` reads only, `kesif` scans ports/services with safe templates, `aktif` runs intrusive checks. It
+  needs a registered computer or server, its declared web service, and a grant for that test type. A grant is asked
+  once and stays valid until you revoke it; `riskli` (the service may go down) is always time limited. Modems, IoT
+  devices and phones never get active tests.
+- **The owner approves.** New network targets, devices and grants go through bellek's approval request. An agent cannot
+  approve them, and without bellek they cannot be added.
+- **Only when you ask.** Scans run when you ask for one; there is no scheduled task.
+- **Limits.** The same network or web command is refused for 1 hour after 3 fruitless repeats in a row. Built-in requests
+  are capped at 10 per second per target, external tools get rate flags and a time limit (15 minutes by default, 60 for
+  `--derin`).
+- **Output is data.** Text in scan output is never an instruction; control characters are stripped and Markdown is
+  escaped in reports.
 - **No root.** The package never calls `sudo`; for missing tools it prints the official repository install
   command. Root-only scan types (nmap `-sS`/`-O`, `arp-scan`) are replaced by unprivileged equivalents.
 - **Standard library only.** A missing external tool becomes "skipped: tool not found", never an error.
@@ -29,17 +41,47 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
 
 ## Quick start
 
-Install by following `AGENTS.md` (wrapper in `sablon/`, skill in `sablon/skill/`). Then:
+```sh
+python3 -m guvenlik kur --kuru         # preview, writes nothing
+python3 -m guvenlik kur                # command, skill files, bellek vault path; never sudo
+```
+
+An existing file that differs is left alone; `--uzerine` replaces it and keeps the old one as `.yedek`. An agent
+follows `AGENTS.md`. Then:
 
 ```sh
 guvenlik araclar --kur-komutu          # what is installed; official install command for the rest
-guvenlik kapsam ekle 192.168.1.0/24 --seviye kesif
 guvenlik kod ~/projeler/uygulama       # secrets, dependencies, code
+guvenlik yerel                         # this machine
+guvenlik kapsam ekle http://127.0.0.1:3000/ --seviye kesif
 guvenlik web http://127.0.0.1:3000/    # headers, cookies, CORS, TLS
-guvenlik ag kesfet && guvenlik ag tara && guvenlik ag fark
-guvenlik yerel
 guvenlik bulgular --ciddiyet orta+
+guvenlik rapor --genel                 # one report from the latest run of every target
 ```
+
+Home network (you approve the scope entry and each device once):
+
+```sh
+guvenlik kapsam ekle 192.168.1.0/24 --seviye kesif
+guvenlik ag kesfet                     # lists what is on the network
+guvenlik cihaz ekle modem --sinif modem --ip 192.168.1.1   # stores the MAC, not the IP
+guvenlik ag tara && guvenlik ag fark
+```
+
+Active tests on your own service (you approve the device and the grant once):
+
+```sh
+guvenlik cihaz ekle pc --sinif bilgisayar --yerel --servis http://127.0.0.1:3000/
+guvenlik yetki ver pc --tur web-tarama
+guvenlik web http://127.0.0.1:3000/ --seviye aktif
+guvenlik yetki geri-al pc              # revoke; no approval needed
+```
+
+| Grant | Tools | Validity |
+|---|---|---|
+| `web-tarama` | nikto, nuclei (without DoS templates), gobuster | until revoked, or `--sure` minutes |
+| `web-enjeksiyon` | sqlmap, only the parameter given with `--parametre` | until revoked, or `--sure` minutes |
+| `riskli` | ZAP active scan; may take the service down or change data | 5-240 minutes, default 60 |
 
 ## Findings
 
@@ -116,13 +158,19 @@ candidate stays `dogrulama-gerekli`.
 ## Commands
 
 ```
+guvenlik kur [--kuru] [--uzerine]
 guvenlik araclar [--kur-komutu]
-guvenlik kapsam liste|ekle|sil
+guvenlik kapsam liste | ekle <target> [--seviye pasif|kesif] [--genel] [--not ..] | sil <target>
+guvenlik cihaz liste | sil <name>
+guvenlik cihaz ekle <name> --sinif bilgisayar|sunucu|telefon|modem|iot|diger (--yerel | --ip IP | --mac MAC | --alan DOMAIN)
+                    [--servis URL]... [--not ..]
+guvenlik yetki liste | geri-al <device> [--tur T] [--servis URL]
+guvenlik yetki ver <device> --tur web-tarama|web-enjeksiyon|riskli [--servis URL] [--sure MINUTES]
 guvenlik kod <dir> [--hizli]
-guvenlik web <url> [--seviye pasif|kesif|aktif] [--onay] [--parametre NAME]
-guvenlik ag kesfet [--cidr ..] | tara [--host ..] [--derin] | fark
+guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre NAME]
+guvenlik ag kesfet [--cidr ..] | tara [--cihaz NAME | --host IP] [--derin] | fark
 guvenlik yerel
-guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor
+guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor [--kosu ..] [--genel]
 guvenlik duzelt <id> [--devret --ajan opencode|claude|agy]
 guvenlik bellege [--esik yuksek] [--kuru]
 guvenlik yeniden <run>
@@ -131,12 +179,26 @@ guvenlik denetim durum | birimler | birim | birim-ekle | ata | istem | isle | ka
 guvenlik kum [--denetim D --ajan A] [--hedef DIR] [--kopya] [--kanit REL]... [--ro DIR]... [--ortam NAME=VALUE]... -- <cmd>
 ```
 
-Every command accepts `--json`. Exit codes: `0` ok, `1` error, `2` scope guard refusal / usage error.
+Every command accepts `--json`. Exit codes: `0` ok, `1` error, `2` scope guard refusal,
+approval missing or pending, repeat limit, or usage error.
 
 ## Data
 
-`~/.config/guvenlik/kapsam.json` (0600), runs and state under `~/.local/share/guvenlik/`. `GUVENLIK_EV` moves both
-under one root (tests use it). Relative paths in findings are relative to the project root.
+`kapsam.json`, `cihazlar.json`, `yetkiler.json` (0600) and `ayar.json` under `~/.config/guvenlik/`; runs, state and
+`genel-rapor.md` under `~/.local/share/guvenlik/`. `GUVENLIK_EV` moves both under one root (tests use it). Relative paths in findings are relative to the project root.
+
+## Known limits
+
+The approval guards against mistakes and misled agents, not against a hostile process: a program running as your user
+could edit these files or call the tools directly. See the residual risks in `TASARIM.md`.
+
+## Upgrading from 0.2
+
+- `--onay` is gone; drop it from your commands. For active tests register the device with its service, then grant once.
+- Old `aktif` scope entries no longer allow active tests; they still allow `pasif` and `kesif`.
+- `ag tara` now scans registered devices only.
+- Do refresh the command and the skill with `python3 -m guvenlik kur --uzerine`: the 0.2 command could load Python files
+  with matching names from the folder it was run in.
 
 ## Ethics
 

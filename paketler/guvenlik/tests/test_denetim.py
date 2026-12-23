@@ -61,6 +61,10 @@ class DenetimTemel(Temel):
             kod = cli.ana(list(argv))
         return kod, out.getvalue(), err.getvalue()
 
+    def test_kokteki_kaynak_dosyasi_kesfi_dusurmez(self):
+        (self.depo / "ana.py").write_text("x = 1\n", encoding="utf-8")
+        self.baslat()
+
     def baslat(self, profil="standart", **kw):
         return denetim.baslat(str(self.depo), profil, **kw)
 

@@ -8,11 +8,12 @@ değiştirmiş olabileceği dosyayı `uzerine` verilmeden ezmez.
 
 import os
 import re
+import shlex
 import stat
 import tempfile
 from pathlib import Path
 
-from . import araclar, ayar, bellek_koprusu
+from . import araclar, ayar, bellek_koprusu, onay
 
 KOK = Path(__file__).resolve().parent.parent
 YER_TUTUCU = "@GUVENLIK_DIZIN@"
@@ -21,7 +22,7 @@ SARMALAYICI = ".local/bin/guvenlik"
 SKILLER = ((".claude", ".claude/skills/guvenlik/SKILL.md"),
            (".config/opencode", ".config/opencode/skills/guvenlik/SKILL.md"))
 YASAK_KARAKTER = re.compile(r'["$\\`}\x00-\x1f\x7f]')
-ILK_CIHAZ = "guvenlik cihaz ekle <ad> --sinif bilgisayar --yerel"
+ILK_CIHAZ = "guvenlik cihaz ekle <ad> --sinif bilgisayar --yerel [--servis http://127.0.0.1:<port>/]"
 
 
 class KurulumHata(Exception):
@@ -154,9 +155,13 @@ def _bellek(ev: Path) -> dict:
     komut = parcalar[0] if parcalar else None
     adaylar = [ev / "bellek-vault"]
     if komut and os.path.isabs(komut):
-        adaylar.insert(0, Path(os.path.realpath(komut)).parent)
+        adaylar.append(Path(os.path.realpath(komut)).parent)
     kasa = next((str(a) for a in adaylar if (a / ".bellek-vault").exists() and (a / "bellek").is_file()), None)
-    return {"komut": komut, "kasa": kasa}
+    try:
+        onay_durumu = f"hazır ({onay._kasa_bul()})"
+    except onay.OnayHata as e:
+        onay_durumu = str(e)
+    return {"komut": komut, "kasa": kasa, "onay": onay_durumu}
 
 
 def _kasa_bagla(ev: Path, kuru: bool) -> str | None:
@@ -165,8 +170,9 @@ def _kasa_bagla(ev: Path, kuru: bool) -> str | None:
     if yol.exists() and not isinstance(ayar.json_oku(yol), dict):
         return None  # bozuk ayar dosyası ezilmez
     veri = ayar.ayar_oku()
-    kasa = _bellek(ev)["kasa"]
-    if not kasa or veri.get("bellek_vault"):
+    # Yalnız beklenen yer: GUVENLIK_BELLEK ya da PATH ile gösterilen kasa onay motoru olarak kalıcılaşmaz.
+    kasa = str(ev / "bellek-vault")
+    if _bellek(ev)["kasa"] != kasa or veri.get("bellek_vault") or not onay._motorlu(Path(kasa)):
         return None
     if not kuru:
         ayar.json_yaz(yol, {**veri, "bellek_vault": kasa})
@@ -218,7 +224,11 @@ def kur(ev: Path | None = None, kuru: bool = False, uzerine: bool = False) -> di
             sonuc["yazilan"].append(yol)
             if yedek:
                 sonuc["yedekler"].append(str(yedek))
-    ayar_yolu = _kasa_bagla(ev, kuru)
+    try:
+        ayar_yolu = _kasa_bagla(ev, kuru)
+    except OSError as e:
+        ayar_yolu = None
+        sonuc["atlanan"].append({"yol": str(ayar.ayar_dosyasi()), "neden": f"yazılamadı: {e.strerror}"})
     if ayar_yolu:
         sonuc["yazilan"].append(ayar_yolu)
     sonuc["durum"] = _durum(ev, hedefler)
@@ -235,14 +245,12 @@ def satirlar(sonuc: dict) -> list[str]:
     cikti += [f"  atlandı: {a['yol']}: {a['neden']}" for a in sonuc["atlanan"]]
     cikti += [f"  eski dosya saklandı: {y}" for y in sonuc["yedekler"]]
     if any(h["hal"] == "farkli" for h in [d["sarmalayici"], *d["skiller"]]) and not (kuru and sonuc["yazilan"]):
-        cikti.append("Farklı dosyaları yenilemek için: python3 -m guvenlik kur --uzerine (eskisi .yedek olur)")
+        cikti.append("Farklı dosyaları yenilemek için: "
+                     f"cd {shlex.quote(d['paket'])} && python3 -m guvenlik kur --uzerine (eskisi .yedek olur)")
     if not d["path"]["var"]:
         cikti.append(f"PATH'te {d['path']['dizin']} yok; kabuk ayarınıza ekleyin ya da komutu tam yoluyla çalıştırın.")
-    if not d["bellek"]["kasa"] and not d["bellek"]["komut"]:
-        cikti.append("bellek kasası bulunamadı: cihaz ekleme ve yetki onayı için gerekir. Kasanın tam yolunu "
-                     f"{ayar.ayar_dosyasi()} içine \"bellek_vault\" olarak yazın.")
-    else:
-        cikti.append(f"bellek bulundu: {d['bellek']['kasa'] or d['bellek']['komut']}")
+    if not (kuru and str(ayar.ayar_dosyasi()) in sonuc["yazilan"]):
+        cikti.append(f"bellek onayı (cihaz ve yetki eklemek için gerekir): {d['bellek']['onay']}")
     a = d["araclar"]
     if a["komut"]:
         cikti.append(f"İsteğe bağlı araçlar (kendiniz çalıştırın): {a['komut']}")

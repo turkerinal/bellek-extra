@@ -5,6 +5,7 @@
 
 import argparse
 import json
+import os
 import signal
 import sys
 import threading
@@ -50,10 +51,15 @@ def k_araclar(args):
     return 0
 
 
+def _seviye_metni(k):
+    return "kesif (0.2'nin aktif kaydı; aktif izin artık `yetki ver` ile)" if k.get("seviye") == "aktif" else k.get(
+        "seviye", "pasif")
+
+
 def k_kapsam(args):
     if args.islem == "liste":
         veri = kapsam.oku()
-        satir = [f"{k['hedef']}  [{k['tur']}, üst seviye {k['seviye']}{', genel' if k.get('genel_beyan') else ''}]"
+        satir = [f"{k['hedef']}  [{k['tur']}, üst seviye {_seviye_metni(k)}{', genel' if k.get('genel_beyan') else ''}]"
                  + (f"  — {k['not']}" if k.get("not") else "") for k in veri["hedefler"]] or [
             "kapsam boş. Örnek: guvenlik kapsam ekle 192.168.1.0/24 --seviye kesif"]
         _yaz(args, veri, satir)
@@ -108,7 +114,7 @@ def k_cihaz(args):
         _yaz(args, {"silindi": k["id"], "geri_alinan_yetki": n}, [f"silindi: {k['ad']} ({n} yetki geri alındı)"])
         return 0
     k = cihaz.hazirla(args.ad, args.sinif, _cihaz_kimligi(args), args.servis, args.not_ or "")
-    onay.iste(*cihaz.onay_metni(k))
+    onay.iste(*cihaz.onay_metni(k, izin.ekleme_denetle(k)))
     cihaz.ekle(k)
     _yaz(args, k, ["eklendi: " + _cihaz_satiri(k)])
     return 0
@@ -129,7 +135,10 @@ def k_yetki(args):
     servis = args.servis
     if servis is None:
         if len(k["servisler"]) != 1:
-            raise yetki.YetkiHata(f"--servis verin; kayıtlı servisler: {', '.join(k['servisler']) or 'yok'}")
+            if not k["servisler"]:
+                raise yetki.YetkiHata(f"{k['ad']} servissiz kayıtlı. Önce `guvenlik cihaz sil {k['id']}`, sonra "
+                                      "`guvenlik cihaz ekle ... --servis <url>`")
+            raise yetki.YetkiHata(f"--servis verin; kayıtlı servisler: {', '.join(k['servisler'])}")
         servis = k["servisler"][0]
     y = yetki.hazirla(k, servis, args.tur, args.sure)
     onay.iste(*yetki.onay_metni(k, y))
@@ -158,8 +167,10 @@ def _kosu_ciktisi(args, bilgi):
 
 
 def k_kod(args):
-    argv = ["kod", args.dizin] + (["--hizli"] if args.hizli else [])
-    return _kosu_ciktisi(args, kod.tara(args.dizin, args.hizli, argv))
+    # Tam yol: göreli yol saklansa `yeniden` başka klasörden çağrıldığında başka projeyi tarardı.
+    dizin = os.path.abspath(os.path.expanduser(args.dizin))
+    argv = ["kod", dizin] + (["--hizli"] if args.hizli else [])
+    return _kosu_ciktisi(args, kod.tara(dizin, args.hizli, argv))
 
 
 def k_web(args):
@@ -172,8 +183,10 @@ def k_ag(args):
         argv = ["ag", "kesfet"] + (["--cidr", args.cidr] if args.cidr else [])
         bilgi = ag.kesfet(args.cidr, argv)
         liste = kosu.bulgular_oku(kosu.kosu_bul(bilgi["ad"]))
-        env = ag.son_envanter() or {"cihazlar": []}
-        satir = [f"koşu: {bilgi['ad']}", f"ağ: {env.get('cidr')}  cihaz: {len(env['cihazlar'])}"]
+        env = (ag.son_envanter() if "envanter" in bilgi["ek"] else None) or {"cihazlar": []}
+        satir = [f"koşu: {bilgi['ad']}", f"ağ: {bilgi['hedef']}  cihaz: {len(env['cihazlar'])}"]
+        if "envanter" not in bilgi["ek"]:
+            satir[1] = f"ağ: {bilgi['hedef']}  keşif yarım kaldı; eski envanter değiştirilmedi"
         for c in env["cihazlar"][:14]:
             satir.append(f"  {c['ip']:<16} {c.get('mac') or '-':<18} {bulgu.kisalt(c.get('uretici') or '', 24):<24} "
                          f"{c.get('ad') or ''}")
@@ -260,13 +273,39 @@ def k_isaretle(args):
     return 0
 
 
+def _yetki_turleri(bilgi):
+    return set(filter(None, str((bilgi.get("ek") or {}).get("yetkiler") or "").split(", ")))
+
+
+def _kapsar(yeni, eski):
+    """Yeni koşu eskisinin baktığı her şeye baktı mı? Dar bir koşu, geniş olanın bulgularını gizlememeli."""
+    if (yeni.get("tur"), yeni.get("hedef")) != (eski.get("tur"), eski.get("hedef")):
+        return False
+    yk, ek = yeni.get("komut") or [], eski.get("komut") or []
+    if "--derin" in ek and "--derin" not in yk or "--hizli" in yk and "--hizli" not in ek:
+        return False
+    if yeni.get("tur") != "web":
+        return True
+    ys, es = ((b.get("ek") or {}).get("seviye") for b in (yeni, eski))
+    return (all(s in kapsam.SEVIYELER for s in (ys, es)) and kapsam.seviye_sira(ys) >= kapsam.seviye_sira(es)
+            and _yetki_turleri(yeni) >= _yetki_turleri(eski)
+            and ("--parametre" not in ek or yk == ek))
+
+
+def _tam_mi(bilgi):
+    if bilgi.get("tur") == "denetim":
+        return (bilgi.get("ek") or {}).get("durum") == "tamam"
+    return not any(a["durum"] == "hata" for a in bilgi.get("adimlar") or [])
+
+
 def _son_kosular():
-    """Tür ve hedef başına en yeni koşu: eskisi de girse düzelmiş bulgu açık görünürdü."""
-    secilen = {}
+    """Güncel koşular. Eskisi, onu kapsayan daha yeni bir koşu varsa düşer; yeni koşu yarımsa eski tam koşu kalır."""
+    secilen = []
     for p in kosu.kosular():
         b = kosu.kosu_oku(p)
-        secilen.setdefault((b.get("tur"), b.get("hedef")), (b, p))
-    return [(b, kosu.bulgular_oku(p)) for b, p in secilen.values()]
+        if not any(_kapsar(y, b) and (_tam_mi(y) or not _tam_mi(b)) for y, _ in secilen):
+            secilen.append((b, p))
+    return [(b, kosu.bulgular_oku(p)) for b, p in secilen]
 
 
 def k_rapor(args):
@@ -327,13 +366,39 @@ def k_bellege(args):
     return 1 if s["hatalar"] else 0
 
 
-def _adim_calisti(bilgi: dict, arac: str) -> bool:
-    tamam = {a["ad"] for a in bilgi.get("adimlar", []) if a["durum"] == "tamam"}
-    if arac == "yerlesik":
-        return any(a.startswith("yerlesik") or a in ("ss", "guvenlik-duvari") for a in tamam)
-    if arac == "nmap":
-        return "nmap" in tamam or "yerlesik-port" in tamam
-    return arac in tamam
+def _ag_bakildi(eski: dict, yeni: dict, konum: str, tamam: set) -> bool:
+    """Bu ip:port yeni koşuda aynı cihazda gerçekten yoklandı mı?"""
+    ip, _, port = konum.rpartition(":")
+    es, ys = ((b.get("ek") or {}).get("taranan") or {} for b in (eski, yeni))
+    if not port.isdigit() or ip not in ys or ys[ip] != es.get(ip) or konum in (yeni["ek"].get("yanitsiz_panel") or []):
+        return False
+    if "nmap" not in tamam:
+        return "yerlesik-port" in tamam and int(port) in ag.YERLESIK_PORTLAR
+    # nmap iki koşuda da aynı komutla aynı port kümesine bakar; yerleşik taramanın portları onda olmayabilir.
+    return "--derin" in yeni["komut"] or any(
+        a["ad"] == "nmap" and a["durum"] != "atlandi" for a in eski.get("adimlar") or [])
+
+
+def _karsilastirilabilir(eski: dict, yeni: dict, b: dict) -> bool:
+    """Bulguyu bulan denetim yeni koşuda aynı yere yeniden baktı mı? Bakmadıysa "görülmedi" düzeldi demek değildir."""
+    tamam = {a["ad"] for a in yeni.get("adimlar", []) if a["durum"] == "tamam"}
+    tamam -= {a["ad"] for a in yeni.get("adimlar", []) if a["durum"] == "hata"}
+    tur, ek = yeni.get("tur"), yeni.get("ek") or {}
+    if tur == "ag-kesfet":  # "yeni cihaz" ikinci keşifte zaten yeni değildir
+        return False
+    if tur == "ag-tara":
+        return _ag_bakildi(eski, yeni, b["konum"], tamam)
+    if tur == "kod" and kod.yoksayilan(kod._konum_yolu(b["konum"]), ek.get("kod_yoksay") or []):
+        return False
+    for arac in b.get("araclar") or [b["arac"]]:
+        if arac == "yerlesik":
+            arac = {"kod": "yerlesik-sir", "web": "yerlesik-web"}.get(
+                tur, "guvenlik-duvari" if b.get("kural") == "guvenlik-duvari-yok" else "ss")
+        if arac not in tamam:
+            return False
+        if arac in ("nuclei", "zaproxy") and not _kapsar(yeni, eski):  # yetki azaldıysa daha az denediler
+            return False
+    return True
 
 
 def calistir_komut(komut: list[str]) -> dict:
@@ -360,8 +425,12 @@ def k_yeniden(args):
     if kosu.kosu_oku(p).get("tur") == "denetim":
         return _hata("denetim koşusu yeniden çalıştırılmaz; yeni denetim başlatın "
                      "(guvenlik denetim baslat <dizin>; önceki denetim otomatik okunur)")
+    eski_bilgi = kosu.kosu_oku(p)
     eski = kosu.bulgular_oku(p)
-    bilgi = calistir_komut(kosu.kosu_oku(p).get("komut") or [])
+    komut = [x for x in eski_bilgi.get("komut") or [] if x != "--onay"]  # 0.2 seçeneği
+    if eski_bilgi.get("tur") == "kod" and len(komut) > 1:
+        komut[1] = eski_bilgi["hedef"]  # 0.2 göreli yol saklayabiliyordu
+    bilgi = calistir_komut(komut)
     yeni_dizin = kosu.kosu_bul(bilgi["ad"])
     yeni = kosu.bulgular_oku(yeni_dizin)
     gorulen = {pi for b in yeni for pi in bulgu.tum_parmak_izleri(b)}
@@ -369,7 +438,7 @@ def k_yeniden(args):
     for b in eski:
         if b["durum"] != "acik" or any(pi in gorulen for pi in bulgu.tum_parmak_izleri(b)):
             continue
-        if not _adim_calisti(bilgi, b["arac"]):
+        if not _karsilastirilabilir(eski_bilgi, bilgi, b):
             karsilastirilamayan.append(b["id"])
             continue
         kosu.isaretle(b, "duzeltildi", f"yeniden taramada görülmedi ({bilgi['ad']})", kaynak="yeniden")
@@ -377,9 +446,9 @@ def k_yeniden(args):
     satir = rapor.kisa_ozet(bilgi, kosu.bulgular_oku(yeni_dizin), en_cok=5)
     satir.insert(1, f"düzelen: {len(duzelen)}" + (f" ({', '.join(duzelen[:6])})" if duzelen else ""))
     if karsilastirilamayan:
-        satir.insert(2, f"karşılaştırılamadı (araç bu kez çalışmadı): {', '.join(karsilastirilamayan[:6])}")
+        satir.insert(2, f"karşılaştırılamadı (bu kez aynı yere bakılmadı; açık kaldı): {', '.join(karsilastirilamayan[:6])}")
     _yaz(args, {**bilgi, "duzelen": duzelen, "karsilastirilamayan": karsilastirilamayan}, satir)
-    return 0
+    return 1 if bilgi.get("hatalar") else 0
 
 
 # --- denetim ve kum -------------------------------------------------------------------------------------
@@ -706,7 +775,7 @@ def ana(argv=None) -> int:
     if threading.current_thread() is threading.main_thread():
         # Araçlar ayrı oturumda çalışır; çağıran bu süreci sonlandırırsa tarama da kapansın.
         for ad in ("SIGTERM", "SIGHUP"):
-            if hasattr(signal, ad):
+            if hasattr(signal, ad) and signal.getsignal(getattr(signal, ad)) != signal.SIG_IGN:  # nohup
                 signal.signal(getattr(signal, ad), _durdur)
     try:
         return args.f(args)
@@ -724,7 +793,7 @@ def ana(argv=None) -> int:
         return _hata(str(e))
     except kum.KumYok as e:
         return _hata(f"kum yok: {e}. Aday `dogrulama-gerekli` kalmalı (engel: işletim sistemi kumu yok)")
-    except (araclar.AracHata, FileNotFoundError, ValueError) as e:
+    except (araclar.AracHata, OSError, ValueError) as e:
         return _hata(str(e))
     except KeyboardInterrupt:
         return _hata("kesildi", 130)

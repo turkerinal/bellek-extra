@@ -28,7 +28,7 @@ class Temel(unittest.TestCase):
         os.environ.pop("GUVENLIK_BELLEK", None)
         os.environ.pop("GUVENLIK_DIZIN", None)
         from guvenlik import bekci, izin, sinir
-        izin._onbellek["zaman"] = None  # komşu tablosu testler arasında taşınmasın
+        izin._onbellek.update(zaman=None, gecit=frozenset())  # komşu tablosu testler arasında taşınmasın
         bekci._HIZ = sinir.Hiz(10_000)
 
     def tearDown(self):

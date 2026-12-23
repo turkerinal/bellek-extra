@@ -1,4 +1,4 @@
-# guvenlik — tasarım (0.2.0)
+# guvenlik — tasarım (0.3.0)
 
 Kendi uygulamalarımızın ve ev ağımızın güvenliğini tarayan, bulguları bellek'e görev olarak yazan ve
 düzeltmeyi kodlama ajanına yaptıran bellek-extra paketi. PentAGI'nin yeteneklerini (keşif → analiz →
@@ -13,12 +13,12 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 2. **İstenince dolu dolu.** Kod (SAST, sır, bağımlılık, IaC, SBOM), web (TLS, başlık, DAST, aktif enjeksiyon
    denemesi), ev ağı (cihaz envanteri, port/servis, değişiklik takibi, modem denetimleri) ve yerel makine
    denetimi (lynis, dinleyen portlar) tek CLI'dadır.
-3. **Kapsam bekçisi her şeyin önündedir.** Ağ ve web komutları hedef kapsam listesinde değilse çalışmaz.
-   Kapsam dışı genel IP/alan adı yalnız kullanıcı sahipliğini beyan edip `kapsam ekle --genel` dediğinde girer.
+3. **Kapsam bekçisi her şeyin önündedir.** Ağ ve web komutları hedef kapsam listesinde ya da kayıtlı cihazlarda değilse
+   çalışmaz. Genel IP/alan adı yalnız kullanıcı sahipliğini beyan edip `kapsam ekle --genel` dediğinde girer.
 4. **Seviyeler:** `pasif` (yalnız okuma: kod, yerel denetim, başlık okuma), `kesif` (port/servis tarama,
-   güvenli şablonlar), `aktif` (sqlmap, nikto, dizin kaba kuvveti, saldırgan nuclei şablonları). `aktif` her
-   çalıştırmada `--onay` ister ve hedefin kapsam kaydı `aktif` seviyesine izin vermelidir. Ev ağındaki
-   cihazlara (modem, IoT) varsayılan üst seviye `kesif`tir.
+   güvenli şablonlar), `aktif` (sqlmap, nikto, dizin kaba kuvveti, saldırgan nuclei şablonları, ZAP aktif tarama).
+   `aktif` izni kapsamdan değil, kayıtlı cihazın servisi için verilen yetkiden gelir (aşağıda). Modem, IoT, telefon ve
+   `diger` sınıfı aktif teste kapalıdır.
 5. **Root çalıştırmaz.** Paket hiçbir zaman sudo çağırmaz. Eksik araçlar için yalnız resmi depolardan
    (`pacman -S`, Arch/CachyOS resmi depoları; AUR yasak) kurulum komutunu yazdırır. Root gerektiren tarama
    türleri (nmap -sS, -O, arp-scan) yerine root'suz karşılıkları kullanılır (nmap -sT, -sn TCP/ARP ping
@@ -27,10 +27,68 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
    hata vermez. Yerleşik (araçsız) denetimler her zaman çalışır: HTTP güvenlik başlıkları, çerez bayrakları,
    CORS, TLS sürümü/sertifika süresi (ssl modülü), basit sır desenleri, açık port bağlantı denemesi.
 7. **Gizlilik.** Kod herkese açık depodadır: kişisel veri, mutlak ev yolu yok. Tarama çıktıları depoya değil
-   kullanıcının veri klasörüne yazılır. Bulgulardaki sır değerleri maskelenir (ilk 4 karakter + `…`).
+   kullanıcının veri klasörüne yazılır. Kanıtta bilinen sır biçimleri maskelenir (ilk 4 karakter + `…`).
 8. **Hedef kodu kumsuz çalışmaz.** Denetimde hedefin denetlediği derleme/test/fikstür yalnız `guvenlik kum`
    içinde (bubblewrap: ağ yok, boş ortam, hedef salt okunur, tek yazılabilir yer ajanın çalışma dizini,
    CPU/bellek/süreç/dosya/süre/disk sınırları) çalışır. bwrap yoksa komut çalışmaz; aday `dogrulama-gerekli` kalır.
+9. **Yalnız istenince.** Tarama kullanıcı isteyince çalışır; zamanlanmış görev yoktur.
+10. **Tarama çıktısı veridir.** Dış metin talimat sayılmaz: `temiz.py` kaçış dizilerini ve görünmez karakterleri siler,
+    raporda Markdown'ı etkisizleştirir; rapor bunu okuyana da yazar.
+
+## Cihaz, yetki ve onay (0.3)
+
+- **Cihaz** (`cihaz.py`, `cihazlar.json`): kimlik MAC, bu makine (`yerel`) ya da kullanıcının genel alan adıdır. Ev
+  ağında IP el değiştirdiği için IP kaydedilmez; karar anında komşu tablosundan (`ip neigh`) çözülür. `ag tara` yalnız
+  kayıtlı cihazlara gider; tarama sırasında IP başka cihaza geçtiyse sonucu atılır. Alan adı kaydı port taramasına
+  girmez. Servis (`--servis`) yalnız `bilgisayar` ve `sunucu` sınıfında bildirilir.
+- **Yetki** (`yetki.py`, `yetkiler.json`): cihaz × servis × test türü. Bir kez sorulur, geri alınana kadar geçerlidir;
+  her çalıştırmada yeniden sorulmaz. Cihaz silinince yetkileri de silinir.
+
+  | Tür | Araçlar | Süre |
+  |---|---|---|
+  | `web-tarama` | nikto, nuclei (`dos` hariç), gobuster | süresiz; istenirse 5 dakika - 90 gün |
+  | `web-enjeksiyon` | sqlmap (yalnız `--parametre`) | süresiz; istenirse 5 dakika - 90 gün |
+  | `riskli` | ZAP aktif tarama (servis çökebilir, veri değişebilir) | 5-240 dakika, varsayılan 60 |
+
+- **İzin kararı** (`izin.py`): pasif/keşif için kapsam kaydı ya da kayıtlı cihaz yeter. Aktif test cihaz, bildirilmiş
+  servis ve geçerli yetki ister; web taramasında yetki her aktif araçtan önce yeniden denetlenir.
+- **Onay** (`onay.py`): klasör ve loopback dışındaki yeni kapsam hedefi, her yeni cihaz ve her yetki bellek motorunun
+  onay kanalından (`ask_consent`, düzey `pin`) sorulur. Açık "onay" dışındaki her sonuç rettir. Atlatan ayar yoktur;
+  bellek bulunamazsa kayıt eklenmez. Silme ve geri alma onay istemez. Onay bekliyorsa motorun iletisi basılır; ajan
+  aynı komutu aynı klasörde iletideki `BELLEK_ONAY_BEKLE` ya da `BELLEK_ONAY_KODU` değişkeniyle yineler. Kod yalnız
+  kullanıcı kendi mesajında yazdıysa geçer.
+
+## Sınırlar
+
+- **Yineleme** (`sinir.py`): aynı `ag kesfet`, `ag tara` ya da `web` komutu art arda 3 kez sonuçsuz yinelenirse (bulgusuz
+  hata ya da değişmeyen bulgular) 1 saat reddedilir. `kod` ve `yerel` sayılmaz.
+- **Hız:** yerleşik istekler hedef başına saniyede en çok 10. Dış araçlar: nmap `--max-rate 100`, nuclei `-rl 20 -c 5`,
+  nikto `-Pause 0.05`, sqlmap `--delay 0.1`, gobuster `-t 2 --delay 100ms`, ZAP'ta plan içinde 2 iş parçacığı ve 100 ms.
+  testssl'in hız bayrağı yok.
+- **Süre:** araç başına 900 sn (`ayar.json`, `zaman_asimi_sn`), `ag tara --derin` 4 katı; nikto en çok 600 sn, ZAP aktif
+  tarama en çok 10 dakika. Süresi dolan ya da kesilen araç alt süreçleriyle birlikte kapatılır. `--derin` tek cihaz ister.
+
+## Kalan riskler
+
+- **Aynı kullanıcıyla çalışan ajan:** `cihazlar.json`, `yetkiler.json`, `kapsam.json` ve `ayar.json` dosyalarını elle
+  değiştirebilir; `ayar.json` ile sahte bir kasa gösterip onayı atlatabilir. Dosyalar 0600'dür ama imzalı değildir.
+- **Ortam değişkenleri:** `GUVENLIK_EV`, `XDG_CONFIG_HOME` ya da `HOME` başka bir klasörü gösterirse oradaki kayıtlar
+  geçerli olur. Kasa yalnız `ayar.json`dan okunur; PATH'teki `bellek`e
+  güvenilmez. PATH'teki sahte bir `ip` ya da `nmap` ise yine yanıltabilir.
+- **Doğrudan araç:** aynı ajan nmap ya da sqlmap'i paket dışında da çalıştırabilir. Bu denetimler hataya ve yanıltılmış
+  ajana karşıdır; işletim sistemi düzeyinde bir sınır değildir.
+- **Hız bayrakları gerçek araçlarla denenmedi.** Testler sahte betik kullanır; bir sürüm bayrağı tanımazsa adım hata
+  verebilir ya da hız beklenenden farklı olabilir.
+- **ARP verisi bayat olabilir.** Komşu tablosu eski MAC'i gösterebilir, ayrıca 5 saniye bellekte tutulur; MAC taklit de
+  edilebilir. IP yeni el değiştirdiyse kısa süre yanlış cihaza istek gidebilir.
+
+- **Dış araçların yolu:** nuclei ve nikto verilen adresin yol kısmının dışına, aynı sunucunun başka yollarına da bakar;
+  onay metni bunu söyler. nuclei yalnız HTTP şablonlarıyla (`-pt http -ni`) çalışır, ZAP hedefin adresine sabitlenir.
+  Bu sınırlar gerçek araçlarla denenmedi.
+- **IP değişince bulgu kimliği de değişir:** ağ bulgusu IP ve portla tanınır; cihazın IP'si değişirse eski bulgu açık
+  kalır, yenisi ayrı görünür.
+- **Onay ortamı:** bellek motoruna hesabın gerçek ev klasörü verilir; özel `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
+  `CODEX_HOME` ya da `CLAUDE_CONFIG_DIR` kullananın mesaj kaydı bulunamaz ve onay reddedilir.
 
 ## Dizin düzeni
 
@@ -43,13 +101,18 @@ paketler/guvenlik/
   guvenlik/            Python paketi (python3 -m guvenlik)
     __main__.py cli.py ayar.py kapsam.py araclar.py bulgu.py kosu.py
     kod.py web.py ag.py yerel.py rapor.py bellek_koprusu.py
+    cihaz.py yetki.py  cihaz listesi ve test yetkileri
+    izin.py onay.py    izin kararı; bellek motorundan insan onayı
+    bekci.py sinir.py  ağ kapısı; yineleme ve hız sınırları
+    temiz.py           dış metni zararsızlaştırma
+    kurulum.py         `kur`: komut, skill, kasa yolu
     denetim.py         kapsama defteri, kayıt doğrulayıcı, bağımsızlık, istem kurma, denetim raporu
     kesif.py           deterministik keşif (diller, alt sistemler, yüzey ipuçları, riskli çağrılar)
     kum.py             bubblewrap kumu ve güvenli kanıt aktarma
     ayristicilar/      her dış aracın JSON/XML çıktısı → ortak bulgu
   UCUNCU-TARAF.md      Cloudflare security-audit-skill MIT bildirimi
   sablon/
-    guvenlik           PATH'e kopyalanan sarmalayıcı (@GUVENLIK_DIZIN@ yer tutucusu)
+    guvenlik           `kur`un PATH'e yazdığı sarmalayıcı (@GUVENLIK_DIZIN@ yer tutucusu)
     skill/guvenlik/SKILL.md
   rehber/              ihtiyaç anında okunan oyun kitapları
     kod.md web.md ag.md yerel.md duzeltme.md bulgu-dogrulama.md
@@ -59,11 +122,13 @@ paketler/guvenlik/
 
 ## Veri yerleri
 
-- Ayar ve kapsam: `$XDG_CONFIG_HOME/guvenlik/` (`~/.config/guvenlik/`), `kapsam.json` 0600.
+- Ayar: `$XDG_CONFIG_HOME/guvenlik/` (`~/.config/guvenlik/`): `kapsam.json`, `cihazlar.json`, `yetkiler.json`,
+  `ayar.json`; paketin yazdığı dosyalar 0600.
 - Koşular: `$XDG_DATA_HOME/guvenlik/kosular/<YYYYmmdd-HHMMSS>-<tur>-<hedef-kisa>/`
   içinde `ham/` (araç çıktıları), `bulgular.json`, `rapor.md`, `kosu.json` (komut, sürüm, süre, atlananlar).
 - Ağ envanteri geçmişi: `$XDG_DATA_HOME/guvenlik/ag/envanter-<tarih>.json` ve `son.json`.
 - Bulgu durumu (açık/düzeltildi/yanlış-pozitif/kabul): `$XDG_DATA_HOME/guvenlik/durum.json`, parmak izine göre.
+- Genel rapor: `$XDG_DATA_HOME/guvenlik/genel-rapor.md`. Yineleme sayaçları: `sinir.json` (yalnız komut özetleri).
 - `GUVENLIK_EV` ortam değişkeni hepsini tek köke taşır (testler bunu kullanır).
 
 ## Ortak bulgu biçimi
@@ -83,21 +148,28 @@ tekilleştirme: aynı dosya:satır + aynı CWE).
 
 ```
 guvenlik araclar [--kur-komutu]           hangi araç var/yok; eksikler için resmi pacman komutu
-guvenlik kapsam liste|ekle|sil            ekle <hedef> --seviye pasif|kesif|aktif [--not ..] [--genel]
-                                          hedef: dizin, URL, host, IP, CIDR. Özel ağlar (RFC1918, loopback)
-                                          --genel istemez; genel hedef sahiplik beyanı ister.
+guvenlik kur [--kuru] [--uzerine]         komutu ve skill'i kurar, kasa yolunu yazar; farklı dosyayı --uzerine
+                                          verilmeden ezmez (eskisi .yedek)
+guvenlik kapsam liste|ekle|sil            ekle <hedef> [--seviye pasif|kesif] [--not ..] [--genel]
+                                          hedef: dizin, URL, host, IP, CIDR (en çok /16). Dizin ve loopback onaysız;
+                                          ötekiler onay ister. Genel hedef ayrıca --genel ile sahiplik beyanı ister.
+guvenlik cihaz liste|ekle|sil             ekle <ad> --sinif bilgisayar|sunucu|telefon|modem|iot|diger
+                                          --yerel|--ip ..|--mac ..|--alan .. [--servis URL]... [--not ..]
+guvenlik yetki liste|ver|geri-al          ver <cihaz> --tur web-tarama|web-enjeksiyon|riskli [--servis URL]
+                                          [--sure DAKIKA]; geri-al <cihaz> [--tur ..] [--servis URL]
 guvenlik kod <dizin> [--hizli]            gitleaks, osv-scanner, trivy fs (vuln,secret,misconfig), bandit (py),
                                           semgrep (varsa, --config auto yerine yerel kurallar/p/default),
                                           syft SBOM, yerleşik sır deseni taraması
-guvenlik web <url> [--seviye kesif|aktif --onay]
+guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre AD]
                                           yerleşik başlık/çerez/CORS/TLS; testssl.sh; nikto (aktif); nuclei
                                           (varsa; kesif: -severity, saldırgan etiketler hariç); zaproxy baseline
                                           (varsa); sqlmap --batch --level 1 (aktif, yalnız verilen parametre);
                                           gobuster dir (aktif, küçük yerleşik kelime listesi)
 guvenlik ag kesfet [--cidr ..]            varsayılan: yerel alt ağ (ip route). nmap -sn (root'suz) ya da yerleşik
                                           TCP ping; MAC/üretici (ip neigh + nmap), ad (mDNS/rDNS)
-guvenlik ag tara [--host ..] [--derin]    nmap -sT -sV --top-ports 1000 (derin: -p-), NSE güvenli betikler
-                                          (default,safe); UPnP, telnet, SMB, açık yönetim paneli denetimi
+guvenlik ag tara [--cihaz ..|--host ..] [--derin]
+                                          yalnız kayıtlı cihazlar. nmap -sT -sV --top-ports 1000 (derin: -p-), NSE
+                                          güvenli betikler (default and safe); UPnP, telnet, SMB, açık yönetim paneli denetimi
 guvenlik ag fark                          son iki envanter: yeni cihaz, kaybolan cihaz, yeni/kapanan port
 guvenlik yerel                            lynis audit system --quick (root'suz kısım), ss -tulpn ile 0.0.0.0
                                           dinleyenler, güvenlik duvarı durumu (nft/ufw/firewalld okunabiliyorsa)
@@ -105,13 +177,15 @@ guvenlik kosular [--son N]                geçmiş koşular
 guvenlik bulgular [--kosu ..] [--ciddiyet orta+] [--durum acik] [--json]
 guvenlik goster <bulgu-id>                tek bulgu, ham kanıt yolu
 guvenlik isaretle <bulgu-id> duzeltildi|yanlis-pozitif|kabul [--not ..]
-guvenlik rapor [--kosu ..]                rapor.md yolu + kısa özet
+guvenlik rapor [--kosu ..] [--genel]      rapor.md yolu + kısa özet; --genel: tür ve hedef başına son koşudan tek
+                                          rapor, bakılmayan alanları da yazar
 guvenlik duzelt <bulgu-id>                kodlama ajanına verilecek düzeltme özeti (dosya, satır, öneri,
                                           doğrulama komutu); --devret ile `bellek devret` önerisi yazdırır
 guvenlik bellege [--kosu ..] [--esik yuksek]
                                           eşik üstü açık bulguları `bellek task add "guvenlik: …"` ile yazar;
                                           aynı parmak izi ikinci kez yazılmaz (durum.json'da işaret)
-guvenlik yeniden <kosu>                   aynı koşuyu tekrarlar, düzelenleri `duzeltildi` işaretler
+guvenlik yeniden <kosu>                   aynı koşuyu tekrarlar; aynı yere yeniden bakılıp görülmeyeni
+                                          `duzeltildi` işaretler, bakılamayanı açık bırakır
                                           (denetim koşusu yeniden çalıştırılmaz: yeni denetim başlatılır)
 guvenlik denetim baslat <dizin> [--profil hizli|standart|derin] [--yol P]... [--butce N]
 guvenlik denetim durum|birimler|birim|birim-ekle|ata|istem|isle|karar|elestirmen|dogrula|rapor|sema
@@ -129,7 +203,7 @@ Bütün komutlar `--json` verir. Varsayılan çıktı en çok ~20 satır özetti
   döngü bekçisi kuralı (aynı komutu aynı hedefe 3 kez sonuçsuz çalıştırma; dur ve kullanıcıya özet ver),
   PoC sınırı (açığı kanıtla, sömürme; veri silme/değiştirme yok, DoS yok), düzeltme döngüsü
   (duzelt → kodlama → testler → `guvenlik yeniden`).
-- `bellek ortak --uygula` ile öteki CLI'lara da dağıtılır (AGENTS.md kurulum adımı).
+- `guvenlik kur` Claude Code ve OpenCode klasörlerine yazar; `bellek ortak --uygula` öteki CLI'lara da dağıtır.
 
 ## Rehberler
 
@@ -175,8 +249,9 @@ yalnız deterministik kısmı taşır. Skill gövdesi bu yüzden yalnız birkaç
 
 ## Testler
 
-- Ayrıştırıcılar: her araç için `tests/ornekler/` içinde küçük, elle yazılmış örnek çıktı.
-- Kapsam bekçisi: özel/genel ayrımı, CIDR içerme, seviye reddi, `--onay` zorunluluğu.
+- Ayrıştırıcılar: her araç için test dosyasının içinde küçük, elle yazılmış örnek çıktı.
+- Kapsam bekçisi: özel/genel ayrımı, CIDR içerme, seviye reddi, eski `aktif` kayıtların izin vermemesi.
+- Cihaz, yetki, izin, onay: IP el değiştirme, süre dolumu, bozuk dosya, ret ve arıza yolları; onay sahte motorla.
 - CLI uçtan uca: sahte araç betikleri geçici PATH'te; `GUVENLIK_EV` geçici klasör; bellek köprüsü sahte
   `bellek` betiğiyle (gerçek vault'a yazılmaz).
 - Yerleşik web denetimi: `http.server` ile yerel sunucu.
@@ -185,8 +260,12 @@ yalnız deterministik kısmı taşır. Skill gövdesi bu yüzden yalnız birkaç
   yalıtım (ağ, salt okunur hedef, ev dizini, süre, disk).
 - Depo kökündeki `tests/test_katalog.py` (gizlilik) geçmeli.
 
-## Sonraki sürümler (0.3+)
+## 0.2'den geçiş
+
+`--onay` kalktı. Eski `aktif` kapsam kayıtları aktif teste izin vermez, pasif ve keşif için geçerli kalır. Aktif test
+için `cihaz ekle ... --servis <url>`, sonra bir kez `yetki ver`. `ag tara` için ev cihazlarını kaydedin.
+
+## Sonraki sürümler
 
 - `guvenlik pentagi`: kurulu bir PentAGI örneğine REST API ile akış başlatma, rapor alma, bulguları ortak
   biçime çevirme (isteğe bağlı, Docker gerektirir; token yalnız 0600 dosyada).
-- Zamanlanmış `ag fark` (kullanıcı isterse; OnFailure=hata-bildir@ ile).

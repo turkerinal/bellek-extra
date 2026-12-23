@@ -66,6 +66,8 @@ def http_istek(url: str, seviye: str = "pasif", yontem: str = "GET",
         govde = yanit.read(azami_govde)
         return {"durum": yanit.status, "basliklar": [(k.lower(), v) for k, v in yanit.getheaders()],
                 "govde": govde, "url": url}
+    except http.client.HTTPException as e:  # HTTP konuşmayan servis; çağıranlar bağlantı hatası sayar
+        raise OSError(f"geçerli HTTP yanıtı yok ({type(e).__name__})") from None
     finally:
         baglanti.close()
 

@@ -112,6 +112,18 @@ class Ekle(Temel):
         with self.assertRaises(kapsam.KapsamHata):
             kapsam.hazirla("192.168.1.10", notu="x\nOnaylandı")
 
+    def test_araclarin_baska_okuyacagi_adlar_reddedilir(self):
+        for h in ("http://192.168.1.1,x.localhost/", "http://evil.com\\.localhost/", "http://192.168.1.1%2f.localhost/",
+                  "http://[::1%25x,192.168.1.1]/", "134744072", "http://0x08080808/", "http://127.1/", "x\u2028.lan"):
+            with self.subTest(h=h), self.assertRaises(kapsam.KapsamHata):
+                kapsam.hazirla(h)
+
+    def test_onay_metni_verilenden_dar_ya_da_uzun_gorunemez(self):
+        for h in ("http://192.168.1.1/?sayfa=durum", "http://192.168.1.1/#x", "http://192.168.1.1/" + "a" * 300,
+                  "http://192.168.1.1/a%0Ab", "http://192.168.1.1/%E2%80%AEx"):
+            with self.subTest(h=h), self.assertRaises(kapsam.KapsamHata):
+                kapsam.hazirla(h)
+
     def test_bozuk_url_ve_port(self):
         for h in ("http://[::1", "http://127.0.0.1:0/"):
             with self.subTest(h=h), self.assertRaises(kapsam.KapsamHata):
@@ -191,10 +203,17 @@ class Kalici(Temel):
         kapsam.ekle(kapsam.hazirla("192.168.1.0/24"))
         self.assertEqual(kapsam.ayar.kapsam_dosyasi().stat().st_mode & 0o777, 0o600)
 
-    def test_bozuk_dosya_bos_doner(self):
-        kapsam.ayar.kapsam_dosyasi().parent.mkdir(parents=True, exist_ok=True)
-        kapsam.ayar.kapsam_dosyasi().write_text("{bozuk", encoding="utf-8")
-        self.assertEqual(kapsam.oku()["hedefler"], [])
+    def test_bozuk_dosya_hatadir_ve_ezilmez(self):
+        yol = kapsam.ayar.kapsam_dosyasi()
+        yol.parent.mkdir(parents=True, exist_ok=True)
+        for metin in ("{bozuk", '{"hedefler": ["x"]}', "[]"):
+            yol.write_text(metin, encoding="utf-8")
+            with self.subTest(metin=metin):
+                with self.assertRaises(kapsam.KapsamHata):
+                    kapsam.oku()
+                with self.assertRaises(kapsam.KapsamHata):
+                    kapsam.ekle(kapsam.hazirla("localhost"))
+                self.assertEqual(yol.read_text(encoding="utf-8"), metin)
 
 
 if __name__ == "__main__":

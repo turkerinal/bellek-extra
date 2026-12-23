@@ -4,14 +4,19 @@ Görev: kullanıcıya ait web uygulamasını seviyesine uygun biçimde tara, OWA
 
 ## Önce
 
-- [ ] `guvenlik kapsam liste`: URL (ya da host/IP) kapsamda mı, izinli üst seviye ne? Değilse kullanıcıya sor.
+- [ ] `guvenlik kapsam liste`: URL (ya da host/IP) kapsamda mı, izinli üst seviye ne? Kayıtlı cihazın bildirilmiş servisi
+      için kapsam gerekmez (`guvenlik cihaz liste`). İkisi de yoksa kullanıcıya sor.
 - [ ] Mümkünse üretim yerine yerel/test ortamını tara (`http://127.0.0.1:<port>`).
 - [ ] Hangi seviye?
   - `pasif` (varsayılan): yerleşik başlık, çerez, CORS ve TLS denetimi. Birkaç GET isteği atar.
   - `kesif`: + testssl.sh, nuclei (saldırgan etiketler hariç), ZAP pasif tarama (spider + pasif kurallar).
-  - `aktif` (`--onay` zorunlu): + nikto, sqlmap (yalnız `--parametre` ile verilen tek parametre, `--level 1
-    --risk 1`), gobuster (küçük liste), ZAP aktif tarama. Yalnız kullanıcı bu çalıştırma için "evet"
-    dediyse, tercihen test ortamında.
+  - `aktif`: kayıtlı bilgisayar/sunucunun bildirilmiş servisinde, yalnız yetkisi verilmiş türler çalışır:
+    - `web-tarama`: nikto, nuclei (yalnız `dos` hariç), gobuster (küçük liste).
+    - `web-enjeksiyon`: sqlmap (yalnız URL'nin sorgusunda geçen ve `--parametre` ile verilen tek parametre, `--level 1 --risk 1`).
+    - `riskli`: ZAP aktif tarama. Servis çökebilir, veri değişebilir; yetki sürelidir. Tercihen test ortamında.
+- [ ] Yetki yoksa ve kullanıcı aktif test istiyorsa: `guvenlik cihaz ekle <ad> --sinif sunucu .. --servis <url>`, sonra
+      `guvenlik yetki ver <cihaz> --tur <tür>`. Sahibi bir kez onaylar; geçerliyken yeniden sorma
+      (`guvenlik yetki liste`).
 - [ ] Yönlendirmeler kapsam dışına izlenmez; `kosu.json`'daki `yonlendirmeler` alanına bak.
 
 ## OWASP Top 10 kontrol listesi

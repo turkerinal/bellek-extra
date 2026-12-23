@@ -6,6 +6,10 @@ from pathlib import Path
 from . import araclar, ayar, ayristicilar
 
 
+# Bulgu bulunca 1 dönenler; ötekilerde 1 hatadır.
+BULGUDA_BIR = ("osv-scanner", "bandit", "nikto", "testssl")
+
+
 def zaman_asimi() -> int:
     try:
         return int(ayar.ayar_oku().get("zaman_asimi_sn", 900))
@@ -14,12 +18,14 @@ def zaman_asimi() -> int:
 
 
 def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool = False, kok=None,
-         ayristirici: str | None = None, basarili_kodlar=(0, 1), sure_siniri: int | None = None) -> list[dict]:
+         ayristirici: str | None = None, basarili_kodlar=None, sure_siniri: int | None = None) -> list[dict]:
     """`argv_kur(yol) -> list[str]`; `cikti` aracın yazdığı (ya da stdout'un kaydedildiği) dosya."""
     yol = araclar.bul(ad)
     if not yol:
         kosu.atla(ad, f"{ad} yok")
         return []
+    if basarili_kodlar is None:
+        basarili_kodlar = (0, 1) if ad in BULGUDA_BIR else (0,)
     argv = argv_kur(yol)
     try:
         r = araclar.calistir(argv, cikti=cikti if stdout_dosyaya else None,
@@ -50,7 +56,10 @@ def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool 
         son = (r["stderr"].strip().splitlines() or ["?"])[-1]
         kosu.hata(ad, f"çıkış kodu {r['kod']}: {son}")
         return []
-    bulgular = ayristicilar.ayristir(ayristirici or ad, metin, hedef, kok=kok, ham=kosu.goreli(cikti))
+    bulgular, bozuk = ayristicilar.coz(ayristirici or ad, metin, hedef, kok=kok, ham=kosu.goreli(cikti))
+    if (bozuk or (ad == "lynis" and not metin.strip())) and not r["zaman_asimi"]:
+        kosu.hata(ad, "çıktısı boş ya da okunamadı")
+        return bulgular
     if not r["zaman_asimi"]:
         kosu.tamam(ad, r["sure"], len(bulgular))
     return bulgular

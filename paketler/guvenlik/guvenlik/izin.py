@@ -7,14 +7,16 @@ aktif:       yalnız kayıtlı bir cihazın bildirilmiş web servisi ve o test t
 IP'nin hangi cihaza ait olduğu her karar anında komşu tablosundan okunur; IP el değiştirdiyse izin de düşer.
 """
 
+import ipaddress
 import json
+import socket
 import threading
 import time
 
 from . import araclar, cihaz, kapsam, yetki
 
 TAZELIK_SN = 5.0
-_onbellek: dict = {"zaman": None, "tablo": {}}
+_onbellek: dict = {"zaman": None, "tablo": {}, "gecit": frozenset()}
 _kilit = threading.Lock()
 
 
@@ -37,12 +39,51 @@ def komsular() -> dict[str, str]:
     return sonuc
 
 
+def _gecitler() -> set[str]:
+    """Varsayılan yolların geçit IP'leri; `ip` yoksa boş."""
+    ipler = set()
+    for surum in ("-4", "-6"):
+        try:
+            r = araclar.calistir(["ip", surum, "-j", "route", "show", "default"], zaman_asimi=10)
+            for y in json.loads(r["stdout"] or "[]"):
+                ipler |= {h.get("gateway") for h in [y, *(y.get("nexthops") or [])]}
+        except (araclar.AracHata, ValueError, AttributeError):
+            continue
+    return ipler - {None}
+
+
+def cikis_noktasi_mi(kimlik: dict) -> bool:
+    """MAC bu ağın çıkış noktasının mı? Sınıfı komutu yazan seçer: modem "sunucu" diye kaydedilip teste açılmasın."""
+    if kimlik["tur"] != "mac":
+        return False
+    tablo = _komsular()
+    return kimlik["deger"] in {tablo.get(ip) for ip in _onbellek["gecit"]}
+
+
+def ekleme_denetle(kayit: dict) -> str | None:
+    """Yeni cihazın onaydan önceki ağ denetimi. Dönüş: onay metnine yazılacak şu anki IP."""
+    if kayit["sinif"] in yetki.IZINLI_SINIFLAR and cikis_noktasi_mi(kayit["kimlik"]):
+        raise kapsam.KapsamHata("bu cihaz ağınızın çıkış noktası (modem/yönlendirici); --sinif modem ile ekleyin")
+    if kayit["kimlik"]["tur"] != "mac":
+        return None
+    return next(iter(cihaz.guncel_ip(kayit, _komsular())), None)
+
+
+def _genel_adres_mi(alan: str) -> bool:
+    """Alan adının bütün adresleri genel mi? Ev ağına ya da bu makineye çözülen ad başka cihazı hedef yapardı."""
+    try:
+        adresler = {x[4][0].split("%")[0] for x in socket.getaddrinfo(alan, None, type=socket.SOCK_STREAM)}
+    except (OSError, UnicodeError):
+        return False
+    return bool(adresler) and all(ipaddress.ip_address(a).is_global for a in adresler)
+
+
 def _komsular() -> dict[str, str]:
     """Port yoklaması saniyede çok sayıda karar sorar; tablo birkaç saniye saklanır."""
     with _kilit:
         simdi = time.monotonic()
         if _onbellek["zaman"] is None or simdi - _onbellek["zaman"] > TAZELIK_SN:
-            _onbellek.update(tablo=komsular(), zaman=simdi)
+            _onbellek.update(tablo=komsular(), gecit=_gecitler() if araclar.bul("ip") else frozenset(), zaman=simdi)
         return _onbellek["tablo"]
 
 
@@ -115,10 +156,16 @@ def aktif_dogrula(url: str, tur: str | None = None) -> list[str]:
     bulunan = _servis(url)
     if bulunan is None:
         raise kapsam.KapsamHata(f"aktif test yalnız kayıtlı bir cihazın bildirilmiş web servisinde yapılır: {url}. "
-                                "Önce kullanıcıyla: guvenlik cihaz ekle <ad> --sinif sunucu ... --servis <url>")
+                                "Önce kullanıcıyla: guvenlik cihaz ekle <ad> --sinif sunucu ... --servis <url> "
+                                "(cihaz servissiz kayıtlıysa önce: guvenlik cihaz sil <ad>)")
     kayit, servis = bulunan
     if kayit["sinif"] not in yetki.IZINLI_SINIFLAR:
         raise kapsam.KapsamHata(f"{kayit['ad']} ({kayit['sinif']}) aktif teste kapalı")
+    if cikis_noktasi_mi(kayit["kimlik"]):
+        raise kapsam.KapsamHata(f"{kayit['ad']} ağınızın çıkış noktası (modem/yönlendirici): aktif teste kapalı")
+    if kayit["kimlik"]["tur"] == "alan" and not _genel_adres_mi(kayit["kimlik"]["deger"]):
+        raise kapsam.KapsamHata(f"{kayit['kimlik']['deger']} çözülemedi ya da özel ağ adresine çözülüyor: aktif test "
+                                "yapılmaz. Ev ağındaki sunucuyu MAC adresiyle kaydedin.")
     try:
         turler = [t for t in yetki.TURLER if yetki.var_mi(kayit["id"], servis, t)]
     except yetki.YetkiHata as e:
@@ -151,6 +198,9 @@ def tara_hedefleri(host: str | None = None, ad: str | None = None) -> list[tuple
             c = kapsam.hedef_coz(ip)
             if c["ip"].version == 4 and kapsam.ozel_mi(c):
                 hedefler.append((ip, k))
+    if not hedefler and not ad and any(k["kimlik"]["tur"] == "yerel" for k in _cihazlar()):
+        raise kapsam.KapsamHata("ağda görünen kayıtlı cihaz yok. Bu makine için: guvenlik yerel, ya da "
+                                "guvenlik ag tara --cihaz <ad>")
     if not hedefler:
         raise kapsam.KapsamHata("taranacak kayıtlı cihaz ağda görünmüyor: önce `guvenlik ag kesfet`, sonra "
                                 "`guvenlik cihaz ekle`")

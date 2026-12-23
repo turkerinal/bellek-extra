@@ -1,21 +1,25 @@
 # Rehber: ev ağı
 
 Görev: ev ağındaki cihazları envantere al, riskli servisleri bul, değişiklikleri izle. Ev cihazlarında
-(modem, kamera, akıllı priz) üst seviye **kesif**tir. Aktif tarama bu cihazları kilitleyebilir.
+(modem, kamera, akıllı priz) üst seviye **kesif**tir; araç bu sınıflara aktif test yapmaz. Tarama yalnız kullanıcı
+isteyince çalışır, zamanlanmış görev kurma.
 
 ## Keşif
 
-- [ ] Kapsam: `guvenlik kapsam ekle 192.168.1.0/24 --seviye kesif --not "ev ağı"`. Alt ağı kullanıcıyla
-      doğrula: `ip route` çıktısındaki `scope link` satırı.
+- [ ] Kapsam: `guvenlik kapsam ekle 192.168.1.0/24 --seviye kesif --not "ev ağı"` (sahibinin onayını
+      ister). Alt ağı kullanıcıyla doğrula: `ip route` çıktısındaki `scope link` satırı.
 - [ ] `guvenlik ag kesfet`: nmap varsa `-sn`, yoksa yerleşik TCP yoklaması kullanılır. İkisi de root'suz
       çalışır. MAC adresleri `ip neigh`ten gelir.
 - [ ] Listeyi kullanıcıyla gözden geçir. Tanınmayan cihaz var mı? Üretici boşsa MAC'in ilk üç baytını kullanıcı
       modem arayüzünde arayabilir.
+- [ ] Kullanıcının kendi cihazlarını kaydet: `guvenlik cihaz ekle <ad> --sinif modem|iot|telefon|.. --ip <ip>`. Kayda IP
+      değil MAC yazılır; her cihazı sahibi onaylar. Misafir ve başkasına ait cihazları ekleme.
+- [ ] "MAC rastgele görünüyor" uyarısı çıkarsa cihazın bu ağ için sabit adres kullanması gerekir; yoksa tanınmaz.
 
 ## Port/servis taraması
 
-- [ ] `guvenlik ag tara` (envanterdeki kapsam içi tüm cihazlar) ya da `--host <ip>`. Derin tarama (`--derin`,
-      tüm portlar) uzun sürer. Yalnız tek cihaz için kullan.
+- [ ] `guvenlik ag tara`: MAC ile kayıtlı ve o an ağda görünen cihazlar. Tek cihaz: `--cihaz <ad>` ya da kayıtlı
+      cihazın şu anki IP'siyle `--host <ip>`. Derin tarama (`--derin`, tüm portlar) uzun sürer ve tek cihaz ister.
 - [ ] Önce şunlara bak:
   - **Telnet (23), FTP (21):** şifresiz. Kapatılmalı.
   - **Kimliksiz Docker (2375), Redis, MongoDB, Elasticsearch, Memcached:** kritik/yüksek; yalnız localhost'u

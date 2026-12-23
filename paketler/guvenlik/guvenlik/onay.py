@@ -11,13 +11,17 @@ sayılmaz. Düzey "pin"dir: kasanın otonom modu bu soruyu atlayamaz. Açık "on
 import json
 import os
 import select
-import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 from . import ayar
+
+try:
+    import pwd
+except ImportError:
+    pwd = None  # Windows: `iste` zaten reddeder
 
 SORU_SN = 120
 BEKLEME_SN = SORU_SN + 60  # motorun kendi süresi önce dolsun: ret iletisini o versin
@@ -26,7 +30,10 @@ MOTOR = Path(".bellek") / "motor"
 
 # Motorun kullanıcı mesajı kaydını başka dosyaya yönlendiren sınama değişkenleri: açık kalsa sahte bir kayıt
 # dosyası gösterilerek kodu kullanıcı yazmış gibi yapılabilirdi.
-ENGELLI_ORTAM = ("BELLEK_CLAUDE_HISTORY", "BELLEK_AGY_HISTORY", "BELLEK_CODEX_HISTORY", "BELLEK_OPENCODE_DB")
+# Aynı kaydı ve uzaktan onay ayarını dolaylı yoldan taşıyan klasör değişkenleri de geçmez; HOME hesaptan okunur.
+ENGELLI_ORTAM = ("BELLEK_CLAUDE_HISTORY", "BELLEK_AGY_HISTORY", "BELLEK_CODEX_HISTORY", "BELLEK_OPENCODE_DB",
+                 "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "HOME")
+AZAMI_METIN = 600  # motor ajan oturumunda metnin yalnız bu kadarını gösterir; gerisi görülmeden onaylanırdı
 
 _ALT_SUREC = r"""
 import json, os, sys
@@ -81,12 +88,9 @@ def _kasa_bul() -> Path:
             raise OnayHata(f"onay sorulamadı: ayardaki bellek_vault ({deger}) motoru olan bir bellek kasasının tam "
                            f"yolu değil; {oneri}")
         return Path(os.path.realpath(kasa))
-    komut = shutil.which("bellek")
-    if komut and os.path.isabs(komut):
-        for klasor in Path(os.path.realpath(komut)).parents:
-            if _motorlu(klasor):
-                return klasor
-    raise OnayHata(f"onay sorulamadı: bellek kasası bulunamadı; {oneri}")
+    # PATH'teki `bellek`e bakılmaz: öne konan sahte bir komut kendi motoruyla her şeyi onaylayabilirdi.
+    raise OnayHata(f"onay sorulamadı: bellek kasası ayarlı değil; {oneri} (kasa ~/bellek-vault ise "
+                   "`guvenlik kur` yazar)")
 
 
 def _sonuc_oku(fd: int, son: float) -> bytes:
@@ -105,6 +109,7 @@ def _sonuc_oku(fd: int, son: float) -> bytes:
 def _motora_sor(istek: dict) -> tuple[int, bytes]:
     """(çıkış kodu, sonuç borusundan gelen baytlar)."""
     ortam = {k: v for k, v in os.environ.items() if k not in ENGELLI_ORTAM}
+    ortam["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
     son = time.monotonic() + BEKLEME_SN
     acik = set()
     surec = None
@@ -138,6 +143,9 @@ def iste(baslik: str, metin: str) -> None:
         raise OnayHata("onay sorulamadı: başlık ya da metin boş")
     if os.name == "nt":
         raise OnayHata("onay sorulamadı: bu işletim sisteminde bellek onayı desteklenmiyor (Linux ya da macOS gerekir)")
+    if len(metin) > AZAMI_METIN:
+        raise OnayHata(f"onay sorulamadı: soru {len(metin)} karakter, en çok {AZAMI_METIN} olabilir. Daha az servis, daha "
+                       "kısa not ya da adres verin.")
     kasa = _kasa_bul()
     try:
         kod, veri = _motora_sor({"motor": str(kasa / MOTOR), "kasa": str(kasa), "baslik": baslik, "metin": metin,

@@ -4,4 +4,4 @@
 # değiştirip dosyayı PATH'teki bir dizine (ör. ~/.local/bin/guvenlik) 0755 izniyle kopyalayın. Ortamdaki
 # GUVENLIK_DIZIN değişkeni verilirse o kullanılır.
 DIZIN="${GUVENLIK_DIZIN:-@GUVENLIK_DIZIN@}"
-exec /usr/bin/python3 -s -E -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from guvenlik.cli import ana; sys.exit(ana(sys.argv[1:]))' "$DIZIN" "$@"
+exec /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from guvenlik.cli import ana; sys.exit(ana(sys.argv[1:]))' "$DIZIN" "$@"

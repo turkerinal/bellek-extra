@@ -221,6 +221,13 @@ class Sarmalayici(Temel):
         finally:
             os.unlink(yol)
 
+    def test_bulundugu_klasorun_kodunu_calistirmaz(self):
+        import subprocess
+        (self.ev / "argparse.py").write_text("raise SystemExit(99)\n", encoding="utf-8")
+        r = subprocess.run(["sh", str(KOK / "sablon" / "guvenlik"), "--surum"], capture_output=True, text=True,
+                           timeout=30, cwd=self.ev, env={**os.environ, "GUVENLIK_DIZIN": str(KOK)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_sarmalayici_ortam_degiskeni(self):
         import subprocess
         import tempfile

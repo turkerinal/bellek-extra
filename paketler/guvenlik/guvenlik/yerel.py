@@ -92,7 +92,10 @@ def tara(argv: list[str] | None = None) -> dict:
         r = araclar.calistir([ss, "-H", "-tulpn"], cikti=h("ss.txt"), zaman_asimi=20)
         dinleyenler = ss_ayristir(r["stdout"])
         y = dinleyen_bulgulari(dinleyenler, hedef)
-        kosu.tamam("ss", round(time.monotonic() - bas, 2), len(y))
+        if r["kod"] != 0:
+            kosu.hata("ss", f"çıkış kodu {r['kod']}")
+        else:
+            kosu.tamam("ss", round(time.monotonic() - bas, 2), len(y))
         kosu.ek["dinleyen_sayisi"] = len(dinleyenler)
         b += y
     else:

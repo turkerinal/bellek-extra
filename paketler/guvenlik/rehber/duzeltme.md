@@ -13,8 +13,8 @@ Bulgu → düzeltme özeti → en küçük değişiklik → testler → yeniden 
    - Başlık/çerez: uygulama ya da ters vekil yapılandırması (bkz. `web.md`).
    - Yapılandırma: Dockerfile'da `USER`, sabit sürüm etiketi.
 4. [ ] Test: hata için test ekle (ör. kötü girdi reddediliyor); projenin bütün testlerini çalıştır.
-5. [ ] `guvenlik yeniden <koşu>` (aktif web koşusuysa `--onay` yine kullanıcı izniyle). Görülmeyen bulgu
-      `duzeltildi` olur; araç bu kez çalışmadıysa "karşılaştırılamadı" yazar — o zaman düzeldi deme.
+5. [ ] `guvenlik yeniden <koşu>` (aktif web koşusu geçerli yetki ister; `riskli` yetkinin süresi dolmuş olabilir). Görülmeyen
+      bulgu `duzeltildi` olur; bu kez aynı yere bakılmadıysa "karşılaştırılamadı" yazar, bulgu açık kalır — o zaman düzeldi deme.
 6. [ ] Commit (projenin kurallarıyla); iletiye sır değeri yazma.
 7. [ ] Kullanıcıya özet: düzelen, açık kalan, rapor yolu.
 

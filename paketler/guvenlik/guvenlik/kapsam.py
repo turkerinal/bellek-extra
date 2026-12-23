@@ -9,6 +9,7 @@ bir alan adını kapsamaz.
 """
 
 import ipaddress
+import json
 import os
 import posixpath
 import re
@@ -19,6 +20,7 @@ from urllib.parse import unquote, urlsplit
 from . import ayar
 
 SEVIYELER = ("pasif", "kesif", "aktif")
+AZAMI_HEDEF = 200
 
 OZEL_AGLAR = [ipaddress.ip_network(a) for a in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16",
@@ -47,8 +49,19 @@ def _kontrol(hedef: str) -> None:
 
     Aksi halde `kapsam.dogrula` ilk satırı doğrulayıp araç ikinci hedefi görebilir (CRLF enjeksiyonu).
     """
-    if KONTROL_KARAKTERI.search(hedef):
+    if KONTROL_KARAKTERI.search(hedef) or not hedef.isprintable():
         raise KapsamHata(f"geçersiz hedef (kontrol karakteri/boşluk): {hedef!r}")
+
+
+def _ad_denetle(host: str) -> None:
+    """Ad ya da IP olmayan her şey reddedilir.
+
+    Araçlar virgülü hedef listesi sayar ("http://a,b.localhost/"); sistem çözücüsü 134744072 ya da 0x08080808
+    gibi sayısal adları IP'ye çevirir.
+    """
+    if not AD_DESENI.fullmatch(host) or re.fullmatch(r"[0-9]+|0[xX][0-9a-fA-F]*", host.rstrip(".").rsplit(".", 1)[-1]):
+        raise KapsamHata(f"geçersiz ad: {host!r} (IP adresini açık yazın, Türkçe harfli alan adının xn-- biçimini "
+                         "verin)")
 
 
 def _yolu_normalize(yol: str) -> str:
@@ -82,6 +95,8 @@ def hedef_coz(hedef: str) -> dict:
             raise KapsamHata(f"geçersiz port: {h}")
         host = p.hostname.lower().rstrip(".")
         ip = _ip_mi(host)
+        if ip is None:
+            _ad_denetle(host)
         yol = _yolu_normalize(p.path or "/")
         sorgu = f"?{p.query}" if p.query else ""
         return {"tur": "url", "deger": f"{p.scheme}://{_host_port(host, ip)}:{port}{yol}{sorgu}",
@@ -98,13 +113,14 @@ def hedef_coz(hedef: str) -> dict:
     ip = _ip_mi(h)
     if ip is not None:
         return {"tur": "ip", "deger": str(ip), "ip": ip, "host": str(ip)}
-    if not AD_DESENI.match(h):
-        raise KapsamHata(f"geçersiz hedef: {h}")
+    _ad_denetle(h)
     host = h.lower().rstrip(".")
     return {"tur": "host", "deger": host, "host": host}
 
 
 def _ip_mi(metin):
+    if "%" in metin:  # IPv6 bölge eki serbest metindir: ::1%x,192.168.1.1
+        return None
     try:
         return ipaddress.ip_address(metin.strip("[]"))
     except ValueError:
@@ -140,9 +156,17 @@ def loopback_mi(c: dict) -> bool:
 
 
 def oku() -> dict:
-    veri = ayar.json_oku(ayar.kapsam_dosyasi(), None)
-    if not isinstance(veri, dict) or not isinstance(veri.get("hedefler"), list):
+    yol = ayar.kapsam_dosyasi()
+    try:
+        veri = json.loads(yol.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return {"surum": 1, "hedefler": []}
+    except (OSError, ValueError, RecursionError) as e:
+        raise KapsamHata(f"kapsam dosyası okunamadı: {yol} ({type(e).__name__}); düzeltin ya da silin") from None
+    if not isinstance(veri, dict) or not isinstance(veri.get("hedefler"), list) or not all(
+            isinstance(k, dict) and isinstance(k.get("hedef"), str) and isinstance(k.get("tur"), str)
+            and k.get("seviye", "pasif") in SEVIYELER for k in veri["hedefler"]):
+        raise KapsamHata(f"kapsam dosyasının biçimi yanlış: {yol}; düzeltin ya da silin")
     return veri
 
 
@@ -152,6 +176,10 @@ def yaz(veri: dict):
 
 def hazirla(hedef: str, seviye: str | None = None, notu: str = "", genel: bool = False) -> dict:
     c = hedef_coz(hedef)
+    if c["tur"] == "url" and ("?" in hedef or "#" in hedef):  # eşleşme sorguya bakmaz; metin dar bir izin gösterirdi
+        raise KapsamHata("kapsam URL'sinde sorgu (?) ya da parça (#) olamaz; yalnız adres ve yol verin")
+    if c["tur"] != "dizin" and (len(c["deger"]) > AZAMI_HEDEF or not c["deger"].isprintable()):
+        raise KapsamHata(f"hedef en çok {AZAMI_HEDEF} karakter olabilir ve görünmez karakter içeremez")
     ozel = ozel_mi(c)
     if seviye is None:
         seviye = "kesif" if (ozel and c["tur"] != "dizin") else "pasif"
@@ -185,7 +213,8 @@ def onay_metni(kayit: dict) -> tuple[str, str]:
         metin.append("Etkisi: keşif bu ağdaki bütün cihazlara, misafir ve aile telefonları dahil, bağlantı denemesi "
                      "gönderir. Port taraması yine yalnız kaydettiğiniz cihazlara yapılır.")
     else:
-        metin.append("Etkisi: bundan sonra tarama istekleri bu hedefe gidebilir.")
+        metin.append("Etkisi: bundan sonra tarama istekleri bu hedefe gidebilir."
+                     + (" Araçlar aynı sunucunun başka yollarına da bakabilir." if kayit["tur"] == "url" else ""))
     if kayit["genel_beyan"]:
         metin.append("Onaylarsanız bu genel adresin size ait olduğunu ya da yazılı izniniz olduğunu beyan edersiniz.")
     if kayit["not"]:
@@ -195,11 +224,12 @@ def onay_metni(kayit: dict) -> tuple[str, str]:
 
 
 def ekle(kayit: dict) -> dict:
-    veri = oku()
-    veri["hedefler"] = [k for k in veri["hedefler"]
-                        if (k.get("hedef"), k.get("tur")) != (kayit["hedef"], kayit["tur"])]
-    veri["hedefler"].append(kayit)
-    yaz(veri)
+    with ayar.kilit(ayar.kapsam_dosyasi()):
+        veri = oku()
+        veri["hedefler"] = [k for k in veri["hedefler"]
+                            if (k.get("hedef"), k.get("tur")) != (kayit["hedef"], kayit["tur"])]
+        veri["hedefler"].append(kayit)
+        yaz(veri)
     return kayit
 
 
@@ -208,12 +238,13 @@ def sil(hedef: str) -> bool:
         deger = hedef_coz(hedef)["deger"]
     except KapsamHata:
         deger = hedef
-    veri = oku()
-    once = len(veri["hedefler"])
-    veri["hedefler"] = [k for k in veri["hedefler"] if k.get("hedef") not in (deger, hedef)]
-    if len(veri["hedefler"]) == once:
-        return False
-    yaz(veri)
+    with ayar.kilit(ayar.kapsam_dosyasi()):
+        veri = oku()
+        once = len(veri["hedefler"])
+        veri["hedefler"] = [k for k in veri["hedefler"] if k.get("hedef") not in (deger, hedef)]
+        if len(veri["hedefler"]) == once:
+            return False
+        yaz(veri)
     return True
 
 
@@ -254,10 +285,12 @@ def dogrula(hedef: str, seviye: str) -> dict:
         raise KapsamHata("kapsam kaydı aktif test izni vermez")
     eslesen = [k for k in oku()["hedefler"] if _eslesir(k, c)]
     if not eslesen:
-        raise KapsamHata(f"kapsam dışı: {c['deger']}. Önce: guvenlik kapsam ekle {hedef} --seviye {seviye}")
+        adres = c['deger'].split('?')[0]
+        raise KapsamHata(f"kapsam dışı: {c['deger']}. Önce: guvenlik kapsam ekle '{adres}' --seviye {seviye}")
     en_iyi = max(eslesen, key=lambda k: seviye_sira(k.get("seviye", "pasif")))
     if seviye_sira(en_iyi.get("seviye", "pasif")) < istenen:
-        raise KapsamHata(f"{c['deger']} için izinli üst seviye {en_iyi.get('seviye')}; istenen {seviye}")
+        raise KapsamHata(f"{c['deger']} için izinli üst seviye {en_iyi.get('seviye')}; istenen {seviye}. "
+                         f"Yükseltmek için: guvenlik kapsam ekle '{en_iyi['hedef']}' --seviye {seviye}")
     return en_iyi
 
 

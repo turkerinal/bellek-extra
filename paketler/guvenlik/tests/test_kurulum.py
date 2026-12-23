@@ -203,13 +203,33 @@ class DurumVeOzet(KurulumTemel):
         self.betik("bellek", f"open({str(iz)!r}, 'w')\n", kasa)
         self.assertIsNone(kurulum.durum(self.yuva)["bellek"]["kasa"])
         (kasa / ".bellek-vault").touch()
+        s = kurulum.kur(self.yuva)  # onay motoru olmayan kasa bağlanmaz
+        self.assertIn("onay sorulamadı", "\n".join(kurulum.satirlar(s)))
+        motor = kasa / ".bellek" / "motor" / "bellek"
+        motor.mkdir(parents=True)
+        (motor / "yetki.py").write_text("", encoding="utf-8")
         s = kurulum.kur(self.yuva)
         # Kasa ayara bağlanır (onay motoru oradan bulunur) ama kurulumda çalıştırılmaz.
-        self.assertEqual(s["durum"]["bellek"], {"komut": str(kasa / "bellek"), "kasa": str(kasa)})
-        self.assertIn("bellek bulundu", "\n".join(kurulum.satirlar(s)))
-        self.path_ekle(kasa)
-        self.assertEqual(kurulum.durum(self.yuva)["bellek"], {"komut": str(kasa / "bellek"), "kasa": str(kasa)})
+        self.assertEqual(s["durum"]["bellek"], {"komut": str(kasa / "bellek"), "kasa": str(kasa),
+                                                "onay": f"hazır ({kasa})"})
+        self.assertIn("hazır", "\n".join(kurulum.satirlar(s)))
         self.assertFalse(iz.exists())
+
+    def test_ortamin_gosterdigi_kasa_kalicilasmaz(self):
+        sahte = self.kok / "sahte"
+        motor = sahte / ".bellek" / "motor" / "bellek"
+        motor.mkdir(parents=True)
+        (motor / "yetki.py").write_text("", encoding="utf-8")
+        (sahte / ".bellek-vault").touch()
+        self.betik("bellek", "", sahte)
+        os.environ["GUVENLIK_BELLEK"] = str(sahte / "bellek")
+        kurulum.kur(self.yuva)
+        self.assertNotIn("bellek_vault", kurulum.ayar.ayar_oku())
+
+    def test_ayar_yazilamazsa_ozet_yine_gelir(self):
+        with mock.patch.object(kurulum, "_kasa_bagla", side_effect=PermissionError(13, "izin yok")):
+            s = kurulum.kur(self.yuva)
+        self.assertIn("izin yok", "\n".join(kurulum.satirlar(s)))
 
     def test_bozuk_bellek_ayari_kurulumu_durdurmaz(self):
         os.environ["GUVENLIK_BELLEK"] = "'kapanmamış"

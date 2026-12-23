@@ -10,7 +10,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import ayar
+from . import ayar, onay
 
 try:
     import fcntl
@@ -18,12 +18,12 @@ except ImportError:
     fcntl = None
 
 TURLER = {
-    "web-tarama": "Bilinen açıkları ve unutulmuş dosyaları arar: servise çok sayıda deneme isteği gönderir, "
-                  "dizin ve dosya adlarını tahmin eder (nikto, nuclei).",
+    "web-tarama": "Bilinen açıkları ve unutulmuş dosyaları arar (nikto, nuclei, gobuster): çok sayıda deneme isteği "
+                  "gönderir, aynı sunucunun başka yollarına da bakar.",
     "web-enjeksiyon": "Adresteki tek bir parametreye veritabanı komutu sızdırılıp sızdırılamadığını dener (sqlmap). "
                       "Denemeler servisin kayıtlarında saldırı gibi görünür.",
-    "riskli": "Servisin sayfalarına gerçek saldırı istekleri gönderir (ZAP aktif tarama). Servisi yavaşlatabilir ya "
-              "da düşürebilir; form gönderebilir, yani kayıt ekleyebilir, değiştirebilir ya da silebilir.",
+    "riskli": "Gerçek saldırı istekleri gönderir (ZAP aktif tarama). Servisi yavaşlatabilir ya da düşürebilir; form "
+              "göndererek kayıt ekleyebilir, değiştirebilir, silebilir.",
 }
 IZINLI_SINIFLAR = ("bilgisayar", "sunucu")
 SURE_EN_AZ = 5
@@ -146,12 +146,15 @@ def onay_metni(cihaz_kaydi: dict, yetki: dict) -> tuple[str, str]:
         f"Cihaz: {ad} ({cid})",
         f"Servis: {yetki['servis']}",
         f"Test türü: {tur}",
-        f"Ne yapar: {TURLER[tur]}",
-        "Olası etki: servis bu sürede yanıt vermeyebilir, dışarıdaysanız erişemeyebilirsiniz.",
         f"Yetki süresi: {_sure_metni(yetki['sure_dk'])}.",
-        "Bu yetki geçerliyken aynı servis ve aynı test türü için bir daha sorulmaz.",
-        f"Geri almak için: guvenlik yetki geri-al {cid}",
+        f"Ne yapar: {TURLER[tur]}",
     ))
+    # Uzun adreste yalnız kolaylık satırları düşer; yukarıdakiler sınıra her zaman sığar.
+    for ek in ("Olası etki: servis yanıt vermeyebilir, dışarıdaysanız erişemeyebilirsiniz.",
+               "Bu yetki geçerliyken aynı servis ve aynı test türü için bir daha sorulmaz.",
+               f"Geri almak için: guvenlik yetki geri-al {cid}"):
+        if len(metin) + 1 + len(ek) <= onay.AZAMI_METIN:
+            metin += "\n" + ek
     return f"guvenlik: {ad} için {tur} yetkisi", metin
 
 

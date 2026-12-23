@@ -288,11 +288,13 @@ def uyarilar(kayit) -> list[str]:
     return []
 
 
-def onay_metni(kayit) -> tuple[str, str]:
+def onay_metni(kayit, ip: str | None = None) -> tuple[str, str]:
     kayit = _dogrula(kayit)
     k = kayit["kimlik"]
     kimlik = {"mac": f"MAC adresi {k['deger']}", "yerel": "bu makine", "alan": f"alan adı {k['deger']}"}[k["tur"]]
     satirlar = [f"Ad: {kayit['ad']}", f"Sınıf: {kayit['sinif']}", f"Kimlik: {kimlik}"]
+    if k["tur"] == "mac":
+        satirlar.append(f"Şu anki adresi: {ip or 'ağda görünmüyor'}")
     if kayit["servisler"]:
         satirlar += ["Web servisleri:"] + [f"- {s}" for s in kayit["servisler"]]
     else:

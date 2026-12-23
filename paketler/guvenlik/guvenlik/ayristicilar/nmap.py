@@ -3,6 +3,14 @@
 import xml.etree.ElementTree as ET
 
 
+def gecerli(metin) -> bool:
+    try:
+        ET.fromstring(metin)
+    except (ET.ParseError, TypeError, ValueError):
+        return False
+    return True
+
+
 def envanter(metin):
     """Dönüş: [{"ip", "mac", "uretici", "ad", "durum", "portlar": [{"port", "proto", "durum", "servis",
     "urun", "surum", "betikler": {id: çıktı}}]}]"""

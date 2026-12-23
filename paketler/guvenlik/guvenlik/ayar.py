@@ -5,9 +5,15 @@
 - GUVENLIK_EV verilirse hepsi o köke taşınır (testler bunu kullanır).
 """
 
+import contextlib
 import json
 import os
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 
 def _xdg(degisken, varsayilan):
@@ -60,13 +66,26 @@ def dizin_hazirla(yol: Path) -> Path:
     return yol
 
 
+@contextlib.contextmanager
+def kilit(yol: Path):
+    """`yol` için oku-değiştir-yaz boyunca tek süreç."""
+    dizin_hazirla(yol.parent)
+    fd = os.open(yol.with_suffix(".kilit"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        if fcntl:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def json_oku(yol: Path, varsayilan=None):
     try:
         with open(yol, encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
         return varsayilan
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return varsayilan
 
 

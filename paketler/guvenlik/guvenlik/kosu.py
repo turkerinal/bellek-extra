@@ -77,7 +77,10 @@ class Kosu:
         ayar.metin_yaz(self.dizin / "rapor.md", rapor.rapor_md(bilgi, liste))
         bilgi["dizin"] = str(self.dizin)
         if self.yineleme is not None:
-            sinir.kaydet(self.yineleme, [pi for b in liste for pi in bulgu.tum_parmak_izleri(b)],
+            izler = [pi for b in liste for pi in bulgu.tum_parmak_izleri(b)]
+            if self.tur == "ag-kesfet":  # ürünü bulgu değil envanterdir: tamamlandıysa sonuçsuz sayılmaz
+                izler = [self.ad]
+            sinir.kaydet(self.yineleme, izler,
                          bool(bilgi["hatalar"]) and not liste)
         return bilgi
 
