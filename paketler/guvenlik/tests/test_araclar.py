@@ -1,6 +1,7 @@
 """Araç kaydı, alt süreç kapısı (sudo yasağı), adım sarmalayıcısı."""
 
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -137,6 +138,22 @@ open(rapor, "w").write(json.dumps([{"File": "a.py", "StartLine": 3, "Secret": "g
         self.assertEqual(adim.zaman_asimi(), 42)
         ayar.json_yaz(ayar.ayar_dosyasi(), {"zaman_asimi_sn": "abc"})
         self.assertEqual(adim.zaman_asimi(), 900)
+
+
+class SurecAgaci(Temel):
+    def test_zaman_asiminda_torun_surec_de_olur(self):
+        iz = self.ev / "iz"
+        yol = self.betik("torunlu", f"""
+import subprocess, sys, time
+print("basladi", flush=True)
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1.5); open({str(iz)!r}, 'w').close()"])
+time.sleep(30)
+""")
+        r = araclar.calistir([str(yol)], zaman_asimi=1)
+        self.assertTrue(r["zaman_asimi"])
+        self.assertIn("basladi", r["stdout"])
+        time.sleep(2)
+        self.assertFalse(iz.exists())
 
 
 if __name__ == "__main__":

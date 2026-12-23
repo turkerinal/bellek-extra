@@ -3,9 +3,14 @@
 import hashlib
 import re
 
+from . import temiz
+
 CIDDIYETLER = ("bilgi", "dusuk", "orta", "yuksek", "kritik")
 TURLER = ("sir", "sast", "bagimlilik", "yapilandirma", "web", "ag", "yerel", "denetim")
 DURUMLAR = ("acik", "duzeltildi", "yanlis-pozitif", "kabul")
+
+# Maskelemeden önceki kesme sırrı ortadan bölüp tanınmaz yapabilir; asıl kısaltma maskelemeden sonradır.
+TEMIZ_AZAMI = 100_000
 
 # Araçtan araca ciddiyet eşleme tablosu (anahtarlar küçük harfe çevrilerek aranır).
 _ORTAK = {"critical": "kritik", "high": "yuksek", "medium": "orta", "moderate": "orta", "low": "dusuk",
@@ -105,6 +110,16 @@ def bilinen_sirlari_maskele(metin) -> str:
     return metin
 
 
+def _maskeli(deger) -> str:
+    """Temizlenmiş ve maskelenmiş metin.
+
+    Maske iki kez uygulanır: kaçış dizisini silmek sırrı önündeki harfe yapıştırıp tanınmaz yapabilir (ilk tarama),
+    araya karakter sokulmuş sır ise ancak temizlikten sonra tanınır (ikinci tarama).
+    """
+    ayrik = temiz.KACIS.sub("\x00", str(deger or ""))
+    return bilinen_sirlari_maskele(temiz.metin(bilinen_sirlari_maskele(ayrik), TEMIZ_AZAMI))
+
+
 def kisalt(metin, azami: int = 200) -> str:
     metin = re.sub(r"\s+", " ", str(metin or "")).strip()
     return metin if len(metin) <= azami else metin[: azami - 1] + "…"
@@ -120,11 +135,12 @@ def yeni(arac: str, tur: str, ciddiyet: str, baslik: str, konum: str, hedef: str
         tur = "yapilandirma"
     if ciddiyet not in CIDDIYETLER:
         ciddiyet = "orta"
+    # Parmak izi ham girdiden hesaplanır: temizlik kuralları değişse de geçmiş bulgu durumları eşleşir.
     pi = parmak_izi(arac, kural or baslik, konum, hedef)
     b = {"id": "G-" + pi[:8], "parmak_izi": pi, "arac": arac, "tur": tur, "ciddiyet": ciddiyet,
-         "baslik": kisalt(baslik, 160), "aciklama": kisalt(bilinen_sirlari_maskele(aciklama), 600),
-         "konum": str(konum), "kanit": kisalt(bilinen_sirlari_maskele(kanit)),
-         "oneri": kisalt(oneri, 400),
+         "baslik": kisalt(temiz.metin(baslik), 160), "aciklama": kisalt(_maskeli(aciklama), 600),
+         "konum": temiz.metin(konum), "kanit": kisalt(_maskeli(kanit)),
+         "oneri": kisalt(temiz.metin(oneri), 400),
          "kaynak": [k for k in (kaynak or []) if k], "durum": "acik", "kural": kural or "", "hedef": hedef}
     if ham:
         b["ham"] = ham

@@ -30,7 +30,7 @@ class KapsamSertlestirme(Temel):
         self.assertEqual(c["yol"], "/b")
 
     def test_yol_oneki_atlatilamaz(self):
-        kapsam.ekle("http://127.0.0.1:8080/uygulama", "kesif")
+        kapsam.ekle(kapsam.hazirla("http://127.0.0.1:8080/uygulama", "kesif"))
         for hedef in ("http://127.0.0.1:8080/uygulama/../admin",
                       "http://127.0.0.1:8080/uygulama%2f..%2fadmin",
                       "http://127.0.0.1:8080/uygulama/../../x"):
@@ -39,7 +39,7 @@ class KapsamSertlestirme(Temel):
                     kapsam.dogrula(hedef, "kesif")
 
     def test_yol_parca_siniri(self):
-        kapsam.ekle("http://127.0.0.1:8080/app", "kesif")
+        kapsam.ekle(kapsam.hazirla("http://127.0.0.1:8080/app", "kesif"))
         kapsam.dogrula("http://127.0.0.1:8080/app", "kesif")
         kapsam.dogrula("http://127.0.0.1:8080/app/alt", "kesif")
         with self.assertRaises(kapsam.KapsamHata):
@@ -147,12 +147,12 @@ p = [a for a in sys.argv if a.endswith(".yaml")][0]
 import re
 metin = open(p).read()
 # plana giren her kökeni kaydet
-kokenler = re.findall(r"^\s+urls: \[(.*)\]$", metin, re.M)
+kokenler = re.findall(r"^\\s+urls: \\[(.*)\\]$", metin, re.M)
 open({str(kayit)!r}, "w").write(json.dumps({{"plan": metin, "kokenler": kokenler}}))
 """)
         self.path_ekle(self.ev / "bin")
         url = f"http://127.0.0.1:{self.port}/"
-        kapsam.ekle(url, "kesif")
+        kapsam.ekle(kapsam.hazirla(url, "kesif"))
         web.tara(url, "kesif")
         veri = json.loads(kayit.read_text(encoding="utf-8"))
         self.assertEqual(len(veri["kokenler"]), 1, veri["plan"])

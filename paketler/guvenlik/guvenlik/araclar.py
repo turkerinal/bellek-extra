@@ -6,6 +6,7 @@ depolardaki (Arch/CachyOS) `pacman -S` komutu yazdırılır, çalıştırılmaz.
 
 import os
 import shutil
+import signal
 import subprocess
 from pathlib import Path
 
@@ -68,6 +69,23 @@ def kur_komutu(liste: list[dict] | None = None) -> dict:
     return {"komut": komut, "paketler": paketler, "resmi_depoda_yok": resmi_yok}
 
 
+def _grubu_oldur(p: subprocess.Popen) -> None:
+    """Aracı başlattığı alt süreçlerle birlikte kapatır (testssl.sh gibi betikler torun süreç açar)."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except AttributeError:  # Windows
+        p.kill()
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _kalan_cikti(p: subprocess.Popen) -> tuple[str, str]:
+    try:
+        return p.communicate(timeout=5)
+    except subprocess.TimeoutExpired as e:  # kendi oturumuna kaçan bir torun boruyu açık tutuyor
+        return tuple((x.decode("utf-8", "replace") if isinstance(x, bytes) else x or "") for x in (e.stdout, e.stderr))
+
+
 def calistir(argv: list[str], cikti: Path | None = None, zaman_asimi: int = 900, girdi: str | None = None,
              cwd: str | None = None) -> dict:
     """Paketin tek alt süreç kapısı. stdout `cikti` dosyasına yazılırsa yolu döner.
@@ -85,15 +103,21 @@ def calistir(argv: list[str], cikti: Path | None = None, zaman_asimi: int = 900,
     ortam.setdefault("NO_COLOR", "1")
     ortam.setdefault("TZ", "UTC")
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=zaman_asimi, input=girdi, cwd=cwd,
-                           env=ortam, errors="replace")
-        kod, out, err, asim = p.returncode, p.stdout, p.stderr, False
+        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL if girdi is None else subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                             errors="replace", cwd=cwd, env=ortam, start_new_session=True)
     except FileNotFoundError:
         raise AracHata(f"bulunamadı: {argv[0]}") from None
-    except subprocess.TimeoutExpired as e:
+    try:
+        out, err = p.communicate(girdi, timeout=zaman_asimi)
+        kod, asim = p.returncode, False
+    except subprocess.TimeoutExpired:
         kod, asim = -1, True
-        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-        err = e.stderr.decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
+        _grubu_oldur(p)
+        out, err = _kalan_cikti(p)
+    except BaseException:  # Ctrl-C ayrı oturumdaki araca ulaşmaz; tarama arkada sürmesin
+        _grubu_oldur(p)
+        raise
     if cikti is not None:
         from .ayar import metin_yaz
         metin_yaz(cikti, out)

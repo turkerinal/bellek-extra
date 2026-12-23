@@ -5,7 +5,7 @@ import unittest
 
 from yardim import Temel
 
-from guvenlik import ag, ayar, kapsam
+from guvenlik import ag, ayar, cihaz, izin, kapsam, sinir
 
 CIDR = "192.168.77.0/24"
 
@@ -29,7 +29,7 @@ NMAP_TARA = """<?xml version="1.0"?><nmaprun>
 class TemelAg(Temel):
     def setUp(self):
         super().setUp()
-        kapsam.ekle(CIDR, "kesif")
+        kapsam.ekle(kapsam.hazirla(CIDR, "kesif"))
         self.betik("ip", """
 import json, sys
 if "-j" in sys.argv and "route" in sys.argv:
@@ -111,14 +111,77 @@ class Kesfet(TemelAg):
         bilgi = ag.kesfet()
         self.assertEqual(bilgi["hedef"], CIDR)
 
+    def test_yarim_kesif_envantere_yazilmaz(self):
+        self.betik("nmap", "import sys\nsys.exit(1)\n")
+        self.assertTrue(ag.kesfet(CIDR)["hatalar"])
+        self.assertIsNone(ag.son_envanter())
+
     def test_seviye_yetersizse(self):
         kapsam.sil(CIDR)
-        kapsam.ekle(CIDR, "pasif")
+        kapsam.ekle(kapsam.hazirla(CIDR, "pasif"))
         with self.assertRaises(kapsam.KapsamHata):
             ag.kesfet(CIDR)
 
 
 class Tara(TemelAg):
+    def setUp(self):
+        super().setUp()
+        self.kutu = self.cihaz("Modem", "modem", "aa:11:22:33:44:55")
+
+    def test_kapsamdaki_agda_kayitsiz_cihaz_taranmaz(self):
+        self.nmap(NMAP_TARA)
+        with self.assertRaises(kapsam.KapsamHata) as e:
+            ag.tara("192.168.77.8")
+        self.assertIn("cihaz ekle", str(e.exception))
+
+    def test_varsayilan_yalniz_kayitli_cihazlari_tarar(self):
+        iz = self.ev / "argv.json"
+        self.betik("nmap", f"""
+import json, sys
+json.dump(sys.argv, open({str(iz)!r}, "w"))
+open(sys.argv[sys.argv.index("-oX") + 1], "w").write({NMAP_TARA!r})
+""")
+        ag.tara()
+        argv = json.loads(iz.read_text(encoding="utf-8"))
+        self.assertEqual([a for a in argv if a.startswith("192.168.")], ["192.168.77.2"])
+        self.assertIn("--max-rate", argv)
+
+    def test_ip_tarama_sirasinda_el_degistirirse_sonuc_atilir(self):
+        self.nmap(NMAP_TARA)
+        asil = ag.araclar.calistir
+        self.addCleanup(setattr, ag.araclar, "calistir", asil)
+
+        def calistir(argv, **k):
+            r = asil(argv, **k)
+            if "-sT" in argv:
+                izin._onbellek.update(zaman=float("inf"), tablo={"192.168.77.2": "bb:22:33:44:55:66"})
+            return r
+        ag.araclar.calistir = calistir
+        bilgi = ag.tara("192.168.77.2")
+        self.assertEqual(bilgi["bulgu_sayisi"], 0)
+        self.assertTrue(any("başka bir cihaza geçti" in h for h in bilgi["hatalar"]))
+        self.assertNotIn("envanter", bilgi["ek"])
+
+    def test_nmap_hata_kodu_temiz_sayilmaz(self):
+        self.betik("nmap", "import sys\nsys.exit('bilinmeyen bayrak')\n")
+        bilgi = ag.tara("192.168.77.2")
+        self.assertTrue(bilgi["hatalar"])
+        self.assertIsNone(ag.son_envanter())
+
+    def test_yarim_kalan_xml_biten_cihazi_verir(self):
+        self.betik("nmap", f"""
+import sys
+open(sys.argv[sys.argv.index("-oX") + 1], "w").write({NMAP_TARA.replace("</nmaprun>", "<host><status")!r})
+sys.exit(1)
+""")
+        bilgi = ag.tara("192.168.77.2")
+        self.assertTrue(bilgi["hatalar"])
+        self.assertGreater(bilgi["bulgu_sayisi"], 0)
+
+    def test_derin_tek_cihaz_ister(self):
+        with self.assertRaises(kapsam.KapsamHata):
+            ag.tara(derin=True)
+
     def test_port_kurallari_ve_smb(self):
         self.nmap(NMAP_TARA)
         bilgi = ag.tara("192.168.77.2")
@@ -147,9 +210,17 @@ class Tara(TemelAg):
         with self.assertRaises(kapsam.KapsamHata):
             ag.tara("192.168.99.1")
 
-    def test_envanter_yoksa_uyarir(self):
+    def test_kayitli_cihaz_yoksa_uyarir(self):
+        cihaz.sil(self.kutu["id"])
         with self.assertRaises(kapsam.KapsamHata):
             ag.tara()
+
+    def test_ayni_tarama_yinelenince_durur(self):
+        self.nmap(NMAP_TARA)
+        for _ in range(4):
+            ag.tara("192.168.77.2")
+        with self.assertRaises(sinir.SinirHata):
+            ag.tara("192.168.77.2")
 
 
 class Fark(TemelAg):

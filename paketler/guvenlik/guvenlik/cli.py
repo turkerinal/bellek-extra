@@ -1,13 +1,16 @@
 """guvenlik komut satırı. Varsayılan çıktı kısa özettir (~20 satır); --json tam veri verir.
 
-Çıkış kodları: 0 tamam, 1 hata, 2 kapsam bekçisi reddi / kullanım hatası.
+Çıkış kodları: 0 tamam, 1 hata, 2 izin reddi, bekleyen onay, döngü sınırı ya da kullanım hatası.
 """
 
 import argparse
 import json
+import signal
 import sys
+import threading
 
-from . import SURUM, ag, araclar, bellek_koprusu, bulgu, denetim, kapsam, kod, kosu, kum, rapor, web, yerel
+from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, izin, kapsam, kod, kosu, kum, kurulum, onay,
+               rapor, sinir, temiz, web, yerel, yetki)
 
 AZAMI_SATIR = 20
 
@@ -17,7 +20,8 @@ def _yaz(args, veri, satirlar):
         print(json.dumps(veri, ensure_ascii=False, indent=1, default=str))
     else:
         for s in satirlar[:AZAMI_SATIR + 2]:
-            print(s)
+            # Satırlarda cihaz adı, sayfa başlığı gibi dışarıdan gelen metin olabilir.
+            print(" " * (len(s) - len(s.lstrip(" "))) + temiz.metin(s, 4000))
 
 
 def _hata(metin, kod_=1):
@@ -57,13 +61,91 @@ def k_kapsam(args):
     if not args.hedef:
         return _hata("hedef gerekli", 2)
     if args.islem == "ekle":
-        k = kapsam.ekle(args.hedef, args.seviye, args.not_ or "", genel=args.genel, onay=args.onay)
+        k = kapsam.hazirla(args.hedef, args.seviye, args.not_ or "", genel=args.genel)
+        if kapsam.onay_gerekir(k):
+            onay.iste(*kapsam.onay_metni(k))
+        kapsam.ekle(k)
         _yaz(args, k, [f"eklendi: {k['hedef']} ({k['tur']}, üst seviye {k['seviye']})"])
         return 0
     if kapsam.sil(args.hedef):
         _yaz(args, {"silindi": args.hedef}, [f"silindi: {args.hedef}"])
         return 0
     return _hata(f"kapsamda yok: {args.hedef}")
+
+
+def _cihaz_satiri(k):
+    return (f"{k['id']}  {k['ad']}  [{k['sinif']}, {k['kimlik']['deger']}]"
+            + (f"  servis: {', '.join(k['servisler'])}" if k["servisler"] else ""))
+
+
+def _cihaz_bul(ad):
+    k = cihaz.bul(ad)
+    if k is None:
+        raise cihaz.CihazHata(f"kayıtlı cihaz yok: {ad} (guvenlik cihaz liste)")
+    return k
+
+
+def _cihaz_kimligi(args):
+    if args.ip is None:
+        return "yerel" if args.yerel else args.mac or args.alan
+    mac = izin.komsular().get(args.ip)
+    if mac is None:
+        raise cihaz.CihazHata(f"{args.ip} adresinin MAC'i bilinmiyor: önce `guvenlik ag kesfet`, ya da --mac verin")
+    return mac
+
+
+def k_cihaz(args):
+    if args.islem == "liste":
+        liste = cihaz.oku()
+        _yaz(args, liste, [_cihaz_satiri(k) for k in liste] or
+             ["kayıtlı cihaz yok: guvenlik cihaz ekle <ad> --sinif <sınıf> --yerel|--ip|--mac|--alan"])
+        return 0
+    if args.islem == "sil":
+        k = _cihaz_bul(args.ad)
+        # Kimlik MAC'ten türer: yetkiler kalsa cihaz yeniden eklendiğinde sorulmadan geri gelirdi. Önce onlar silinir.
+        n = yetki.geri_al(k["id"])
+        cihaz.sil(k["id"])
+        _yaz(args, {"silindi": k["id"], "geri_alinan_yetki": n}, [f"silindi: {k['ad']} ({n} yetki geri alındı)"])
+        return 0
+    k = cihaz.hazirla(args.ad, args.sinif, _cihaz_kimligi(args), args.servis, args.not_ or "")
+    onay.iste(*cihaz.onay_metni(k))
+    cihaz.ekle(k)
+    _yaz(args, k, ["eklendi: " + _cihaz_satiri(k)])
+    return 0
+
+
+def k_yetki(args):
+    if args.islem == "liste":
+        liste = [{**y, "gecerli": yetki.var_mi(y["cihaz"], y["servis"], y["tur"])} for y in yetki.oku()]
+        _yaz(args, liste, [f"{y['cihaz']}  {y['tur']}  {y['servis']}  "
+                           + ("süresiz" if y.get("bitis") is None else f"bitiş {y['bitis']}")
+                           + ("" if y["gecerli"] else "  (geçersiz)") for y in liste] or ["verilmiş yetki yok"])
+        return 0
+    k = _cihaz_bul(args.cihaz)
+    if args.islem == "geri-al":
+        n = yetki.geri_al(k["id"], args.servis, args.tur)
+        _yaz(args, {"geri_alinan": n}, [f"geri alınan yetki: {n}"])
+        return 0
+    servis = args.servis
+    if servis is None:
+        if len(k["servisler"]) != 1:
+            raise yetki.YetkiHata(f"--servis verin; kayıtlı servisler: {', '.join(k['servisler']) or 'yok'}")
+        servis = k["servisler"][0]
+    y = yetki.hazirla(k, servis, args.tur, args.sure)
+    onay.iste(*yetki.onay_metni(k, y))
+    # Onay beklenirken cihaz silinmiş ya da değişmiş olabilir.
+    if cihaz.bul(k["id"]) != k:
+        raise yetki.YetkiHata("onay beklenirken cihaz kaydı değişti; yetki verilmedi")
+    v = yetki.ver(y)
+    _yaz(args, v, [f"yetki verildi: {k['ad']} · {v['tur']} · {v['servis']}"
+                   + (f" · bitiş {v['bitis']}" if v["bitis"] else " · süresiz")])
+    return 0
+
+
+def k_kur(args):
+    r = kurulum.kur(kuru=args.kuru, uzerine=args.uzerine)
+    _yaz(args, r, kurulum.satirlar(r))
+    return 0 if args.kuru or r["durum"]["sarmalayici"]["hal"] == "ayni" else 1
 
 
 def _kosu_ciktisi(args, bilgi):
@@ -76,12 +158,13 @@ def _kosu_ciktisi(args, bilgi):
 
 
 def k_kod(args):
-    return _kosu_ciktisi(args, kod.tara(args.dizin, args.hizli, ["kod", args.dizin] + (["--hizli"] if args.hizli else [])))
+    argv = ["kod", args.dizin] + (["--hizli"] if args.hizli else [])
+    return _kosu_ciktisi(args, kod.tara(args.dizin, args.hizli, argv))
 
 
 def k_web(args):
     argv = ["web", args.url, "--seviye", args.seviye] + (["--parametre", args.parametre] if args.parametre else [])
-    return _kosu_ciktisi(args, web.tara(args.url, args.seviye, args.onay, args.parametre, argv))
+    return _kosu_ciktisi(args, web.tara(args.url, args.seviye, args.parametre, argv))
 
 
 def k_ag(args):
@@ -98,10 +181,11 @@ def k_ag(args):
             satir.append(f"  … {len(env['cihazlar']) - 14} cihaz daha (--json)")
         satir += [s for s in rapor.kisa_ozet(bilgi, liste, en_cok=3)[1:] if not s.startswith("çalışan")]
         _yaz(args, {**bilgi, "envanter": env, "bulgular": liste}, satir)
-        return 0
+        return 1 if bilgi.get("hatalar") else 0
     if args.islem == "tara":
-        argv = ["ag", "tara"] + (["--host", args.host] if args.host else []) + (["--derin"] if args.derin else [])
-        return _kosu_ciktisi(args, ag.tara(args.host, args.derin, argv))
+        argv = ["ag", "tara"] + (["--host", args.host] if args.host else []) + (
+            ["--cihaz", args.cihaz] if args.cihaz else []) + (["--derin"] if args.derin else [])
+        return _kosu_ciktisi(args, ag.tara(args.host, args.derin, argv, args.cihaz))
     f = ag.fark()
     if not f["yeterli"]:
         _yaz(args, f, [f"fark için en az iki envanter gerekir (şu an {f['envanter_sayisi']}): guvenlik ag kesfet"])
@@ -176,7 +260,24 @@ def k_isaretle(args):
     return 0
 
 
+def _son_kosular():
+    """Tür ve hedef başına en yeni koşu: eskisi de girse düzelmiş bulgu açık görünürdü."""
+    secilen = {}
+    for p in kosu.kosular():
+        b = kosu.kosu_oku(p)
+        secilen.setdefault((b.get("tur"), b.get("hedef")), (b, p))
+    return [(b, kosu.bulgular_oku(p)) for b, p in secilen.values()]
+
+
 def k_rapor(args):
+    if args.genel:
+        from . import ayar
+        yol = ayar.veri_dizini() / "genel-rapor.md"
+        secilen = _son_kosular()
+        ayar.metin_yaz(yol, rapor.genel_md(secilen))
+        _yaz(args, {"rapor": str(yol), "kosular": [b["ad"] for b, _ in secilen]},
+             [f"genel rapor: {yol}", f"birleştirilen koşu: {len(secilen)}"])
+        return 0
     p = kosu.kosu_bul(args.kosu)
     if p is None:
         return _hata("koşu bulunamadı")
@@ -235,20 +336,20 @@ def _adim_calisti(bilgi: dict, arac: str) -> bool:
     return arac in tamam
 
 
-def calistir_komut(komut: list[str], onay: bool = False) -> dict:
+def calistir_komut(komut: list[str]) -> dict:
     """kosu.json'daki komutu yeniden çalıştırır; yeni koşu bilgisini döner."""
     p = _ayristirici()
-    a = p.parse_args(komut + (["--onay"] if onay and komut and komut[0] == "web" else []))
+    a = p.parse_args(komut)
     if a.komut == "kod":
         return kod.tara(a.dizin, a.hizli, komut)
     if a.komut == "web":
-        return web.tara(a.url, a.seviye, a.onay, a.parametre, komut)
+        return web.tara(a.url, a.seviye, a.parametre, komut)
     if a.komut == "yerel":
         return yerel.tara(komut)
     if a.komut == "ag" and a.islem == "kesfet":
         return ag.kesfet(a.cidr, komut)
     if a.komut == "ag" and a.islem == "tara":
-        return ag.tara(a.host, a.derin, komut)
+        return ag.tara(a.host, a.derin, komut, a.cihaz)
     raise ValueError(f"yeniden çalıştırılamaz: {' '.join(komut)}")
 
 
@@ -260,7 +361,7 @@ def k_yeniden(args):
         return _hata("denetim koşusu yeniden çalıştırılmaz; yeni denetim başlatın "
                      "(guvenlik denetim baslat <dizin>; önceki denetim otomatik okunur)")
     eski = kosu.bulgular_oku(p)
-    bilgi = calistir_komut(kosu.kosu_oku(p).get("komut") or [], args.onay)
+    bilgi = calistir_komut(kosu.kosu_oku(p).get("komut") or [])
     yeni_dizin = kosu.kosu_bul(bilgi["ad"])
     yeni = kosu.bulgular_oku(yeni_dizin)
     gorulen = {pi for b in yeni for pi in bulgu.tum_parmak_izleri(b)}
@@ -436,11 +537,46 @@ def _ayristirici():
     a = alt.add_parser("kapsam", parents=[ortak], help="kapsam listesi: liste|ekle|sil")
     a.add_argument("islem", choices=("liste", "ekle", "sil"))
     a.add_argument("hedef", nargs="?", help="dizin, URL, host, IP ya da CIDR")
-    a.add_argument("--seviye", choices=kapsam.SEVIYELER, help="izinli üst seviye")
+    a.add_argument("--seviye", choices=("pasif", "kesif"), help="izinli üst seviye")
     a.add_argument("--not", dest="not_")
     a.add_argument("--genel", action="store_true", help="genel hedef: size ait olduğunu beyan edersiniz")
-    a.add_argument("--onay", action="store_true", help="ağ hedefine aktif seviye izni için")
     a.set_defaults(f=k_kapsam)
+
+    a = alt.add_parser("kur", parents=[ortak], help="komutu ve skill'i kur")
+    a.add_argument("--kuru", action="store_true", help="yazmadan göster")
+    a.add_argument("--uzerine", action="store_true", help="farklı dosyaları yenile (eskisi .yedek olur)")
+    a.set_defaults(f=k_kur)
+
+    a = alt.add_parser("cihaz", parents=[ortak], help="cihaz listesi: liste|ekle|sil")
+    ca = a.add_subparsers(dest="islem", required=True, metavar="islem")
+    ca.add_parser("liste", parents=[ortak], help="kayıtlı cihazlar")
+    x = ca.add_parser("sil", parents=[ortak], help="cihazı ve yetkilerini sil")
+    x.add_argument("ad", help="ad ya da numara")
+    x = ca.add_parser("ekle", parents=[ortak], help="cihaz ekle (kullanıcı onayı ister)")
+    x.add_argument("ad")
+    x.add_argument("--sinif", required=True, choices=cihaz.SINIFLAR)
+    g = x.add_mutually_exclusive_group(required=True)
+    g.add_argument("--yerel", action="store_true", help="bu makine")
+    g.add_argument("--ip", help="ev ağındaki cihazın şu anki IP'si; kayda MAC'i yazılır")
+    g.add_argument("--mac")
+    g.add_argument("--alan", help="kendi genel alan adınız")
+    x.add_argument("--servis", action="append", default=[], help="web servisi URL'si (yinelenebilir)")
+    x.add_argument("--not", dest="not_")
+    a.set_defaults(f=k_cihaz)
+
+    a = alt.add_parser("yetki", parents=[ortak], help="aktif test yetkisi: liste|ver|geri-al")
+    ya = a.add_subparsers(dest="islem", required=True, metavar="islem")
+    ya.add_parser("liste", parents=[ortak], help="verilmiş yetkiler")
+    x = ya.add_parser("ver", parents=[ortak], help="bir servis ve test türü için bir kez onay iste")
+    x.add_argument("cihaz")
+    x.add_argument("--tur", required=True, choices=tuple(yetki.TURLER))
+    x.add_argument("--servis", help="cihazda tek servis varsa gerekmez")
+    x.add_argument("--sure", type=int, help="dakika (riskli: 5-240, varsayılan 60; ötekiler süresiz)")
+    x = ya.add_parser("geri-al", parents=[ortak], help="yetkiyi kaldır (onay istemez)")
+    x.add_argument("cihaz")
+    x.add_argument("--tur", choices=tuple(yetki.TURLER))
+    x.add_argument("--servis")
+    a.set_defaults(f=k_yetki)
 
     a = alt.add_parser("kod", parents=[ortak], help="kod dizini taraması")
     a.add_argument("dizin")
@@ -450,14 +586,15 @@ def _ayristirici():
     a = alt.add_parser("web", parents=[ortak], help="web uygulaması taraması")
     a.add_argument("url")
     a.add_argument("--seviye", choices=kapsam.SEVIYELER, default="pasif")
-    a.add_argument("--onay", action="store_true", help="aktif seviye için her çalıştırmada gerekir")
     a.add_argument("--parametre", help="sqlmap'in deneyeceği tek parametre (aktif)")
     a.set_defaults(f=k_web)
 
     a = alt.add_parser("ag", parents=[ortak], help="ev ağı: kesfet|tara|fark")
     a.add_argument("islem", choices=("kesfet", "tara", "fark"))
     a.add_argument("--cidr")
-    a.add_argument("--host")
+    x = a.add_mutually_exclusive_group()
+    x.add_argument("--host", help="kayıtlı bir cihazın şu anki IP'si")
+    x.add_argument("--cihaz", help="kayıtlı cihaz adı ya da numarası")
     a.add_argument("--derin", action="store_true", help="bütün portlar (-p-)")
     a.set_defaults(f=k_ag)
 
@@ -486,6 +623,7 @@ def _ayristirici():
 
     a = alt.add_parser("rapor", parents=[ortak], help="rapor.md yolu ve kısa özet")
     a.add_argument("--kosu")
+    a.add_argument("--genel", action="store_true", help="her hedefin son koşusundan tek rapor")
     a.set_defaults(f=k_rapor)
 
     a = alt.add_parser("duzelt", parents=[ortak], help="kodlama ajanı için düzeltme özeti")
@@ -502,7 +640,6 @@ def _ayristirici():
 
     a = alt.add_parser("yeniden", parents=[ortak], help="koşuyu tekrarla, düzelenleri işaretle")
     a.add_argument("kosu")
-    a.add_argument("--onay", action="store_true", help="aktif seviyeli web koşusu için")
     a.set_defaults(f=k_yeniden)
 
     a = alt.add_parser("denetim", parents=[ortak], help="kaynak öncelikli ajan denetimi (rehber/denetim.md)")
@@ -559,13 +696,26 @@ def _ayristirici():
     return p
 
 
+def _durdur(*_):
+    raise KeyboardInterrupt
+
+
 def ana(argv=None) -> int:
     p = _ayristirici()
     args = p.parse_args(argv)
+    if threading.current_thread() is threading.main_thread():
+        # Araçlar ayrı oturumda çalışır; çağıran bu süreci sonlandırırsa tarama da kapansın.
+        for ad in ("SIGTERM", "SIGHUP"):
+            if hasattr(signal, ad):
+                signal.signal(getattr(signal, ad), _durdur)
     try:
         return args.f(args)
     except kapsam.KapsamHata as e:
         return _hata(f"kapsam bekçisi: {e}", 2)
+    except (onay.OnayHata, sinir.SinirHata) as e:
+        return _hata(str(e), 2)
+    except (cihaz.CihazHata, yetki.YetkiHata, kurulum.KurulumHata) as e:
+        return _hata(str(e))
     except denetim.DenetimHata as e:
         for h in e.hatalar[:30]:
             print(f"  - {h}", file=sys.stderr)

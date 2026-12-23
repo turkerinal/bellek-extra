@@ -8,7 +8,7 @@ from pathlib import Path
 
 from yardim import Temel
 
-from guvenlik import kapsam, kosu, web
+from guvenlik import kapsam, kosu, web, yetki
 
 
 class Sunucu(http.server.BaseHTTPRequestHandler):
@@ -37,6 +37,41 @@ class DisAracKomutlari(Temel):
     def url(self):
         return f"http://127.0.0.1:{self.port}/?id=1"
 
+    def kok(self):
+        return f"http://127.0.0.1:{self.port}/"
+
+    def test_her_arac_kendi_yetkisini_ister(self):
+        self.cihaz(servisler=[self.kok()], turler=["web-tarama"])
+        izler = {ad: self._argv_kaydet(ad) for ad in ("nikto", "sqlmap", "zaproxy")}
+        bilgi = web.tara(self.url(), "aktif", parametre="id")
+        self.assertTrue(izler["nikto"].exists())
+        self.assertFalse(izler["sqlmap"].exists())
+        self.assertIn("sqlmap: web-enjeksiyon yetkisi yok", bilgi["atlananlar"])
+        plan = (Path(bilgi["dizin"]) / "ham" / "zap-plan.yaml").read_text(encoding="utf-8")
+        self.assertNotIn("activeScan", plan)
+
+    def test_riskli_yetkiyle_zap_aktif_ama_nikto_yok(self):
+        self.cihaz(servisler=[self.kok()], turler=["riskli"])
+        izler = {ad: self._argv_kaydet(ad) for ad in ("nikto", "zaproxy")}
+        bilgi = web.tara(self.url(), "aktif")
+        self.assertFalse(izler["nikto"].exists())
+        plan = (Path(bilgi["dizin"]) / "ham" / "zap-plan.yaml").read_text(encoding="utf-8")
+        self.assertIn("activeScan", plan)
+
+    def test_yetki_tarama_sirasinda_biterse_sonraki_arac_calismaz(self):
+        k = self.cihaz(servisler=[self.kok()], turler=["web-tarama"])
+        iz = self._argv_kaydet("nikto")
+        asil = web.yerlesik
+        self.addCleanup(setattr, web, "yerlesik", asil)
+
+        def geri_alan(*a):
+            yetki.geri_al(k["id"])
+            return asil(*a)
+        web.yerlesik = geri_alan
+        with self.assertRaises(kapsam.KapsamHata):
+            web.tara(self.url(), "aktif")
+        self.assertFalse(iz.exists())
+
     def _argv_kaydet(self, ad: str, cikti_arg: str | None = None):
         kayit = self.ev / f"{ad}-argv.json"
         if cikti_arg:
@@ -58,8 +93,8 @@ open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
 
     def test_sqlmap_yonlendirme_izlemez(self):
         kayit = self._argv_kaydet("sqlmap")
-        kapsam.ekle(self.url(), "aktif", onay=True)
-        web.tara(self.url(), "aktif", onay=True, parametre="id")
+        self.cihaz(servisler=[self.kok()], turler=["web-enjeksiyon"])
+        web.tara(self.url(), "aktif", parametre="id")
         argv = json.loads(kayit.read_text(encoding="utf-8"))
         self.assertIn("--ignore-redirects", argv)
         self.assertIn("--batch", argv)
@@ -67,7 +102,7 @@ open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
 
     def test_nuclei_yonlendirme_izlemez(self):
         kayit = self._argv_kaydet("nuclei", "-o")
-        kapsam.ekle(self.url(), "kesif")
+        kapsam.ekle(kapsam.hazirla(self.url(), "kesif"))
         web.tara(self.url(), "kesif")
         argv = json.loads(kayit.read_text(encoding="utf-8"))
         self.assertIn("-disable-redirects", argv)
@@ -75,15 +110,15 @@ open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
 
     def test_gobuster_yonlendirme_izlemez(self):
         kayit = self._argv_kaydet("gobuster", "-o")
-        kapsam.ekle(self.url(), "aktif", onay=True)
-        web.tara(self.url(), "aktif", onay=True)
+        self.cihaz(servisler=[self.kok()], turler=["web-tarama"])
+        web.tara(self.url(), "aktif")
         argv = json.loads(kayit.read_text(encoding="utf-8"))
         self.assertIn("--no-follow-redirects", argv)
 
     def test_dis_araclar_yalniz_kapsamdaki_hedefi_alir(self):
         kayit = self._argv_kaydet("nikto", "-o")
-        kapsam.ekle(self.url(), "aktif", onay=True)
-        web.tara(self.url(), "aktif", onay=True)
+        self.cihaz(servisler=[self.kok()], turler=["web-tarama"])
+        web.tara(self.url(), "aktif")
         argv = json.loads(kayit.read_text(encoding="utf-8"))
         hedefler = [a for a in argv if a.startswith("http")]
         self.assertEqual(hedefler, [self.url()])

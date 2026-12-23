@@ -79,7 +79,7 @@ class WebTemel(Temel):
         super().setUp()
         Sunucu.istekler = 0
         Sunucu.yollar = []
-        kapsam.ekle(f"http://127.0.0.1:{self.port}/", "kesif")
+        kapsam.ekle(kapsam.hazirla(f"http://127.0.0.1:{self.port}/", "kesif"))
 
     def url(self, yol="/"):
         return f"http://127.0.0.1:{self.port}{yol}"
@@ -93,15 +93,15 @@ class Kapsam(WebTemel):
 
     def test_seviye_asimi_istek_gitmez(self):
         kapsam.sil(f"http://127.0.0.1:{self.port}/")
-        kapsam.ekle(f"http://127.0.0.1:{self.port}/", "pasif")
+        kapsam.ekle(kapsam.hazirla(f"http://127.0.0.1:{self.port}/", "pasif"))
         with self.assertRaises(kapsam.KapsamHata):
             web.tara(self.url("/"), "kesif")
         self.assertEqual(Sunucu.istekler, 0)
 
     def test_aktif_onaysiz_istek_gitmez(self):
-        kapsam.ekle(f"http://127.0.0.1:{self.port}/", "aktif")
+        kapsam.ekle(kapsam.hazirla(f"http://127.0.0.1:{self.port}/", "kesif"))
         with self.assertRaises(kapsam.KapsamHata):
-            web.tara(self.url("/"), "aktif", onay=False)
+            web.tara(self.url("/"), "aktif")
         self.assertEqual(Sunucu.istekler, 0)
 
     def test_bilinmeyen_seviye(self):

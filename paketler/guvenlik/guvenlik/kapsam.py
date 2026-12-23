@@ -68,13 +68,18 @@ def hedef_coz(hedef: str) -> dict:
     if not h:
         raise KapsamHata("boş hedef")
     if "://" in h:
-        p = urlsplit(h)
+        try:
+            p = urlsplit(h)
+        except ValueError:
+            raise KapsamHata(f"geçersiz URL: {h}") from None
         if p.scheme not in ("http", "https") or not p.hostname:
             raise KapsamHata(f"geçersiz URL (yalnız http/https): {h}")
         try:
-            port = p.port or (443 if p.scheme == "https" else 80)
+            port = p.port if p.port is not None else (443 if p.scheme == "https" else 80)
         except ValueError:
             raise KapsamHata(f"geçersiz port: {h}") from None
+        if port == 0:
+            raise KapsamHata(f"geçersiz port: {h}")
         host = p.hostname.lower().rstrip(".")
         ip = _ip_mi(host)
         yol = _yolu_normalize(p.path or "/")
@@ -145,7 +150,7 @@ def yaz(veri: dict):
     ayar.json_yaz(ayar.kapsam_dosyasi(), veri, 0o600)
 
 
-def ekle(hedef: str, seviye: str | None = None, notu: str = "", genel: bool = False, onay: bool = False) -> dict:
+def hazirla(hedef: str, seviye: str | None = None, notu: str = "", genel: bool = False) -> dict:
     c = hedef_coz(hedef)
     ozel = ozel_mi(c)
     if seviye is None:
@@ -157,15 +162,42 @@ def ekle(hedef: str, seviye: str | None = None, notu: str = "", genel: bool = Fa
             "sahipliği beyan etmek için --genel verin.")
     if c["tur"] == "cidr" and c["ag"].num_addresses > 65536:
         raise KapsamHata(f"{c['deger']} çok geniş (en çok /16)")
-    if seviye == "aktif" and c["tur"] != "dizin" and not loopback_mi(c) and not onay:
-        raise KapsamHata(
-            "aktif seviye (sqlmap, nikto, dizin kaba kuvveti) modem ve IoT cihazlarını bozabilir; "
-            "ev ağı cihazları için üst seviye kesif önerilir. Yine de istiyorsanız --onay verin.")
-    veri = oku()
-    veri["hedefler"] = [k for k in veri["hedefler"] if not (k.get("hedef") == c["deger"] and k.get("tur") == c["tur"])]
+    if seviye == "aktif":
+        raise KapsamHata("kapsam aktif test izni vermez: cihazı ve servisini kaydedip yetki verin "
+                         "(guvenlik cihaz ekle ... --servis <url>, sonra guvenlik yetki ver)")
+    if notu and not notu.isprintable():  # onay sorusunda sahte satır üretebilir
+        raise KapsamHata("not satır sonu ya da görünmez karakter içeremez")
     kayit = {"hedef": c["deger"], "tur": c["tur"], "seviye": seviye, "ozel": ozel,
              "genel_beyan": bool(genel and not ozel), "not": notu or "",
              "eklendi": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    return kayit
+
+
+def onay_gerekir(kayit: dict) -> bool:
+    """Klasör ve bu makinenin kendi adresleri dışında her yeni hedef kullanıcı onayı ister."""
+    return kayit["tur"] != "dizin" and not loopback_mi(hedef_coz(kayit["hedef"]))
+
+
+def onay_metni(kayit: dict) -> tuple[str, str]:
+    metin = [f"Hedef: {kayit['hedef']}", f"İzin: en çok {kayit['seviye']} "
+             + ("(yalnız okuma)" if kayit["seviye"] == "pasif" else "(cihaz ve servis keşfi)")]
+    if kayit["tur"] == "cidr":
+        metin.append("Etkisi: keşif bu ağdaki bütün cihazlara, misafir ve aile telefonları dahil, bağlantı denemesi "
+                     "gönderir. Port taraması yine yalnız kaydettiğiniz cihazlara yapılır.")
+    else:
+        metin.append("Etkisi: bundan sonra tarama istekleri bu hedefe gidebilir.")
+    if kayit["genel_beyan"]:
+        metin.append("Onaylarsanız bu genel adresin size ait olduğunu ya da yazılı izniniz olduğunu beyan edersiniz.")
+    if kayit["not"]:
+        metin.append(f"Not: {kayit['not']}")
+    metin.append("Bu onay saldırgan test izni vermez.")
+    return f"guvenlik: kapsama ekle: {kayit['hedef']}", "\n".join(metin)
+
+
+def ekle(kayit: dict) -> dict:
+    veri = oku()
+    veri["hedefler"] = [k for k in veri["hedefler"]
+                        if (k.get("hedef"), k.get("tur")) != (kayit["hedef"], kayit["tur"])]
     veri["hedefler"].append(kayit)
     yaz(veri)
     return kayit
@@ -214,18 +246,18 @@ def _eslesir(kayit: dict, c: dict) -> bool:
     return False
 
 
-def dogrula(hedef: str, seviye: str, onay: bool = False) -> dict:
+def dogrula(hedef: str, seviye: str) -> dict:
     """Hedefe `seviye` düzeyinde gidilebilir mi? Değilse KapsamHata. Dönüş: en yüksek izinli eşleşen kayıt."""
     istenen = seviye_sira(seviye)
     c = hedef_coz(hedef)
+    if seviye == "aktif":  # 0.2'den kalan "aktif" kayıtlar da izin sayılmaz
+        raise KapsamHata("kapsam kaydı aktif test izni vermez")
     eslesen = [k for k in oku()["hedefler"] if _eslesir(k, c)]
     if not eslesen:
         raise KapsamHata(f"kapsam dışı: {c['deger']}. Önce: guvenlik kapsam ekle {hedef} --seviye {seviye}")
     en_iyi = max(eslesen, key=lambda k: seviye_sira(k.get("seviye", "pasif")))
     if seviye_sira(en_iyi.get("seviye", "pasif")) < istenen:
         raise KapsamHata(f"{c['deger']} için izinli üst seviye {en_iyi.get('seviye')}; istenen {seviye}")
-    if seviye == "aktif" and not onay:
-        raise KapsamHata("aktif seviye her çalıştırmada --onay ister")
     return en_iyi
 
 
@@ -254,7 +286,7 @@ def host_kapsamda(host: str, port: int | None, seviye: str = "pasif") -> bool:
 
 def kapsamda_mi(hedef: str, seviye: str = "pasif") -> bool:
     try:
-        dogrula(hedef, seviye, onay=True)
+        dogrula(hedef, seviye)
         return True
     except KapsamHata:
         return False

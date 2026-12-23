@@ -8,7 +8,7 @@ import re
 import time
 from pathlib import Path
 
-from . import SURUM, ayar, bulgu
+from . import SURUM, ayar, bulgu, sinir
 
 
 def _kisa(hedef: str) -> str:
@@ -18,7 +18,11 @@ def _kisa(hedef: str) -> str:
 
 
 class Kosu:
-    def __init__(self, tur: str, hedef: str, komut: list[str]):
+    def __init__(self, tur: str, hedef: str, komut: list[str], yineleme: list[str] | None = None):
+        """`yineleme` verilirse döngü bekçisi aynı anahtarlı sonuçsuz koşuları sayar ve sınırda durdurur."""
+        self.yineleme = yineleme
+        if yineleme is not None:
+            sinir.denetle(yineleme)
         self.tur, self.hedef, self.komut = tur, str(hedef), list(komut)
         self.bas = time.time()
         temel = f"{time.strftime('%Y%m%d-%H%M%S')}-{tur}-{_kisa(Path(hedef).name if tur in ('kod', 'denetim') else hedef)}"
@@ -72,6 +76,9 @@ class Kosu:
         ayar.json_yaz(self.dizin / "kosu.json", bilgi)
         ayar.metin_yaz(self.dizin / "rapor.md", rapor.rapor_md(bilgi, liste))
         bilgi["dizin"] = str(self.dizin)
+        if self.yineleme is not None:
+            sinir.kaydet(self.yineleme, [pi for b in liste for pi in bulgu.tum_parmak_izleri(b)],
+                         bool(bilgi["hatalar"]) and not liste)
         return bilgi
 
 

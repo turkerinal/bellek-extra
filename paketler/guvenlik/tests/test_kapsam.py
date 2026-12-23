@@ -71,41 +71,54 @@ class OzelAg(Temel):
 
 class Ekle(Temel):
     def test_ozel_ag_kaydi(self):
-        k = kapsam.ekle("192.168.1.0/24")
+        k = kapsam.ekle(kapsam.hazirla("192.168.1.0/24"))
         self.assertEqual(k["seviye"], "kesif")
         self.assertTrue(k["ozel"])
 
     def test_genel_hedef_beyan_ister(self):
         with self.assertRaises(kapsam.KapsamHata) as e:
-            kapsam.ekle("8.8.8.8")
+            kapsam.ekle(kapsam.hazirla("8.8.8.8"))
         self.assertIn("--genel", str(e.exception))
-        k = kapsam.ekle("8.8.8.8", "pasif", genel=True)
+        k = kapsam.ekle(kapsam.hazirla("8.8.8.8", "pasif", genel=True))
         self.assertTrue(k["genel_beyan"])
 
     def test_dizin_varsayilan_pasif(self):
-        self.assertEqual(kapsam.ekle(str(self.ev))["seviye"], "pasif")
+        self.assertEqual(kapsam.ekle(kapsam.hazirla(str(self.ev)))["seviye"], "pasif")
 
     def test_genis_cidr_reddi(self):
         with self.assertRaises(kapsam.KapsamHata):
-            kapsam.ekle("10.0.0.0/8")
+            kapsam.ekle(kapsam.hazirla("10.0.0.0/8"))
 
     def test_aynı_hedef_guncellenir(self):
-        kapsam.ekle("192.168.1.0/24", "pasif")
-        kapsam.ekle("192.168.1.0/24", "kesif")
+        kapsam.ekle(kapsam.hazirla("192.168.1.0/24", "pasif"))
+        kapsam.ekle(kapsam.hazirla("192.168.1.0/24", "kesif"))
         kayitlar = kapsam.oku()["hedefler"]
         self.assertEqual(len(kayitlar), 1)
         self.assertEqual(kayitlar[0]["seviye"], "kesif")
 
-    def test_aktif_onay_ister(self):
-        with self.assertRaises(kapsam.KapsamHata):
-            kapsam.ekle("192.168.1.10", "aktif")
-        self.assertEqual(kapsam.ekle("192.168.1.10", "aktif", onay=True)["seviye"], "aktif")
+    def test_kapsam_aktif_izin_vermez(self):
+        for h in ("192.168.1.10", "http://127.0.0.1:8080/"):
+            with self.subTest(h=h), self.assertRaises(kapsam.KapsamHata) as e:
+                kapsam.hazirla(h, "aktif")
+            self.assertIn("yetki ver", str(e.exception))
 
-    def test_loopback_aktif_onaysiz(self):
-        self.assertEqual(kapsam.ekle("http://127.0.0.1:8080/", "aktif")["seviye"], "aktif")
+    def test_onay_yalniz_klasor_ve_loopback_icin_gerekmez(self):
+        for h, beklenen in ((str(self.ev), False), ("http://127.0.0.1:8080/", False), ("localhost", False),
+                            ("192.168.1.10", True), ("192.168.1.0/24", True), ("nas.local", True)):
+            with self.subTest(h=h):
+                self.assertEqual(kapsam.onay_gerekir(kapsam.hazirla(h)), beklenen)
+
+    def test_not_onay_metninde_sahte_satir_uretemez(self):
+        with self.assertRaises(kapsam.KapsamHata):
+            kapsam.hazirla("192.168.1.10", notu="x\nOnaylandı")
+
+    def test_bozuk_url_ve_port(self):
+        for h in ("http://[::1", "http://127.0.0.1:0/"):
+            with self.subTest(h=h), self.assertRaises(kapsam.KapsamHata):
+                kapsam.hazirla(h)
 
     def test_sil(self):
-        kapsam.ekle("192.168.1.0/24")
+        kapsam.ekle(kapsam.hazirla("192.168.1.0/24"))
         self.assertTrue(kapsam.sil("192.168.1.0/24"))
         self.assertFalse(kapsam.sil("192.168.1.0/24"))
 
@@ -117,41 +130,41 @@ class Dogrula(Temel):
         self.assertIn("kapsam dışı", str(e.exception))
 
     def test_cidr_icinde_ip(self):
-        kapsam.ekle("192.168.1.0/24", "kesif")
+        kapsam.ekle(kapsam.hazirla("192.168.1.0/24", "kesif"))
         kapsam.dogrula("192.168.1.42", "kesif")
 
     def test_cidr_disi_ip(self):
-        kapsam.ekle("192.168.1.0/24", "kesif")
+        kapsam.ekle(kapsam.hazirla("192.168.1.0/24", "kesif"))
         with self.assertRaises(kapsam.KapsamHata):
             kapsam.dogrula("192.168.2.42", "kesif")
 
     def test_seviye_asimi(self):
-        kapsam.ekle("192.168.1.0/24", "kesif")
+        kapsam.ekle(kapsam.hazirla("192.168.1.0/24", "kesif"))
         with self.assertRaises(kapsam.KapsamHata) as e:
-            kapsam.dogrula("192.168.1.42", "aktif", onay=True)
-        self.assertIn("izinli üst seviye", str(e.exception))
+            kapsam.dogrula("192.168.1.42", "aktif")
+        self.assertIn("aktif test izni vermez", str(e.exception))
 
-    def test_aktif_onaysiz(self):
-        kapsam.ekle("192.168.1.10", "aktif", onay=True)
-        with self.assertRaises(kapsam.KapsamHata) as e:
+    def test_eski_surumun_aktif_kaydi_izin_sayilmaz(self):
+        k = {**kapsam.hazirla("192.168.1.10", "kesif"), "seviye": "aktif"}
+        kapsam.ekle(k)
+        kapsam.dogrula("192.168.1.10", "kesif")
+        with self.assertRaises(kapsam.KapsamHata):
             kapsam.dogrula("192.168.1.10", "aktif")
-        self.assertIn("--onay", str(e.exception))
-        kapsam.dogrula("192.168.1.10", "aktif", onay=True)
 
     def test_alan_adi_ip_ile_eslesmez(self):
         """Ad çözümlemesi yapılmaz: IP kaydı alan adını kapsamaz."""
-        kapsam.ekle("192.168.1.10", "kesif")
+        kapsam.ekle(kapsam.hazirla("192.168.1.10", "kesif"))
         with self.assertRaises(kapsam.KapsamHata):
             kapsam.dogrula("http://nas.local/", "kesif")
 
     def test_url_yol_oneki(self):
-        kapsam.ekle("http://192.168.1.10:8080/uygulama", "kesif")
+        kapsam.ekle(kapsam.hazirla("http://192.168.1.10:8080/uygulama", "kesif"))
         kapsam.dogrula("http://192.168.1.10:8080/uygulama/sayfa", "kesif")
         with self.assertRaises(kapsam.KapsamHata):
             kapsam.dogrula("http://192.168.1.10:8080/baska", "kesif")
 
     def test_dizin_alti(self):
-        kapsam.ekle(str(self.ev))
+        kapsam.ekle(kapsam.hazirla(str(self.ev)))
         alt = self.ev / "alt"
         alt.mkdir()
         kapsam.dogrula(str(alt), "pasif")
@@ -159,7 +172,7 @@ class Dogrula(Temel):
             kapsam.dogrula("/tmp", "pasif")
 
     def test_host_kaydi_url_kapsar(self):
-        kapsam.ekle("192.168.1.10", "kesif")
+        kapsam.ekle(kapsam.hazirla("192.168.1.10", "kesif"))
         kapsam.dogrula("http://192.168.1.10:9000/x", "kesif")
 
     def test_bilinmeyen_seviye(self):
@@ -167,7 +180,7 @@ class Dogrula(Temel):
             kapsam.seviye_sira("derin")
 
     def test_kapsamda_mi(self):
-        kapsam.ekle("192.168.1.0/24", "kesif")
+        kapsam.ekle(kapsam.hazirla("192.168.1.0/24", "kesif"))
         self.assertTrue(kapsam.kapsamda_mi("192.168.1.7", "kesif"))
         self.assertFalse(kapsam.kapsamda_mi("192.168.1.7", "aktif"))
         self.assertFalse(kapsam.kapsamda_mi("8.8.8.8", "pasif"))
@@ -175,7 +188,7 @@ class Dogrula(Temel):
 
 class Kalici(Temel):
     def test_dosya_izni_0600(self):
-        kapsam.ekle("192.168.1.0/24")
+        kapsam.ekle(kapsam.hazirla("192.168.1.0/24"))
         self.assertEqual(kapsam.ayar.kapsam_dosyasi().stat().st_mode & 0o777, 0o600)
 
     def test_bozuk_dosya_bos_doner(self):

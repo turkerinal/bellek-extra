@@ -52,6 +52,7 @@ class Komutlar(Temel):
         self.assertIn("resmi depoda yok", out)
 
     def test_kapsam_ekle_liste_sil(self):
+        self.motor()
         kod, out, _ = calistir(["kapsam", "ekle", "192.168.5.0/24", "--seviye", "kesif"])
         self.assertEqual(kod, 0)
         self.assertIn("eklendi", out)

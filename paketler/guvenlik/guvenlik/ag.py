@@ -2,7 +2,8 @@
 
 - kesfet: nmap -sn (root'suz: TCP bağlantı yoklaması) ya da yerleşik TCP yoklaması; MAC'ler `ip neigh`ten,
   üretici nmap'in MAC önek dosyasından (varsa), ad ters DNS'ten (yalnız çözümleyici kapsamdaysa).
-- tara: nmap -sT -sV --top-ports 1000 (derin: -p-) --script "default and safe"; yoksa yerleşik TCP taraması.
+- tara: yalnız kayıtlı cihazlar (cihaz.py). nmap -sT -sV --top-ports 1000 (derin: -p-) --script "default and safe";
+  yoksa yerleşik TCP taraması.
   Açık porta göre kural tabanlı bulgular (telnet, SMB, UPnP, yönetim paneli...).
 - fark: son iki envanter.
 """
@@ -15,7 +16,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import adim, araclar, ayar, ayristicilar, bekci, bulgu, kapsam
+from . import adim, araclar, ayar, ayristicilar, bekci, bulgu, izin, kapsam, sinir
+from .izin import komsular
 from .kosu import Kosu
 
 YOKLAMA_PORTLARI = (80, 443, 22, 445, 139, 53, 8080, 62078, 5000, 7000, 8009, 1883, 554)
@@ -92,25 +94,6 @@ def yerel_alt_ag() -> str | None:
     return None
 
 
-def komsular() -> dict[str, str]:
-    """ip -j neigh: ip -> mac (FAILED/INCOMPLETE hariç)."""
-    if not araclar.bul("ip"):
-        return {}
-    try:
-        r = araclar.calistir(["ip", "-j", "neigh", "show"], zaman_asimi=10)
-        liste = json.loads(r["stdout"] or "[]")
-    except (araclar.AracHata, ValueError):
-        return {}
-    sonuc = {}
-    for n in liste:
-        durum = n.get("state") or []
-        if any(s in ("FAILED", "INCOMPLETE") for s in durum):
-            continue
-        if n.get("dst") and n.get("lladdr"):
-            sonuc[n["dst"]] = n["lladdr"].lower()
-    return sonuc
-
-
 _MAC_ONEKLERI: dict | None = None
 
 
@@ -137,7 +120,7 @@ def _cozumleyici_kapsamda() -> bool:
     except OSError:
         return False
     sunucular = re.findall(r"^\s*nameserver\s+(\S+)", metin, re.M)
-    return bool(sunucular) and all(kapsam.kapsamda_mi(s, "kesif") for s in sunucular)
+    return bool(sunucular) and all(izin.izinli_mi(s, "kesif") for s in sunucular)
 
 
 def adlari_coz(cihazlar: list[dict], kosu) -> None:
@@ -188,6 +171,26 @@ def _anahtar(c: dict) -> str:
     return c.get("mac") or c.get("ip", "")
 
 
+def _nmap(kosu, dosya: str, bayraklar: list[str], hedefler: list[str], sure: int) -> tuple[list[dict], bool]:
+    """(cihazlar, tamamlandı mı). Yarım kalan taramada bitmiş cihazların sonucu korunur ama adım hata sayılır."""
+    cikti = kosu.ham_yol(dosya)
+    r = araclar.calistir([araclar.bul("nmap"), *bayraklar, *sinir.arac_bayraklari("nmap"), "-oX", str(cikti),
+                         *hedefler],
+                         zaman_asimi=sure)
+    metin = cikti.read_text(encoding="utf-8", errors="replace") if cikti.is_file() else ""
+    if "</nmaprun>" not in metin and "</host>" in metin:
+        metin = metin[:metin.rindex("</host>")] + "</host></nmaprun>"
+    cihazlar = ayristicilar.nmap.envanter(metin)
+    if r["zaman_asimi"]:
+        kosu.hata("nmap", "zaman aşımı")
+    elif r["kod"] != 0:
+        kosu.hata("nmap", f"çıkış kodu {r['kod']}: {(r['stderr'].strip().splitlines() or ['?'])[-1]}")
+    else:
+        kosu.tamam("nmap", r["sure"], len(cihazlar))
+        return cihazlar, True
+    return cihazlar, False
+
+
 # --- kesfet ---------------------------------------------------------------------------------------------
 
 def _yerlesik_kesif(ag: ipaddress._BaseNetwork) -> list[dict]:
@@ -212,15 +215,12 @@ def kesfet(cidr: str | None = None, argv: list[str] | None = None) -> dict:
     ag = ipaddress.ip_network(cidr, strict=False)
     cidr = str(ag)
     kapsam.dogrula(cidr, "kesif")
-    kosu = Kosu("ag-kesfet", cidr, argv or ["ag", "kesfet", "--cidr", cidr])
+    kosu = Kosu("ag-kesfet", cidr, argv or ["ag", "kesfet", "--cidr", cidr], yineleme=["ag", "kesfet", cidr])
+    tam = True
     onceki = son_envanter()
     bas = time.monotonic()
     if araclar.bul("nmap"):
-        cikti = kosu.ham_yol("nmap-kesif.xml")
-        r = araclar.calistir([araclar.bul("nmap"), "-sn", "-n", "-oX", str(cikti), cidr], zaman_asimi=adim.zaman_asimi())
-        metin = cikti.read_text(encoding="utf-8", errors="replace") if cikti.is_file() else ""
-        cihazlar = ayristicilar.nmap.envanter(metin)
-        kosu.tamam("nmap", r["sure"], len(cihazlar))
+        cihazlar, tam = _nmap(kosu, "nmap-kesif.xml", ["-sn", "-n"], [cidr], adim.zaman_asimi())
         kaynak = "nmap"
     else:
         kosu.atla("nmap", "nmap yok (yerleşik TCP yoklaması kullanıldı)")
@@ -247,8 +247,9 @@ def kesfet(cidr: str | None = None, argv: list[str] | None = None) -> dict:
         c["portlar_tarandi"] = False
     adlari_coz(cihazlar, kosu)
     veri = {"zaman": time.strftime("%Y-%m-%dT%H:%M:%S"), "cidr": cidr, "kaynak": kaynak, "cihazlar": cihazlar}
-    yol = envanter_yaz(veri)
-    kosu.ek.update({"envanter": str(yol), "cihaz_sayisi": len(cihazlar)})
+    kosu.ek["cihaz_sayisi"] = len(cihazlar)
+    if tam:  # yarım keşif envantere girerse `ag fark` duran cihazları kaybolmuş gösterir
+        kosu.ek["envanter"] = str(envanter_yaz(veri))
     b = []
     if onceki and onceki.get("cidr") == cidr:
         eski = {_anahtar(c) for c in onceki.get("cihazlar", [])}
@@ -319,33 +320,24 @@ def port_bulgulari(c: dict, hedef: str, panel: bool = True) -> list[dict]:
     return sonuc
 
 
-def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = None) -> dict:
+def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = None,
+         ad: str | None = None) -> dict:
+    """Port/servis taraması; yalnız kayıtlı cihazlar. Kapsamdaki ağ taramayı değil yalnız keşfi açar."""
+    if derin and not (host or ad):
+        raise kapsam.KapsamHata("--derin tek cihaz ister: --cihaz <ad> ya da --host <ip>")
     onceki = son_envanter() or {"cihazlar": [], "cidr": ""}
-    if host:
-        kapsam.dogrula(host, "kesif")
-        hostlar = [host]
-    else:
-        hostlar = [c["ip"] for c in onceki.get("cihazlar", []) if kapsam.kapsamda_mi(c["ip"], "kesif")]
-        if not hostlar:
-            raise kapsam.KapsamHata("taranacak cihaz yok: önce `guvenlik ag kesfet` ya da --host verin")
-    for h_ in hostlar:  # her hedef ayrıca doğrulanır
-        kapsam.dogrula(h_, "kesif")
-    hedef = host or onceki.get("cidr") or ",".join(hostlar)
-    kosu = Kosu("ag-tara", hedef, argv or ["ag", "tara"] + (["--host", host] if host else []) +
-                (["--derin"] if derin else []))
+    hedefler = izin.tara_hedefleri(host, ad)
+    hostlar = [ip for ip, _ in hedefler]
+    hedef = hostlar[0] if len(hostlar) == 1 else onceki.get("cidr") or ",".join(hostlar)
+    komut = argv or ["ag", "tara"] + (["--host", host] if host else []) + (["--cihaz", ad] if ad else []) + (
+        ["--derin"] if derin else [])
+    kosu = Kosu("ag-tara", hedef, komut, yineleme=["ag", "tara", str(derin), *sorted(k["id"] for _, k in hedefler)])
     bas = time.monotonic()
     nmap = araclar.bul("nmap")
     if nmap:
-        cikti = kosu.ham_yol("nmap-tara.xml")
-        portlar = ["-p-"] if derin else ["--top-ports", "1000"]
-        r = araclar.calistir([nmap, "-sT", "-sV", *portlar, "--script", "default and safe", "-n", "-Pn",
-                              "-oX", str(cikti), *hostlar], zaman_asimi=adim.zaman_asimi() * (4 if derin else 1))
-        metin = cikti.read_text(encoding="utf-8", errors="replace") if cikti.is_file() else ""
-        cihazlar = ayristicilar.nmap.envanter(metin)
-        if r["zaman_asimi"]:
-            kosu.hata("nmap", "zaman aşımı")
-        else:
-            kosu.tamam("nmap", r["sure"], sum(len(c["portlar"]) for c in cihazlar))
+        cihazlar, _ = _nmap(kosu, "nmap-tara.xml", ["-sT", "-sV", *(["-p-"] if derin else ["--top-ports", "1000"]),
+                                                    "--script", "default and safe", "-n", "-Pn"],
+                            hostlar, adim.zaman_asimi() * (4 if derin else 1))
     else:
         kosu.atla("nmap", "nmap yok (yerleşik TCP port taraması kullanıldı)")
         cihazlar = []
@@ -353,14 +345,22 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
             portlar = _yerlesik_port_tarama(ip)
             cihazlar.append({"ip": ip, "mac": "", "uretici": "", "ad": "", "durum": "up", "portlar": portlar})
         kosu.tamam("yerlesik-port", round(time.monotonic() - bas, 2), sum(len(c["portlar"]) for c in cihazlar))
+    # Tarama sürerken IP başka cihaza geçtiyse sonuç yanlış cihaza yazılmasın.
+    ayni = {ip for ip, k in hedefler if izin.ip_cihazi(ip) == k}
+    for ip in sorted(set(hostlar) - ayni):
+        kosu.hata("cihaz-kimligi", f"{ip} tarama sırasında başka bir cihaza geçti; sonucu atıldı")
+    cihazlar = [c for c in cihazlar if c["ip"] in ayni]
     b = []
     for c in cihazlar:
         b += port_bulgulari(c, hedef)
+    macler = {ip: k["kimlik"]["deger"] for ip, k in hedefler if k["kimlik"]["tur"] == "mac"}
     # envanteri port bilgisiyle güncelle (fark için)
     eski = {c["ip"]: c for c in onceki.get("cihazlar", [])}
     for c in cihazlar:
+        c["mac"] = macler.get(c["ip"], "")
         e = eski.get(c["ip"], {})
-        c["mac"] = c.get("mac") or e.get("mac", "")
+        if e.get("mac") != c["mac"]:  # bu IP önceki envanterde başka cihazındı
+            e = {}
         c["uretici"] = c.get("uretici") or e.get("uretici", "") or uretici(c["mac"])
         c["ad"] = c.get("ad") or e.get("ad", "")
         c["portlar_tarandi"] = True
@@ -368,7 +368,8 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
     veri = {"zaman": time.strftime("%Y-%m-%dT%H:%M:%S"), "cidr": onceki.get("cidr", ""),
             "kaynak": "nmap" if nmap else "yerlesik",
             "cihazlar": sorted(eski.values(), key=lambda c: ipaddress.ip_address(c["ip"]))}
-    kosu.ek["envanter"] = str(envanter_yaz(veri))
+    if cihazlar:
+        kosu.ek["envanter"] = str(envanter_yaz(veri))
     kosu.ek["acik_port"] = {c["ip"]: [p["port"] for p in c["portlar"]] for c in cihazlar}
     return kosu.bitir(b)
 

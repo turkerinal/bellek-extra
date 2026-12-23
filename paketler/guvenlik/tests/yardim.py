@@ -1,5 +1,6 @@
 """Test yardımcıları: geçici GUVENLIK_EV, paket yolunu sys.path'e ekleme, sahte araç üretimi."""
 
+import json
 import os
 import stat
 import sys
@@ -26,6 +27,9 @@ class Temel(unittest.TestCase):
         os.environ["GUVENLIK_EV"] = str(self.ev)
         os.environ.pop("GUVENLIK_BELLEK", None)
         os.environ.pop("GUVENLIK_DIZIN", None)
+        from guvenlik import bekci, izin, sinir
+        izin._onbellek["zaman"] = None  # komşu tablosu testler arasında taşınmasın
+        bekci._HIZ = sinir.Hiz(10_000)
 
     def tearDown(self):
         for k, v in self._eski.items():
@@ -46,3 +50,33 @@ class Temel(unittest.TestCase):
 
     def path_ekle(self, klasor: Path):
         os.environ["PATH"] = f"{klasor}{os.pathsep}{os.environ.get('PATH', '')}"
+
+    def motor(self, karar="True"):
+        """Onayı `karar` ifadesiyle yanıtlayan sahte bellek motoru; sorulanlar `self.sorulan()`da."""
+        kasa = self.ev / "kasa"
+        paket = kasa / ".bellek" / "motor" / "bellek"
+        paket.mkdir(parents=True, exist_ok=True)
+        (paket / "__init__.py").write_text("", encoding="utf-8")
+        (paket / "yetki.py").write_text(f"""
+import json
+class YetkiError(Exception):
+    pass
+def ask_consent(baslik, metin, timeout=None, *, baglam=None, root=None):
+    with open({str(self.ev / "sorulan.jsonl")!r}, "a", encoding="utf-8") as f:
+        f.write(json.dumps([baslik, metin, baglam]) + "\\n")
+    return {karar}
+""", encoding="utf-8")
+        from guvenlik import ayar
+        ayar.json_yaz(ayar.ayar_dosyasi(), {"bellek_vault": str(kasa)})
+
+    def sorulan(self):
+        yol = self.ev / "sorulan.jsonl"
+        return [json.loads(x) for x in yol.read_text(encoding="utf-8").splitlines()] if yol.exists() else []
+
+    def cihaz(self, ad="Kutu", sinif="sunucu", kimlik="yerel", servisler=(), turler=()):
+        """Onay sormadan kayıt ve yetki kurar (onay yolunun kendisi test_izin/test_onay'da)."""
+        from guvenlik import cihaz, yetki
+        k = cihaz.ekle(cihaz.hazirla(ad, sinif, kimlik, servisler))
+        for t in turler:
+            yetki.ver(yetki.hazirla(k, k["servisler"][0], t))
+        return k

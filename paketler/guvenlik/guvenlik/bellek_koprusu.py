@@ -76,7 +76,7 @@ def duzeltme_ozeti(bid: str, devret: bool = False, ajan: str = "opencode") -> di
         d, _, s = b["konum"].rpartition(":")
         if s.isdigit():
             dosya, satir = d, s
-    yeniden = f"guvenlik yeniden {p.name}" + (" --onay" if (bilgi.get("ek") or {}).get("seviye") == "aktif" else "")
+    yeniden = f"guvenlik yeniden {p.name}"
     if b["tur"] == "sir":
         dogrulama = ["sırrı sağlayıcıda iptal edip yenisini yalnız ortam değişkenine/sır kasasına koy", yeniden]
     else:
