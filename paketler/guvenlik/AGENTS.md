@@ -236,8 +236,10 @@ Tam denetim çok alt ajan çalıştırır (kota harcar); kullanıcı açıkça i
 ## 0.4'ten geçiş
 
 - `trivy`, `syft`, `nuclei`, `semgrep` ve `httpx` desteği kalktı; `kod --hizli` artık bir şey değiştirmez.
-- Yalnız bu araçların bulduğu eski açıklar kendiliğinden kapanmaz. Düzeldiğini doğruladıysanız
-  `guvenlik isaretle <bulgu-id> duzeltildi`.
+- Bu araçların eski kayıtları kendiliğinden kapanmaz; aynı açığı başka araç da bulduysa iki kez görünebilir. Düzeldiğini
+  doğruladıysanız `guvenlik isaretle <bulgu-id> duzeltildi`.
+- Bu araçların bulgusuna verilmiş `yanlis-pozitif` ya da `kabul` işareti, aynı yeri bulan başka araca geçmeyebilir;
+  gerekirse yeniden işaretleyin.
 
 ## 0.2'den geçiş
 

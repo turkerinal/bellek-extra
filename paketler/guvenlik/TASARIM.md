@@ -43,8 +43,9 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
   semgrep ve httpx (resmi depoda yok). Kuruluysa da çalıştırılmazlar. Karşılığı kalmayanlar: IaC ve Dockerfile ayarı,
   Python dışı dillerde SAST, hazır şablonla bilinen web açığı arama, site yazılımını tanıma. Bunları `guvenlik denetim`
   ajan incelemesiyle kısmen arar.
-- **Eski bulgular:** yalnız çıkarılan aracın bulduğu açık, yeniden bakılamadığı için açık kalır; kullanıcı `isaretle` ile
-  kapatır. Destekli bir araçla birlikte bulunduysa o aracın yeniden bakması yeter. `kod --hizli` artık etkisizdir; eski
+- **Eski bulgular:** çıkarılan aracın kaydı, yeniden bakılamadığı için açık kalır; kullanıcı `isaretle` ile kapatır. Aynı
+  açığı destekli bir araç ayrıca bulduysa iki kayıt görünebilir. Asıl kaydı destekli araca ait olan kod bulgusunda o
+  aracın yeniden bakması yeter. `kod --hizli` artık etkisizdir; eski
   koşuların komutu bozulmasın diye kabul edilir.
 - **Kapsayıcı yoktur.** 0.4 geliştirilirken yazılan Docker/Podman katmanı yayımlanmadan çıkarıldı: ek motor ve imaj yükü
   getiriyordu, araçların çoğu zaten resmi depoda.

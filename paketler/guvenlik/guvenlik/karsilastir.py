@@ -142,9 +142,10 @@ def bakildi_mi(eski: dict, yeni: dict, b: dict) -> bool:
     if tur == "kod" and (kod.yoksayilan(kod._konum_yolu(b["konum"]), ek.get("kod_yoksay") or [])
                          or not _dosyaya_bakildi(yeni["hedef"], b)):
         return False
-    # Bulguyu birlikte bulan araçlardan desteği kalkan aranmaz. Yalnız o bulduysa yeniden bakan yoktur: açık kalır.
-    bulanlar = set(b.get("araclar") or [b["arac"]]) - araclar.KALDIRILAN
-    for arac in bulanlar:
+    # Desteği kalkan aracın kaydına yeniden bakılamaz: kimliği o araca bağlıdır, satırı kaymış aynı açık tanınmaz.
+    if b["arac"] in araclar.KALDIRILAN:
+        return False
+    for arac in set(b.get("araclar") or [b["arac"]]) - araclar.KALDIRILAN:  # ikinci bulan olarak aranmaz
         if arac == "yerlesik":
             kural = str(b.get("kural") or "")
             arac = YERLESIK_ADIM.get(tur) or (
@@ -154,7 +155,7 @@ def bakildi_mi(eski: dict, yeni: dict, b: dict) -> bool:
             return False
         if arac == "lynis" and not _lynis(eski, yeni, b):
             return False
-    return bool(bulanlar)
+    return True
 
 
 def _satirsiz(b: dict) -> tuple | None:

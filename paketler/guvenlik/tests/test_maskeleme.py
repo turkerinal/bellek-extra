@@ -1,11 +1,10 @@
-"""Kanıt ve açıklamada bilinen sır biçimleri hiçbir ayrıştırıcıda ham kalmaz (tek merkez: bulgu.yeni)."""
+"""Kanıt ve açıklamada bilinen sır biçimleri ham kalmaz (tek merkez: bulgu.yeni)."""
 
-import json
 import unittest
 
 from yardim import Temel
 
-from guvenlik import ayristicilar, bulgu
+from guvenlik import bulgu
 
 
 class Maskeleme(Temel):

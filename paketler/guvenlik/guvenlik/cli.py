@@ -44,10 +44,10 @@ def k_araclar(args):
     if args.kur_komutu:
         if kur["gruplar"]:
             satir.append("yalnız işinize yarayanı kurun (komutu kendiniz çalıştırın; bu araç sudo çağırmaz):")
-        for g in kur["gruplar"]:
-            satir.append(f"  {g['ad']}, yaklaşık {g['mb']} MB: {g['komut']}")
         else:
             satir.append("eksik araç yok.")
+        for g in kur["gruplar"]:
+            satir.append(f"  {g['ad']}, yaklaşık {g['mb']} MB: {g['komut']}")
     _yaz(args, {"araclar": liste, "kur": kur}, satir)
     return 0
 

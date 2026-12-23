@@ -2,11 +2,10 @@
 
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from yardim import Temel
 
-from guvenlik import araclar, kod, kosu
+from guvenlik import kod, kosu
 
 
 class SirDesenleri(Temel):

@@ -50,6 +50,7 @@ class Komutlar(Temel):
         kod, out, _ = calistir(["araclar", "--kur-komutu"])
         self.assertEqual(kod, 0)
         self.assertIn("sudo pacman -S --needed", out)
+        self.assertNotIn("eksik araç yok", out)
 
     def test_kapsam_ekle_liste_sil(self):
         self.motor()

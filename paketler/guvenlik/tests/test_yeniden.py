@@ -194,9 +194,10 @@ class Kural(unittest.TestCase):
         self.assertFalse(self.karar("ag-kesfet", {}, adimlar=("nmap",)))
 
     def test_kaldirilan_arac(self):
-        b = {"araclar": ["osv-scanner", "trivy"], "arac": "osv-scanner", "konum": "yok.txt"}
-        self.assertTrue(self.karar("kod", b, adimlar=("osv-scanner",)))  # destekli araç yeniden baktı
-        self.assertFalse(self.karar("kod", b, adimlar=("bandit",)))
+        b = {"araclar": ["bandit", "semgrep"], "arac": "bandit", "konum": "yok.py:3"}
+        self.assertTrue(self.karar("kod", b, adimlar=("bandit",)))  # destekli araç yeniden baktı
+        self.assertFalse(self.karar("kod", b, adimlar=("gitleaks",)))
+        self.assertFalse(self.karar("kod", {**b, "arac": "semgrep"}, adimlar=("bandit",)))
         for tur, arac in (("kod", "semgrep"), ("kod", "trivy"), ("web", "nuclei"), ("web", "httpx")):
             self.assertFalse(self.karar(tur, {"arac": arac, "konum": "http://h/" if tur == "web" else "yok.py:1"},
                                         adimlar=("yerlesik-web", "yerlesik-sir", "bandit", "nikto")))
@@ -224,6 +225,13 @@ class Kod(YenidenTemel):
         self.assertEqual((kod, cikti["duzelen"], len(cikti["karsilastirilamayan"])), (0, [], 1))
         genel = karsilastir.guncel([(kosu.kosu_oku(p), kosu.bulgular_oku(p)) for p in kosu.kosular()])
         self.assertIn("Eski açık", [b["baslik"] for _, liste in genel for b in liste])  # genel raporda da durur
+
+    def test_kaldirilan_aracla_birlikte_bulunan_satiri_kayan_sir_duzelmis_sayilmaz(self):
+        proje = self.proje("\n" + self.SIR)
+        k = kosu.Kosu("kod", str(proje), ["kod", str(proje)])
+        k.bitir([{**bulgu.yeni("trivy", "sir", "yuksek", "Sır", "a.py:1", str(proje), kural="x", kanit="AKIA…"),
+                  "araclar": ["trivy", "yerlesik"]}])
+        self.assertEqual(self.yeniden(self.son())[1]["duzelen"], [])
 
     def test_silinen_sir_duzelir(self):
         calistir("kod", str(self.proje(self.SIR)))
