@@ -22,7 +22,9 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
 - **Levels.** `pasif` reads only, `kesif` scans ports/services, `aktif` runs intrusive checks. It
   needs a registered computer or server, its declared web service, and a grant for that test type. A grant is asked
   once and stays valid until you revoke it; `riskli` (the service may go down) is always time limited. Modems, IoT
-  devices and phones never get active tests.
+  devices and phones never get active tests — the one exception is the fully automatic `guvenlik ev` (below): under a
+  single blanket grant you give once, it runs active tests on every device on your home network, modems/IoT/phones
+  included.
 - **The owner approves.** New network targets, devices and grants go through bellek's approval request. An agent cannot
   approve them, and without bellek they cannot be added.
 - **Only when you ask.** Scans run when you ask for one; there is no scheduled task.
@@ -62,7 +64,19 @@ guvenlik bulgular --ciddiyet orta+
 guvenlik rapor --genel                 # latest runs plus older open findings not re-checked yet
 ```
 
-Home network (you approve the scope entry and each device once):
+Home network — fully automatic (you give one blanket grant, then it stops asking):
+
+```sh
+guvenlik ev                            # finds + registers devices itself, read-only scan, active tests, layered report
+guvenlik ev --sifirla                  # if you moved to another home: revoke the grant
+```
+
+`guvenlik ev` recognizes the network by its gateway (modem) MAC; the grant is valid only on that network and never
+scans on a café or work network. It registers devices without asking, runs active tests on every web panel including
+modems/cameras/IoT/phones, and writes findings into one 6-layer report from the innermost (data, accounts) outward to
+the modem. Layers that cannot be seen from the network are marked "bakılamadı" (not looked at), not clean.
+
+For a manual, step-by-step discovery (you approve the scope entry and each device once):
 
 ```sh
 guvenlik kapsam ekle 192.168.1.0/24 --seviye kesif
@@ -177,6 +191,7 @@ guvenlik kod <dir>
 guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre NAME]
 guvenlik ag denetle [--cihaz NAME | --host IP] [--derin]
 guvenlik ag kesfet [--cidr ..] | tara [--cihaz NAME | --host IP | --yerel] [--derin] | fark
+guvenlik ev [--sifirla]
 guvenlik yerel
 guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor [--kosu ..] [--genel]
 guvenlik duzelt <id> [--devret --ajan opencode|claude|agy]

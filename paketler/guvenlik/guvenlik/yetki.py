@@ -30,6 +30,7 @@ SURE_EN_AZ = 5
 SURE_EN_COK = 90 * 24 * 60
 RISKLI_EN_COK = 240
 RISKLI_VARSAYILAN = 60
+OTO_TUR = "oto"  # tek, ağ çapında blanket yetki kaydının türü (guvenlik ev); TURLER'de değildir
 
 
 class YetkiHata(Exception):
@@ -173,6 +174,47 @@ def ver(yetki: dict) -> dict:
     except OSError as e:
         raise YetkiHata(f"yetki yazılamadı: {e.strerror or type(e).__name__}") from None
     return kayit
+
+
+def oto_ver(gecit_macler) -> dict:
+    """`guvenlik ev` için tek, blanket aktif-test yetkisi: bu ev ağında (çıkış noktası MAC'leriyle tanınır) bütün
+    kayıtlı cihazlara, tür ayrımı olmadan. Süresizdir; `oto_geri_al` ile kalkar. Eski oto kaydının yerine geçer."""
+    macler = sorted({m for m in gecit_macler if isinstance(m, str) and m})
+    if not macler:
+        raise YetkiHata("ev ağının çıkış noktası (modem) MAC'i bulunamadı; blanket yetki verilemez")
+    try:
+        with _kilit():
+            kalan = [k for k in oku() if k.get("tur") != OTO_TUR]
+            kayit = {"cihaz": "*", "servis": "*", "tur": OTO_TUR, "verildi": _simdi().replace(microsecond=0).isoformat(),
+                     "bitis": None, "gecit": macler}
+            _yaz(kalan + [kayit])
+    except OSError as e:
+        raise YetkiHata(f"blanket yetki yazılamadı: {e.strerror or type(e).__name__}") from None
+    return kayit
+
+
+def oto_kaydi() -> dict | None:
+    return next((k for k in oku() if k.get("tur") == OTO_TUR), None)
+
+
+def oto_gecerli(gecit_macler) -> bool:
+    """Blanket yetki var ve şu anki çıkış noktası MAC'lerinden biriyle eşleşiyor mu? (Başka ağa geçince düşer.)"""
+    k = oto_kaydi()
+    if not k or _an(k.get("verildi")) is None or _an(k["verildi"]) > _simdi():
+        return False
+    return bool(set(k.get("gecit") or []) & {m for m in gecit_macler if m})
+
+
+def oto_geri_al() -> int:
+    try:
+        with _kilit():
+            kayitlar = oku()
+            kalan = [k for k in kayitlar if k.get("tur") != OTO_TUR]
+            if len(kalan) != len(kayitlar):
+                _yaz(kalan)
+    except OSError as e:
+        raise YetkiHata(f"blanket yetki geri alınamadı: {e.strerror or type(e).__name__}") from None
+    return len(kayitlar) - len(kalan)
 
 
 def geri_al(cid: str, servis: str | None = None, tur: str | None = None) -> int:

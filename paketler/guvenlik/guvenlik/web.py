@@ -331,7 +331,7 @@ def _parametre_denetle(url: str, parametre: str) -> None:
         raise kapsam.KapsamHata(f"--parametre URL'nin sorgusunda geçen tek bir ad olmalı: {parametre!r}")
 
 
-def _izin(kosu, arac: str, url: str, turler: list[str], tur: str) -> bool | None:
+def _izin(kosu, arac: str, url: str, turler: list[str], tur: str, oto: bool = False) -> bool | None:
     """True: `tur` yetkisiyle, False: yalnız keşif düzeyinde çalışabilir, None: izin düştü, çalışmasın.
 
     Araçlar dakikalarca sürebilir: süreli yetki dolmuş ya da IP el değiştirmiş olabilir, her araçtan önce bakılır.
@@ -340,7 +340,9 @@ def _izin(kosu, arac: str, url: str, turler: list[str], tur: str) -> bool | None
     try:
         izin.dogrula(url, "kesif")
         if tur in turler:
-            izin.aktif_dogrula(url, tur)
+            # oto'da ağ kilidi (çıkış noktası MAC'i) + cihaz + özel IP her araçtan önce yeniden doğrulanır:
+            # tarama sürerken başka ağa geçilirse (ör. dizüstü kafeye bağlanır) kalan araçlar çalışmaz.
+            izin.oto_aktif_dogrula(url) if oto else izin.aktif_dogrula(url, tur)
             return True
     except kapsam.KapsamHata as e:
         kosu.hata(arac, f"izin tarama sürerken düştü: {e}")
@@ -365,12 +367,14 @@ def _zap_gezdi(rapor: Path) -> bool:
 
 
 def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
-         argv: list[str] | None = None) -> dict:
+         argv: list[str] | None = None, oto: bool = False) -> dict:
     if seviye not in kapsam.SEVIYELER:
         raise kapsam.KapsamHata(f"bilinmeyen seviye: {seviye}")
+    if oto and seviye != "aktif":
+        raise kapsam.KapsamHata("oto yalnız aktif seviyede kullanılır")
     # Hiçbir istek bu denetimden önce gitmez.
     aktif = seviye == "aktif"
-    turler = izin.aktif_dogrula(url) if aktif else []
+    turler = ((izin.oto_aktif_dogrula(url) if oto else izin.aktif_dogrula(url)) if aktif else [])
     taban = "kesif" if aktif else seviye
     izin.dogrula(url, taban)
     if parametre:
@@ -396,7 +400,7 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
         return _yanit_veriyor(url, taban)
 
     def sure(tur: str) -> int:
-        return adim.sinirli(izin.kalan_sn(url, tur))
+        return adim.sinirli(None if oto else izin.kalan_sn(url, tur))
 
     if seviye == "pasif":
         for ad in ("testssl", "zaproxy"):
@@ -408,7 +412,7 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
             b += adim.arac(kosu, "testssl", lambda yol: [yol, "--jsonfile", str(h("testssl.json")), "--quiet",
                                                           "--warnings", "off", "--color", "0", arac],
                            h("testssl.json"), hedef, basarili_kodlar=range(50))  # belirsiz bulgu başına kod artar
-        yetkili = _izin(kosu, "zaproxy", url, turler, "riskli")
+        yetkili = _izin(kosu, "zaproxy", url, turler, "riskli", oto)
         if yetkili is not None:
             b += _zap(kosu, hedef, arac, lambda: _zap_gezdi(h("zaproxy.json")) and ulasti(), aktif=yetkili,
                       sure=sure("riskli") if yetkili else None)
@@ -419,7 +423,7 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
         elif tur not in turler:
             kosu.atla(ad, f"{tur} yetkisi yok")
         else:
-            return _izin(kosu, ad, url, turler, tur) is None
+            return _izin(kosu, ad, url, turler, tur, oto) is None
         return True
 
     if not kapali("nikto", "web-tarama"):

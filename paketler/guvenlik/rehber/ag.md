@@ -1,8 +1,25 @@
 # Rehber: ev ağı
 
 Görev: ev ağındaki cihazları envantere al, riskli servisleri bul, değişiklikleri izle. Ev cihazlarında
-(modem, kamera, akıllı priz) üst seviye **kesif**tir; araç bu sınıflara aktif test yapmaz. Tarama yalnız kullanıcı
-isteyince çalışır, zamanlanmış görev kurma.
+(modem, kamera, akıllı priz) elle akışta üst seviye **kesif**tir; araç bu sınıflara aktif test yapmaz. Tek istisna
+tam otomatik `guvenlik ev`'dir (aşağıda). Tarama yalnız kullanıcı isteyince çalışır, zamanlanmış görev kurma.
+
+## Tam otomatik (`guvenlik ev`)
+
+Kullanıcı "ağımı tara", "tam otomatik", "cihazlarımı bilmiyorum" derse elle keşif/kayıt/yetki adımları yerine tek
+komut: `guvenlik ev`. Akış ve sınırlar AGENTS.md bölüm 11'dedir. Özet:
+
+- Ağın çıkış noktasını (modem MAC'i) bulur; ilk çalıştırmada **tek blanket onay** ister (o MAC'e bağlanır, başka
+  ağda düşer), sonra sormaz. Onayı sen veremezsin; kafe/iş ağında reddedilince ısrar etme.
+- Cihazları kendi bulup MAC kimliğiyle **sormadan** kaydeder, hepsini salt okunur tarar, sonra modem/kamera/IoT/
+  telefon dahil her web panelinde aktif test yapar. Bu kaldırma yalnız `ev`dedir; aşağıdaki elle akış eski kurallara
+  (modem/IoT aktif teste kapalı) uyar.
+- Bulguları en içten (veri/yedek, hesap/parola) en dışa (modem) doğru 6 katmanlı tek rapora yazar: `ev-rapor.md`.
+  Ağdan görülemeyen veri/hesap katmanları "temiz" değil **"bakılamadı"**; rapor kullanıcıya kısa sorular sorar.
+- Sonradan bağlanan cihaz raporda "yeni" görünür. Rastgele Wi-Fi adresli telefon yeniden bağlanınca yeni cihaz gibi
+  görünebilir (rapor açıklar). Bilerek açık panel (ör. OpenChamber) için öneri "kapat" değil "güvenli kıl".
+- `guvenlik ev --sifirla`: blanket onayı geri alır ve çıkar (tarama yapmaz). Yeni eve taşındıysanız önce bunu,
+  sonra yeni ağda `guvenlik ev` çalıştırın.
 
 ## Keşif
 

@@ -21,7 +21,8 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
 - **Seviyeler.** `pasif` yalnız okur, `kesif` port/servis tarar, `aktif` saldırgan denetimleri
   çalıştırır. Bunun için kayıtlı bir bilgisayar ya da sunucu, bildirilmiş web servisi ve o test türü için yetki gerekir.
   Yetki bir kez sorulur, siz geri alana kadar geçerlidir; `riskli` (servis çökebilir) her zaman sürelidir. Modem, IoT ve
-  telefonlara aktif test yapılmaz.
+  telefonlara aktif test yapılmaz — tek istisna tam otomatik `guvenlik ev`'dir (aşağıda): bir kez verdiğiniz blanket
+  onayla, ev ağınızdaki bütün cihazlarda (modem/IoT/telefon dahil) aktif test yapar.
 - **Onayı sahibi verir.** Yeni ağ hedefi, cihaz ve yetki bellek'in onay isteğiyle sorulur. Ajan onaylayamaz; bellek
   yoksa bunlar eklenemez.
 - **Yalnız siz isteyince.** Tarama siz isteyince çalışır; zamanlanmış görev yoktur.
@@ -61,7 +62,19 @@ guvenlik bulgular --ciddiyet orta+
 guvenlik rapor --genel                 # son koşular ve henüz yeniden bakılmamış eski açıklar
 ```
 
-Ev ağı (kapsam kaydını ve her cihazı bir kez onaylarsınız):
+Ev ağı — tam otomatik (bir kez blanket onay verirsiniz, sonra sormaz):
+
+```sh
+guvenlik ev                            # cihazları kendi bulup kaydeder, salt okunur tarar, aktif test yapar, katmanlı rapor
+guvenlik ev --sifirla                  # başka eve taşındıysanız: onayı geri alır
+```
+
+`guvenlik ev` ağın çıkış noktasını (modem MAC'i) tanır; onay yalnız bu ağda geçerlidir, kafe/iş ağında tarama yapmaz.
+Cihazları elle sormadan kaydeder, modem/kamera/IoT/telefon dahil her web panelinde aktif test yapar ve bulguları en
+içten (veri, hesap) en dışa (modem) doğru 6 katmanlı tek rapora yazar. Ağdan görülemeyen katmanlar "temiz" değil
+"bakılamadı" işaretlenir.
+
+Elle, adım adım keşif isterseniz (kapsam kaydını ve her cihazı bir kez onaylarsınız):
 
 ```sh
 guvenlik kapsam ekle 192.168.1.0/24 --seviye kesif
@@ -176,6 +189,7 @@ guvenlik kod <dizin>
 guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre AD]
 guvenlik ag denetle [--cihaz AD | --host IP] [--derin]
 guvenlik ag kesfet [--cidr ..] | tara [--cihaz AD | --host IP | --yerel] [--derin] | fark
+guvenlik ev [--sifirla]
 guvenlik yerel
 guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor [--kosu ..] [--genel]
 guvenlik duzelt <id> [--devret --ajan opencode|claude|agy]

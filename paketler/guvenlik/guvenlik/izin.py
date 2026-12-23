@@ -194,6 +194,30 @@ def aktif_dogrula(url: str, tur: str | None = None) -> list[str]:
     return turler
 
 
+def gecit_macleri() -> set:
+    """Ağın çıkış noktalarının (modem/yönlendirici) şu anki MAC'leri; bilinmiyorsa boş küme."""
+    tablo = _komsular()  # _onbellek["gecit"]'i de tazeler
+    return {tablo.get(ip) for ip in _onbellek["gecit"]} - {None}
+
+
+def oto_aktif_dogrula(url: str) -> list[str]:
+    """`guvenlik ev` blanket yetkisi altında: URL kayıtlı bir cihazın özel-ağ web portuna işaret ediyorsa bütün aktif
+    test türlerini yetkilendirir (sınıf, modem ve servis ayrımı yok). Ev ağında değilsek ya da yetki yoksa KapsamHata.
+
+    Elle `web --seviye aktif` bu yolu kullanmaz; yalnız `ev`in otomatik aktif evresi çağırır.
+    """
+    if not yetki.oto_gecerli(gecit_macleri()):
+        raise kapsam.KapsamHata("guvenlik ev otomatik yetkisi yok ya da bu ağda geçerli değil (ev ağında değilsiniz?)")
+    c = kapsam.hedef_coz(url)
+    ip = c.get("ip")
+    if c["tur"] != "url" or ip is None or not kapsam.ozel_mi(c):
+        raise kapsam.KapsamHata(f"otomatik aktif test yalnız ev ağındaki bir cihazın özel IP'li web portunda olur: {url}")
+    kayit = cihaz.coz("127.0.0.1", {}) if kapsam.loopback_mi(c) else ip_cihazi(str(ip))
+    if kayit is None:
+        raise kapsam.KapsamHata(f"{url} şu anda kayıtlı bir cihaza ait değil")
+    return list(yetki.TURLER)
+
+
 def kalan_sn(url: str, tur: str) -> float | None:
     """`tur` yetkisinin kalan süresi (süresizse None): araç, yetkisi bittikten sonra çalışmayı sürdürmesin."""
     bulunan = _servis(url)

@@ -155,7 +155,7 @@ def servis_adi(kayit: dict, url: str) -> str:
     return _servis(url, kayit["kimlik"])
 
 
-def _kur(ad, sinif, kimlik, servisler, notu, eklendi: str) -> dict:
+def _kur(ad, sinif, kimlik, servisler, notu, eklendi: str, oto: bool = False) -> dict:
     ad = _metin(ad, "ad", 1, AZAMI_AD)
     if KIMLIK_NO_DESENI.fullmatch(ad):
         raise CihazHata("ad, cihaz numarası (C-xxxxxxxx) biçiminde olamaz")
@@ -170,8 +170,11 @@ def _kur(ad, sinif, kimlik, servisler, notu, eklendi: str) -> dict:
     if len(servisler) > AZAMI_SERVIS:
         raise CihazHata(f"en çok {AZAMI_SERVIS} servis bildirilebilir")
     cid = "C-" + hashlib.sha256(f"{k['tur']}|{k['deger']}".encode("utf-8")).hexdigest()[:8]
-    return {"id": cid, "ad": ad, "sinif": sinif, "kimlik": k,
-            "servisler": list(dict.fromkeys(_servis(s, k) for s in servisler)), "not": notu, "eklendi": eklendi}
+    kayit = {"id": cid, "ad": ad, "sinif": sinif, "kimlik": k,
+             "servisler": list(dict.fromkeys(_servis(s, k) for s in servisler)), "not": notu, "eklendi": eklendi}
+    if oto:  # `guvenlik ev` kendi ekledi: elle eklenenlerde bu alan hiç olmaz (eski kayıtlarla aynı kalsın)
+        kayit["oto"] = True
+    return kayit
 
 
 def _dogrula(kayit) -> dict:
@@ -179,7 +182,8 @@ def _dogrula(kayit) -> dict:
     try:
         eklendi = kayit["eklendi"]
         datetime.strptime(eklendi, "%Y-%m-%dT%H:%M:%S")
-        yeni = _kur(kayit["ad"], kayit["sinif"], kayit["kimlik"]["deger"], kayit["servisler"], kayit["not"], eklendi)
+        yeni = _kur(kayit["ad"], kayit["sinif"], kayit["kimlik"]["deger"], kayit["servisler"], kayit["not"], eklendi,
+                    oto=bool(kayit.get("oto")))
     except (KeyError, TypeError, ValueError):
         raise CihazHata("cihaz kaydının biçimi geçersiz") from None
     if yeni != kayit:
@@ -248,11 +252,31 @@ def _yaz(kayitlar: list[dict]) -> None:
         raise CihazHata(f"cihaz listesi yazılamadı: {h}") from None
 
 
-def hazirla(ad, sinif, kimlik: str, servisler=(), notu="") -> dict:
+def hazirla(ad, sinif, kimlik: str, servisler=(), notu="", oto: bool = False) -> dict:
     """Doğrular ve kaydı kurar; YAZMAZ. Çakışma da burada görülür ki boşuna onay istenmesin."""
-    kayit = _kur(ad, sinif, kimlik, servisler, notu, time.strftime("%Y-%m-%dT%H:%M:%S"))
+    kayit = _kur(ad, sinif, kimlik, servisler, notu, time.strftime("%Y-%m-%dT%H:%M:%S"), oto=oto)
     _benzersiz(kayit, oku())
     return kayit
+
+
+def oto_ekle(ad: str, sinif: str, mac: str) -> dict | None:
+    """`guvenlik ev` için: MAC kimliğiyle, servissiz, elle onay sormadan ekler (blanket onay bunu kapsar).
+    Kimlik zaten kayıtlıysa None; ad çakışırsa sona sayı ekleyerek dener."""
+    with _kilit():
+        kayitlar = oku()
+        if any(k["kimlik"] == {"tur": "mac", "deger": _mac(mac) or ""} for k in kayitlar):
+            return None
+        taban = ad
+        for n in range(0, 50):
+            aday = taban if n == 0 else f"{taban}-{n}"
+            try:
+                kayit = _kur(aday, sinif, mac, (), "", time.strftime("%Y-%m-%dT%H:%M:%S"), oto=True)
+                _benzersiz(kayit, kayitlar)
+            except CihazHata:
+                continue
+            _yaz(kayitlar + [kayit])
+            return kayit
+        return None
 
 
 def ekle(kayit) -> dict:

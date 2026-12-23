@@ -1,4 +1,4 @@
-# guvenlik — tasarım (0.5.0)
+# guvenlik — tasarım (0.6.0)
 
 Kendi uygulamalarımızın ve ev ağımızın güvenliğini tarayan, bulguları bellek'e görev olarak yazan ve
 düzeltmeyi kodlama ajanına yaptıran bellek-extra paketi. PentAGI'nin yeteneklerini (keşif → analiz →
@@ -18,7 +18,9 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 4. **Seviyeler:** `pasif` (yalnız okuma: kod, yerel denetim, başlık okuma), `kesif` (port/servis tarama,
    TLS, ZAP pasif tarama), `aktif` (sqlmap, nikto, dizin kaba kuvveti, ZAP aktif tarama).
    `aktif` izni kapsamdan değil, kayıtlı cihazın servisi için verilen yetkiden gelir (aşağıda). Modem, IoT, telefon ve
-   `diger` sınıfı aktif teste kapalıdır.
+   `diger` sınıfı aktif teste kapalıdır. Tek istisna `guvenlik ev` (0.6): kullanıcının açık "tam otomatik" isteğiyle,
+   ağın çıkış noktası (modem) MAC'ine bağlı tek bir blanket yetkiyle bütün cihazlarda aktif test yapar; bu kaldırma
+   yalnız `ev` yolundadır, elle `web --seviye aktif` eski kurallara uyar.
 5. **Root çalıştırmaz.** Paket hiçbir zaman sudo çağırmaz. Eksik araçlar için yalnız resmi depolardan
    (`pacman -S`, Arch/CachyOS resmi depoları; AUR yasak) kurulum komutunu yazdırır. Root gerektiren tarama
    türleri (nmap -sS, -O, arp-scan) yerine root'suz karşılıkları kullanılır (nmap -sT, -sn TCP/ARP ping
@@ -217,6 +219,10 @@ guvenlik ag tara [--cihaz ..|--host ..|--yerel] [--derin]
                                           yalnız kayıtlı cihazlar. nmap -sT -sV --top-ports 1000 (derin: -p-), NSE
                                           salt okunur betikler (açık liste); zayıf ayar ve yönetim paneli denetimi
 guvenlik ag fark                          yeni/kaybolan cihaz, yeni/kapanan port, servis sürümü, yeni bulgu
+guvenlik ev [--sifirla]                   ev ağı tam otomatik: çıkış noktası (modem) MAC'iyle tanınan ağda tek blanket
+                                          onay; cihazları otomatik bulup kaydeder, salt okunur tarar, modem/IoT/telefon
+                                          dahil web panellerinde aktif test; en içten (veri) dışa (modem) katmanlı
+                                          ev-rapor.md. --sifirla: blanket onayı geri alır
 guvenlik yerel                            lynis audit system --quick (root'suz kısım), ss -tulpn ile 0.0.0.0
                                           dinleyenler, güvenlik duvarı ve gelen varsayılanı; lynis'in dış sorguları kapalı
 guvenlik kosular [--son N]                geçmiş koşular

@@ -10,7 +10,7 @@ import signal
 import sys
 import threading
 
-from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, izin, kapsam, karsilastir, kod, kosu,
+from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, ev, izin, kapsam, karsilastir, kod, kosu,
                kum, kurulum, onay, rapor, sinir, temiz, web, yerel, yetki)
 
 AZAMI_SATIR = 20
@@ -123,10 +123,19 @@ def k_cihaz(args):
 
 def k_yetki(args):
     if args.islem == "liste":
-        liste = [{**y, "gecerli": yetki.var_mi(y["cihaz"], y["servis"], y["tur"])} for y in yetki.oku()]
-        _yaz(args, liste, [f"{y['cihaz']}  {y['tur']}  {y['servis']}  "
-                           + ("süresiz" if y.get("bitis") is None else f"bitiş {y['bitis']}")
-                           + ("" if y["gecerli"] else "  (geçersiz)") for y in liste] or ["verilmiş yetki yok"])
+        liste = [{**y, "gecerli": (True if y["tur"] == yetki.OTO_TUR else yetki.var_mi(y["cihaz"], y["servis"], y["tur"]))}
+                 for y in yetki.oku()]
+        satir = []
+        for y in liste:
+            if y["tur"] == yetki.OTO_TUR:  # guvenlik ev blanket onayı: tek tek değil, ağ çapında
+                gecit = ", ".join(y.get("gecit") or []) or "?"
+                satir.append(f"ev tam-otomatik blanket onayı · çıkış noktası (modem) {gecit} · süresiz · "
+                             "yalnız bu ev ağında, tüm cihazlarda aktif test · geri al: guvenlik ev --sifirla")
+            else:
+                satir.append(f"{y['cihaz']}  {y['tur']}  {y['servis']}  "
+                             + ("süresiz" if y.get("bitis") is None else f"bitiş {y['bitis']}")
+                             + ("" if y["gecerli"] else "  (geçersiz)"))
+        _yaz(args, liste, satir or ["verilmiş yetki yok"])
         return 0
     k = _cihaz_bul(args.cihaz)
     servis = cihaz.servis_adi(k, args.servis) if args.servis else None
@@ -272,6 +281,43 @@ def _ag_denetle(args):
                   if not x.startswith(("çalışan:", "hata:", "atlandı:"))]
     _yaz(args, s, satir)
     return 1 if hatalar or s["kesif_hatasi"] else 0 if s["tara"] else 2
+
+
+def k_ev(args):
+    s = ev.denetle(sifirla=args.sifirla)
+    if args.sifirla:
+        n = s.get("sifirlandi") or 0
+        _yaz(args, s, [f"ev ağı otomatik denetim onayı geri alındı ({n} kayıt silindi)." if n
+                       else "ev ağı otomatik denetim onayı zaten yoktu.",
+                       "Yeniden açmak için: guvenlik ev"])
+        return 0
+    satir = []
+    if s["onay_istendi"]:
+        satir.append("ev ağı otomatik denetime açıldı (tek onay alındı; bir daha sorulmaz).")
+    gecit = ", ".join(s["gecit"][:3]) or "?"
+    satir.append(f"ev ağı: çıkış noktası (modem) {gecit}")
+    if s["eklenen"]:
+        satir.append(f"otomatik eklenen cihaz ({len(s['eklenen'])}): "
+                     + _liste_metni([k["ad"] for k in s["eklenen"]]))
+    if s["kesif"]:
+        satir.append(f"keşif: {s['kesif']['hedef']}  cihaz: {s['kesif']['ek'].get('cihaz_sayisi', 0)}")
+    elif s["kesif_notu"]:
+        satir.append(f"keşif atlandı: {bulgu.kisalt(s['kesif_notu'], 160)}")
+    if s["tara"]:
+        satir.append(f"salt okunur tarama: yanıt veren cihaz {len(s['tara']['ek'].get('taranan', {}))}")
+    elif s["tara_notu"]:
+        satir.append(f"tarama yapılmadı: {bulgu.kisalt(s['tara_notu'], 160)}")
+    aktif_ok = [a for a in s["aktif"] if a.get("kosu")]
+    if s["aktif"]:
+        satir.append(f"otomatik aktif test: {len(aktif_ok)}/{len(s['aktif'])} web portu "
+                     "(modem/IoT/telefon dahil; bazıları kısa süre yanıtsız kalmış olabilir)")
+    hatalar = [h for a in aktif_ok for h in a["bilgi"].get("hatalar", [])]
+    hatalar += (s["tara"]["hatalar"] if s["tara"] else []) + (s["kesif"]["hatalar"] if s["kesif"] else [])
+    if hatalar:
+        satir.append(f"hata ({len(hatalar)}; sonuç eksik): {bulgu.kisalt('; '.join(hatalar), 240)}")
+    satir.append(f"katmanlı rapor: {s['rapor']}")
+    _yaz(args, s, satir)
+    return 1 if hatalar else 0
 
 
 def k_yerel(args):
@@ -684,6 +730,14 @@ def _ayristirici():
     x.add_argument("--yerel", action="store_true", help="tara: kayıtlıysa bu makineyi de tara (denetle hep tarar)")
     a.add_argument("--derin", action="store_true", help="bütün portlar (-p-); tek cihaz ister")
     a.set_defaults(f=k_ag)
+
+    a = alt.add_parser("ev", parents=[ortak], help="ev ağını tam otomatik denetle (tek onay)",
+                       description="Tam otomatik ev ağı denetimi: cihazları kendi bulur, kaydeder, salt okunur "
+                                   "tarar; bir kez alınan onayla modem/IoT/telefon dahil tüm cihazlarda aktif test "
+                                   "yapar; en içten (veri) en dışa (modem) katmanlı rapor yazar. Yalnız kendi ev "
+                                   "ağınızda çalışır (çıkış noktası MAC'ine bağlı); başka ağda reddedilir.")
+    a.add_argument("--sifirla", action="store_true", help="otomatik denetim onayını geri al ve çık")
+    a.set_defaults(f=k_ev)
 
     a = alt.add_parser("yerel", parents=[ortak], help="yerel makine denetimi")
     a.set_defaults(f=k_yerel)
