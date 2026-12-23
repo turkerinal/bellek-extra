@@ -71,7 +71,8 @@ guvenlik ev --sifirla                  # başka eve taşındıysanız: onayı ge
 
 `guvenlik ev` ağın çıkış noktasını (modem MAC'i) tanır; onay yalnız bu ağda geçerlidir, kafe/iş ağında tarama yapmaz.
 Cihazları elle sormadan kaydeder, modem/kamera/IoT/telefon dahil her web panelinde aktif test yapar ve bulguları en
-içten (veri, hesap) en dışa (modem) doğru 6 katmanlı tek rapora yazar. Ağdan görülemeyen katmanlar "temiz" değil
+içten (veri, hesap) en dışa (modem) doğru 6 katmanlı tek rapora **yalnız bulguları** yazar (düzeltme/öneri yok; raporu
+bir düzeltme modeline verebilirsiniz). Ağdan görülemeyen katmanlar "temiz" değil
 "bakılamadı" işaretlenir.
 
 Elle, adım adım keşif isterseniz (kapsam kaydını ve her cihazı bir kez onaylarsınız):

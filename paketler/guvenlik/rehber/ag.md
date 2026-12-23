@@ -14,7 +14,8 @@ komut: `guvenlik ev`. Akış ve sınırlar AGENTS.md bölüm 11'dedir. Özet:
 - Cihazları kendi bulup MAC kimliğiyle **sormadan** kaydeder, hepsini salt okunur tarar, sonra modem/kamera/IoT/
   telefon dahil her web panelinde aktif test yapar. Bu kaldırma yalnız `ev`dedir; aşağıdaki elle akış eski kurallara
   (modem/IoT aktif teste kapalı) uyar.
-- Bulguları en içten (veri/yedek, hesap/parola) en dışa (modem) doğru 6 katmanlı tek rapora yazar: `ev-rapor.md`.
+- **Yalnız bulguları** en içten (veri/yedek, hesap/parola) en dışa (modem) doğru 6 katmanlı tek rapora yazar:
+  `ev-rapor.md`. Rapor düzeltme/öneri yazmaz (düzeltmeyi başka bir modele verebilirsiniz).
   Ağdan görülemeyen veri/hesap katmanları "temiz" değil **"bakılamadı"**; rapor kullanıcıya kısa sorular sorar.
 - Sonradan bağlanan cihaz raporda "yeni" görünür. Rastgele Wi-Fi adresli telefon yeniden bağlanınca yeni cihaz gibi
   görünebilir (rapor açıklar). Bilerek açık panel (ör. OpenChamber) için öneri "kapat" değil "güvenli kıl".

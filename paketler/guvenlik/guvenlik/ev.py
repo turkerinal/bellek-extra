@@ -263,14 +263,16 @@ def rapor_md(s: dict) -> str:
     for b in bulgular:
         ip = b.get("konum", "").rpartition(":")[0] or b.get("konum", "")
         gruplar[_katman(b, ip_sinif.get(ip, ""))].append(b)
-    satir = ["# Ev ağı güvenlik raporu", ""]
-    # Önce şu üçünü yap
+    satir = ["# Ev ağı güvenlik raporu", "",
+             "> Bu rapor yalnız bulguları listeler; düzeltme/öneri içermez. Düzeltme ayrıca ele alınır "
+             "(raporu bir düzeltme modeline verebilirsiniz).", ""]
+    # En acil üç bulgu (yalnız bulgu; düzeltme yok)
     onem_sira = {"kritik": 0, "yuksek": 1, "orta": 2, "dusuk": 3, "bilgi": 4}
     ilk3 = sorted(bulgular, key=lambda b: onem_sira.get(b["ciddiyet"], 5))[:3]
     if ilk3:
-        satir += ["## Önce şu üçünü yapın", ""]
+        satir += ["## En acil üç bulgu", ""]
         for b in ilk3:
-            satir.append(f"1. **{bulgu.kisalt(b['baslik'], 80)}** — {bulgu.kisalt(b.get('oneri') or '', 160)}")
+            satir.append(f"- **{bulgu.kisalt(b['baslik'], 80)}** — {b['ciddiyet']} ({b['konum']}) · {b['id']}")
         satir.append("")
     else:
         satir += ["Açık bulgu çıkmadı. Aşağıdaki katmanlarda bakılamayan yerler 'bakılamadı' olarak işaretli.", ""]
@@ -280,8 +282,8 @@ def rapor_md(s: dict) -> str:
         if ad in GORULEMEYEN:
             satir += ["- Ne bulundu: bu katman ağdan görülemez; **bakılamadı** (temiz demek değildir).",
                       "- Ne olabilir: yedeksiz ya da zayıf parolalı bir hesap, bir açık çıktığında en çok zarar verir.",
-                      "- Ne yapmalı: aşağıdaki soruları kendiniz yanıtlayın.",
-                      "- Ne kadar acil: yakında.", ""]
+                      "- Ne kadar acil: yakında.",
+                      "- Kendiniz yanıtlayın (bu rapor çözüm yazmaz, yalnız sorar):", ""]
             for soru in GORULEMEYEN[ad]:
                 satir.append(f"  - {soru}")
             satir.append("")
@@ -292,10 +294,8 @@ def rapor_md(s: dict) -> str:
                       "- Ne kadar acil: -", ""]
             continue
         basliklar = ", ".join(dict.fromkeys(bulgu.kisalt(b["baslik"], 60) for b in grup[:4]))
-        oneri = next((b.get("oneri") for b in grup if b.get("oneri")), "")
         satir += [f"- Ne bulundu: {len(grup)} açık bulgu — {basliklar}" + (" …" if len(grup) > 4 else ""),
                   "- Ne olabilir: bu katmandaki açık servis ya da panel, ağa erişen birine kapı olabilir.",
-                  f"- Ne yapmalı: {bulgu.kisalt(oneri, 200) or 'guvenlik goster <id> ile ayrıntıya bakın.'}",
                   f"- Ne kadar acil: {_acil(grup)}", ""]
         for b in grup[:12]:
             satir.append(f"  - {b['id']} {b['ciddiyet']} {bulgu.kisalt(b['baslik'], 70)} ({b['konum']})")
@@ -339,8 +339,8 @@ def _notlar(s: dict, ip_sinif: dict) -> list[str]:
     bakilamayan = [a for a in s["aktif"] if not a.get("kosu")]
     if bakilamayan:
         notlar.append(f"{len(bakilamayan)} web portuna otomatik aktif test uygulanamadı (bakılamadı, temiz değil).")
-    notlar.append("Açık kalan ama bilerek ağa açtığınız paneller (ör. OpenChamber) için öneri 'kapat' değil 'güvenli "
-                  "kıl'dır: HTTPS, güçlü parola, dışarıdan (WAN) erişimi kapalı.")
+    notlar.append("Bilerek ağa açık tuttuğunuz paneller (ör. OpenChamber) bu raporda bulgu olarak görünebilir; "
+                  "bunları kapatmanız gerekmez, güvenli kılma ayrıca ele alınır.")
     if not notlar:
         return []
     return ["## Notlar", ""] + [f"- {n}" for n in notlar] + [""]

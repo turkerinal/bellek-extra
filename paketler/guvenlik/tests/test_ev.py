@@ -222,8 +222,20 @@ class Yardimcilar(Temel):
         self.assertIn("1. Veriler ve yedekler", metin)
         self.assertIn("2. Hesaplar ve parolalar", metin)
         self.assertIn("bakılamadı", metin)            # görülemeyen katman "temiz" değil
-        self.assertIn("güvenli", metin)               # OpenChamber: "kapat" değil "güvenli kıl"
+        self.assertIn("güvenli", metin)               # OpenChamber: bilerek açık, kapatmak gerekmez
         self.assertNotIn("## Önce şu üçünü yapın", metin)
+
+    def test_rapor_yalniz_bulgu_duzeltme_yok(self):
+        # Kullanıcı isteği: rapor düzeltme/öneri yazmaz, yalnız bulguyu raporlar.
+        acik = [{"id": "G-1", "ciddiyet": "yuksek", "baslik": "Açık panel", "konum": "192.168.1.1:80",
+                 "durum": "acik", "kural": "tr069", "tur": "ag", "oneri": "WAN erişimini kapatın"}]
+        s = {"gecit": [GECIT], "eklenen": [], "aktif": [], "tara": None}
+        with mock.patch.object(ev, "_toplu_bulgular", return_value=acik):
+            metin = ev.rapor_md(s)
+        self.assertNotIn("Ne yapmalı", metin, "rapor düzeltme bölümü yazmamalı")
+        self.assertNotIn("WAN erişimini kapatın", metin, "bulgunun 'oneri' düzeltmesi rapora girmemeli")
+        self.assertIn("yalnız bulguları listeler", metin)   # findings-only başlık notu
+        self.assertIn("G-1", metin)                          # bulgunun kendisi raporlanır
 
     def test_rapor_rastgele_mac_notu(self):
         cihaz.oto_ekle("telefon-9", "telefon", TELEFON_MAC)

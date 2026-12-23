@@ -73,7 +73,8 @@ guvenlik ev --sifirla                  # if you moved to another home: revoke th
 
 `guvenlik ev` recognizes the network by its gateway (modem) MAC; the grant is valid only on that network and never
 scans on a café or work network. It registers devices without asking, runs active tests on every web panel including
-modems/cameras/IoT/phones, and writes findings into one 6-layer report from the innermost (data, accounts) outward to
+modems/cameras/IoT/phones, and writes ONLY the findings (no fixes — hand the report to a separate remediation model)
+into one 6-layer report from the innermost (data, accounts) outward to
 the modem. Layers that cannot be seen from the network are marked "bakılamadı" (not looked at), not clean.
 
 For a manual, step-by-step discovery (you approve the scope entry and each device once):

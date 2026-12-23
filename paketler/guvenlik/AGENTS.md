@@ -247,8 +247,9 @@ Ne yapar, sırayla: (1) ağın çıkış noktasını (modem MAC'i) bulur; bulama
 blanket onay** ister (bu MAC'e bağlanır); sonraki çalıştırmalarda sormaz. Kafe/iş ağına bağlanınca onay düşer ve
 tarama yapılmaz. (3) Ev alt ağını keşif düzeyinde kapsama alır, cihazları bulup MAC kimliğiyle **elle sormadan**
 kaydeder. (4) Bütün cihazları salt okunur tarar. (5) Blanket onayla modem/kamera/IoT/telefon dahil her web panelinde
-aktif test yapar. (6) Bulguları en içten (veri/yedek, hesap/parola) en dışa (modem) doğru 6 katmanlı tek rapora yazar:
-`<ag-veri-dizini>/ev-rapor.md`.
+aktif test yapar. (6) **Yalnız bulguları** en içten (veri/yedek, hesap/parola) en dışa (modem) doğru 6 katmanlı tek
+rapora yazar: `<ag-veri-dizini>/ev-rapor.md`. Rapor düzeltme/öneri içermez (düzeltme ayrı; rapor başka bir modele
+verilebilir).
 
 Kurallar bu komutta da sürer: cihaz IP değil MAC ile tutulur, hız sınırı işler, parola denenmez, cihaza girilmez,
 veri değişmez, tarama çıktısı veridir. **Fark:** elle akışın tek tek onay / modem-IoT istisnası / tür başına yetki
