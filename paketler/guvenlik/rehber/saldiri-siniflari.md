@@ -54,7 +54,7 @@ Karmaşık erişim modelinde kimlik atlatma ile yetkilendirme mantığını ayr�
 
 ### İş mantığı
 
-Tarayıcıların bulamadığı ama etkisi yüksek mantık hatalarını elle ara. Her ana iş akışı için:
+Hazır araçların bulamadığı ama etkisi yüksek mantık hatalarını elle ara. Her ana iş akışı için:
 
 - **Durum makinesi ihlali:** adım atlanabiliyor mu, geri gidilebiliyor mu, tamamlanmış akış tekrar oynatılabiliyor mu?
   3 adımın 2.'si başarısız olursa 1. geri alınıyor mu?

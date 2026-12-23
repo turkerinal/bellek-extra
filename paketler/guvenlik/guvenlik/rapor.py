@@ -122,8 +122,6 @@ def _teknik(bilgi: dict, duzey: str) -> list[str]:
         for a in bilgi["adimlar"]:
             not_ = a.get("neden") or a.get("not") or (
                 f"{a.get('bulgu', 0)} sonuç, {a.get('sure', 0)} sn" if a["durum"] == "tamam" else "")
-            if a.get("yer") == "kap":
-                not_ = f"kapsayıcıda; {not_}" if not_ else "kapsayıcıda"
             durum = {"atlandi": "atlandı"}.get(a["durum"], md(a["durum"]))
             satir.append(f"| {md(a['ad'])} | {durum} | {md(not_)} |")
         satir.append("")
@@ -223,9 +221,8 @@ def kisa_ozet(bilgi: dict, liste: list[dict], en_cok: int = 8) -> list[str]:
     s = sayim(liste)
     satir = [f"koşu: {metin(bilgi['ad'])}", f"açık bulgular: {sayim_metni(s)}"]
     adimlar = bilgi.get("adimlar", [])
-    tamam = [metin(a["ad"]) + (" (kapsayıcı)" if a.get("yer") == "kap" else "") for a in adimlar
-             if a["durum"] == "tamam"]
-    nedenler: dict[str, list[str]] = {}  # aynı neden bir kez yazılır: "syft, trivy (yok; kapsayıcı motoru yok)"
+    tamam = [metin(a["ad"]) for a in adimlar if a["durum"] == "tamam"]
+    nedenler: dict[str, list[str]] = {}  # aynı neden bir kez yazılır: "syft, trivy (yok)"
     for a in adimlar:
         if a["durum"] == "atlandi":
             ad = metin(a["ad"])
@@ -235,8 +232,7 @@ def kisa_ozet(bilgi: dict, liste: list[dict], en_cok: int = 8) -> list[str]:
     if tamam:
         satir.append("çalışan: " + ", ".join(tamam))
     if atla:
-        kap_ipucu = any("kapsayıcı" in neden for neden in nedenler)
-        satir.append("atlandı: " + "; ".join(atla) + (" (ne yapılacağı: guvenlik araclar)" if kap_ipucu else ""))
+        satir.append("atlandı: " + "; ".join(atla))
     if hata:
         satir.append("hata: " + "; ".join(hata))
     ayiklanan = (bilgi.get("ek") or {}).get("ayiklanan")

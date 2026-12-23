@@ -6,7 +6,7 @@ from unittest import mock
 
 from yardim import Temel
 
-from guvenlik import araclar, kap, kod, kosu
+from guvenlik import araclar, kod, kosu
 
 
 class SirDesenleri(Temel):
@@ -152,22 +152,17 @@ open(sys.argv[sys.argv.index("--report-path") + 1], "w").write("[]")
         self.assertEqual(json.loads(syft_env.read_text(encoding="utf-8")).get("SYFT_CHECK_FOR_APP_UPDATE"), "false")
         self.assertNotIn("SYFT_CHECK_FOR_APP_UPDATE", json.loads(gitleaks_env.read_text(encoding="utf-8")))
 
-    def test_kapta_ag_ve_ortam(self):
-        """Ağsız çalışabilen araca ağ açılmaz; proje salt okunur, telemetri kapıları kapta da kapalı."""
+    def test_telemetri_ortami(self):
         d = self.ev / "proje"
         d.mkdir()
         (d / "a.py").write_text("x = 1\n", encoding="utf-8")
-        with mock.patch.object(kap, "hazir_mi", return_value=True), \
-                mock.patch.object(kap, "calistir", side_effect=araclar.AracHata("deneme")) as c:
+        with mock.patch.object(araclar, "bul", lambda ad: ad), \
+                mock.patch.object(araclar, "calistir", side_effect=araclar.AracHata("deneme")) as c:
             kod.tara(str(d))
-        k = {x.args[0]: x.kwargs for x in c.call_args_list}
-        self.assertEqual({ad: x["ag"] for ad, x in k.items()},
-                         {"gitleaks": "yok", "bandit": "yok", "syft": "yok", "osv-scanner": "internet",
-                          "trivy": "internet", "semgrep": "internet"})
-        self.assertTrue(all(x["oku"] == [str(d.resolve())] for x in k.values()))
-        self.assertEqual(k["semgrep"]["ek_ortam"]["SEMGREP_SEND_METRICS"], "off")
-        self.assertEqual(k["trivy"]["ek_ortam"]["TRIVY_DISABLE_TELEMETRY"], "true")
-        self.assertEqual(k["syft"]["ek_ortam"], {"SYFT_CHECK_FOR_APP_UPDATE": "false"})
+        k = {x.args[0][0]: x.kwargs["ek_ortam"] for x in c.call_args_list}
+        self.assertEqual(k["semgrep"]["SEMGREP_SEND_METRICS"], "off")
+        self.assertEqual(k["trivy"]["TRIVY_DISABLE_TELEMETRY"], "true")
+        self.assertEqual(k["syft"], {"SYFT_CHECK_FOR_APP_UPDATE": "false"})
 
     def test_trivy_telemetri_kapali(self):
         import json

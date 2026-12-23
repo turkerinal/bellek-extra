@@ -588,7 +588,7 @@ def _golge_okunamaz() -> bool:
 
 
 def _lynis(kosu: Kosu, hedef: str) -> list[dict]:
-    if not araclar.bul("lynis"):  # kapsayıcıdaki lynis bu makineyi değil kapsayıcıyı denetler
+    if not araclar.bul("lynis"):
         kosu.atla("lynis", "lynis yok")
         return []
     engel = _lynis_engeli()

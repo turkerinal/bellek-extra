@@ -10,7 +10,7 @@ import signal
 import sys
 import threading
 
-from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, izin, kap, kapsam, karsilastir, kod, kosu,
+from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, izin, kapsam, karsilastir, kod, kosu,
                kum, kurulum, onay, rapor, sinir, temiz, web, yerel, yetki)
 
 AZAMI_SATIR = 20
@@ -32,46 +32,24 @@ def _hata(metin, kod_=1):
 
 # --- komutlar -------------------------------------------------------------------------------------------
 
-def _arac_isleri(args, isler):
-    """--hazirla / --kaldir sonucu: araç başına bir satır; biri bile hata verdiyse çıkış kodu 1."""
-    satir = [f"{s['ad']}: {s['sonuc']}" + (f" (~{s['mb']} MB)" if s.get("mb") else "")
-             + (f" — {s['not']}" if s["not"] else "") for s in isler]
-    _yaz(args, {"sonuclar": isler}, satir or ["yapılacak iş yok."])
-    return 1 if any(s["sonuc"] == "hata" for s in isler) else 0
-
-
 def k_araclar(args):
-    if args.hazirla is not None:
-        bilinmeyen = [ad for ad in args.hazirla if ad not in araclar.ARACLAR]
-        if bilinmeyen:
-            return _hata(f"bilinmeyen araç: {', '.join(bilinmeyen)}", 2)
-        return _arac_isleri(args, kap.hazirla(args.hazirla, args.kuru,
-                                              lambda s: print(s, file=sys.stderr, flush=True)))
-    if args.kaldir:
-        return _arac_isleri(args, kap.kaldir(args.kuru))
-    if args.kuru:
-        return _hata("--kuru yalnız --hazirla ya da --kaldir ile kullanılır", 2)
     liste = araclar.durum()
     kur = araclar.kur_komutu(liste)
     satir = []
-    for ad, yer in (("yerel", "yerel"), ("kapsayıcı", "kap"), ("yok", None)):
-        adlar = [a["ad"] for a in liste if a["yer"] == yer]
+    for ad, var in (("var", True), ("yok", False)):
+        adlar = [a["ad"] for a in liste if a["var"] == var]
         satir.append(f"{ad} ({len(adlar)}): {', '.join(adlar) or '-'}")
-    satir.append("yerleşik denetimler (başlık, çerez, CORS, TLS, sır deseni, TCP yoklama) her zaman çalışır.")
-    k = kur["kap"]
-    if k["hazirlanabilir"] and k["motor"]:
-        satir.append(f"eksiklerin {len(k['hazirlanabilir'])} tanesini tek komutla indirmek için: {k['komut']}")
-    elif k["hazirlanabilir"] and kap.motor()["kurulu"]:
-        satir.append(f"kapsayıcı motoru kullanılamıyor: {k['neden']}")
-    elif k["hazirlanabilir"]:
-        satir.append(f"araçları tek tek kurmamak için (kendiniz çalıştırın): {k['motor_komutu']} ; sonra: {k['komut']}")
+    satir.append("hiçbiri zorunlu değil; yerleşik denetimler (başlık, çerez, CORS, TLS, sır deseni, TCP yoklama) her "
+                 "zaman çalışır.")
     if args.kur_komutu:
         if kur["komut"]:
             satir.append("resmi depodan kurmak için (kendiniz çalıştırın; bu araç sudo çağırmaz):")
             satir.append("  " + kur["komut"])
         if kur["resmi_depoda_yok"]:
             satir.append("resmi depoda yok (AUR önerilmez; atlanır): " + ", ".join(kur["resmi_depoda_yok"]))
-        if not kur["komut"] and not kur["resmi_depoda_yok"]:
+        for ad, neden in kur["onerilmeyen"].items():
+            satir.append(f"kurmanız önerilmez: {ad} ({neden})")
+        if not any(kur.values()):
             satir.append("eksik araç yok.")
     _yaz(args, {"araclar": liste, "kur": kur}, satir)
     return 0
@@ -640,12 +618,8 @@ def _ayristirici():
     p.add_argument("--surum", action="version", version=f"guvenlik {SURUM}")
     alt = p.add_subparsers(dest="komut", required=True, metavar="komut")
 
-    a = alt.add_parser("araclar", parents=[ortak], help="hangi araç var/yok; eksikleri kapsayıcıyla hazırla")
-    g = a.add_mutually_exclusive_group()
-    g.add_argument("--kur-komutu", action="store_true", help="eksikler için resmi pacman komutunu yazdır")
-    g.add_argument("--hazirla", nargs="*", metavar="ad", help="PATH'te olmayan araçların kapsayıcı imajlarını indir")
-    g.add_argument("--kaldir", action="store_true", help="indirilen imajları ve kapsayıcı önbelleğini sil")
-    a.add_argument("--kuru", action="store_true", help="--hazirla/--kaldir: yalnız listele")
+    a = alt.add_parser("araclar", parents=[ortak], help="hangi güvenlik aracı var/yok")
+    a.add_argument("--kur-komutu", action="store_true", help="eksikler için resmi pacman komutunu yazdır")
     a.set_defaults(f=k_araclar)
 
     a = alt.add_parser("kapsam", parents=[ortak], help="kapsam listesi: liste|ekle|sil")

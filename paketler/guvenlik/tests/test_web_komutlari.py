@@ -9,7 +9,7 @@ from pathlib import Path
 
 from yardim import Temel
 
-from guvenlik import ayar, kap, kapsam, kosu, sinir, web, yetki
+from guvenlik import araclar, ayar, kapsam, kosu, sinir, web, yetki
 
 
 class Sunucu(http.server.BaseHTTPRequestHandler):
@@ -221,53 +221,38 @@ print(json.dumps({{"url": sys.argv[2], "status_code": 200, "webserver": "x/1"}})
         self.assertFalse(kayit.exists())
         self.assertTrue(any(a.startswith("httpx: seviye pasif") for a in bilgi["atlananlar"]))
 
-    def test_kapta_her_araca_yalniz_hedef_acilir(self):
-        self.cihaz(servisler=[self.kok()], turler=["web-tarama", "web-enjeksiyon", "riskli"])
-        sonuc = {"kod": 0, "stdout": "", "stderr": "", "sure": 0, "zaman_asimi": False}
-        with mock.patch.object(kap, "hazir_mi", return_value=True), \
-                mock.patch.object(kap, "calistir", return_value=sonuc) as c:
-            bilgi = web.tara(self.url(), "aktif", parametre="id")
-        k = {x.args[0]: x for x in c.call_args_list}
-        self.assertEqual(set(k), {"httpx", "nuclei", "zaproxy", "nikto", "gobuster", "sqlmap"})
-        for ad, x in k.items():
-            with self.subTest(ad):
-                self.assertEqual((x.kwargs["ag"], x.kwargs["hedefler"]), ("hedef", ["127.0.0.1"]))
-                self.assertEqual([str(y) for y in x.kwargs["yaz"]], [str(Path(bilgi["dizin"]) / "ham")])
-        zap = k["zaproxy"].args[1]
-        self.assertEqual(zap[1:5], ["-cmd", "-silent", "-notel", "-autorun"])
-        self.assertIn("activeScan", Path(zap[5]).read_text(encoding="utf-8"))
-
-    def test_kapta_hedefe_ulasma_kaniti_gerekir(self):
+    def test_hedefe_ulasma_kaniti_gerekir(self):
+        self.cihaz(servisler=[self.kok()], turler=["web-tarama", "web-enjeksiyon"])
         kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
+        ret, olur = '{"template":"a","error":"connection refused"}\n', '{"template":"b","error":"none"}\n'
 
-        def tara(httpx, iz, site='[{"@name": "x"}]', dusen=None):
-            def calistir(ad, argv, **k):
-                if ad == dusen:
+        def tara(iz, site='[{"@name": "x"}]', dusen=None):
+            def calistir(argv, **k):
+                if argv[0] == dusen:
                     canli.return_value = False
-                if ad == "nuclei":
+                if argv[0] == "nuclei":
                     Path(argv[argv.index("-trace-log") + 1]).write_text(iz, encoding="utf-8")
-                if ad == "zaproxy":
-                    (k["yaz"][0] / "zaproxy.json").write_text('{"site": %s}' % site, encoding="utf-8")
-                if ad == "httpx":
-                    ayar.metin_yaz(k["cikti"], httpx)
+                if argv[0] == "nikto":
+                    Path(argv[argv.index("-o") + 1]).write_text('{"vulnerabilities": []}', encoding="utf-8")
+                if k.get("cikti"):
+                    ayar.metin_yaz(k["cikti"], "all tested parameters do not appear to be injectable\n")
+                if "-autorun" in argv:
+                    (Path(argv[-1]).parent / "zaproxy.json").write_text('{"site": %s}' % site, encoding="utf-8")
                 return {"kod": 0, "stdout": "", "stderr": "", "sure": 0, "zaman_asimi": False}
-            with mock.patch.object(kap, "hazir_mi", return_value=True), \
-                    mock.patch.object(kap, "calistir", side_effect=calistir), \
+            with mock.patch.object(araclar, "bul", lambda ad: ad), mock.patch.object(web, "_zap_komutu", lambda: "zap"), \
+                    mock.patch.object(araclar, "calistir", side_effect=calistir), \
                     mock.patch.object(web, "_yanit_veriyor", return_value=True) as canli, \
                     mock.patch.object(sinir, "denetle"):  # aynı sonuçsuz komut bilerek yineleniyor
-                adimlar = web.tara(self.url(), "kesif")["adimlar"]
-            return [next(a["durum"] for a in adimlar if a["ad"] == ad) for ad in ("nuclei", "zaproxy")]
+                adimlar = web.tara(self.url(), "aktif", parametre="id")["adimlar"]
+            return {a["ad"] for a in adimlar if a["durum"] == "tamam"}
 
-        yanit = json.dumps({"url": self.url(), "status_code": 200})
-        ret = '{"template":"a","error":"connection refused"}\n'
-        self.assertEqual(tara("", ret), ["hata", "hata"])
-        self.assertEqual(tara(yanit, ret), ["hata", "tamam"])
-        olur = '{"template":"b","error":"none"}\n'
-        self.assertEqual(tara("", ret + olur), ["tamam", "tamam"])
-        self.assertEqual(tara("", olur * 30 + ret * 20), ["hata", "tamam"])  # hedef ortada düştü
-        self.assertEqual(tara("", ret * 9 + olur), ["hata", "tamam"])  # isteklerin çoğu engellendi
-        self.assertEqual(tara(yanit, olur, site="[]"), ["tamam", "hata"])
-        self.assertEqual(tara(yanit, olur, dusen="zaproxy"), ["tamam", "hata"])  # tarama sırasında çöktü
+        self.assertLessEqual({"nuclei", "zaproxy", "nikto", "gobuster", "sqlmap"}, tara(olur))
+        self.assertIn("nuclei", tara(ret + olur))
+        self.assertNotIn("nuclei", tara(ret))
+        self.assertNotIn("nuclei", tara(olur * 30 + ret * 20))  # hedef ortada düştü
+        self.assertNotIn("nuclei", tara(ret * 9 + olur))  # isteklerin çoğu engellendi
+        self.assertNotIn("zaproxy", tara(olur, site="[]"))
+        self.assertFalse({"nikto", "gobuster", "sqlmap"} & tara(olur, dusen="nikto"))  # tarama sırasında çöktü
 
     def test_yanit_veriyor(self):
         kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
@@ -276,17 +261,6 @@ print(json.dumps({{"url": sys.argv[2], "status_code": 200, "webserver": "x/1"}})
             self.assertFalse(web._yanit_veriyor(self.url(), "kesif"))
         with mock.patch.object(web.bekci, "http_istek", side_effect=ConnectionRefusedError()):
             self.assertFalse(web._yanit_veriyor(self.url(), "kesif"))
-
-    def test_yazilamayan_dosya_kosuyu_dusurmez(self):
-        kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
-
-        def calistir(ad, argv, **k):
-            (k["yaz"][0] / "zap-plan.yaml").mkdir(exist_ok=True)
-            return {"kod": 0, "stdout": "", "stderr": "", "sure": 0, "zaman_asimi": False}
-        with mock.patch.object(kap, "hazir_mi", return_value=True), \
-                mock.patch.object(kap, "calistir", side_effect=calistir):
-            adimlar = web.tara(self.url(), "kesif")["adimlar"]
-        self.assertIn("yazılamadı", next(a["neden"] for a in adimlar if a["ad"] == "zaproxy"))
 
     def test_zap_argumansiz_sarmalayici_zap_sh_kullanir(self):
         sarmalayici = self.ev / "bin" / "zaproxy"

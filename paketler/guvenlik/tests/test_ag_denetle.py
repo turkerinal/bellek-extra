@@ -12,7 +12,7 @@ from unittest import mock
 from test_zayif import IP, TemelZayif, yanit
 from yardim import Temel
 
-from guvenlik import adim, ag, araclar, ayar, bulgu, cli, izin, kapsam, karsilastir, kosu, sinir, zayif
+from guvenlik import ag, araclar, ayar, bulgu, cli, izin, kapsam, karsilastir, kosu, sinir, zayif
 from guvenlik.ayristicilar import nmap
 
 CIDR = "192.168.77.0/24"
@@ -116,13 +116,13 @@ class Zayif(Taban):
 
     def test_ip_once_el_degistirdiyse_istek_gitmez(self):
         self.nmap(host("192.168.77.2", 23))
-        asil = adim.calistir
+        asil = ag._nmap
 
         def sonra_degis(*a, **k):
             r = asil(*a, **k)
             self.komsu({"192.168.77.2": B})
             return r
-        with mock.patch("guvenlik.adim.calistir", sonra_degis):
+        with mock.patch.object(ag, "_nmap", sonra_degis):
             r = ag.tara()
         self.zayif.assert_not_called()
         self.assertEqual((r["bulgu_sayisi"], r["ek"]["taranan"]), (0, {}))
@@ -346,55 +346,6 @@ class ParmakIzi(Taban):
         self.assertEqual([x["durum"] for x in kosu.bulgular_oku(Path(r["dizin"]))], ["kabul"])
         f = ag.fark()
         self.assertEqual((f["yeni_bulgu"], f["ilk_kez_bakilan"], f["gorulmeyen_bulgu"]), ([], [], []))
-
-
-class Kapsayici(Taban):
-    def test_kesif_kaptan_yapilmaz_tarama_yapilir(self):
-        self.kapsa()
-        self.cihaz("Modem", "modem", A)
-        cagri = []
-
-        def kap_calistir(ad, argv, **k):
-            cagri.append((argv, k))
-            Path(argv[argv.index("-oX") + 1]).write_text(f"<nmaprun>{host('192.168.77.2', 23)}</nmaprun>",
-                                                         encoding="utf-8")
-            return {"kod": 0, "stdout": "", "stderr": "", "zaman_asimi": False, "sure": 0.1}
-        with mock.patch("guvenlik.kap.hazir_mi", return_value=True), \
-                mock.patch("guvenlik.kap.calistir", kap_calistir), \
-                mock.patch("guvenlik.bekci.tcp_yokla", side_effect=lambda ip, *a, **k: "acik" if ip.endswith(".2")
-                           else "yok"):
-            k = ag.kesfet(CIDR)
-            self.assertEqual(cagri, [])
-            r = ag.tara()
-        self.assertTrue(any("kapsayıcı" in x for x in k["atlananlar"]))
-        self.assertEqual(ag.envanterler()[0].exists() and k["ek"]["cihaz_sayisi"], 1)
-        (argv, ek), = cagri
-        self.assertEqual((argv[0], ek["ag"], ek["hedefler"], ek["yaz"]),
-                         ("nmap", "hedef", ["192.168.77.2"], [Path(r["dizin"]) / "ham"]))
-        self.assertIn("nmap", [a["ad"] for a in r["adimlar"] if a["durum"] == "tamam"])
-
-    def test_kap_hatasi_adim_hatasidir(self):
-        self.cihaz("Modem", "modem", A)
-        with mock.patch("guvenlik.kap.hazir_mi", return_value=True), \
-                mock.patch("guvenlik.kap.calistir", side_effect=araclar.AracHata("imaj yok")):
-            r = ag.tara()
-        self.assertEqual(r["hatalar"], ["nmap: imaj yok"])
-        self.assertIsNone(ag.son_envanter())
-
-    def test_kap_bu_makineye_ulasamazsa_ag_cihazlari_yine_taranir(self):
-        self.cihaz("Modem", "modem", A)
-        self.cihaz("Bilgisayar", "sunucu", "yerel")
-
-        def kap_calistir(ad, argv, *, hedefler, **k):
-            if "127.0.0.1" in hedefler:
-                raise araclar.AracHata("ulaşılamaz")
-            Path(argv[argv.index("-oX") + 1]).write_text(f"<nmaprun>{host('192.168.77.2', 23)}</nmaprun>",
-                                                         encoding="utf-8")
-            return {"kod": 0, "stdout": "", "stderr": "", "zaman_asimi": False, "sure": 0.1}
-        with mock.patch("guvenlik.kap.hazir_mi", return_value=True), mock.patch("guvenlik.kap.calistir", kap_calistir):
-            r = ag.denetle()
-        self.assertEqual(list(r["tara"]["ek"]["taranan"]), ["192.168.77.2"])
-        self.assertEqual((r["tara"]["hatalar"], r["bakilamayan_cihaz"]), (["nmap: ulaşılamaz"], ["Bilgisayar"]))
 
 
 class Denetle(Taban):

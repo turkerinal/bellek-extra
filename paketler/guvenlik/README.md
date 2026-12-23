@@ -34,10 +34,8 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
 - **No root.** The package never calls `sudo`; for missing tools it prints the official repository install
   command. Root-only scan types (nmap `-sS`/`-O`, `arp-scan`) are replaced by unprivileged equivalents.
 - **Standard library only.** A missing external tool becomes "skipped: tool not found", never an error.
-- **No need to install each tool (0.4).** With Podman or Docker, `guvenlik araclar --hazirla` fetches images for the
-  missing scanners, and scans use them for any tool not found on PATH (except lynis, sqlmap and gobuster: use the
-  official packages). Images are pinned by sha256 digest, the target
-  folder is mounted read-only, and a scan never pulls an image.
+- **No tool is mandatory.** Installed tools are used, the step of a missing one is skipped. Only tools from the official
+  repositories are suggested; `AGENTS.md` lists their licenses and sizes. Tools run with your own user permissions.
 - **Source-first audit (0.2).** Scanners find known patterns; they miss broken authorization, business logic and
   trust-boundary bugs. `guvenlik denetim` runs an agent audit adapted from Cloudflare's
   [security-audit-skill](https://github.com/cloudflare/security-audit-skill): sub-agents read the code, every
@@ -55,8 +53,7 @@ An existing file that differs is left alone; `--uzerine` replaces it and keeps t
 follows `AGENTS.md`. Then:
 
 ```sh
-guvenlik araclar --kur-komutu          # what is installed; official install command for the rest
-guvenlik araclar --hazirla             # or: container images for the missing ones (a few GB; --kuru previews)
+guvenlik araclar --kur-komutu          # what is installed; official install command for the rest, if you want them
 guvenlik kod ~/projeler/uygulama       # secrets, dependencies, code
 guvenlik yerel                         # this machine
 guvenlik kapsam ekle http://127.0.0.1:3000/ --seviye kesif
@@ -169,7 +166,7 @@ candidate stays `dogrulama-gerekli`.
 
 ```
 guvenlik kur [--kuru] [--uzerine]
-guvenlik araclar [--kur-komutu | --hazirla [NAME ...] | --kaldir] [--kuru]
+guvenlik araclar [--kur-komutu]
 guvenlik kapsam liste | ekle <target> [--seviye pasif|kesif] [--genel] [--not ..] | sil <target>
 guvenlik cihaz liste | sil <name>
 guvenlik cihaz ekle <name> --sinif bilgisayar|sunucu|telefon|modem|iot|diger (--yerel | --ip IP | --mac MAC | --alan DOMAIN)

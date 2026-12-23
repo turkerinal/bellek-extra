@@ -42,7 +42,7 @@ class Komutlar(Temel):
     def test_araclar(self):
         kod, out, _ = calistir(["araclar"])
         self.assertEqual(kod, 0)
-        for parca in ("yerel (", "kapsayıcı (", "yok (", "sudo pacman -S --needed podman"):
+        for parca in ("var (", "yok (", "hiçbiri zorunlu değil"):
             self.assertIn(parca, out)
         self.assertLessEqual(len(out.splitlines()), 6)
 
@@ -51,6 +51,8 @@ class Komutlar(Temel):
         self.assertEqual(kod, 0)
         self.assertIn("sudo pacman -S --needed", out)
         self.assertIn("resmi depoda yok", out)
+        self.assertIn("kurmanız önerilmez: trivy", out)
+        self.assertNotIn("trivy", next(s for s in out.splitlines() if "pacman" in s))
 
     def test_kapsam_ekle_liste_sil(self):
         self.motor()

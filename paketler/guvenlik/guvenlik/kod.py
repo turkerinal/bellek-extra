@@ -2,7 +2,7 @@
 
 Ağ hedefine gitmez; kapsam kaydı gerekmez. trivy ve semgrep kendi veritabanını/kurallarını indirir. osv-scanner
 OSV'ye paket adı ve sürümü, git commit kimliği, projeye kopyalanmış C/C++ kitaplıkları için de dosya yolu ve özeti
-sorar. Hiçbiri kaynak kodu göndermez. Kapsayıcıda gitleaks, bandit ve syft ağsız çalışır.
+sorar. Hiçbiri kaynak kodu göndermez.
 """
 
 import fnmatch
@@ -11,7 +11,7 @@ import os
 import re
 from pathlib import Path
 
-from . import adim, ayristicilar, bulgu, kap
+from . import adim, ayristicilar, bulgu
 from .kosu import Kosu
 
 ATLANAN_DIZINLER = {".git", "node_modules", ".venv", "venv", "__pycache__", ".tox", ".mypy_cache", "dist", "build",
@@ -45,7 +45,7 @@ SIR_DESENLERI = [
 YER_TUTUCU = re.compile(r"(?i)example|ornek|örnek|sample|dummy|changeme|placeholder|your[_-]|xxxx|\*\*\*|\$\{|<[a-z_]+>|"
                         r"\{\{|test|fake|sahte|redacted|0000000|1234567")
 
-# Sürüm denetimi ve kullanım ölçümü çağrıları; bayrakların yanında, kapsayıcıya da geçer.
+# Sürüm denetimi ve kullanım ölçümü çağrılarını kapatır (bayrakların yanında).
 SEMGREP_ORTAMI = {"SEMGREP_SEND_METRICS": "off", "SEMGREP_ENABLE_VERSION_CHECK": "0"}
 TRIVY_ORTAMI = {"TRIVY_DISABLE_TELEMETRY": "true", "TRIVY_SKIP_VERSION_CHECK": "true"}
 
@@ -181,9 +181,9 @@ def tara(dizin: str, hizli: bool = False, argv: list[str] | None = None) -> dict
 
     b += adim.arac(kosu, "gitleaks", lambda y: [y, "dir", hedef, "--report-format", "json", "--report-path",
                                                  str(h("gitleaks.json")), "--exit-code", "0", "--no-banner"],
-                   h("gitleaks.json"), hedef, kok=hedef, oku=[hedef])
+                   h("gitleaks.json"), hedef, kok=hedef)
     b += adim.arac(kosu, "osv-scanner", lambda y: [y, "--format", "json", "-r", hedef], h("osv-scanner.json"), hedef,
-                   stdout_dosyaya=True, kok=hedef, oku=[hedef], ag="internet")
+                   stdout_dosyaya=True, kok=hedef)
     if hizli:
         kosu.atla("trivy", "--hizli")
         kosu.atla("semgrep", "--hizli")
@@ -192,21 +192,21 @@ def tara(dizin: str, hizli: bool = False, argv: list[str] | None = None) -> dict
         b += adim.arac(kosu, "trivy", lambda y: [y, "fs", "--scanners", "vuln,secret,misconfig", "--format", "json",
                                                   "--output", str(h("trivy.json")), "--quiet", "--disable-telemetry",
                                                   hedef],
-                       h("trivy.json"), hedef, kok=hedef, ek_ortam=TRIVY_ORTAMI, oku=[hedef], ag="internet")
+                       h("trivy.json"), hedef, kok=hedef, ek_ortam=TRIVY_ORTAMI)
     if _python_var(kok):
         b += adim.arac(kosu, "bandit", lambda y: [y, "-r", hedef, "-f", "json", "-o", str(h("bandit.json")), "-q",
                                                    "-x", ",".join(f"*/{d}/*" for d in sorted(ATLANAN_DIZINLER))],
-                       h("bandit.json"), hedef, kok=hedef, oku=[hedef])
+                       h("bandit.json"), hedef, kok=hedef)
     else:
         kosu.tamam("bandit", not_="Python dosyası yok")  # bakılacak dosya kalmadı: eski bulgular kapanabilir
     if not hizli:
         b += adim.arac(kosu, "semgrep", lambda y: [y, "scan", "--config", _semgrep_yapilandirma(kok), "--json",
                                                     "--metrics=off", "--quiet", "--output", str(h("semgrep.json")),
                                                     hedef],
-                       h("semgrep.json"), hedef, kok=hedef, ek_ortam=SEMGREP_ORTAMI, oku=[hedef], ag="internet")
+                       h("semgrep.json"), hedef, kok=hedef, ek_ortam=SEMGREP_ORTAMI)
         adim.arac(kosu, "syft", lambda y: [y, f"dir:{hedef}", "-o", f"syft-json={h('syft.json')}", "-q"],
-                  h("syft.json"), hedef, kok=hedef, ek_ortam={"SYFT_CHECK_FOR_APP_UPDATE": "false"}, oku=[hedef])
-        if not kap.supheli_mi(kosu.ham) and h("syft.json").is_file():
+                  h("syft.json"), hedef, kok=hedef, ek_ortam={"SYFT_CHECK_FOR_APP_UPDATE": "false"})
+        if h("syft.json").is_file():
             kosu.ek["sbom"] = ayristicilar.syft.ozet(h("syft.json").read_text(encoding="utf-8", errors="replace"))
             kosu.ek["sbom"]["dosya"] = kosu.goreli(h("syft.json"))
 

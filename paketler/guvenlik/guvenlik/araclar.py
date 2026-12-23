@@ -31,6 +31,9 @@ ARACLAR = {
     "bwrap": (("bwrap",), "bubblewrap", "denetim: hedef kodunu ağsız, salt okunur kumda çalıştırma"),
 }
 
+# Kuruluysa kullanılır ama kurulması önerilmez: ad -> neden.
+ONERILMEYEN = {"trivy": "yaklaşık 250 MB; bağımlılıklara osv-scanner, sırlara gitleaks bakıyor"}
+
 YASAK_KOMUTLAR = {"sudo", "doas", "pkexec", "su", "run0"}
 
 # Dış araca geçen ortam: yalnız çalışması için gerekenler. Anahtarlar ve sırlar geçmez.
@@ -53,35 +56,22 @@ def bul(ad: str) -> str | None:
 
 
 def durum() -> list[dict]:
-    """`var`/`yol` yalnız PATH'i anlatır; `yer` yerel|kap|None, `kap_neden` kapsayıcıdan neden çalışamadığı."""
-    from . import kap
     sonuc = []
     for ad, (_, paket, alan) in ARACLAR.items():
         yol = bul(ad)
-        neden = "" if yol else kap.neden(ad)
         sonuc.append({"ad": ad, "var": bool(yol), "yol": yol, "paket": paket, "alan": alan,
-                      "calistirilabilir": os.path.basename(yol) if yol else None,
-                      "yer": "yerel" if yol else None if neden else "kap", "kap_neden": neden})
+                      "calistirilabilir": os.path.basename(yol) if yol else None})
     return sonuc
 
 
 def kur_komutu(liste: list[dict] | None = None) -> dict:
-    """Eksik araçlar için resmi depo komutu. Ajan bu komutu çalıştırmaz, kullanıcıya gösterir.
-
-    `kap`: aynı eksiklerin kapsayıcıdan çalışması için gereken adım; `motor_komutu`nu kullanıcı çalıştırır.
-    """
-    from . import kap
+    """Eksik araçlar için resmi depo komutu. Ajan bu komutu çalıştırmaz, kullanıcıya gösterir."""
     liste = liste if liste is not None else durum()
-    eksik = [a for a in liste if not a["var"] and a.get("yer") != "kap"]
-    paketler = sorted({a["paket"] for a in eksik if a["paket"]})
-    resmi_yok = sorted(a["ad"] for a in eksik if not a["paket"])
+    eksik = [a for a in liste if not a["var"]]
+    paketler = sorted({a["paket"] for a in eksik if a["paket"] and a["ad"] not in ONERILMEYEN})
     komut = ("sudo pacman -S --needed " + " ".join(paketler)) if paketler else ""
-    imajli = sorted(a["ad"] for a in eksik if (kap.IMAJLAR.get(a["ad"]) or {}).get("imaj"))
-    motor = kap.motor()
-    return {"komut": komut, "paketler": paketler, "resmi_depoda_yok": resmi_yok,
-            "kap": {"motor": motor["ad"], "neden": motor.get("neden", ""), "hazirlanabilir": imajli,
-                    "komut": "guvenlik araclar --hazirla" if imajli else "",
-                    "motor_komutu": "" if motor["ad"] or not imajli else kap.MOTOR_KOMUTU}}
+    return {"komut": komut, "paketler": paketler, "resmi_depoda_yok": sorted(a["ad"] for a in eksik if not a["paket"]),
+            "onerilmeyen": {a["ad"]: ONERILMEYEN[a["ad"]] for a in eksik if a["ad"] in ONERILMEYEN}}
 
 
 def _grubu_oldur(p: subprocess.Popen) -> None:

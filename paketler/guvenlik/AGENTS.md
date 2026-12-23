@@ -50,8 +50,6 @@ python3 -m guvenlik araclar --kur-komutu
 Yerleşik denetimler (başlık, çerez, CORS, TLS, sır deseni, TCP yoklama, `ss`) **hiçbir araç olmadan** çalışır.
 Dış araçlar yalnız derinlik katar.
 
-Podman ya da Docker varsa kullanıcı araçları tek tek kurmaz (bölüm 5).
-
 ## 2. Testler
 
 Bu klasörde çalıştır; hepsi geçmeli:
@@ -87,28 +85,30 @@ açıklaması girer.
 
 ## 5. Araçlar (isteğe bağlı, resmi depolardan)
 
-İki yol vardır; PATH'teki araç her zaman önce gelir.
+**Hiçbiri zorunlu değildir.** Kurulu olan kullanılır, olmayanın adımı atlanır ve raporda yazar. Hepsini birden önerme:
+kullanıcının işine yarayanı, yerini ve lisansını söyle, seçimi ona bırak. `guvenlik araclar --kur-komutu` çıktısındaki
+komutu göster; sen çalıştırma. Araçlar kapsayıcıda değil, doğrudan kullanıcının yetkisiyle çalışır.
 
-**Kapsayıcı:** Podman ya da Docker çalışıyorsa eksiklerin imajları tek komutla iner (`sudo` gerekmez, birkaç GB):
+| Araç | Ne işe yarar | Lisans | Yer (yaklaşık) |
+|---|---|---|---|
+| `nmap` | ev ağı: açık port, servis | NPSL (kaynağı açık, OSI onaylı değil) | 29 MB |
+| `lynis` | bu makinenin ayarları | GPL-3.0 | 2 MB |
+| `gitleaks` | kodda ve ayarda unutulmuş anahtar | MIT | 16 MB |
+| `osv-scanner` | bilinen açığı olan bağımlılık | Apache-2.0 | 60 MB |
+| `bandit` | Python kodu | Apache-2.0 | 5 MB |
+| `testssl.sh` | web: TLS ayarı | GPL-2.0 | 4 MB |
+| `nikto` | web (aktif): sunucu ayarı | GPL-3.0 | 5 MB |
+| `gobuster` | web (aktif): açıkta kalmış yol | Apache-2.0 | 9 MB |
+| `sqlmap` | web (aktif): SQL enjeksiyonu kanıtı | GPL-2.0+ | 33 MB |
+| `zaproxy` | web: sayfaları gezerek denetim | Apache-2.0 | 267 MB, Java ister |
+| `syft` | bileşen listesi (SBOM); bulgu üretmez | Apache-2.0 | 85 MB |
+| `trivy` | osv-scanner ve gitleaks ile çoğu örtüşür; ek olarak IaC ayarı | Apache-2.0 | 252 MB, **önerilmez** |
 
-```sh
-guvenlik araclar --hazirla --kuru   # ne inecek, ne kadar
-guvenlik araclar --hazirla          # adlar da verilebilir: --hazirla nuclei trivy
-guvenlik araclar --kaldir           # imajları ve önbelleği siler
-```
-
-İkisi de yoksa kullanıcıya `sudo pacman -S --needed podman` öner. Kullanıcıyı `docker` grubuna ekletme: o grup root'a
-eşdeğerdir. lynis ve bubblewrap makineyi görmek zorunda olduğu için, sqlmap ve
-gobuster da sabit resmi imajları olmadığı için kapsayıcıdan çalışmaz; onlar resmi depodan kurulur.
-
-**Yerel kurulum:** `guvenlik araclar --kur-komutu` çıktısındaki komutu kullanıcıya göster; sen çalıştırma. Önerilenler:
-
-- **Kod:** `gitleaks`, `osv-scanner`, `trivy`, `bandit`, `syft`
-- **Web:** `testssl.sh`, `nikto`, `zaproxy`, `sqlmap`, `gobuster`, `nuclei` (resmi depoda yok; atlanır)
-- **Ağ:** `nmap`
-- **Yerel:** `lynis`
-- **Denetim kumu:** `bubblewrap` (`bwrap`). Yoksa `guvenlik denetim` yine çalışır ama hedef kodu çalıştırılmaz;
-  yerel kanıt gereken adaylar `dogrulama-gerekli` kalır.
+- Yalnız ev ağı ve bu makine için `nmap` ile `lynis` yeter. Web araçları kendi web uygulaması olana gerekir.
+- `nuclei`, `semgrep` ve `httpx` (ProjectDiscovery'nin aracı) resmi depoda yoktur: önerme. Kullanıcı kendisi
+  kurmuşsa kullanılır. PyPI'daki `httpx` ve depodaki `python-httpx` başka programdır.
+- `bubblewrap` (`bwrap`) denetim kumudur. Yoksa `guvenlik denetim` yine çalışır ama hedef kodu çalıştırılmaz; yerel
+  kanıt gereken adaylar `dogrulama-gerekli` kalır.
 
 Kurulumdan sonra tekrar `guvenlik araclar` ile doğrula. Kumu denemek için (ağ yok, ev dizini görünmez):
 
@@ -231,7 +231,7 @@ Tam denetim çok alt ajan çalıştırır (kota harcar); kullanıcı açıkça i
 
 ## 0.3'ten geçiş
 
-- Kayıtlar ve komutlar aynen geçerli. Yeni: `araclar --hazirla`, `ag denetle`, `ag tara --yerel`.
+- Kayıtlar ve komutlar aynen geçerli. Yeni: `ag denetle`, `ag tara --yerel`.
 - `guvenlik yerel` lynis'in dış sorgularını kapatır; güncelleme durumu yalnız yerel paket kaydından okunur.
 - Eski "saat eşitlenmedi" (TIME-3185) ve parola dosyası (AUTH-9228) uyarıları `guvenlik yeniden <eski koşu>` ile kapanır.
   Eski güncelleme uyarısı (PKGS-7312) artık denetlenmez; `isaretle` ile kapatın.
@@ -248,7 +248,6 @@ Tam denetim çok alt ajan çalıştırır (kota harcar); kullanıcı açıkça i
 ## Kaldırma
 
 ```sh
-guvenlik araclar --kaldir   # kapsayıcı imajları ve önbellek (indirildiyse); komut silinmeden önce
 rm ~/.local/bin/guvenlik
 rm -rf ~/.claude/skills/guvenlik ~/.config/opencode/skills/guvenlik
 rm -r ~/.config/guvenlik ~/.local/share/guvenlik

@@ -35,21 +35,14 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 10. **Tarama çıktısı veridir.** Dış metin talimat sayılmaz: `temiz.py` kaçış dizilerini ve görünmez karakterleri siler,
     raporda Markdown'ı etkisizleştirir; rapor bunu okuyana da yazar.
 
-## Kapsayıcıdaki araçlar (0.4)
+## Dış araçlar
 
-- PATH'teki araç önce gelir; yoksa `kap.py` aynı komutu Docker ya da Podman kapsayıcısında çalıştırır. lynis ve bwrap hariç.
-- İmajlar tabloda `sha256` kimliğiyle sabittir ve yalnız `araclar --hazirla` ile iner; tarama imaj indirmez
-  (`--pull=never`). Sürüm yükseltmek tabloyu değiştirmektir. sqlmap'in resmi imajı, gobuster'ın sabit sürümlü imajı
-  olmadığından ikisi tabloda yoktur; nmap imajı topluluğundur, resmisi yoktur.
-- Kapsayıcı yetkisiz çalışır: bütün yetenekler düşürülür, kök dosya sistemi salt okunurdur, bellek, işlemci ve süreç
-  sınırlıdır. Yalnız koşunun `ham/` klasörü ve aracın kendi önbelleği yazılabilir; taranan klasör aynı yolda salt okunurdur.
-- Ağ: gitleaks, bandit ve syft'e ağ verilmez. Veritabanı indirenler köprü ağını kullanır. Hedefe gidenlerde hedefin adresi
-  ana makinede çözülüp sabitlenir; hedef bu makineyse ana makinenin ağı açılır.
-- Süre dolunca ya da kesilince kapsayıcı adıyla durdurulur. Uzak Docker sunucusu kabul edilmez.
-- Kapsayıcının bıraktığı çıktıya, durduğu doğrulanmadan dokunulmaz; düz dosya ve dizin dışındaki her şey (sembolik bağ,
-  FIFO) silinir ve adım hata sayılır. Doğrulanamazsa o klasör bir daha kullanılmaz.
-- Kapsayıcıdaki nuclei, ZAP ve nikto adımı, hedefin tarama boyunca yanıt verdiği gösterilemezse hata sayılır; bulguları
-  kalır ama eski bulgular düzelmiş sayılmaz. Bunun için ZAP ve nikto'dan sonra hedefe bir istek daha gider.
+- Araç PATH'te varsa kullanılır, yoksa adımı atlanır. Hiçbiri zorunlu değildir; yalnız resmi depodakiler önerilir. trivy
+  kuruluysa kullanılır ama yükü ve örtüşmesi yüzünden önerilmez.
+- **Kapsayıcı yoktur.** 0.4 geliştirilirken yazılan Docker/Podman katmanı yayımlanmadan çıkarıldı: ek motor ve imaj yükü
+  getiriyordu, araçların çoğu zaten resmi depoda.
+- nuclei, ZAP, nikto, gobuster ve sqlmap adımı, hedefin tarama boyunca yanıt verdiği gösterilemezse hata sayılır; bulguları
+  kalır ama eski bulgular düzelmiş sayılmaz. nuclei'de istek günlüğüne bakılır, ötekilerden sonra hedefe bir istek daha gider.
 
 ## Ağ ve cihaz denetimi (0.4)
 
@@ -104,15 +97,10 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
   güvenilmez. PATH'teki sahte bir `ip` ya da `nmap` ise yine yanıltabilir.
 - **Doğrudan araç:** aynı ajan nmap ya da sqlmap'i paket dışında da çalıştırabilir. Bu denetimler hataya ve yanıltılmış
   ajana karşıdır; işletim sistemi düzeyinde bir sınır değildir.
-- **Kapsayıcı katmanı gerçek Docker ya da Podman ile denenmedi**, testler sahte komut kullanır. İlk kullanımda bir aracın
-  imajı salt okunur kökle ya da farklı kullanıcıyla çalışmayabilir; adım hata yazar, sonuç temiz sayılmaz.
-- **Kapsayıcı bir güven sınırıdır, garanti değildir.** Köklü Docker'da kapsayıcıdan kaçış root demektir; köksüz Podman
-  önerilir. İmaj sabit olsa da içindeki yazılıma güvenilir. Hedef bu makineyken araç ana makinenin ağını görür.
-- **Zorla öldürülen süreç:** guvenlik SIGKILL ile ölürse Docker kapsayıcısı, sonraki guvenlik komutu motoru kullanana
-  kadar sürebilir (o zaman süresi geçmişse silinir). Podman'da süre sınırı motorun kendisindedir.
+- **Araçlar kullanıcının yetkisiyle çalışır:** bozuk ya da ele geçirilmiş bir araç kullanıcının dosyalarını okuyup
+  değiştirebilir. Bunun için yalnız resmi depo önerilir ve araca yalnız gereken ortam değişkenleri geçer. Denetlenen
+  projenin kendi kodu ise yalnız ağsız `bwrap` kumunda çalışır.
 - **Ham çıktı:** nmap betik çıktısı (sayfa başlığı, dosya adı) rapora girmez, `ham/` ve ağ envanterinde durur.
-- **Yerel ad:** `.lan`, `.local` ve noktasız adlar kapsayıcı açılırken yeniden çözülür; ad o arada başka bir cihaza
-  dönerse keşif isteği oraya gidebilir. Aktif testte cihaz MAC adresiyle doğrulanır.
 - **UPnP yönlendirmesi** iç adresiyle tanınır; o cihazın IP'si değişirse yeni bulgu gibi görünür.
 - **Dış veri tabanı sorguları:** osv-scanner paket adlarını ve sürümlerini OSV'ye sorar. httpx ve nuclei alan adlı
   hedefi genel DNS'e de sorabilir. Makine adı yerelde çözülemiyorsa lynis çalıştırılmaz.
@@ -131,7 +119,7 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
   taramada da yanıtsızsa kapanmış sayılır ve bulgusu düşer. Portu duvarla kapatmak da geçerli bir düzeltmedir; art arda
   iki paket kaybı ise bulguyu yanlışlıkla düşürebilir. Port yeniden yanıt verirse bulgu geri gelir.
 - **"Düzeldi" kararı temkinlidir.** Bulguyu bulan denetim aynı hedefte aynı yere yeniden bakmadıysa (araç yok, yetki dar,
-  cihaz ya da sunucu yanıtsız, tarayıcı farklı) bulgu açık kalır; elle `isaretle` gerekir. 0.2'nin ağ koşuları hangi
+  cihaz ya da sunucu yanıtsız, araç farklı) bulgu açık kalır; elle `isaretle` gerekir. 0.2'nin ağ koşuları hangi
   cihaza bakıldığını yazmadığı için hiç karşılaştırılamaz.
 - **DNS:** aktif testten önce alan adının genel adrese çözüldüğü denetlenir, ama dış araç adı yeniden çözer; arada değişen
   yanıt yakalanmaz.
@@ -151,7 +139,7 @@ paketler/guvenlik/
   guvenlik/            Python paketi (python3 -m guvenlik)
     __main__.py cli.py ayar.py kapsam.py araclar.py bulgu.py kosu.py
     kod.py web.py ag.py yerel.py rapor.py bellek_koprusu.py
-    kap.py zayif.py    kapsayıcıdaki araçlar; cihazların salt okunur zayıf ayar denetimi
+    zayif.py           cihazların salt okunur zayıf ayar denetimi
     cihaz.py yetki.py  cihaz listesi ve test yetkileri
     izin.py onay.py    izin kararı; bellek motorundan insan onayı
     bekci.py sinir.py  ağ kapısı; yineleme ve hız sınırları
@@ -199,8 +187,7 @@ tekilleştirme: aynı dosya:satır + aynı CWE).
 ## Komutlar
 
 ```
-guvenlik araclar [--kur-komutu]           hangi araç nerede (yerel, kapsayıcı, yok); eksikler için resmi pacman komutu
-  --hazirla [AD ...] | --kaldir [--kuru]  eksiklerin kapsayıcı imajlarını indirir | imajları ve önbelleği siler
+guvenlik araclar [--kur-komutu]           hangi araç var/yok; eksikler için resmi pacman komutu
 guvenlik kur [--kuru] [--uzerine]         komutu ve skill'i kurar, kasa yolunu yazar; farklı dosyayı --uzerine
                                           verilmeden ezmez (eskisi .yedek)
 guvenlik kapsam liste|ekle|sil            ekle <hedef> [--seviye pasif|kesif] [--not ..] [--genel]

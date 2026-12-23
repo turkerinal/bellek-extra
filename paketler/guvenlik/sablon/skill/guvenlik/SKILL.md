@@ -10,8 +10,8 @@ ayrıntı koşu klasöründeki `rapor.md` ve `ham/` dosyalarındadır. Tam veri 
 
 ## İş akışı (yalnız kullanıcı tarama isteyince; zamanlanmış görev kurma)
 
-1. `guvenlik araclar` — eksikse kullanıcı isterse `--hazirla` (Podman/Docker imajları, birkaç GB) ya da `--kur-komutu`
-   çıktısını göster; **sudo'yu sen çalıştırma**. Araç yoksa adım atlanır.
+1. `guvenlik araclar` — hiçbir araç zorunlu değil, olmayanın adımı atlanır. Kullanıcı isterse `--kur-komutu` çıktısını
+   göster; **sudo'yu sen çalıştırma**.
 2. `guvenlik kapsam liste`, `guvenlik cihaz liste` — hedef kayıtlı mı? Değilse kullanıcıya sor, isterse:
    `guvenlik kapsam ekle <hedef> --seviye pasif|kesif` ·
    `guvenlik cihaz ekle <ad> --sinif <sınıf> --yerel|--ip ..|--mac ..|--alan .. [--servis <url>]`.

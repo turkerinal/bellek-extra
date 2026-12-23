@@ -143,26 +143,21 @@ class KisaOzet(Temel):
         self.assertIn("12 bulgu daha", satir[-2])
 
 
-class KapsayiciVeAyiklanan(unittest.TestCase):
+class AyiklananVeAtlanan(unittest.TestCase):
     BILGI = {"ad": "k", "dizin": "/k", "tur": "yerel", "ek": {"ayiklanan": [{"test": "TIME-3185", "neden": "saat eşit"}]},
-             "adimlar": [{"ad": "syft", "durum": "tamam", "bulgu": 0, "sure": 1, "yer": "kap"},
+             "adimlar": [{"ad": "syft", "durum": "tamam", "bulgu": 0, "sure": 1},
                          {"ad": "ss", "durum": "tamam", "bulgu": 0, "sure": 1}]}
 
     def test_kisa_ozet(self):
         m = "\n".join(rapor.kisa_ozet(self.BILGI, []))
-        self.assertIn("çalışan: syft (kapsayıcı), ss", m)
+        self.assertIn("çalışan: syft, ss", m)
         self.assertIn("bulgu sayılmayan uyarılar: TIME-3185 (saat eşit)", m)
 
     def test_ayni_neden_bir_kez(self):
-        adimlar = [{"ad": a, "durum": "atlandi", "neden": f"{a} yok; motor yok"} for a in ("syft", "trivy")]
+        adimlar = [{"ad": a, "durum": "atlandi", "neden": f"{a} yok"} for a in ("syft", "trivy")]
         adimlar.append({"ad": "nikto", "durum": "atlandi", "neden": "seviye aktif değil"})
         m = rapor.kisa_ozet({**self.BILGI, "adimlar": adimlar}, [])
-        self.assertIn("atlandı: syft, trivy (yok; motor yok); nikto (seviye aktif değil)", m)
-
-    def test_rapor_md(self):
-        m = rapor.rapor_md(self.BILGI, [])
-        self.assertIn("| syft | tamam | kapsayıcıda; 0 sonuç", m)
-        self.assertIn("| ss | tamam | 0 sonuç", m)
+        self.assertIn("atlandı: syft, trivy (yok); nikto (seviye aktif değil)", m)
 
 
 if __name__ == "__main__":

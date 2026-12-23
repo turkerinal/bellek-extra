@@ -206,6 +206,7 @@ class AraclarAtlanir(WebTemel):
         self.betik("nuclei", """
 import sys
 o = sys.argv[sys.argv.index("-o") + 1]
+open(sys.argv[sys.argv.index("-trace-log") + 1], "w").write('{"error":"none"}\\n')
 open(o, "w").write('{"template-id": "t1", "info": {"name": "Açık panel", "severity": "high"}, "matched-at": "http://127.0.0.1/"}\\n')
 """)
         self.path_ekle(self.ev / "bin")

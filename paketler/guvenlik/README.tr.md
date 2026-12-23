@@ -33,10 +33,9 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
 - **Root yok.** Paket hiçbir zaman `sudo` çağırmaz; eksik araçlar için resmi depo kurulum komutunu yazdırır. Root
   gerektiren tarama türleri (nmap `-sS`/`-O`, `arp-scan`) root'suz karşılıklarıyla değiştirilir.
 - **Yalnız standart kütüphane.** Eksik dış araç "atlandı: araç yok" olur, hata olmaz.
-- **Araçları tek tek kurmak gerekmez (0.4).** Podman ya da Docker varsa `guvenlik araclar --hazirla` eksik tarayıcıların
-  imajlarını indirir; taramalar PATH'te bulamadığı aracı oradan çalıştırır (lynis, sqlmap ve gobuster hariç: resmi paketten). İmajlar sha256 kimliğiyle sabittir, hedef
-  klasör salt okunur bağlanır, tarama sırasında imaj indirilmez.
-- **Kaynak öncelikli denetim (0.2).** Tarayıcılar bilinen kalıpları bulur; bozuk yetkilendirmeyi, iş mantığı ve güven
+- **Hiçbir araç zorunlu değil.** Kurulu olan kullanılır, olmayanın adımı atlanır. Yalnız resmî depodaki açık kaynaklı
+  araçlar önerilir; lisans ve yer listesi `AGENTS.md`'dedir. Araçlar sizin kullanıcı yetkinizle çalışır.
+- **Kaynak öncelikli denetim (0.2).** Hazır araçlar bilinen kalıpları bulur; bozuk yetkilendirmeyi, iş mantığı ve güven
   sınırı hatalarını kaçırır. `guvenlik denetim`, Cloudflare'in
   [security-audit-skill](https://github.com/cloudflare/security-audit-skill) iş akışından uyarlanmış bir ajan
   denetimi yürütür: alt ajanlar kodu okur, her adayı onu bulmayan taze bir ajan çürütmeye çalışır, kapsama bir
@@ -53,8 +52,7 @@ Var olan farklı dosyaya dokunulmaz; `--uzerine` yeniler ve eskisini `.yedek` ol
 Sonra:
 
 ```sh
-guvenlik araclar --kur-komutu          # ne kurulu; gerisi için resmi depo komutu
-guvenlik araclar --hazirla             # ya da: eksiklerin kapsayıcı imajları (birkaç GB; --kuru önce gösterir)
+guvenlik araclar --kur-komutu          # ne kurulu; istenirse gerisi için resmi depo komutu
 guvenlik kod ~/projeler/uygulama       # sır, bağımlılık, kod
 guvenlik yerel                         # bu makine
 guvenlik kapsam ekle http://127.0.0.1:3000/ --seviye kesif
@@ -167,7 +165,7 @@ boyut sınırlı, 0600 kipinde dışlayıcı olarak oluşturulur. `bwrap` yoksa 
 
 ```
 guvenlik kur [--kuru] [--uzerine]
-guvenlik araclar [--kur-komutu | --hazirla [AD ...] | --kaldir] [--kuru]
+guvenlik araclar [--kur-komutu]
 guvenlik kapsam liste | ekle <hedef> [--seviye pasif|kesif] [--genel] [--not ..] | sil <hedef>
 guvenlik cihaz liste | sil <ad>
 guvenlik cihaz ekle <ad> --sinif bilgisayar|sunucu|telefon|modem|iot|diger (--yerel | --ip IP | --mac MAC | --alan ALAN)

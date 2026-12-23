@@ -2,8 +2,8 @@
 
 - kesfet: kurulu nmap'in -sn'i (root'suz: TCP bağlantı yoklaması) ya da yerleşik TCP yoklaması; MAC'ler `ip neigh`ten,
   üretici nmap'in MAC önek dosyasından (varsa), ad ters DNS'ten (yalnız çözümleyici kapsamdaysa).
-- tara: yalnız kayıtlı cihazlar (cihaz.py). nmap -sT -sV --top-ports 1000 (derin: -p-) ve salt okunur betikler, kurulu
-  değilse kapsayıcıdan; o da yoksa yerleşik TCP taraması. Açık porta göre kural tabanlı bulgular (telnet, SMB,
+- tara: yalnız kayıtlı cihazlar (cihaz.py). nmap -sT -sV --top-ports 1000 (derin: -p-) ve salt okunur betikler; nmap
+  kurulu değilse yerleşik TCP taraması. Açık porta göre kural tabanlı bulgular (telnet, SMB,
   UPnP, yönetim paneli...) ve zayıf ayar denetimi (zayif.py).
 - fark: son iki keşif, her cihazın son iki port taraması ve bulguları.
 - denetle: hepsi tek komutta.
@@ -224,9 +224,8 @@ def _nmap(kosu, dosya: str, bayraklar: list[str], hedefler: list[str], sure: int
     `onceki`: ip -> önceki taramada açık portlar; şimdi yanıtsız kalanları cihazın `bakilamayan_port`una yazılır."""
     cikti = kosu.ham_yol(dosya)
     try:
-        r = adim.calistir("nmap", lambda yol: [yol, *bayraklar, *sinir.arac_bayraklari("nmap"), "-oX", str(cikti),
-                                               *hedefler],
-                          yaz=[kosu.ham], ag="hedef", hedefler=hedefler, zaman=sure)
+        r = araclar.calistir([araclar.bul("nmap") or "nmap", *bayraklar, *sinir.arac_bayraklari("nmap"), "-oX",
+                              str(cikti), *hedefler], zaman_asimi=sure)
     except araclar.AracHata as e:
         kosu.hata("nmap", str(e))
         return [], False
@@ -275,15 +274,11 @@ def kesfet(cidr: str | None = None, argv: list[str] | None = None) -> dict:
     tam = True
     onceki = son_envanter()
     bas = time.monotonic()
-    nmap = adim.yer("nmap")
-    # Kapsayıcıdaki nmap keşifte kullanılmaz: köprü ağından MAC görünmez, bağlantıyı aradaki vekil karşılarsa olmayan
-    # adres de "var" görünür. Yerleşik yoklama bu makinenin kendi ağından bakar.
-    if nmap == "yerel":
+    if araclar.bul("nmap"):
         cihazlar, tam = _nmap(kosu, "nmap-kesif.xml", ["-sn", "-n"], [cidr], adim.zaman_asimi())
         kaynak = "nmap"
     else:
-        kosu.atla("nmap", "kapsayıcıdan keşif güvenilir değil (yerleşik TCP yoklaması kullanıldı)" if nmap else
-                  "nmap yok (yerleşik TCP yoklaması kullanıldı)")
+        kosu.atla("nmap", "nmap yok (yerleşik TCP yoklaması kullanıldı)")
         if ag.num_addresses > AZAMI_YERLESIK_ADRES:
             raise kapsam.KapsamHata(f"yerleşik yoklama için ağ çok geniş (en çok {AZAMI_YERLESIK_ADRES} adres)")
         cihazlar = _yerlesik_kesif(ag)
@@ -540,19 +535,13 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
         ["--derin"] if derin else []) + (["--yerel"] if bu_makine else [])
     kosu = Kosu("ag-tara", hedef, komut, yineleme=["ag", "tara", str(derin), *sorted(k["id"] for _, k in hedefler)])
     bas = time.monotonic()
-    nmap = adim.yer("nmap")
     b, yanitsiz = [], []
+    nmap = araclar.bul("nmap")
     if nmap:
         bayraklar = ["-sT", "-sV", *(["-p-"] if derin else ["--top-ports", "1000"]), *NMAP_BETIK_BAYRAKLARI, "-n",
                      "-Pn"]
-        gruplar = [("nmap-tara.xml", hostlar)]
-        if nmap == "kap" and any(map(_bu_makine, hostlar)) and not all(map(_bu_makine, hostlar)):
-            # Köksüz motor bu makineye ulaşamayabilir; o hata ağdaki cihazların taramasını düşürmesin.
-            gruplar = [("nmap-tara.xml", [ip for ip in hostlar if not _bu_makine(ip)]),
-                       ("nmap-tara-yerel.xml", [ip for ip in hostlar if _bu_makine(ip)])]
-        cihazlar, acikti = [], {ip: _onceki_acik(ip, k) for ip, k in hedefler}
-        for dosya, grup in gruplar:
-            cihazlar += _nmap(kosu, dosya, bayraklar, grup, adim.zaman_asimi() * (4 if derin else 1), acikti)[0]
+        cihazlar, _ = _nmap(kosu, "nmap-tara.xml", bayraklar, hostlar, adim.zaman_asimi() * (4 if derin else 1),
+                            {ip: _onceki_acik(ip, k) for ip, k in hedefler})
         yanitsiz += [f"{c['ip']}:{p}" for c in cihazlar for p in c.get("bakilamayan_port", [])]
     else:
         kosu.atla("nmap", "nmap yok (yerleşik TCP port taraması kullanıldı)")
