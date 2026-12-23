@@ -85,7 +85,7 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 - **Hız:** yerleşik istekler hedef başına saniyede en çok 10. Dış araçlar: nmap `--max-rate 100`, nuclei `-rl 20 -c 5`,
   nikto `-Pause 0.05`, sqlmap `--delay 0.1`, gobuster `-t 2 --delay 100ms`, ZAP'ta plan içinde 2 iş parçacığı ve 100 ms.
   testssl'in hız bayrağı yok.
-- **Süre:** araç başına 900 sn (`ayar.json`, `zaman_asimi_sn`), `ag tara --derin` 4 katı; nikto en çok 600 sn, ZAP aktif
+- **Süre:** araç başına 900 sn (`ayar.json`, `zaman_asimi_sn`), `ag tara --derin` 4 katı; nikto bu süreden 30 sn azını alır, ZAP aktif
   tarama en çok 10 dakika. Süresi dolan ya da kesilen araç alt süreçleriyle birlikte kapatılır. `--derin` tek cihaz ister.
 
 ## Kalan riskler
