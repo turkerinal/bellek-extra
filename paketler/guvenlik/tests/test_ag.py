@@ -57,6 +57,28 @@ open(sys.argv[sys.argv.index("-oX") + 1], "w").write({xml!r})
         self.path_ekle(self.ev / "bin")
 
 
+class AltAg(TemelAg):
+    def rota(self, *rotalar):
+        with mock.patch("guvenlik.ag._rotalar", return_value=[
+                {"dst": d, "dev": dev, **({"prefsrc": "x", "scope": "link"} if "/" in d else {})}
+                for d, dev in rotalar]):
+            return ag.yerel_alt_ag()
+
+    def test_docker_agi_ev_agi_sanilmaz(self):
+        docker, ev = ("172.17.0.0/16", "docker0"), ("192.168.1.0/24", "enp3s0")
+        self.assertEqual(self.rota(docker, ("172.18.0.0/16", "br-1a2b"), ev), "192.168.1.0/24")
+        self.assertEqual(self.rota(docker, ("192.168.5.0/24", "eth1"), ev, ("default", "enp3s0")), "192.168.1.0/24")
+        self.assertEqual(self.rota(docker), "172.17.0.0/16")
+
+    def test_vpn_varsayilan_yolsa_ev_agi_secilir(self):
+        self.assertEqual(self.rota(("default", "tun0"), ("10.8.0.0/24", "tun0"), ("172.17.0.0/16", "docker0"),
+                                   ("192.168.1.0/24", "wlan0")), "192.168.1.0/24")
+
+    def test_varsayilan_yoldaki_kopru_ev_agidir(self):
+        self.assertEqual(self.rota(("192.168.9.0/24", "eth1"), ("192.168.1.0/24", "br-lan"), ("default", "br-lan")),
+                         "192.168.1.0/24")
+
+
 class Yardimcilar(TemelAg):
     def test_yerel_alt_ag(self):
         self.assertEqual(ag.yerel_alt_ag(), "192.168.77.0/24")
@@ -261,12 +283,13 @@ class Fark(TemelAg):
         self.assertFalse(ag.fark()["yeterli"])
 
     def test_yeni_kaybolan_port(self):
+        t = {"kaynak": "nmap", "derin": False, "yanit": True, "zaman": "x"}
         self._env("envanter-20260101-000000.json", [
-            {"ip": "192.168.77.2", "mac": "aa:11:22:33:44:55", "portlar_tarandi": True,
+            {"ip": "192.168.77.2", "mac": "aa:11:22:33:44:55", "portlar_tarandi": True, "tarama": {**t, "kosu": "a"},
              "portlar": [{"port": 22}, {"port": 80}]},
             {"ip": "192.168.77.3", "mac": "bb:00:00:00:00:00", "portlar": []}])
         self._env("envanter-20260102-000000.json", [
-            {"ip": "192.168.77.2", "mac": "aa:11:22:33:44:55", "portlar_tarandi": True,
+            {"ip": "192.168.77.2", "mac": "aa:11:22:33:44:55", "portlar_tarandi": True, "tarama": {**t, "kosu": "b"},
              "portlar": [{"port": 22}, {"port": 443}]},
             {"ip": "192.168.77.5", "mac": "cc:00:00:00:00:00", "portlar": []}])
         f = ag.fark()

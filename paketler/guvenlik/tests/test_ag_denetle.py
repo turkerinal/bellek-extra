@@ -50,9 +50,11 @@ else:
         self.zayif = mock.Mock(return_value=[])
         for yama in (mock.patch("guvenlik.zayif.denetle", self.zayif),
                      mock.patch("guvenlik.ag.komsular", lambda: dict(self.tablo)),
+                     mock.patch("guvenlik.ag._cozumleyici_kapsamda", return_value=False),
                      mock.patch("guvenlik.ag._panel_denetimi", return_value=[])):
             yama.start()
             self.addCleanup(yama.stop)
+        self.panel = ag._panel_denetimi
         self.komsu({"192.168.77.2": A})
 
     def komsu(self, tablo):
@@ -152,6 +154,190 @@ class Zayif(Taban):
         self.assertEqual(json.loads(calistir("yeniden", ilk, "--json")[1])["duzelen"], [])
         self.zayif.side_effect = None
         self.assertEqual(len(json.loads(calistir("yeniden", ilk, "--json")[1])["duzelen"]), 1)
+
+
+class Yalitim(Taban):
+    def setUp(self):
+        super().setUp()
+        self.cihaz("Modem", "modem", A)
+        self.cihaz("B", "sunucu", B)
+        self.komsu({"192.168.77.2": A, "192.168.77.3": B})
+
+    def test_bozuk_panel_yaniti_taramayi_dusurmez(self):
+        self.nmap(host("192.168.77.2", 23, 80, 8080) + host("192.168.77.3", 23))
+
+        def panel(ip, port, *a):
+            if port == 80:
+                raise ValueError("x")
+            return [self.bulgu(f"{ip}:{port}", "panel")]
+        self.panel.side_effect = panel
+        r = ag.tara()
+        self.assertEqual(set(r["ek"]["taranan"]), {"192.168.77.2", "192.168.77.3"})
+        self.assertEqual(r["bulgu_sayisi"], 3)
+        self.assertEqual(r["hatalar"], ["panel: 192.168.77.2:80: ValueError"])
+        self.assertEqual(r["ek"]["yanitsiz_panel"], ["192.168.77.2:80"])
+
+    def test_ag_kilidi_hatasi_yutulmaz(self):
+        self.nmap(host("192.168.77.2", 80))
+        for sahte in (self.panel, self.zayif):
+            sahte.side_effect = AssertionError
+            with self.assertRaises(AssertionError):
+                ag.tara()
+            sahte.side_effect = None
+
+    def test_panel_istegi_oncesi_kimlik(self):
+        self.kapsa()  # kapsamdaki ağda istek IP kime geçerse geçsin izinlidir
+        self.nmap(host("192.168.77.2", 80, 443, 8080))
+
+        def istek(ip, port, *a):
+            self.komsu({"192.168.77.2": C})
+            return []
+        self.panel.side_effect = istek
+        r = ag.tara("192.168.77.2")
+        self.assertEqual(self.panel.call_count, 1)
+        self.assertEqual(r["ek"]["taranan"], {})
+
+    def test_panel_siniri(self):
+        self.nmap(host("192.168.77.2", *[(p, "http", "", "") for p in range(20000, 20025)]))
+        r = ag.tara("192.168.77.2")
+        self.assertEqual((self.panel.call_count, len(r["ek"]["yanitsiz_panel"])), (20, 5))
+        self.assertTrue(any(x.startswith("panel:") for x in r["atlananlar"]))
+        self.panel.reset_mock()
+        with mock.patch("guvenlik.ag.AZAMI_PANEL_SURESI", 0):
+            r = ag.tara("192.168.77.2")
+        self.assertEqual((self.panel.call_count, len(r["ek"]["yanitsiz_panel"])), (0, 25))
+
+    def test_yerlesik_taramada_ip_degisirse_durur(self):
+        self.kapsa()
+        sayac = []
+
+        def yokla(ip, port, *a, **k):
+            sayac.append(ip)
+            if ip.endswith(".2"):
+                self.komsu({"192.168.77.2": C, "192.168.77.3": B})
+            return "kapali"
+        with mock.patch("guvenlik.bekci.tcp_yokla", yokla), mock.patch("guvenlik.ag.ThreadPoolExecutor", SiraliHavuz):
+            r = ag.tara()
+        self.assertEqual(sayac.count("192.168.77.2"), 1)
+        self.assertEqual(list(r["ek"]["taranan"]), ["192.168.77.3"])
+
+    def test_ipv6_host_reddedilir(self):
+        for h in ("::1", "[::1]", "fe80::1", "::ffff:192.168.77.2"):
+            for islem in ("tara", "denetle"):
+                hata = io.StringIO()
+                with self.subTest(h=h), contextlib.redirect_stderr(hata):
+                    self.assertEqual(cli.ana(["ag", islem, "--host", h]), 2)
+                    self.assertIn("IPv6", hata.getvalue())
+
+    def test_kanitta_betik_ciktisi_yok(self):
+        c = {"ip": "192.168.77.2", "portlar": [
+            {"port": 21, "servis": "ftp", "urun": "vsftpd", "surum": "3", "betikler": {"ftp-anon": "aile-foto.zip"}},
+            {"port": 445, "servis": "", "betikler": {"smb-security-mode": "SERI-1\nmessage_signing: disabled"}}]}
+        self.assertEqual([x["kanit"] for x in ag.port_bulgulari(c, "h")],
+                         ["ftp vsftpd 3", "", "smb-security-mode: message_signing: disabled"])
+
+
+class SiraliHavuz:
+    map = staticmethod(map)
+
+    def __init__(self, *_):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+
+class YerlesikTarama(Taban):
+    """nmap yok; bekci.tcp_yokla sahte. `durum`: port -> art arda dönecek yanıtlar (sonuncusu yinelenir)."""
+
+    def setUp(self):
+        super().setUp()
+        self.cihaz("Modem", "modem", A)
+
+    def tara(self, *yanitlar):
+        yanitlar = list(yanitlar)
+
+        def yokla(ip, port, *a, **k):
+            if port != 23:
+                return "kapali"
+            return yanitlar.pop(0) if len(yanitlar) > 1 else yanitlar[0]
+        with mock.patch("guvenlik.bekci.tcp_yokla", yokla):
+            return ag.tara("192.168.77.2")
+
+    def yeniden(self, ad, port_durumu):
+        with mock.patch("guvenlik.bekci.tcp_yokla", side_effect=lambda ip, p, *a, **k: port_durumu.get(p, "kapali")):
+            return json.loads(calistir("yeniden", ad, "--json")[1])
+
+    def test_tek_zaman_asimi_yeniden_denenir(self):
+        self.assertEqual(self.tara("yok", "acik")["ek"]["acik_port"], {"192.168.77.2": [23]})
+
+    def test_acikken_susan_port_belirsizdir_ikinci_kez_susunca_kapanir(self):
+        ad = self.tara("acik")["ad"]
+        r = self.yeniden(ad, {23: "yok", 3389: "yok"})
+        self.assertEqual((r["duzelen"], r["ek"]["yanitsiz_panel"]), ([], ["192.168.77.2:23"]))
+        f = ag.fark()
+        self.assertEqual((f["kapanan_port"], f["gorulmeyen_bulgu"], len(f["bakilamayan_bulgu"])), ([], [], 1))
+        self.assertIn("yanıt vermedi: 23", f["karsilastirilamayan"][0])
+        self.tara("yok")
+        self.assertEqual(ag.fark()["kapanan_port"], ["192.168.77.2:23"])
+
+    def test_belirsiz_port_yine_acilinca_yeni_degildir(self):
+        for yanit in ("acik", "yok", "acik"):
+            self.tara(yanit)
+        self.assertEqual(ag.fark()["yeni_port"], [])
+
+    def test_reddedilen_port_duzelir(self):
+        ad = self.tara("acik")["ad"]
+        self.assertEqual(len(self.yeniden(ad, {})["duzelen"]), 1)
+
+
+class ParmakIzi(Taban):
+    def setUp(self):
+        super().setUp()
+        self.cihaz("Modem", "modem", A)
+
+    def test_eski_kabul_isareti_arac_ve_hedef_degisince_gecer(self):
+        self.nmap(host("192.168.77.2", (23, "telnet", "X", "1")))
+        for arac in ("nmap", "yerlesik"):  # 0.3 iki adı da yazabiliyordu
+            for hedef in ("192.168.77.2", "kayitli-cihazlar"):
+                eski = bulgu.yeni(arac, "ag", "yuksek", "Telnet", "192.168.77.2:23", hedef, kural="telnet")
+                for h in (None, "192.168.77.2"):
+                    with self.subTest(arac=arac, hedef=hedef, h=h):
+                        sinir._dosya().unlink(missing_ok=True)
+                        kosu.isaretle(eski, "kabul")
+                        b, = kosu.bulgular_oku(Path(ag.tara(h)["dizin"]))
+                        self.assertEqual((b["durum"], b["arac"]), ("kabul", "yerlesik"))
+                        ayar.durum_dosyasi().unlink()
+
+    def test_eski_nmap_kaydi_yeni_kosuda_gorulmus_sayilir(self):
+        eski = bulgu.yeni("nmap", "ag", "yuksek", "Telnet", "192.168.77.2:23", "192.168.77.2", kural="telnet")
+        yeni = ag.port_bulgulari({"ip": "192.168.77.2", "portlar": [{"port": 23}]}, "192.168.77.2")
+        self.assertTrue(karsilastir.goruldu(eski, karsilastir.izler(yeni)))
+
+    def test_ayni_port_iki_aracla_ve_iki_kosu_turuyle_tek_bulgu(self):
+        def genel():
+            return json.loads(calistir("rapor", "--genel", "--json")[1])["kosular"]
+        self.nmap(host("192.168.77.2", (23, "telnet", "", "")))
+        ag.tara("192.168.77.2")
+        ag.tara()
+        self.assertEqual(len(genel()), 1)
+        (self.ev / "bin" / "nmap").unlink()
+        with mock.patch("guvenlik.bekci.tcp_yokla", side_effect=lambda ip, p, *a, **k: "acik" if p == 23 else "kapali"):
+            ag.tara("192.168.77.2")
+        self.assertEqual(len(genel()), 1)
+
+    def test_kabul_edilen_bulgu_farkta_yeni_diye_donmez(self):
+        self.zayif.side_effect = lambda c, k, h, y: [self.bulgu("192.168.77.2:9999", hedef=h)]
+        self.nmap(host("192.168.77.2", 9999))
+        b, = kosu.bulgular_oku(Path(ag.tara("192.168.77.2")["dizin"]))
+        kosu.isaretle(b, "kabul")
+        r = ag.tara()
+        self.assertEqual([x["durum"] for x in kosu.bulgular_oku(Path(r["dizin"]))], ["kabul"])
+        f = ag.fark()
+        self.assertEqual((f["yeni_bulgu"], f["ilk_kez_bakilan"], f["gorulmeyen_bulgu"]), ([], [], []))
 
 
 class Kapsayici(Taban):
@@ -308,6 +494,71 @@ print("LISTEN 0 128 0.0.0.0:23 0.0.0.0:*")
         self.assertEqual([b["kural"] for b in r["bulgular"]], ["telnet"])
         self.assertTrue(any("6379" in x for x in r["atlananlar"]))
         self.assertEqual([p["port"] for p in self.zayif.call_args.args[0]["portlar"]], [23])
+        # Farkta da görünmez; ağa açılınca yeni porttur.
+        self.nmap(host("127.0.0.1", 23, 6379, 5432))
+        self.ss("127.0.0.1:6379", "0.0.0.0:23", "127.0.0.1:5432")
+        self.assertEqual(json.loads(calistir("ag", "denetle", "--json")[1])["fark"]["yeni_port"], [])
+        self.ss("0.0.0.0:6379", "0.0.0.0:23", "127.0.0.1:5432")
+        self.assertEqual(json.loads(calistir("ag", "denetle", "--json")[1])["fark"]["yeni_port"], ["127.0.0.1:6379"])
+
+    def ss(self, *adresler, kod=0):
+        self.betik("ss", f"import sys\nfor a in {adresler!r}: print('LISTEN 0 128', a, '0.0.0.0:*')\nsys.exit({kod})\n")
+
+    def test_ss_okunamazsa_bakilamadi_ve_yalniz_ag_adresi_dinleyen(self):
+        self.cihaz("Bilgisayar", "sunucu", "yerel")
+        self.komsu({})
+        self.nmap(host("127.0.0.1", 22))
+        self.ss("0.0.0.0:22", "192.168.77.9:6379", "[::1]:5432", "192.168.77.9:5432")
+        r = ag.tara(bu_makine=True)
+        self.assertEqual(sorted(r["ek"]["acik_port"]["127.0.0.1"]), [22, 5432, 6379])
+        self.assertEqual({b["kural"] for b in kosu.bulgular_oku(Path(r["dizin"]))}, {"ssh", "redis", "postgresql"})
+        self.assertTrue(any("yalnız ağ adresini" in x for x in r["atlananlar"]))
+        self.assertEqual([p["port"] for p in self.zayif.call_args.args[0]["portlar"]], [22])
+        self.ss(kod=1)
+        y = json.loads(calistir("yeniden", r["ad"], "--json")[1])
+        self.assertEqual(y["duzelen"], [])
+        self.assertTrue(any(x.startswith("loopback-ayrimi") for x in y["atlananlar"]))
+        self.assertIn("(ss)", ag.fark()["karsilastirilamayan"][0])
+        self.ss("0.0.0.0:22")
+        self.assertEqual(len(json.loads(calistir("yeniden", r["ad"], "--json")[1])["duzelen"]), 2)
+
+    def test_kesif_hatasi_taramayi_durdurmaz(self):
+        self.cihaz("Modem", "modem", A)
+        self.nmap(host("192.168.77.2", 23))
+        for hata in (OSError("disk"), ValueError("x"), araclar.AracHata("y")):
+            with self.subTest(hata=hata), mock.patch("guvenlik.ag.kesfet", side_effect=hata):
+                kod, cikti = calistir("ag", "denetle")
+                self.assertEqual(kod, 1)
+                self.assertIn("keşif hata verdi", cikti)
+                self.assertIn("yanıt veren cihaz: 1", cikti)
+
+    def test_cidr_kabul_etmez(self):
+        self.assertEqual(calistir("ag", "denetle", "--cidr", CIDR)[0], 2)
+        with mock.patch("guvenlik.ag.yerel_alt_ag", return_value=None):
+            self.assertIn("guvenlik ag kesfet --cidr", calistir("ag", "denetle")[1])
+
+    def test_sinir_reddi_agda_yok_demez(self):
+        self.cihaz("Modem", "modem", A)
+        with mock.patch("guvenlik.ag.tara", side_effect=sinir.SinirHata("yineleme reddedildi")):
+            kod, cikti = calistir("ag", "denetle")
+        self.assertEqual(kod, 2)
+        self.assertIn("yineleme reddedildi", cikti)
+        self.assertNotIn("bakılamadı", cikti)
+
+    def test_butun_alanlar_doluyken_20_satir(self):
+        self.kapsa()
+        self.cihaz("Modem", "modem", A)
+        self.nmap(host("192.168.77.2", 21, 23, 445, 3389, 5900), self.KESIF)
+        s = ag.denetle()
+        s["tara"]["hatalar"] = ["x"]
+        s["bakilamayan_cihaz"] = ["Yazıcı"]
+        s["fark"] = {k: ["x"] if isinstance(v, list) else v for k, v in s["fark"].items()}
+        s["fark"].update(yeterli=True, onceki_kesif="z", karsilastirilan=[{"ip": "x", "onceki": "a", "son": "b"}])
+        with mock.patch("guvenlik.ag.denetle", return_value=s):
+            satirlar = calistir("ag", "denetle")[1].splitlines()
+        self.assertLessEqual(len(satirlar), 20)
+        self.assertTrue(satirlar[-1].startswith("rapor:"))
+        self.assertTrue(any(x.startswith("açık bulgular:") for x in satirlar))
 
 
 class Fark(Taban):
@@ -403,6 +654,48 @@ class Fark(Taban):
         self.tara((22, "ssh", "OpenSSH", "9.8"), (80, "http", "", ""))
         self.assertEqual(ag.fark()["servis_degisen"], ["192.168.77.2:22 ssh OpenSSH 9.6 → ssh OpenSSH 9.8"])
 
+    def test_ayni_macteki_iki_ip_korunur(self):
+        self.komsu({"192.168.77.2": A, "192.168.77.5": A})
+        for portlar in ((22,), (22, 80)):
+            self.nmap(host("192.168.77.2", 22) + host("192.168.77.5", *portlar),
+                      host("192.168.77.2") + host("192.168.77.5"))
+            f = ag.denetle()["fark"]
+            self.assertEqual([c["ip"] for c in ag.son_envanter()["cihazlar"]], ["192.168.77.2", "192.168.77.5"])
+        self.assertEqual((f["yeni_port"], f["kapanan_port"], f["yeni_cihaz"], f["kaybolan_cihaz"]),
+                         (["192.168.77.5:80"], [], [], []))
+        self.assertEqual([x["ip"] for x in f["karsilastirilan"]], ["192.168.77.2", "192.168.77.5"])
+        # Yalnız biri taranırsa öteki envanterde kalır; IP'lerden biri düşerse söylenir.
+        self.tara(22, host="192.168.77.2")
+        self.assertEqual(len(ag.son_envanter()["cihazlar"]), 2)
+        self.komsu({"192.168.77.2": A})
+        self.nmap("", host("192.168.77.2"))
+        ag.kesfet(CIDR)
+        self.assertEqual(len(ag.fark()["kaybolan_cihaz"]), 1)
+
+    def test_onceki_kesif_ve_tarama_zamani_yazilir(self):
+        self.tara(22)
+        for _ in range(2):
+            ag.kesfet(CIDR)
+        self.tara(22, 80)
+        f = ag.fark()
+        cikti = calistir("ag", "fark")[1]
+        self.assertIn(f"önceki keşif {f['onceki_kesif']}", cikti)
+        self.assertIn(f"önceki port taraması {f['karsilastirilan'][0]['onceki']}", cikti)
+
+    def test_genel_rapor_ipsi_degisen_cihazin_eski_bulgusunu_yinelemez(self):
+        self.tara(23, 21)
+        self.komsu({"192.168.77.7": A})
+        son = self.tara(23, ip="192.168.77.7")["ad"]
+        self.assertEqual(json.loads(calistir("rapor", "--genel", "--json")[1])["kosular"], [son])
+
+    def test_genel_rapor_iki_ipli_cihazda_sessiz_ipyi_tasinmis_saymaz(self):
+        self.komsu({"192.168.77.2": A, "192.168.77.5": A})
+        self.nmap(host("192.168.77.2") + host("192.168.77.5", 23))
+        ilk = ag.tara()["ad"]
+        self.nmap(host("192.168.77.2") + host("192.168.77.5", kapali=False))
+        ag.tara()
+        self.assertIn(ilk, json.loads(calistir("rapor", "--genel", "--json")[1])["kosular"])
+
     def test_ilk_denetim(self):
         self.nmap(host("192.168.77.2", 22), host("192.168.77.2"))
         self.assertIn("karşılaştıracak önceki yok", calistir("ag", "denetle")[1])
@@ -416,8 +709,8 @@ class Fark(Taban):
             "cihazlar": [{"ip": "127.0.0.1", "mac": "", "portlar_tarandi": True, "portlar": [{"port": 22}]}]})
         self.tara(22, 80, ip="127.0.0.1", ad="Bilgisayar")
         f = ag.fark()
-        self.assertEqual(f["yeni_port"], ["127.0.0.1:80"])
-        self.assertIn("bulgu kaydı yok", f["karsilastirilamayan"][0])
+        self.assertEqual((f["yeterli"], f["yeni_port"]), (False, []))  # derinliği bilinmeyen taramayla fark üretilmez
+        self.assertIn("derinliği bilinmiyor", f["karsilastirilamayan"][0])
 
     def test_silinen_kosunun_bulgusu_karsilastirilmaz(self):
         import shutil
@@ -449,7 +742,9 @@ class PanelDeseni(unittest.TestCase):
 
     def test_baslik(self):
         b, = self.panel('<TITLE lang="tr">\n Ev Modemi </TITLE><input type=password>')
-        self.assertEqual((b["kural"], b["kanit"]), ("panel-http", "HTTP 200; başlık: Ev Modemi"))
+        self.assertEqual((b["kural"], b["kanit"]), ("panel-http", "HTTP 200"))
+        b, = self.panel("<title>TP-Link Archer AX50 AilemizinAgi SN12345</title><input type=password>")
+        self.assertEqual(b["kanit"], "HTTP 200; marka: TP-Link")
         self.assertEqual(len(self.panel("<title id=x>IP Camera</title>")), 1)
         self.assertEqual(self.panel("<title>Merhaba</title>"), [])
 

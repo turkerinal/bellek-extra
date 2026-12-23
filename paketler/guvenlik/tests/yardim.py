@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -17,10 +18,17 @@ if str(KOK) not in sys.path:
 
 def _ag_kilidi(olay, args):
     """Testler yalnız bu makineyle konuşur: yamalanmamış bir çağrı gerçek ağa istek göndermeden burada düşer."""
-    if olay not in ("socket.connect", "socket.sendto"):
+    if olay in ("socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr"):
+        if olay != "socket.gethostbyaddr" and re.fullmatch(r"[0-9.]+|[0-9a-f]*:[0-9a-f:.%]*", str(args[0])):
+            return  # sayısal adres DNS'e sorulmaz
+        adres = (args[0], "ad çözme")
+    elif olay in ("socket.connect", "socket.sendto"):
+        adres = args[-1]
+    else:
         return
-    adres = args[-1]
-    if isinstance(adres, tuple) and adres and not str(adres[0]).startswith("127.") and adres[0] not in (
+    if isinstance(adres[0], bytes):
+        adres = (adres[0].decode("ascii", "replace"), *adres[1:])
+    if isinstance(adres, tuple) and adres[0] is not None and not str(adres[0]).startswith("127.") and adres[0] not in (
             "localhost", "::1", ""):
         raise AssertionError(f"test gerçek ağa çıkmaya çalıştı: {adres[0]}:{adres[1]}")
 

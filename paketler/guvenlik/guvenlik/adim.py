@@ -1,6 +1,7 @@
 """Dış araç adımı: araç yoksa atla, varsa çalıştır, ham çıktıyı sakla, ayrıştır."""
 
 import os
+import re
 from pathlib import Path
 
 from . import araclar, ayar, ayristicilar, bulgu, kap
@@ -37,6 +38,8 @@ def calistir(ad: str, argv_kur, *, yaz=(), oku=(), hedefler=(), ag: str = "yok",
     `oku` salt okunur yollar, `ag` 'yok' | 'internet' (veritabanı indirme) | 'hedef' (yalnız `hedefler`e istek).
     """
     zaman = zaman or zaman_asimi()
+    if kap.supheli_mi(*yaz):  # yerel araç da çalışan kabın değiştirebildiği klasöre yazmasın
+        raise araclar.AracHata("sonuç klasörüne yazan önceki kapsayıcının durduğu doğrulanamadı; klasör kullanılmaz")
     yol = araclar.bul(ad)
     if yol:
         return araclar.calistir(argv_kur(yol), cikti=cikti, zaman_asimi=zaman, ek_ortam=ek_ortam, cwd=cwd)
@@ -47,11 +50,12 @@ def calistir(ad: str, argv_kur, *, yaz=(), oku=(), hedefler=(), ag: str = "yok",
 def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool = False, kok=None,
          ayristirici: str | None = None, basarili_kodlar=None, sure_siniri: int | None = None,
          ek_ortam: dict[str, str] | None = None, yaz=None, oku=(), hedefler=(), ag: str = "yok",
-         cwd: str | None = None) -> list[dict]:
+         cwd: str | None = None, kanit=None) -> list[dict]:
     """`argv_kur(yol) -> list[str]`; `cikti` aracın yazdığı (ya da stdout'un kaydedildiği) dosya.
 
     `yaz` (varsayılanı koşunun ham klasörü), `oku`, `hedefler`, `ag`: bkz. `calistir`. Kapsayıcıda çalışan aracın
-    adımı kosu.json'da `"yer": "kap"` taşır.
+    adımı kosu.json'da `"yer": "kap"` taşır. `kanit() -> bool`: kapsayıcının hedefe ulaştığını gösterir; araç
+    bulgusuz bitti ve kanıt yoksa adım hata sayılır (kap ağı hedefi göremeyebilir, kimi araç buna 0 döner).
     """
     yeri = yer(ad)
     if not yeri:
@@ -59,9 +63,13 @@ def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool 
         return []
     bas = len(kosu.adimlar)
     try:
-        return _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, basarili_kodlar, sure_siniri,
-                     ek_ortam=ek_ortam, yaz=(kosu.ham,) if yaz is None else yaz, oku=oku, hedefler=hedefler, ag=ag,
-                     cwd=cwd)
+        bulgular = _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, basarili_kodlar,
+                         sure_siniri, ek_ortam=ek_ortam, yaz=(kosu.ham,) if yaz is None else yaz, oku=oku,
+                         hedefler=hedefler, ag=ag, cwd=cwd)
+        if yeri == "kap" and kanit and not bulgular and kosu.adimlar[-1]["durum"] == "tamam" and not kanit():
+            kosu.adimlar.pop()
+            kosu.hata(ad, "kapsayıcının hedefe ulaştığı doğrulanamadı; bulgu çıkmaması temiz demek değil")
+        return bulgular
     finally:
         if yeri == "kap":
             for a in kosu.adimlar[bas:]:
@@ -69,7 +77,8 @@ def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool 
 
 
 def yok_nedeni(ad: str) -> str:
-    neden = bulgu.kisalt(kap.neden(ad), 250)
+    """Kısa neden; ne yapılacağını `guvenlik araclar` söyler. Aynı engel her araçta aynı metni verir."""
+    neden = bulgu.kisalt(re.split(r"[:;.]\s", kap.neden(ad))[0], 100)
     return f"{ad} yok" + (f"; {neden}" if neden else "")
 
 

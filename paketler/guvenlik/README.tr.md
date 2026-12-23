@@ -34,7 +34,7 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
   gerektiren tarama türleri (nmap `-sS`/`-O`, `arp-scan`) root'suz karşılıklarıyla değiştirilir.
 - **Yalnız standart kütüphane.** Eksik dış araç "atlandı: araç yok" olur, hata olmaz.
 - **Araçları tek tek kurmak gerekmez (0.4).** Podman ya da Docker varsa `guvenlik araclar --hazirla` eksik tarayıcıların
-  imajlarını indirir; taramalar PATH'te bulamadığı aracı oradan çalıştırır. İmajlar sha256 kimliğiyle sabittir, hedef
+  imajlarını indirir; taramalar PATH'te bulamadığı aracı oradan çalıştırır (lynis, sqlmap ve gobuster hariç: resmi paketten). İmajlar sha256 kimliğiyle sabittir, hedef
   klasör salt okunur bağlanır, tarama sırasında imaj indirilmez.
 - **Kaynak öncelikli denetim (0.2).** Tarayıcılar bilinen kalıpları bulur; bozuk yetkilendirmeyi, iş mantığı ve güven
   sınırı hatalarını kaçırır. `guvenlik denetim`, Cloudflare'in

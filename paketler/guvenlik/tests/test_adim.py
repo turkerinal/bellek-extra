@@ -60,6 +60,15 @@ class Kapsayici(KapTemel):
         self.assertEqual(self.kosu.adimlar, [{"ad": "trivy", "durum": "atlandi",
                                               "neden": "trivy yok; imaj indirilmedi"}])
 
+    def test_neden_kisa(self):
+        self.kap(hazir=False)
+        for uzun, kisa in (("docker soketine izniniz yok. Docker grubuna girmek root", "docker soketine izniniz yok"),
+                           ("imajı indirilmemiş: guvenlik araclar --hazirla trivy", "imajı indirilmemiş"),
+                           ("a" * 300, "a" * 50)):
+            kap.neden.return_value = uzun
+            self.assertIn(kisa, adim.yok_nedeni("trivy"))
+            self.assertLess(len(adim.yok_nedeni("trivy")), 120)
+
     def test_kap_hatasi_temiz_sayilmaz(self):
         self.kap(kod=125, metin="", stderr="daemon yanıt vermiyor")
         self.arac()

@@ -5,6 +5,7 @@ Dış araçlar ise yalnız `izin` denetimi geçtikten sonra, yalnız doğrulanan
 
 import contextlib
 import http.client
+import io
 import os
 import socket
 import ssl
@@ -12,10 +13,64 @@ import threading
 import time
 from urllib.parse import quote, urlsplit
 
-from . import izin, sinir
+from . import izin, kapsam, sinir
 
 KULLANICI_AJANI = "guvenlik-denetimi/0.4 (+bellek-extra)"
 _HIZ = sinir.Hiz(10)  # hedef başına saniyede istek; ev cihazlarını yormasın
+
+
+def cihaz_dogrula(ip: str, kayit: dict) -> None:
+    """IP hâlâ `kayit`taki cihazın mı? Değilse KapsamHata.
+
+    Kapsamdaki ağ kaydı IP el değiştirse de izin verir; kayıtlı cihaza yönelik her istekten önce bu da sorulmalı.
+    """
+    if izin.ip_cihazi(ip) != kayit:
+        raise kapsam.KapsamHata(f"{ip} artık bu cihaza ait değil")
+
+
+class _Sayac(io.RawIOBase):
+    """Soketten okunan toplam baytı sınırlar. http.client bozuk parça boyunda (-1) kendi sınırını uygulamaz."""
+
+    def __init__(self, ham, kalan: int):
+        self._ham, self._kalan = ham, kalan
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        if self._kalan <= 0:
+            raise OSError("yanıt boyut sınırını aştı")
+        n = self._ham.readinto(memoryview(b)[:self._kalan])
+        self._kalan -= n or 0
+        return n
+
+    def close(self):
+        self._ham.close()
+        super().close()
+
+
+def yanit_al(baglanti: http.client.HTTPConnection, yontem: str, yol: str, basliklar: dict, azami: int,
+             govde: bytes | None = None) -> tuple[int, list[tuple[str, str]], bytes]:
+    """Açık bağlantıda tek istek. Dönüş: (durum, küçük harfli başlıklar, en çok `azami` bayt gövde).
+
+    Başlık ve parça işaretleri dahil soketten okunan da sınırlıdır. Bozuk yanıt OSError'dur.
+    """
+    class Yanit(http.client.HTTPResponse):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self.fp = io.BufferedReader(_Sayac(self.fp.detach(), 2 * azami + 256_000))
+
+    baglanti.response_class = Yanit
+    try:
+        baglanti.request(yontem, yol, body=govde, headers=basliklar)
+        try:
+            with baglanti.getresponse() as yanit:
+                veri = yanit.read(azami)[:azami]
+                return yanit.status, [(k.lower(), v) for k, v in yanit.getheaders()], veri
+        except ValueError as e:  # ör. eksi parça boyu
+            raise OSError(f"geçerli HTTP yanıtı yok ({type(e).__name__})") from None
+    except http.client.HTTPException as e:  # HTTP konuşmayan servis; çağıranlar bağlantı hatası sayar
+        raise OSError(f"geçerli HTTP yanıtı yok ({type(e).__name__})") from None
 
 
 def _bitis(zaman: float, toplam: float | None) -> float:
@@ -107,13 +162,8 @@ def http_istek(url: str, seviye: str = "pasif", yontem: str = "GET",
     try:
         baglanti.connect()
         with sureli(baglanti.sock, bitis):
-            baglanti.request(yontem, yol, headers=b)
-            yanit = baglanti.getresponse()
-            govde = yanit.read(azami_govde)
-        return {"durum": yanit.status, "basliklar": [(k.lower(), v) for k, v in yanit.getheaders()],
-                "govde": govde, "url": url}
-    except http.client.HTTPException as e:  # HTTP konuşmayan servis; çağıranlar bağlantı hatası sayar
-        raise OSError(f"geçerli HTTP yanıtı yok ({type(e).__name__})") from None
+            durum, gelen, govde = yanit_al(baglanti, yontem, yol, b, azami_govde)
+        return {"durum": durum, "basliklar": gelen, "govde": govde, "url": url}
     finally:
         baglanti.close()
 

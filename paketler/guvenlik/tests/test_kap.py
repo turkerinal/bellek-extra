@@ -5,12 +5,16 @@ import io
 import ipaddress
 import json
 import os
+import socket
+import tempfile
+import time
 import unittest
 from unittest import mock
 
 from yardim import Temel
 
-from guvenlik import adim, araclar, ayar, cli, kap
+from guvenlik import adim, araclar, ayar, cli, kap, web
+from guvenlik.kosu import Kosu
 
 # Sahte motor: her çağrıyı günlüğe yazar; davranışı ayar.json'dan okur.
 MOTOR = r"""
@@ -46,10 +50,15 @@ if argv[0] == "run":
         m = [next(csv.reader([argv[i + 1]])) for i, x in enumerate(argv) if x == "--mount"]
         d = os.path.join(next(x[1] for x in m if x[2] == "target=/onbellek")[7:], "nuclei-templates")
         os.makedirs(d, exist_ok=True); open(os.path.join(d, ".checksum"), "w").close()
+    ham = next((next(csv.reader([argv[i + 1]]))[1][7:] for i, x in enumerate(argv) if x == "--mount"
+                and "readonly" not in argv[i + 1] and "/onbellek" not in argv[i + 1]), None)
+    exec(A.get("kod", ""))
     time.sleep(A.get("uyku", 0))
     bitir("run", "çıktı")
 if argv[0] == "ps":
-    bitir("ps")
+    bitir("artik" if any(x.startswith("label=") for x in argv) else "ps")
+if argv[0] == "inspect":
+    bitir("inspect")
 bitir("rm")
 """
 
@@ -214,6 +223,8 @@ class Bayraklar(KapTemel):
         self.assertEqual(self.deger(a, "--network"), ["none"])
         self.assertEqual(self.deger(a, "--entrypoint"), ["/usr/local/bin/trivy"])
         self.assertEqual(a[-3:], [kap._basvuru("trivy"), "fs", "--x"])
+        self.assertAlmostEqual(int(self.deger(a, "--label")[0].removeprefix("guvenlik.bitis=")), time.time() + 960,
+                               delta=30)
         self.assertNotIn("--privileged", a)
 
     def test_koksuz_docker(self):
@@ -245,7 +256,10 @@ class Bayraklar(KapTemel):
         self.assertIn("A=b=c", e)
         self.assertEqual([x for x in e if x.startswith("HOME=")], ["HOME=/tmp/x"])
         self.assertIn("XDG_CACHE_HOME=/onbellek/.cache", e)
+        self.assertIn("GIT_CONFIG_COUNT=3", e)
         self.assertIn("GIT_CONFIG_VALUE_0=*", e)
+        self.assertIn("GIT_CONFIG_KEY_1=core.fsmonitor", e)
+        self.assertIn("GIT_CONFIG_VALUE_2=/dev/null", e)
         self.assertFalse(any("GIZLI" in x for x in e))
         self.assertNotIn("GIZLI_ANAHTAR", self.cagrilar("run")[0]["ortam"])
 
@@ -256,6 +270,18 @@ class Bayraklar(KapTemel):
         a = self.run_argv("gitleaks")
         self.assertEqual(self.deger(a, "--mount"), [])
         self.assertIn("HOME=/tmp", self.deger(a, "-e"))
+
+    def test_trivy_gecici_dizini(self):
+        self.kur()
+        tmp = ayar.dizin_hazirla(ayar.veri_dizini() / "kap-onbellek" / "trivy") / "tmp"
+        tmp.symlink_to(self.proje)  # önceki kap koymuş olabilir
+        self.assertIn("TMPDIR=/onbellek/tmp", self.deger(self.run_argv(), "-e"))
+        self.assertTrue(tmp.is_dir() and not tmp.is_symlink())
+
+    def test_zap_yigin_siniri(self):
+        self.kur()
+        a = self.run_argv("zaproxy")
+        self.assertEqual(a[a.index(kap._basvuru("zaproxy")) + 1:], ["-Xmx4g", "fs", "--x"])
 
     def test_onbellek_sembolik_bag_olamaz(self):
         self.kur()
@@ -288,6 +314,25 @@ class Baglama(KapTemel):
                              f"type=bind,source={self.proje},target={self.proje}",
                              f"type=bind,source={dosya},target={dosya},readonly"])
 
+    def test_alt_baglamalar_ayrica_salt_okunur(self):
+        alt = self.proje / "a b"
+        alt.mkdir()
+        tablo = self.ev / "mountinfo"
+        satir = "42 1 0:35 / {} rw - ext4 /dev/x rw\n"
+        tablo.write_text(satir.format("/") + satir.format(str(alt).replace(" ", "\\040")) + satir.format("/baska"),
+                         encoding="utf-8")
+        with mock.patch.object(kap, "BAGLAMA_TABLOSU", str(tablo)):
+            (self.ev / "bag").symlink_to(self.proje)
+            for kok in (self.proje, self.ev / "bag"):
+                m = self.deger(self.run_argv("gitleaks", oku=[kok]), "--mount")
+                self.assertEqual(m, [f"type=bind,source={y},target={y},readonly" for y in (kok, kok / "a b")])
+        (self.ev / "gunluk.jsonl").unlink()
+        with mock.patch.object(kap, "BAGLAMA_TABLOSU", str(self.ev / "yok")):
+            self.ret("salt okunur", oku=[self.proje])
+        alt.rmdir()  # bakılamayan alt bağlama sessizce geçilmez
+        with mock.patch.object(kap, "BAGLAMA_TABLOSU", str(tablo)):
+            self.ret("okunamadı", oku=[self.proje])
+
     def test_yasak_yollar(self):
         for yol in ("/", "/usr", "/usr/bin", "/etc", "/proc", "/sys", "/dev", "/tmp", "/run", "/bin"):
             for tur in ("yaz", "oku"):
@@ -313,13 +358,13 @@ class Baglama(KapTemel):
         self.ret("yalnız dizin", yaz=[dosya])
 
     def test_motor_soketi(self):
-        import socket
-        with socket.socket(socket.AF_UNIX) as s:
-            s.bind(str(self.proje / "docker.sock"))
-            os.environ["DOCKER_HOST"] = f"unix://{self.proje}/docker.sock"
+        # Soket yolu 108 baytı geçemez; TMPDIR uzun olabilir.
+        with socket.socket(socket.AF_UNIX) as s, tempfile.TemporaryDirectory(dir="/tmp", prefix="gk-") as d:
+            s.bind(f"{d}/docker.sock")
+            os.environ["DOCKER_HOST"] = f"unix://{d}/docker.sock"
             kap.sifirla()
-            self.ret("soketi", oku=[self.proje])
-            self.ret("yalnız dizin", oku=[self.proje / "docker.sock"])
+            self.ret("soketi", oku=[d])
+            self.ret("yalnız dizin", oku=[f"{d}/docker.sock"])
 
     def test_kendi_kayitlari(self):
         ayar.dizin_hazirla(ayar.ayar_dizini())
@@ -354,15 +399,30 @@ class Ag(KapTemel):
 
     def test_ad_sabitlenir(self):
         self.kur()
-        c = {"ev.lan": ["192.168.1.5"], "a.example.com": ["2001:db8::1", "192.0.2.7", "192.0.2.8"],
-             "alti.example.com": ["2001:db8::2"]}
+        c = {"ev.lan": ["192.168.1.5"], "a.example.com": ["2606:4700::1", "8.8.8.8", "8.8.4.4"],
+             "alti.example.com": ["2606:4700::2"]}
         self.assertEqual(self.bayraklar("http://ev.lan/x", cozum=c), (["bridge"], ["ev.lan:192.168.1.5"]))
-        self.assertEqual(self.bayraklar("https://A.example.com./", cozum=c), (["bridge"], ["a.example.com:192.0.2.7"]))
+        self.assertEqual(self.bayraklar("https://A.example.com./", cozum=c), (["bridge"], ["a.example.com:8.8.8.8"]))
         self.assertEqual(self.bayraklar("https://alti.example.com/", cozum=c),
-                         (["host"], ["alti.example.com:2001:db8::2"]))
+                         (["host"], ["alti.example.com:2606:4700::2"]))
         self.assertEqual(self.bayraklar("http://[2001:db8::3]/"), (["host"], []))
         with self.assertRaises(araclar.AracHata):
             self.bayraklar("http://yok.lan/")
+
+    def test_genel_ad_ozel_adrese_donerse_reddedilir(self):
+        self.kur()
+        for ip in ("127.0.0.1", "192.168.1.5", "::1", "::ffff:192.168.1.5", "169.254.1.1"):
+            with self.subTest(ip), self.assertRaises(araclar.AracHata) as e:
+                self.bayraklar("https://a.example.com/", cozum={"a.example.com": [ip]})
+            self.assertIn("özel ağ", str(e.exception))
+
+    def test_testssl_sabit_adresi_bayrakla_alir(self):
+        self.kur()
+        with mock.patch.object(kap, "_coz", return_value=ipaddress.ip_address("192.168.1.5")):
+            a = self.run_argv("testssl", ag="hedef", hedefler=["ev.local"])
+        self.assertEqual(a[a.index(kap._basvuru("testssl")) + 1:], ["--ip=192.168.1.5", "fs", "--x"])
+        a = self.run_argv("testssl", ag="hedef", hedefler=["192.168.1.5"])
+        self.assertFalse([x for x in a if x.startswith("--ip")])
 
     def test_koksuz_docker_bu_makineye_bakamaz(self):
         self.kur(koksuz=True)
@@ -420,7 +480,7 @@ class Calistirma(KapTemel):
         self.assertTrue(r["zaman_asimi"])
         isim = self.deger(self.cagrilar("run")[0]["argv"], "--name")[0]
         self.assertEqual(self.cagrilar("rm")[0]["argv"], ["rm", "-f", isim])
-        self.assertEqual(self.cagrilar("ps")[0]["argv"][-1], f"name=^{isim}$")
+        self.assertEqual(self.cagrilar("ps")[-1]["argv"][-1], f"name=^{isim}$")
 
     def test_durdurulamazsa_bildirilir(self):
         self.kur(uyku=20, ps=["abc123", "", 0])
@@ -457,6 +517,100 @@ class Calistirma(KapTemel):
         with mock.patch.object(araclar, "calistir", oldur), self.assertRaises(araclar.AracHata):
             kap.calistir("trivy", ["trivy"])
         self.assertTrue(self.cagrilar("rm"))
+
+
+class Artik(KapTemel):
+    def test_yalniz_suresi_gecen_silinir(self):
+        for bitis, silinir in ((int(time.time()) - 5, True), (int(time.time()) + 500, False), ("", False)):
+            with self.subTest(bitis):
+                (self.ev / "gunluk.jsonl").unlink(missing_ok=True)
+                kap.sifirla()
+                self.kur(artik=["abc123", "", 0], inspect=[str(bitis), "", 0])
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    kap.motor()
+                silinen = {tuple(c["argv"]) for c in self.cagrilar("rm")}
+                self.assertEqual(silinen, {("rm", "-f", "abc123")} if silinir else set())
+                self.assertEqual("durduruldu" in err.getvalue(), silinir)
+        self.assertEqual(self.cagrilar("ps")[0]["argv"], ["ps", "-aq", "--filter", "label=guvenlik.bitis"])
+
+
+class Kacis(KapTemel):
+    """Kabın yazılabilir dizine koyduğu bağ ana makinedeki yazma, okuma ve chmod'u dışarı taşıyamaz."""
+
+    def setUp(self):
+        super().setUp()
+        self.kosu = Kosu("kod", str(self.proje), ["kod"])
+        self.ham = self.kosu.ham
+        self.dis = self.ev / "bashrc"
+        self.dis.write_text("asıl", encoding="utf-8")
+        self.dis.chmod(0o644)
+
+    def calistir(self, kod, **ayarlar):
+        self.kur(kod=kod, run=["çıktı", "zararlı", 0], **ayarlar)
+        return adim.arac(self.kosu, "trivy", lambda y: [y], self.ham / "trivy.json", "x", stdout_dosyaya=True)
+
+    def dokunulmadi(self):
+        self.assertEqual(self.dis.read_text(encoding="utf-8"), "asıl")
+        self.assertEqual(self.dis.stat().st_mode & 0o777, 0o644)
+
+    def test_baglar_ve_fifo_silinir(self):
+        self.calistir(f"""
+for ad in ("trivy.stderr.txt", "trivy.json"): os.symlink({str(self.dis)!r}, ham + "/" + ad)
+os.makedirs(ham + "/alt/ic"); os.mkfifo(ham + "/alt/ic/boru"); os.symlink("/etc", ham + "/alt/etc")
+open(ham + "/alt/duz", "w").close(); os.chmod(ham + "/alt/duz", 0)
+os.chmod(ham + "/alt/ic", 0); os.chmod(ham + "/alt", 0); os.chmod(ham, 0)
+""")
+        self.dokunulmadi()
+        self.assertEqual(self.kosu.adimlar[-1]["durum"], "hata")
+        self.assertIn("bağ ya da özel dosya", self.kosu.adimlar[-1]["neden"])
+        self.assertEqual(sorted(str(p.relative_to(self.ham)) for p in self.ham.rglob("*")),
+                         ["alt", "alt/duz", "alt/ic"])
+
+    def test_zaman_asiminda_da_ayiklanir(self):
+        self.kur(kod=f"os.symlink({str(self.dis)!r}, ham + '/x')", uyku=20)
+        with self.assertRaises(araclar.AracHata):
+            kap.calistir("trivy", ["trivy"], yaz=[self.ham], zaman_asimi=1)
+        self.assertFalse((self.ham / "x").is_symlink())
+
+    def test_durdugu_dogrulanamazsa_klasore_dokunulmaz(self):
+        self.calistir(f"os.symlink({str(self.dis)!r}, ham + '/trivy.stderr.txt')", ps=["abc", "", 0])
+        self.assertIn("DURDURULAMADI", self.kosu.adimlar[-1]["neden"])
+        self.assertTrue((self.ham / "trivy.stderr.txt").is_symlink())
+        self.dokunulmadi()
+        self.betik("bandit", f"open({str(self.ev / 'calisti')!r}, 'w').close()\n")
+        adim.arac(self.kosu, "bandit", lambda y: [y], self.ham / "b.json", "x")  # yerel araç da çalışmaz
+        self.assertIn("klasör kullanılmaz", self.kosu.adimlar[-1]["neden"])
+        self.assertFalse((self.ev / "calisti").exists())
+        self.assertIsNone(web._izin(self.kosu, "nikto", "http://192.168.1.5/", [], ""))
+        with self.assertRaises(araclar.AracHata):
+            kap.calistir("trivy", ["trivy"], yaz=[self.ham])
+
+    def test_denetlenemeyen_dizin_supheli(self):
+        self.kur()
+        with mock.patch.object(kap, "_ayikla", side_effect=RecursionError), self.assertRaises(araclar.AracHata):
+            kap.calistir("trivy", ["trivy"], yaz=[self.ham])
+        self.assertTrue(kap.supheli_mi(self.ham))
+
+    def test_normal_bitiste_de_durdugu_dogrulanir(self):
+        self.kur()
+        kap.calistir("trivy", ["trivy"], yaz=[self.ham])
+        self.assertTrue(self.cagrilar("ps")[-1]["argv"][-1].startswith("name=^guvenlik-"))
+
+    def test_podman_beklemeden_oldurur(self):
+        self.kur("podman", koksuz=True, uyku=20)
+        kap.calistir("trivy", ["trivy"], zaman_asimi=1)
+        self.assertEqual(self.cagrilar("rm")[0]["argv"][:4], ["rm", "-f", "--time", "0"])
+
+    def test_yazma_bagi_izlemez(self):
+        for i, yaz in enumerate((ayar.metin_yaz, ayar.json_yaz)):
+            with self.subTest(yaz.__name__):
+                yol = self.ham / f"y{i}"
+                yol.symlink_to(self.dis)
+                yaz(yol, "yeni")
+                self.dokunulmadi()
+                self.assertFalse(yol.is_symlink())
+                self.assertEqual(yol.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(len(list(self.ham.iterdir())), 2)  # geçici dosya kalmaz
 
 
 class Hazirlama(KapTemel):
@@ -502,6 +656,7 @@ class Hazirlama(KapTemel):
         kod, out, err = self.cli("--hazirla", "--kuru")  # motor olmadan da listeler
         self.assertEqual(kod, 0)
         self.assertIn("trivy: indirilecek", out)
+        self.assertIn("engel: docker ya da podman kurulu değil", err)
         self.assertIn("MB", err)
         self.kur(imajli=False)
         kap.sifirla()
@@ -513,6 +668,7 @@ class Hazirlama(KapTemel):
         self.assertEqual(kod, 1)
         self.assertIn("podman", err)
         self.assertEqual(self.cli("--hazirla", "lynis")[0], 1)
+        self.assertIn("sudo pacman -S --needed gobuster", self.cli("--hazirla", "gobuster")[1])
         self.assertEqual(self.cli("--hazirla", "yok-boyle")[0], 2)
         self.assertEqual(self.cli("--kuru")[0], 2)
 

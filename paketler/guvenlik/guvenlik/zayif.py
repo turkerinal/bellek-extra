@@ -1,8 +1,9 @@
 """Kayıtlı ev ağı cihazında salt okunur zayıf ayar denetimi: yönetim paneli, fabrika parolası riski, SSH, UPnP, SMB/FTP.
 
 Parola denenmez, ayar değiştirilmez. Bütün bağlantılar `bekci`den geçer; UDP (SSDP) de aynı izin ve hız denetimini
-kullanır. Cihazın yanıtı düşmanca sayılır: her okumanın boyutu ve toplam süresi, cihaz başına istek sayısı sınırlıdır.
-Bakılamayan her "ip:port" `yanitsiz` listesine yazılır; böylece eski bulgu düzelmiş sayılmaz.
+kullanır. Her istekten önce IP'nin hâlâ aynı cihazda olduğuna bakılır. Cihazın yanıtı düşmanca sayılır: her okumanın
+boyutu ve toplam süresi, cihaz başına istek sayısı sınırlıdır. Bakılamayan her "ip:port" `yanitsiz` listesine yazılır;
+böylece eski bulgu düzelmiş sayılmaz.
 """
 
 import contextlib
@@ -25,12 +26,18 @@ AZAMI_SURE = 90.0          # cihaz başına toplam saniye
 ISTEK_SURESI = 8.0         # tek isteğin toplam süresi (yavaş damlayan yanıt dahil)
 AZAMI_GOVDE = 200_000
 AZAMI_XML = 256_000
+AZAMI_OGE = 5000           # XML'deki '<' sayısı
+AZAMI_HIZMET = 20          # UPnP tanımında bakılacak hizmet
+AZAMI_CERCEVE = 4          # port başına izlenecek çerçeve/yenileme sayfası
 AZAMI_YONLENDIRME = 64     # okunacak UPnP port kaydı
 SSDP_PORT = 1900
 SSDP_BEKLEME = 1.5         # iki denemenin her biri
 
 WEB_PORTLARI = {80: "http", 81: "http", 3000: "http", 8000: "http", 8008: "http", 8080: "http", 8081: "http",
                 8888: "http", 9000: "http", 443: "https", 8443: "https"}
+# Sertifika sunması beklenen web dışı portlar.
+TLS_PORTLARI = {465, 636, 853, 990, 992, 993, 995, 5061, 5986, 8883}
+TLS_SERVISI = re.compile(r"ssl|tls|^(?:smtps|imaps|pop3s|ldaps|ftps|sips|ircs|telnets)$")
 UPNP_PORTLARI = (1900, 5000, *range(49152, 49158))
 UPNP_YOLLARI = ("/rootDesc.xml", "/gatedesc.xml", "/igd.xml", "/description.xml")
 # İçeride bu portlara giden yönlendirme internete uzak yönetim ya da veri servisi açar; 0 bütün portlar demektir.
@@ -87,20 +94,32 @@ YONETIM_ISARETLERI = [(ad, re.compile(desen, re.I)) for ad, desen in (
 )]
 GIRIS = re.compile(r"password|passwd|parola|[şs]ifre|log[ -]?in\b|sign[ -]?in\b|logon|oturum|giri[şs]|\bauth(?!or)",
                    re.I)
+# Parola alanı ya da giriş formu. Yalnız "Change Password" gibi bir sözcük giriş istendiğini göstermez.
+GIRIS_ALANI = re.compile(
+    r"type\s{0,5}[=:]\s{0,5}[\"'\\]{0,2}password|<form[^<>]{0,300}(?:action|name|id)\s{0,5}=\s{0,5}[\"']?"
+    r"[^\"'\s<>]{0,100}(?:log[-_]?[io]n|sign[-_]?in|\bauth|giris)", re.I)
+CERCEVE = re.compile(r"<(i?frame)\b[^<>]{0,300}?\ssrc\s{0,5}=\s{0,5}[\"']?([^\"'\s<>]{1,300})", re.I)
+YENILEME = re.compile(r"<meta\b(?=[^<>]{0,300}http-equiv\s{0,5}=\s{0,5}[\"']?refresh)[^<>]{0,300}?\burl\s{0,5}=\s{0,5}"
+                      r"[\"']?([^\"'\s<>]{1,300})", re.I)
 DENETIM_OGESI = re.compile(r"<(?:form|input|select|button)\b", re.I)
 VARSAYILAN_KULLANILIYOR = re.compile(
-    r"(?<!\bif )(?<!\bwhen )(?:\byou are|\byou're|\bdevice is|\brouter is|\bcurrently|\bstill) (?:currently |still )?"
+    r"(?:\byou are|\byou're|\bdevice is|\brouter is|\bcurrently|\bstill) (?:currently |still )?"
     r"using (?:the |a )?(?:factory )?default (?:admin(?:istrator)? |login )?(?:password|credentials)"
     r"|default (?:admin(?:istrator)? |login )?password (?:is (?:still )?(?:in use|being used)|has not been changed)"
     r"|varsayılan (?:yönetici )?(?:parola|şifre)(?:yı|sı|niz|nız|sını)? (?:hâlâ |halen )?"
-    r"(?:kullanılıyor|kullanılmaktadır|kullanıyorsunuz|değiştirilmemiş)", re.I)
+    r"(?:kullanılıyor|kullanılmaktadır|kullanıyorsunuz|değiştirilmemiş)\b", re.I)
+PAROLA_YOK = re.compile(r"\bno password (?:is )?(?:currently )?set\b|\bthere is no password set\b"
+                        r"|\b(?:parola|şifre) (?:belirlenmemiş|ayarlanmamış)\b", re.I)
+# Aynı cümlede bunlar varsa metin durum bildirmiyor, genel uyarıdır.
+KOSUL_ONCE = re.compile(r"\b(?:if|when|whether|unless|while|in case|avoid|never|don'?t|not|eğer|şayet)\b", re.I)
+KOSUL_SONRA = re.compile(r"\s*(?:ise\b|mu\b|olabilir|[^.!?|]{0,80}\?)", re.I)
 ILK_KURULUM = re.compile(
     r"\b(?:initial|first[- ]time) (?:setup|configuration)\b|\bcreate an? (?:new )?(?:admin(?:istrator)?|router|login) "
     r"password\b|\bset (?:an?|the|your) (?:admin(?:istrator)?|router|login) password\b|\bilk kurulum\b"
     r"|\bkurulum sihirbazı|\byönetici (?:parolası|şifresi) (?:oluştur|belirle)", re.I)
 # "Default Name:admin Password:1234" gibi: cihaz fabrika parolasını kendisi gösteriyor. Değer kanıta yazılmaz.
 FABRIKA_PAROLASI_ACIK = re.compile(
-    r"(?:default|varsayılan)[^<>\n]{0,40}(?:password|parola|şifre)\s*[:=]\s*[^\s<>]", re.I)
+    r"(?:default|varsayılan)[^<>\n]{0,40}(?:password|parola|şifre)\s*[:=][\s|]*[^\s<>|]", re.I)
 PAROLA_SOZU = re.compile(r"passw|parola|[şs]ifre|\bpwd\b|\bpin\b|\buser", re.I)
 
 # Yalnız sürümü tek başına yeterli olanlar; CVE tahmini yapılmaz.
@@ -112,6 +131,8 @@ ESKI_YAZILIM = [(re.compile(desen, re.I), kural, ciddiyet, ad) for desen, kural,
     (r"\bmicrosoft[- ]iis(?:/| httpd )[1-7]\.", "eski-iis", "orta", "IIS 7.5 ve öncesi (destek bitti)"),
     (r"\bapache(?: httpd)?[/ ](?:1\.|2\.[0-2](?!\d))", "eski-apache", "dusuk", "Apache 2.2 ve öncesi (destek bitti)"),
 )]
+_BOLUM = re.compile(r"</?(?:p|div|h[1-6]|li|t[dhr]|title|form)\b[^<>]*>", re.I)
+_XMLNS = re.compile(r"xmlns(?::[\w.-]{1,50})?\s{0,5}=\s{0,5}(?:\"[^\"<]{0,200}\"|'[^'<]{0,200}')")
 _SECENEK = re.compile(r"<(script|style)\b|<!--", re.I)
 
 
@@ -119,18 +140,32 @@ class _Sinir(Exception):
     """Cihaz başına istek ya da süre sınırı doldu."""
 
 
-def _gorunur(html: str) -> str:
-    """Betik, stil, yorum ve etiketler olmadan metin. Kapanmayan öğeden sonrası atılır; süre girdiyle doğrusaldır."""
+def _betiksiz(html: str) -> str:
+    """Betik, stil ve yorum olmadan HTML. Kapanmayan öğeden sonrası atılır; süre girdiyle doğrusaldır."""
     parca, yer = [], 0
     while m := _SECENEK.search(html, yer):
         parca.append(html[yer:m.start()])
-        kapanis = re.compile(rf"</{m[1]}" if m[1] else "-->", re.I).search(html, m.end())
+        kapanis = re.compile(rf"</{m[1]}[^<>]*>" if m[1] else "-->", re.I).search(html, m.end())
         if not kapanis:
             yer = len(html)
             break
         yer = kapanis.end()
     parca.append(html[yer:])
-    return re.sub(r"\s+", " ", re.sub(r"<[^<>]*>", " ", " ".join(parca)))
+    return " ".join(parca)
+
+
+def _gorunur(html: str) -> str:
+    """Ekranda görünen metin; bölüm sınırı `|` olur."""
+    return re.sub(r"\s+", " ", re.sub(r"<[^<>]*>", " ", _BOLUM.sub(" | ", _betiksiz(html))))
+
+
+def _bildiriyor(desen: re.Pattern, metin: str) -> bool:
+    """Desen, koşul ya da soru olmayan bir cümlede geçiyor mu?"""
+    for m in desen.finditer(metin):
+        once = re.split(r"[.!?|]", metin[max(0, m.start() - 150):m.start()])[-1]
+        if not KOSUL_ONCE.search(once) and not KOSUL_SONRA.match(metin, m.end()):
+            return True
+    return False
 
 
 def _gevsek_tls(eski: bool = False) -> ssl.SSLContext:
@@ -147,10 +182,15 @@ def _gevsek_tls(eski: bool = False) -> ssl.SSLContext:
 
 
 def _xml(veri: bytes) -> ET.Element:
-    """Boyutu sınırlı, DTD'siz XML. Metne burada çevrilir: UTF-16 gibi kodlamayla DOCTYPE gizlenemez."""
+    """Boyutu sınırlı, DTD'siz XML. Metne burada çevrilir: UTF-16 gibi kodlamayla DOCTYPE gizlenemez.
+
+    Ayrıştırıcı ad alanını her etikete kopyalar: uzun xmlns ile çok öğe belgeyi bellekte binlerce kat büyütürdü.
+    """
     metin = veri.decode("utf-8-sig", errors="replace")
     if len(veri) > AZAMI_XML or "\x00" in metin or re.search(r"<!(?:doctype|entity)", metin, re.I):
         raise OSError("UPnP belgesi reddedildi (boyut, DOCTYPE ya da kodlama)")
+    if metin.count("<") > AZAMI_OGE or metin.count("xmlns") != len(_XMLNS.findall(metin)):
+        raise OSError("UPnP belgesi reddedildi (öğe sayısı ya da ad alanı)")
     try:
         return ET.fromstring(metin)
     except (ET.ParseError, ValueError, RecursionError):
@@ -184,6 +224,7 @@ class _Denetim:
     def __init__(self, cihaz: dict, kayit: dict, hedef: str, yanitsiz: list):
         self.cihaz, self.kayit, self.hedef, self.yanitsiz = cihaz, kayit or {}, hedef, yanitsiz
         self.ip = cihaz["ip"]
+        self.web_portlari: set[int] = set()
         self.sonuc: list[dict] = []
         self.kalan = AZAMI_ISTEK
         self.bitis = time.monotonic() + AZAMI_SURE
@@ -205,7 +246,8 @@ class _Denetim:
             self.yanitsiz.append(konum)
 
     def sure(self) -> float:
-        """Bir istek hakkı kullanır; dönen değer o isteğin toplam süre sınırıdır."""
+        """Her istekten önce: cihaz hâlâ aynı mı, hak kaldı mı? Dönen değer o isteğin toplam süre sınırıdır."""
+        bekci.cihaz_dogrula(self.ip, self.kayit)
         kalan_sn = self.bitis - time.monotonic()
         if self.kalan <= 0 or kalan_sn <= 0:
             raise _Sinir
@@ -237,14 +279,9 @@ class _Denetim:
             h = http.client.HTTPConnection(self.ip, port)
             h.auto_open = 0  # izin denetiminden geçmemiş yeni bağlantı açılamasın
             h.sock = s
-            try:
-                h.request("POST" if soap else "GET", quote(yol, safe="%/:@!$&'()*+,;=?~[]|"),
-                          body=soap[1] if soap else None, headers=basliklar)
-                with h.getresponse() as yanit:
-                    govde = yanit.read(azami + 1)
-            except (http.client.HTTPException, ValueError) as e:
-                raise OSError(f"geçerli HTTP yanıtı yok ({type(e).__name__})") from None
-        y = {"durum": yanit.status, "basliklar": [(k.lower(), v) for k, v in yanit.getheaders()]}
+            durum, gelen, govde = bekci.yanit_al(h, "POST" if soap else "GET", quote(yol, safe="%/:@!$&'()*+,;=?~[]|"),
+                                                 basliklar, azami + 1, soap[1] if soap else None)
+        y = {"durum": durum, "basliklar": gelen}
         govde = _govde_coz(govde, next(iter(_baslik(y, "content-encoding")), ""))
         return {**y, "govde": govde[:azami], "kesik": len(govde) > azami}
 
@@ -373,16 +410,16 @@ class _Denetim:
         return adresler, durum
 
     def _ayni_ip(self, url: str) -> tuple[int, str] | None:
-        """Yalnız http ve cihazın kendi IP'si: cihaz bizi başka bir adrese gönderemez."""
+        """Yalnız http ve cihazın kendi IP'si; `?reboot=1` gibi iş yaptırabilecek sorgulu adres de reddedilir."""
         try:
             p = urlsplit(url)
             port = p.port or 80
             ayni = ipaddress.ip_address(p.hostname or "") == ipaddress.ip_address(self.ip)
         except ValueError:
             return None
-        if p.scheme != "http" or not ayni or "@" in p.netloc:
+        if p.scheme != "http" or not ayni or "@" in p.netloc or p.query:
             return None
-        return port, (p.path or "/") + (f"?{p.query}" if p.query else "")
+        return port, p.path or "/"
 
     def _tanim(self, adres: str, kok: ET.Element):
         alan = _alanlar(kok)
@@ -391,11 +428,13 @@ class _Denetim:
             alan.get(a, "")[:200] for a in ("manufacturer", "modelName", "modelNumber"))
         taban = alan.get("URLBase") or adres
         hizmetler = []
-        for e in kok.iter():
-            if isinstance(e.tag, str) and e.tag.rpartition("}")[2] == "service":
-                h = _alanlar(e)
-                if re.fullmatch(r"urn:schemas-upnp-org:service:WAN(?:IP|PPP)Connection:[12]", h.get("serviceType", "")):
-                    hizmetler.append((h["serviceType"], self._ayni_ip(urljoin(taban, h.get("controlURL", "")))))
+        ogeler = [e for e in kok.iter() if isinstance(e.tag, str) and e.tag.rpartition("}")[2] == "service"]
+        if len(ogeler) > AZAMI_HIZMET:  # iç içe hizmetler her biri için bütün alt ağacı yeniden gezdirirdi
+            self.bakilamadi(SSDP_PORT)
+        for e in ogeler[:AZAMI_HIZMET]:
+            h = _alanlar(e)
+            if re.fullmatch(r"urn:schemas-upnp-org:service:WAN(?:IP|PPP)Connection:[12]", h.get("serviceType", "")):
+                hizmetler.append((h["serviceType"], self._ayni_ip(urljoin(taban, h.get("controlURL", "")))))
         if not hizmetler:
             return
         self.ekle("orta", "upnp-igd", "UPnP ile internete port açılabiliyor", SSDP_PORT,
@@ -424,21 +463,25 @@ class _Denetim:
             try:
                 dis, ic = int(alan["NewExternalPort"] or 0), int(alan["NewInternalPort"])
                 istemci = str(ipaddress.ip_address(alan["NewInternalClient"]))
+                uzak = alan.get("NewRemoteHost") or "*"
+                uzak = "*" if uzak in ("*", "0.0.0.0") else str(ipaddress.ip_address(uzak))
             except (KeyError, ValueError):
                 raise OSError("UPnP yönlendirme kaydı okunamadı") from None
             proto = alan.get("NewProtocol", "").upper()
-            anahtar = (dis, proto, istemci, ic, alan.get("NewRemoteHost"))
+            anahtar = (dis, proto, istemci, ic, uzak)
             if y["durum"] != 200 or proto not in ("TCP", "UDP") or not (0 <= dis <= 65535 and 0 <= ic <= 65535) or (
                     anahtar in gorulen):  # hep aynı kaydı döndüren cihazda listenin sonu bilinemez
                 raise OSError("UPnP yönlendirme listesi güvenilir değil")
             gorulen.add(anahtar)
             if alan.get("NewEnabled", "1").lower() in ("0", "false", "no"):
                 continue
-            # Port ve protokol kurala girer: kabul edilmiş bir yönlendirme sonradan açılan başkasını gizlemesin.
+            # Yönlendirmenin bütün kimliği kurala girer: kabul edilmiş bir kayıt, sonradan açılan ya da hedefi değişen
+            # başkasını gizlemesin. Bedeli: iç cihazın IP'si DHCP ile değişince yönlendirme yeni bulgu görünür.
             self.ekle("yuksek" if ic in HASSAS_PORTLAR or dis == 0 else "orta",
-                      f"upnp-yonlendirme|{proto}|{dis}", f"UPnP ile internete açılmış port: {dis}/{proto}", SSDP_PORT,
+                      f"upnp-yonlendirme|{proto}|{dis}|{uzak}|{istemci}:{ic}",
+                      f"UPnP ile internete açılmış port: {dis}/{proto}", SSDP_PORT,
                       aciklama="Modem bu dış portu ağınızdaki bir cihaza yönlendiriyor.",
-                      kanit=f"dış {dis}/{proto} -> {istemci}:{ic}; açıklama: "
+                      kanit=f"dış {dis}/{proto} -> {istemci}:{ic}; izinli uzak adres: {uzak}; açıklama: "
                             f"{alan.get('NewPortMappingDescription', '')[:40] or '-'}",
                       oneri="Hangi programın açtığını bulun; tanımıyorsanız yönlendirmeyi modemden silin ve UPnP'yi "
                             "kapatın.")
@@ -448,30 +491,36 @@ class _Denetim:
     # --- web paneli ---
 
     def web(self, port: int, sema: str):
-        y = self._sayfa(port, sema)
+        y, yol, tam = self._sayfa(port, sema, "/")
         if sema == "http" and y["durum"] == 400 and b"https" in y["govde"].lower():
             sema = "https"
-            y = self._sayfa(port, sema)
-        if y["durum"] >= 500 or y["kesik"]:
-            self.bakilamadi(port)
-        ham = y["govde"].decode("utf-8", errors="replace")
-        metin = _gorunur(ham)
-        baslik = re.search(r"<title[^<>]{0,100}>([^<]{0,300})", ham, re.I)
-        kimlik = " ".join(_baslik(y, "www-authenticate"))[:1000]
+            y, yol, tam = self._sayfa(port, sema, "/")
+        sayfalar, tam = self._cerceveler(port, sema, y, yol, tam)
+        ham = "\n".join(m for _, m in sayfalar)
+        metin = " | ".join(_gorunur(m) for _, m in sayfalar)
+        basliklar = re.findall(r"<title[^<>]{0,100}>([^<]{0,300})", ham, re.I)[:AZAMI_CERCEVE + 1]
+        kimlik = " ".join(x[:1000] for s, _ in sayfalar for x in _baslik(s, "www-authenticate"))
         sunucu = " ".join(_baslik(y, "server"))[:200]
-        self.ipucu.setdefault(port, []).extend([baslik[1] if baslik else "", kimlik, sunucu])
+        self.ipucu.setdefault(port, []).extend([*basliklar, kimlik, sunucu])
         self.eski_yazilim(port, sunucu)
-        giris = bool(GIRIS.search(ham))
+        giris_ister = any(s["durum"] == 401 for s, _ in sayfalar)
+        giris_alani = bool(GIRIS_ALANI.search(ham))
+        giris_sozu = bool(GIRIS.search(ham))
         isaret = [ad for ad, desen in YONETIM_ISARETLERI if desen.search(metin)]
-        if giris or isaret or y["durum"] == 401:
+        # Metni betiğin çizdiği sayfada ne olduğu görülmez.
+        bos = not re.sub(r"[\s|]", "", metin.replace(basliklar[0], "", 1) if basliklar else metin)
+        if not tam or y["durum"] == 200 and bos and re.search(r"<script\b", ham, re.I) or (
+                not giris_alani and any(s["durum"] == 403 for s, _ in sayfalar)):  # LuCI giriş sayfasını 403 ile verir
+            self.bakilamadi(port)
+        if giris_sozu or giris_alani or isaret or giris_ister:
             self.panel[port] = bool(FABRIKA_PAROLASI_ACIK.search(kimlik) or FABRIKA_PAROLASI_ACIK.search(metin))
-        if y["durum"] == 401 and sema == "http" and re.search(r"(?:^|[\s,])basic\b", kimlik, re.I):
+        if giris_ister and sema == "http" and re.search(r"(?:^|[\s,])basic\b", kimlik, re.I):
             self.ekle("orta", "panel-basic-http", "Yönetim parolası şifrelenmeden gönderiliyor", port,
                       aciklama="Sayfa HTTP Basic ile giriş istiyor ve HTTPS kullanmıyor; parola ağda okunabilir.",
                       kanit="HTTP 401; WWW-Authenticate: Basic",
                       oneri="Paneli yalnız HTTPS ile açın; misafir ağından erişimi kapatın.", kaynak=["CWE-522"])
-        if y["durum"] == 200 and not giris and not y["kesik"] and len(isaret) >= 2:
-            kesin = len(isaret) >= 3 and DENETIM_OGESI.search(ham)
+        if y["durum"] == 200 and not (y["kesik"] or giris_ister or giris_alani) and len(isaret) >= 2:
+            kesin = tam and not giris_sozu and len(isaret) >= 3 and DENETIM_OGESI.search(ham)
             self.ekle("yuksek" if kesin else "bilgi", "panel-parolasiz" if kesin else "panel-parolasiz-olasi",
                       "Yönetim sayfası giriş sormadan açılıyor" if kesin else
                       "Sayfa giriş sormadan yönetim bilgisi gösteriyor olabilir", port,
@@ -480,35 +529,82 @@ class _Denetim:
                       kanit=f"HTTP 200; görülen başlıklar: {', '.join(isaret)}",
                       oneri="Yönetim parolası belirleyin ve paneli yalnız kendi ağınıza açın.",
                       kaynak=["CWE-306"] if kesin else None)
-        if y["durum"] == 200:
+        if y["durum"] in (200, 401, 403):
             self._parola_durumu(port, metin)
         if sema == "https":
             self._tls(port)
 
-    def _sayfa(self, port: int, sema: str) -> dict:
-        """Kök sayfa; yalnız aynı şema, IP ve porttaki yönlendirme en çok iki kez, sorgusuz izlenir."""
-        yol = "/"
+    def _ayni_yer(self, port: int, sema: str, taban: str, adres: str) -> tuple[str | None, bool]:
+        """Sayfanın gösterdiği adres. Dönüş: (aynı şema, IP ve porttaysa sorgusuz yolu, ayrıca bakılan bir port mu)."""
+        try:
+            p = urlsplit(urljoin(f"{sema}://{self.ip}:{port}{taban}", adres))
+            hedef_port = p.port or {"http": 80, "https": 443}.get(p.scheme)
+        except ValueError:
+            return None, False
+        if p.hostname != self.ip or "@" in p.netloc:
+            return None, False
+        if (p.scheme, hedef_port) == (sema, port):
+            return p.path or "/", True
+        return None, hedef_port in self.web_portlari and hedef_port != port
+
+    def _sayfa(self, port: int, sema: str, yol: str) -> tuple[dict, str, bool]:
+        """Sayfa; yönlendirme yalnız aynı yerde, en çok iki kez izlenir. Dönüş: (yanıt, son yol, görülebildi mi)."""
         for _ in range(3):
             y = self.http(port, sema, yol)
             konum = next(iter(_baslik(y, "location")), "")
             if y["durum"] not in (301, 302, 303, 307, 308) or not konum:
-                break
-            p = urlsplit(urljoin(f"{sema}://{self.ip}:{port}{yol}", konum))
-            if (p.scheme, p.hostname, p.port or {"http": 80, "https": 443}.get(p.scheme)) != (sema, self.ip, port) or (
-                    (p.path or "/") == yol):
-                break
-            yol = p.path or "/"
-        return y
+                return y, yol, y["durum"] in (200, 401, 403) and not y["kesik"]
+            yeni, bakiliyor = self._ayni_yer(port, sema, yol, konum)
+            if yeni is None or yeni == yol:
+                # Aynı cihazda ayrıca bakılan porta (ör. http -> https) gönderen port, kendi sayfası yok demektir.
+                return y, yol, yeni is None and bakiliyor
+            yol = yeni
+        return y, yol, False
+
+    def _cerceveler(self, port: int, sema: str, y: dict, yol: str, tam: bool) -> tuple[list[tuple[dict, str]], bool]:
+        """Eski modemlerde panel çerçevede ya da meta yenilemenin ardındadır; aynı yerdekiler sorgusuz okunur."""
+        sayfalar, gorulen, i, hak = [(y, y["govde"].decode("utf-8", errors="replace"))], {"/", yol}, 0, AZAMI_CERCEVE
+        yollar = [yol]
+        while i < len(sayfalar):
+            ham = _betiksiz(sayfalar[i][1])
+            adresler = [(m[1].lower(), m[2]) for m in CERCEVE.finditer(ham)]
+            adresler += [("meta", m[1]) for m in YENILEME.finditer(ham)]
+            for tur, adres in adresler:
+                yeni, bakiliyor = self._ayni_yer(port, sema, yollar[i], adres)
+                if yeni in gorulen or yeni is None and (bakiliyor or tur == "iframe"):  # dış iframe sayfayı eksiltmez
+                    continue
+                if yeni is None or not hak:
+                    tam = False
+                    continue
+                gorulen.add(yeni)
+                hak -= 1
+                try:
+                    alt, son, alt_tam = self._sayfa(port, sema, yeni)
+                except (OSError, ValueError):
+                    tam = False
+                    continue
+                gorulen.add(son)
+                yollar.append(son)
+                sayfalar.append((alt, alt["govde"].decode("utf-8", errors="replace")))
+                tam = tam and alt_tam
+            i += 1
+        return sayfalar, tam
 
     def _parola_durumu(self, port: int, metin: str):
-        if VARSAYILAN_KULLANILIYOR.search(metin):
+        if _bildiriyor(PAROLA_YOK, metin):
+            self.parola_bulgusu = True
+            self.ekle("yuksek", "parola-belirlenmemis", "Cihazın yönetim parolası belirlenmemiş", port,
+                      aciklama="Bunu cihazın kendi sayfası yazıyor; giriş denenmedi.",
+                      kanit="sayfa metni: parola belirlenmemiş",
+                      oneri="Hemen bir yönetim parolası belirleyin.", kaynak=["CWE-1392"])
+        elif _bildiriyor(VARSAYILAN_KULLANILIYOR, metin):
             self.parola_bulgusu = True
             self.ekle("yuksek", "varsayilan-parola-kullaniliyor", "Cihaz fabrika parolasının kullanıldığını söylüyor",
                       port, aciklama="Bunu cihazın kendi sayfası yazıyor; parola denenmedi.",
                       kanit="sayfa metni: fabrika parolası kullanılıyor",
                       oneri="Yönetim parolasını hemen değiştirin; başka yerde kullanmadığınız uzun bir parola seçin.",
                       kaynak=["CWE-1392"])
-        elif ILK_KURULUM.search(metin):
+        elif _bildiriyor(ILK_KURULUM, metin):
             self.parola_bulgusu = True
             self.ekle("orta", "ilk-kurulum", "Cihazın ilk kurulumu tamamlanmamış görünüyor", port,
                       aciklama="Sayfa kurulum ya da ilk parola adımını gösteriyor; ağdaki herkes kurulumu tamamlayıp "
@@ -595,6 +691,9 @@ class _Denetim:
         marka = next((ad for m in metinler for ad, desen in MARKALAR if desen.search(m)), None)
         yaziyor = [p for p, a in sorted(self.panel.items()) if a]
         if not marka and not yaziyor:
+            if any(k.startswith(f"{self.ip}:") for k in self.yanitsiz):  # marka, bakılamayan yerde yazıyor olabilir
+                for p in self.panel:
+                    self.bakilamadi(p)
             return
         port = yaziyor[0] if yaziyor else port
         model = next((x[0] for m in metinler if (x := MODEL.search(m))), None)
@@ -607,6 +706,10 @@ class _Denetim:
                   oneri="Yönetim parolasını değiştirin; Wi-Fi parolasından farklı olsun.", kaynak=["CWE-1392"])
 
     # --- akış ---
+
+    @staticmethod
+    def _web_mi(port: int, servis: str) -> bool:
+        return port in WEB_PORTLARI or servis.startswith("http")
 
     def calistir(self) -> list[dict]:
         self.portlar = [p for p in self.cihaz.get("portlar") or [] if p.get("proto", "tcp") == "tcp"]
@@ -621,14 +724,18 @@ class _Denetim:
             if smb and not {"smb-protocols", "smb2-security-mode"} <= b.keys() or (
                     (port == 21 or servis == "ftp") and "ftp-anon" not in b):
                 self.bakilamadi(port)  # betik çalışmadıysa eski SMB/FTP bulgusu düzelmiş sayılmasın
+            if ("ssl-cert" in b or port in TLS_PORTLARI or TLS_SERVISI.search(servis)) and not re.search(
+                    r"Not valid after:\s*\d{4}-", b.get("ssl-cert", "")) and not self._web_mi(port, servis):
+                self.bakilamadi(port)  # web portunun sertifikasına ayrıca bağlanıp bakılır
             urun = f"{p.get('urun') or ''} {p.get('surum') or ''}".strip()
             self.eski_yazilim(port, urun)
             self.ipucu.setdefault(port, []).extend([urun, b.get("http-title", "")])
             if port == 22 or servis == "ssh":
                 isler.append((0, port, lambda port=port: self.ssh(port)))
-            elif port in WEB_PORTLARI or servis.startswith("http"):
+            elif self._web_mi(port, servis):
                 sema = WEB_PORTLARI.get(port) or (
                     "https" if servis.startswith("https") or "ssl-cert" in b else "http")
+                self.web_portlari.add(port)
                 isler.append((2, port, lambda port=port, sema=sema: self.web(port, sema)))
         isler.append((1, SSDP_PORT, self.upnp))
         isler.sort(key=lambda i: i[:2])

@@ -46,6 +46,9 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 - Ağ: gitleaks, bandit ve syft'e ağ verilmez. Veritabanı indirenler köprü ağını kullanır. Hedefe gidenlerde hedefin adresi
   ana makinede çözülüp sabitlenir; hedef bu makineyse ana makinenin ağı açılır.
 - Süre dolunca ya da kesilince kapsayıcı adıyla durdurulur. Uzak Docker sunucusu kabul edilmez.
+- Kapsayıcının bıraktığı çıktıya, durduğu doğrulanmadan dokunulmaz; düz dosya ve dizin dışındaki her şey (sembolik bağ,
+  FIFO) silinir ve adım hata sayılır. Doğrulanamazsa o klasör bir daha kullanılmaz.
+- Kapsayıcıdaki nuclei, ZAP ve nikto hiçbir şey bulmadıysa hedeften yanıt aldığı kanıtlanmadıkça sonuç temiz sayılmaz.
 
 ## Ağ ve cihaz denetimi (0.4)
 
@@ -102,8 +105,12 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
   imajı salt okunur kökle ya da farklı kullanıcıyla çalışmayabilir; adım hata yazar, sonuç temiz sayılmaz.
 - **Kapsayıcı bir güven sınırıdır, garanti değildir.** Köklü Docker'da kapsayıcıdan kaçış root demektir; köksüz Podman
   önerilir. İmaj sabit olsa da içindeki yazılıma güvenilir. Hedef bu makineyken araç ana makinenin ağını görür.
+- **Zorla öldürülen süreç:** guvenlik SIGKILL ile ölürse Docker kapsayıcısı, sonraki guvenlik komutu motoru kullanana
+  kadar sürebilir (o zaman süresi geçmişse silinir). Podman'da süre sınırı motorun kendisindedir.
+- **Ham çıktı:** nmap betik çıktısı (sayfa başlığı, dosya adı) rapora girmez, `ham/` ve ağ envanterinde durur.
+- **UPnP yönlendirmesi** iç adresiyle tanınır; o cihazın IP'si değişirse yeni bulgu gibi görünür.
 - **Dış veri tabanı sorguları:** osv-scanner paket adlarını ve sürümlerini OSV'ye sorar. httpx ve nuclei alan adlı
-  hedefi genel DNS'e de sorabilir. lynis açılışta makinenin kendi adını çözdürebilir.
+  hedefi genel DNS'e de sorabilir. Makine adı yerelde çözülemiyorsa lynis çalıştırılmaz.
 - **Duvar denetimi kayıtlı ayarı okur**, yüklü kuralları görmek root ister. Elle eklenmiş kural sonucu değiştirebilir.
 - **Hız bayrakları gerçek araçlarla denenmedi.** Testler sahte betik kullanır; bir sürüm bayrağı tanımazsa adım hata
   verebilir ya da hız beklenenden farklı olabilir.

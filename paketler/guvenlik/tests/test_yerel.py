@@ -1,5 +1,8 @@
 """Yerel denetim: ss ayrıştırma, dinleyen bulguları, güvenlik duvarı durumu, uçtan uca sahte araçlar."""
 
+import contextlib
+import io
+import json
 import os
 import time
 import unittest
@@ -8,7 +11,7 @@ from unittest import mock
 
 from yardim import Temel
 
-from guvenlik import karsilastir, kosu, yerel
+from guvenlik import ayar, cli, karsilastir, kosu, yerel
 
 LYNIS = """
 import os, sys
@@ -17,7 +20,8 @@ ev = {ev!r}
 profil = os.path.join(os.getcwd(), a[a.index("--profile") + 1])
 satirlar = open(profil).read().splitlines() + {ek_profil!r}
 atlanan = [x.split("=")[1] for x in satirlar if x.startswith("skip-test=")]
-open(ev + "/lynis-kostu", "w").write(repr([os.getcwd(), os.environ.get("https_proxy")]))
+open(ev + "/lynis-kostu", "w").write(repr([os.getcwd(), os.environ.get("https_proxy"),
+                                          os.environ.get("DOCKER_HOST"), "--no-plugins" in a]))
 with open(a[a.index("--report-file") + 1], "w") as f:
     f.write({rapor!r} + "tests_executed=" + "|".join({calisan!r}) + "|\\n")
 with open(a[a.index("--logfile") + 1], "w") as f:
@@ -45,12 +49,17 @@ class YerelTemel(Temel):
         for ad, deger in (("UFW_VARSAYILAN", self.etc / "default-ufw"), ("UFW_AYAR", self.etc / "ufw.conf"),
                           ("FIREWALLD_DIZINI", self.etc / "firewalld"), ("NFTABLES_AYAR", self.etc / "nftables.conf"),
                           ("IPV6_ADRESLERI", self.etc / "if_inet6"), ("GOLGE", self.golge),
+                          ("FIREWALLD_PAKET", self.ev / "lib-firewalld"), ("NSSWITCH", self.etc / "nsswitch.conf"),
+                          ("HOSTS", self.etc / "hosts"), ("RESOLVED_SOKETI", self.ev / "resolved"),
                           ("PACMAN_ESITLEME", self.ev / "sync"), ("LYNIS_KAYNAKLARI", (self.kaynak,)),
                           ("LYNIS_PROFIL_DIZINLERI", (self.etc / "lynis",))):
             p = mock.patch.object(yerel, ad, deger)
             p.start()
             self.addCleanup(p.stop)
-        self.yaz(self.kaynak / "parameters", 'SEARCH_PROFILES="$1"\n')
+        self.yaz(self.kaynak / "parameters", 'SEARCH_PROFILES="$1"\n--no-plugins | --noplugins)\n')
+        self.yaz(self.etc / "nsswitch.conf", "hosts: files myhostname dns\n")
+        for ad, icerik in (("public", '<zone><service name="ssh"/></zone>'), ("trusted", '<zone target="ACCEPT"/>')):
+            self.yaz(self.ev / "lib-firewalld" / "zones" / f"{ad}.xml", icerik)
         self.yaz(self.kaynak / "functions", "for FILE in ${SEARCH_PROFILES}; do\n")
         self.yaz(self.kaynak / "profiles", "skip-test)\nskip_upgrade_test | skip-upgrade-test)\n")
 
@@ -233,6 +242,76 @@ class DuvarVarsayilani(YerelTemel):
         self.yaz(self.etc / "firewalld" / "zones" / "ev.xml", '<zone target="ACCEPT"><short>Ev</short></zone>')
         self.assertEqual(yerel._firewalld()["gelen"], "acik")
 
+    def bolge(self, ad, icerik):
+        self.yaz(self.etc / "firewalld" / "zones" / f"{ad}.xml", icerik)
+        return yerel._firewalld()["gelen"]
+
+    def test_firewalld_genis_izinler(self):
+        conf = self.etc / "firewalld" / "firewalld.conf"
+        self.yaz(conf, "DefaultZone=yok\n")
+        self.assertEqual(yerel._firewalld()["gelen"], "okunamadi")
+        self.yaz(conf, "DefaultZone=public\n")
+        self.assertIn("NetworkManager", yerel._firewalld()["not"])
+        self.assertEqual(self.bolge("public", '<zone><port port="1714-1764" protocol="udp"/></zone>'), "kapali")
+        self.assertEqual(self.bolge("public", '<zone><port port="1025-65535" protocol="tcp"/></zone>'), "okunamadi")
+        self.assertEqual(self.bolge("public", "<zone"), "okunamadi")
+        self.assertEqual(self.bolge("public", "<zone/>"), "kapali")
+        self.assertEqual(self.bolge("trusted", '<zone target="ACCEPT"><interface name="wlan0"/></zone>'), "okunamadi")
+        self.assertEqual(self.bolge("trusted", '<zone target="ACCEPT"><source address="0.0.0.0/0"/></zone>'),
+                         "okunamadi")
+
+    def test_firewalld_onerisi(self):
+        conf = self.etc / "firewalld" / "firewalld.conf"
+        self.yaz(conf, "DefaultZone=trusted\n")
+        self.assertIn("--set-default-zone=public", self.bak("firewalld")[0]["oneri"])
+        self.yaz(conf, "DefaultZone=public\n")
+        self.bolge("public", '<zone target="ACCEPT"/>')
+        oneri = self.bak("firewalld")[0]["oneri"]
+        self.assertIn("--zone=public --set-target=default", oneri)
+        self.assertNotIn("set-default-zone", oneri)
+
+    def test_ufw_yalin_olmayan_atama(self):
+        for ek in ("true; DEFAULT_INPUT_POLICY=ACCEPT\n", "if true; then\n  X=1\nfi\n", ". /etc/baska\n",
+                   "A=1 IPV6=no\n", "DEFAULT_INPUT_POLICY+=X\n"):
+            self.ufw("DROP", ek=ek)
+            self.assertEqual(yerel._ufw()["gelen"], "okunamadi", ek)
+        self.ufw("DROP", ek="X=1 # IPV6=no\n")
+        self.assertEqual(yerel._ufw()["gelen"], "kapali")
+
+    def test_ufw_ipv6_onerisi_once_reddeder(self):
+        self.yaz(self.etc / "if_inet6", "2a000000000000000000000000000001 02 40 00 80 wlan0\n")
+        for gelen, once in (("ACCEPT", True), ("bilinmez", True), ("DROP", False)):
+            self.ufw(gelen, ek="IPV6=no\n")
+            oneri = next(b["oneri"] for b in self.bak("ufw") if "ipv6" in b["kural"])
+            self.assertEqual("default deny incoming" in oneri.split("IPV6=yes")[0], once, gelen)
+
+    def test_ufw_onerisi_udp_ve_vpn(self):
+        self.ufw()
+        oneri = self.bak("ufw")[0]["oneri"].split("default deny")[0]
+        self.assertIn("UDP", oneri)
+        self.assertIn("VPN", oneri)
+
+    def test_dinleyenler_okunamadi(self):
+        self.ufw()
+        self.birimler("ufw")
+        for ss in (None, "import sys\nsys.exit(1)\n"):
+            if ss:
+                self.betik("ss", ss)
+            b = next(x for x in self.bulgular(yerel.tara()) if x["kural"] == "guvenlik-duvari-gelen|ufw")
+            self.assertEqual(b["ciddiyet"], "yuksek")
+            self.assertIn("Dinleyen servisler okunamadı", b["aciklama"])
+
+    def test_nftables_genel_accept(self):
+        for kural, beklenen in (("accept", "okunamadi"), ("counter accept", "okunamadi"),
+                                ('iifname "eth0" accept', "okunamadi"), ("iif != lo accept", "okunamadi"),
+                                ("iifname { lo, eth0 } counter packets 1 bytes 2 accept", "okunamadi"),
+                                ('log prefix "x: " accept', "okunamadi"), ("jump izin", "okunamadi"),
+                                ('iif "lo" accept comment "drop"', "kapali"), ("tcp dport 22 accept", "kapali"),
+                                ("iifname eth0 tcp dport 22 accept", "kapali")):
+            self.yaz(self.etc / "nftables.conf", "table inet f {\n chain izin { accept }\n chain g {\n"
+                     f"type filter hook input priority 0; policy drop;\n{kural}\n}}\n}}\n")
+            self.assertEqual(yerel._nftables()["gelen"], beklenen, kural)
+
     def test_nftables(self):
         def zincir(ilke, kural="", aile="inet"):
             return (f"#!/usr/bin/nft -f\ndestroy table inet filter\ntable {aile} filter {{\n chain input {{\n"
@@ -343,7 +422,9 @@ class Lynis(YerelTemel):
             self.assertIn(x, profil)
         self.assertNotIn("skip-test=PKGS-7398", profil)
         self.assertEqual((ham / "lynis-ek.prf").stat().st_mode & 0o777, 0o600)
-        self.assertEqual((self.ev / "lynis-kostu").read_text(), repr([str(ham.resolve()), "http://127.0.0.1:9"]))
+        self.assertEqual((self.ev / "lynis-kostu").read_text(), repr(
+            [str(ham.resolve()), "http://127.0.0.1:9", "unix:///var/run/docker.sock", True]))
+        self.assertIn("skip-test=NAME-4028", profil)
 
     def test_atlama_dogrulanamazsa_hata(self):
         for k in ({"uy": False}, {"calisan": ("SSH-7408", "NETW-2704")}, {"calisan": ()}):
@@ -368,10 +449,74 @@ class Lynis(YerelTemel):
             k = kosu.Kosu("yerel", "yerel:m", ["yerel"])
             self.assertEqual(yerel._lynis(k, "yerel:m"), [])
         self.assertEqual(k.adimlar[-1]["durum"], "hata")
+        self.yaz(self.etc / "lynis" / "custom.prf", "config:upload:yes:\n")
+        self.assertIn("upload", calismadi())
+        self.yaz(self.etc / "lynis" / "custom.prf", "")
+        self.yaz(self.etc / "nsswitch.conf", "hosts: files dns\n")
+        with mock.patch.object(yerel.socket, "gethostname", lambda: "makine"):
+            self.assertIn("/etc/hosts", calismadi())
+        self.yaz(self.etc / "nsswitch.conf", "hosts: files myhostname dns\n")
         self.yaz(self.kaynak / "functions", "eski sürüm")
         calismadi()
         with mock.patch.object(yerel, "LYNIS_KAYNAKLARI", (self.ev / "yok",)):
             calismadi()
+
+
+    def test_makine_adi_cozumu(self):
+        def yerelde(satir, hosts="127.0.0.1 localhost\n", ad="makine"):
+            self.yaz(self.etc / "nsswitch.conf", satir + "\n")
+            self.yaz(self.etc / "hosts", hosts)
+            with mock.patch.object(yerel.socket, "gethostname", lambda: ad):
+                return yerel._ad_yerelde_cozulur()
+        self.assertTrue(yerelde("hosts: mymachines mdns_minimal [NOTFOUND=return] files myhostname dns"))
+        self.assertFalse(yerelde("hosts: files dns myhostname"))
+        self.assertFalse(yerelde("# hosts: myhostname"))
+        self.assertTrue(yerelde("hosts: files dns", "127.0.1.1 makine.ev Makine # not\n"))
+        self.assertFalse(yerelde("hosts: files dns", "127.0.1.1 baska # makine\n"))
+        self.assertFalse(yerelde("hosts: dns files", "127.0.1.1 makine\n"))
+        self.assertTrue(yerelde("hosts: dns", ad="makine.example.com"))  # lynis -f çağırmaz
+        self.assertFalse(yerelde("hosts: resolve [!UNAVAIL=return] dns"))  # resolved çalışmıyor
+        self.yaz(self.ev / "resolved", "")
+        self.assertTrue(yerelde("hosts: resolve [!UNAVAIL=return] dns"))
+
+    def test_eski_bulgular_genel_raporda(self):
+        self.lynis()
+        yeni = yerel.tara()
+
+        def bul(kural):
+            return {"arac": "lynis", "kural": kural, "konum": "yerel:x", "durum": "acik", "parmak_izi": kural}
+        surum = "LYNIS|Version of Lynis outdated, consider upgrading to the latest version"
+        auth = bul("AUTH-9228|Run pwck")
+        eskiler = [auth, bul("PKGS-7312|x"), bul(surum), bul("LYNIS|Check your hostname configuration")]
+        eski = {**yeni, "ad": "eski", "ek": {}}
+        self.assertIn("pwck", karsilastir.yanlis_uyari(eski, yeni, auth))
+        self.assertFalse(karsilastir.bakildi_mi(eski, yeni, auth))  # "düzeldi" denmez
+        kalan = karsilastir.guncel([(yeni, []), (eski, eskiler)])[1][1]
+        self.assertEqual([b["kural"] for b in kalan], ["PKGS-7312|x", surum])
+        self.assertTrue(all("güncel durumu bilinmiyor" in b["durum_notu"] for b in kalan))
+        # 0.4 koşusundaki AUTH-9228 gerçek bulgudur.
+        for ek in ({"root": True}, {"root": False}):
+            self.assertIsNone(karsilastir.yanlis_uyari({**eski, "ek": ek}, yeni, auth))
+        self.assertIsNone(karsilastir.yanlis_uyari(eski, {**yeni, "ek": {}}, auth))
+        self.assertIsNone(karsilastir.yanlis_uyari(eski, yeni, bul("TIME-3185|x")))
+
+    def test_yeniden_eski_yanlis_uyariyi_kapatir_ama_gizlemez(self):
+        self.lynis()
+        with mock.patch.object(yerel, "_golge_okunamaz", return_value=False):
+            eski = yerel.tara()  # uyarı bulgu olarak duruyor
+        d = Path(eski["dizin"])
+        bilgi = json.loads((d / "kosu.json").read_text(encoding="utf-8"))
+        bilgi["ek"].pop("root")  # 0.3 koşusu bu alanı yazmazdı
+        ayar.json_yaz(d / "kosu.json", bilgi)
+        cikti = io.StringIO()
+        with contextlib.redirect_stdout(cikti), contextlib.redirect_stderr(io.StringIO()):
+            cli.ana(["yeniden", eski["ad"], "--json"])
+        sonuc = json.loads(cikti.getvalue())
+        self.assertEqual(len(sonuc["yanlis_uyari"]), 1)
+        self.assertNotIn(sonuc["yanlis_uyari"][0], sonuc["duzelen"])
+        with mock.patch.object(yerel, "_golge_okunamaz", return_value=False):  # sonradan gerçekten bakılabildi
+            yeni = kosu.bulgular_oku(Path(yerel.tara()["dizin"]))
+        self.assertEqual([b["durum"] for b in yeni if b["kural"].startswith("AUTH-9228")], ["acik"])
 
 
 class Guncelleme(YerelTemel):

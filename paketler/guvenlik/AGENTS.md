@@ -98,7 +98,8 @@ guvenlik araclar --kaldir           # imajları ve önbelleği siler
 ```
 
 İkisi de yoksa kullanıcıya `sudo pacman -S --needed podman` öner. Kullanıcıyı `docker` grubuna ekletme: o grup root'a
-eşdeğerdir. lynis ve bubblewrap makineyi görmek zorunda olduğu için kapsayıcıda çalışmaz.
+eşdeğerdir. lynis ve bubblewrap makineyi görmek zorunda olduğu için, sqlmap ve
+gobuster da sabit resmi imajları olmadığı için kapsayıcıdan çalışmaz; onlar resmi depodan kurulur.
 
 **Yerel kurulum:** `guvenlik araclar --kur-komutu` çıktısındaki komutu kullanıcıya göster; sen çalıştırma. Önerilenler:
 
@@ -180,7 +181,8 @@ guvenlik cihaz ekle <ad> --sinif modem --ip <modem ip>
 guvenlik ag denetle                       # keşif + kayıtlı cihazlar + öncekine göre fark
 ```
 
-`ag denetle` kayıtlı olmayan cihaza gitmez, onları "kayıtlı değil" diye listeler. Parola denemez, ayar değiştirmez. Bu
+`ag denetle` keşifte kapsamdaki ağı yoklar; port ve zayıf ayar taramasını yalnız kayıtlı cihazlara yapar, ötekileri
+"kayıtlı değil" diye listeler. Parola denemez, ayar değiştirmez. Bu
 makine de `--yerel` ile kayıtlıysa taranır.
 
 Projelerde testlerde kasıtlı sahte anahtar varsa `.guvenlik-yoksay` dosyasını önerin (`tests/` gibi); bulguları
@@ -231,7 +233,8 @@ Tam denetim çok alt ajan çalıştırır (kota harcar); kullanıcı açıkça i
 
 - Kayıtlar ve komutlar aynen geçerli. Yeni: `araclar --hazirla`, `ag denetle`, `ag tara --yerel`.
 - `guvenlik yerel` lynis'in dış sorgularını kapatır; güncelleme durumu yalnız yerel paket kaydından okunur.
-- Eski "saat eşitlenmedi" uyarısı doğrulanınca kapanır; eski güncelleme uyarısını (PKGS-7312) `isaretle` ile kapatın.
+- Eski "saat eşitlenmedi" (TIME-3185) ve parola dosyası (AUTH-9228) uyarıları `guvenlik yeniden <eski koşu>` ile kapanır.
+  Eski güncelleme uyarısı (PKGS-7312) artık denetlenmez; `isaretle` ile kapatın.
 
 ## 0.2'den geçiş
 
@@ -245,6 +248,7 @@ Tam denetim çok alt ajan çalıştırır (kota harcar); kullanıcı açıkça i
 ## Kaldırma
 
 ```sh
+guvenlik araclar --kaldir   # kapsayıcı imajları ve önbellek (indirildiyse); komut silinmeden önce
 rm ~/.local/bin/guvenlik
 rm -rf ~/.claude/skills/guvenlik ~/.config/opencode/skills/guvenlik
 rm -r ~/.config/guvenlik ~/.local/share/guvenlik

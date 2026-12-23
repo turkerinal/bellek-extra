@@ -47,11 +47,26 @@ def _ag(eski: dict, yeni: dict, b: dict, tamam: set[str], yeni_ip: str | None = 
     # Zayıf ayar denetimi cihaz başına başarısız olabilir; port taramasının bitmesi onun baktığını göstermez.
     if b.get("adim") == "zayif-ayar" and yeni_ip not in (_ek(yeni).get("zayif_bakilan") or []):
         return False
+    if b.get("adim") == "loopback-ayrimi" and not _ek(yeni).get("loopback_ayrimi"):  # portu yalnız ss gösterir
+        return False
     # nmap ile yerleşik tarama farklı portlara bakar ve servisleri farklı tanır.
     if not any(ad in tamam and any(a["ad"] == ad and a["durum"] != "atlandi" for a in eski.get("adimlar") or [])
                for ad in ("nmap", "yerlesik-port")):
         return False
     return "--derin" in (yeni.get("komut") or []) or "--derin" not in (eski.get("komut") or [])
+
+
+def _tasindi(eski: dict, yeni: dict, yeni_liste: list[dict], b: dict) -> bool:
+    """Cihaz `yeni` koşuda başka bir IP'deyse eski IP'li bulgu orada görüldü mü ya da yerine bakıldı mı?"""
+    ip, _, port = b["konum"].rpartition(":")
+    es, ys = (_ek(x).get("taranan") or {} for x in (eski, yeni))
+    k = es.get(ip)
+    yeniler = [i for i, x in ys.items() if x == k]
+    # Aynı anda iki IP taşıyan cihazda görünmeyen IP taşınmış sayılmaz.
+    if k is None or ip in yeniler or len(yeniler) != 1 or list(es.values()).count(k) != 1:
+        return False
+    return cihaza_bakildi(eski, yeni, b, yeniler[0]) or any(
+        x["konum"] == f"{yeniler[0]}:{port}" and x.get("kural") == b.get("kural") for x in yeni_liste)
 
 
 def cihaza_bakildi(eski: dict, yeni: dict, b: dict, yeni_ip: str) -> bool:
@@ -72,9 +87,27 @@ def _web(eski: dict, yeni: dict, b: dict, arac: str) -> bool:
     return tur not in _yetkiler(eski) or tur in _yetkiler(yeni)
 
 
+def _lynis_bakilamadi(yeni: dict, b: dict) -> bool:
+    """Test profille atlandı ya da yönetici izni olmadığı için bakılamadı; lynis'in sürüm sorgusu da kapalıdır."""
+    kural, liste = str(b.get("kural") or ""), _ek(yeni).get("lynis_bakilamayan") or []
+    return kural.split("|")[0] in liste or bool(liste) and kural.startswith("LYNIS|Version of Lynis")
+
+
+def yanlis_uyari(eski: dict, yeni: dict, b: dict) -> str | None:
+    """0.3 koşusunun, yeni koşunun yanlış uyarı diye ayıkladığı AUTH-9228 bulgusunda neden; değilse None.
+
+    0.4 koşuları bu uyarıyı zaten ayıklar; onlarda (`root` alanı var) duran AUTH-9228 gerçek bulgudur.
+    """
+    if (yeni.get("tur"), eski.get("tur"), yeni.get("hedef")) != ("yerel", "yerel", eski.get("hedef")) \
+            or b.get("arac") != "lynis" or "root" in _ek(eski):
+        return None
+    test = str(b.get("kural") or "").split("|")[0]
+    return next((a["neden"] for a in _ek(yeni).get("ayiklanan") or []
+                 if a["test"] == test == "AUTH-9228"), None)
+
+
 def _lynis(eski: dict, yeni: dict, b: dict) -> bool:
-    """Profille atlanan ya da yönetici izni olmadığı için bakılamayan test yeniden bakmış sayılmaz."""
-    if str(b.get("kural") or "").split("|")[0] in (_ek(yeni).get("lynis_bakilamayan") or []):
+    if _lynis_bakilamadi(yeni, b):
         return False
     return bool(_ek(yeni).get("root")) or not _ek(eski).get("root")
 
@@ -96,7 +129,8 @@ def _dosyaya_bakildi(hedef: str, b: dict) -> bool:
 def bakildi_mi(eski: dict, yeni: dict, b: dict) -> bool:
     """`eski` koşudaki bulgunun yerine `yeni` koşuda aynı denetim yeniden baktı mı?"""
     tur = yeni.get("tur")
-    if (tur, yeni.get("hedef")) != (eski.get("tur"), eski.get("hedef")):
+    # Ağ taramasının hedefi yalnız seçimdir ("kayitli-cihazlar" ya da tek IP); _ag cihazı kendisi eşler.
+    if tur != eski.get("tur") or tur != "ag-tara" and yeni.get("hedef") != eski.get("hedef"):
         return False
     ek, tamam = _ek(yeni), _tamamlanan(yeni)
     if tur == "denetim":
@@ -141,7 +175,8 @@ def guncel(kosular: list[tuple[dict, list[dict]]]) -> list[tuple[dict, list[dict
     hiçbir koşunun yeniden bakmadığı açık bulgular."""
     gruplar: dict[tuple, list[tuple[dict, list[dict]]]] = {}
     for bilgi, liste in kosular:
-        gruplar.setdefault((bilgi.get("tur"), bilgi.get("hedef")), []).append((bilgi, liste))
+        tur = bilgi.get("tur")  # tek cihazın ve bütün cihazların taraması aynı açığı iki kez saydırmasın
+        gruplar.setdefault((tur, None if tur == "ag-tara" else bilgi.get("hedef")), []).append((bilgi, liste))
     sonuc = []
     for (tur, _), grup in gruplar.items():
         sonuc.append(grup[0])
@@ -150,8 +185,12 @@ def guncel(kosular: list[tuple[dict, list[dict]]]) -> list[tuple[dict, list[dict
         gorulen = izler(grup[0][1])
         for i, (bilgi, liste) in enumerate(grup[1:], 1):
             kalan = [b for b in liste if b["durum"] == "acik" and not goruldu(b, gorulen)
-                     and not any(bakildi_mi(bilgi, yeni, b) for yeni, _ in grup[:i])]
+                     and not any(bakildi_mi(bilgi, yeni, b) or yanlis_uyari(bilgi, yeni, b)
+                                 or tur == "ag-tara" and _tasindi(bilgi, yeni, y, b) for yeni, y in grup[:i])]
             gorulen |= izler(liste)
+            if tur == "yerel":
+                kalan = [{"durum_notu": "bu test son koşuda çalıştırılmadı; güncel durumu bilinmiyor", **b}
+                         if b.get("arac") == "lynis" and _lynis_bakilamadi(grup[0][0], b) else b for b in kalan]
             if kalan:
                 sonuc.append((bilgi, kalan))
     return sonuc

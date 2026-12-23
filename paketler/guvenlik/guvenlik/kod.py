@@ -11,7 +11,7 @@ import os
 import re
 from pathlib import Path
 
-from . import adim, ayristicilar, bulgu
+from . import adim, ayristicilar, bulgu, kap
 from .kosu import Kosu
 
 ATLANAN_DIZINLER = {".git", "node_modules", ".venv", "venv", "__pycache__", ".tox", ".mypy_cache", "dist", "build",
@@ -206,7 +206,7 @@ def tara(dizin: str, hizli: bool = False, argv: list[str] | None = None) -> dict
                        h("semgrep.json"), hedef, kok=hedef, ek_ortam=SEMGREP_ORTAMI, oku=[hedef], ag="internet")
         adim.arac(kosu, "syft", lambda y: [y, f"dir:{hedef}", "-o", f"syft-json={h('syft.json')}", "-q"],
                   h("syft.json"), hedef, kok=hedef, ek_ortam={"SYFT_CHECK_FOR_APP_UPDATE": "false"}, oku=[hedef])
-        if h("syft.json").is_file():
+        if not kap.supheli_mi(kosu.ham) and h("syft.json").is_file():
             kosu.ek["sbom"] = ayristicilar.syft.ozet(h("syft.json").read_text(encoding="utf-8", errors="replace"))
             kosu.ek["sbom"]["dosya"] = kosu.goreli(h("syft.json"))
 

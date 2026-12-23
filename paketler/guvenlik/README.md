@@ -35,7 +35,8 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
   command. Root-only scan types (nmap `-sS`/`-O`, `arp-scan`) are replaced by unprivileged equivalents.
 - **Standard library only.** A missing external tool becomes "skipped: tool not found", never an error.
 - **No need to install each tool (0.4).** With Podman or Docker, `guvenlik araclar --hazirla` fetches images for the
-  missing scanners, and scans use them for any tool not found on PATH. Images are pinned by sha256 digest, the target
+  missing scanners, and scans use them for any tool not found on PATH (except lynis, sqlmap and gobuster: use the
+  official packages). Images are pinned by sha256 digest, the target
   folder is mounted read-only, and a scan never pulls an image.
 - **Source-first audit (0.2).** Scanners find known patterns; they miss broken authorization, business logic and
   trust-boundary bugs. `guvenlik denetim` runs an agent audit adapted from Cloudflare's

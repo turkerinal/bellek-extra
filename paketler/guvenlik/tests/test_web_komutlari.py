@@ -9,7 +9,7 @@ from pathlib import Path
 
 from yardim import Temel
 
-from guvenlik import kap, kapsam, kosu, web, yetki
+from guvenlik import ayar, kap, kapsam, kosu, sinir, web, yetki
 
 
 class Sunucu(http.server.BaseHTTPRequestHandler):
@@ -236,6 +236,30 @@ print(json.dumps({{"url": sys.argv[2], "status_code": 200, "webserver": "x/1"}})
         zap = k["zaproxy"].args[1]
         self.assertEqual(zap[1:5], ["-cmd", "-silent", "-notel", "-autorun"])
         self.assertIn("activeScan", Path(zap[5]).read_text(encoding="utf-8"))
+
+    def test_kapta_hedefe_ulasma_kaniti_gerekir(self):
+        kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
+
+        def tara(httpx, iz):
+            def calistir(ad, argv, **k):
+                if ad == "nuclei":
+                    Path(argv[argv.index("-trace-log") + 1]).write_text(iz, encoding="utf-8")
+                if ad == "zaproxy":
+                    (k["yaz"][0] / "zaproxy.json").write_text('{"site": []}', encoding="utf-8")
+                if ad == "httpx":
+                    ayar.metin_yaz(k["cikti"], httpx)
+                return {"kod": 0, "stdout": "", "stderr": "", "sure": 0, "zaman_asimi": False}
+            with mock.patch.object(kap, "hazir_mi", return_value=True), \
+                    mock.patch.object(kap, "calistir", side_effect=calistir), \
+                    mock.patch.object(sinir, "denetle"):  # aynı sonuçsuz komut bilerek yineleniyor
+                adimlar = web.tara(self.url(), "kesif")["adimlar"]
+            return [next(a["durum"] for a in adimlar if a["ad"] == ad) for ad in ("nuclei", "zaproxy")]
+
+        yanit = json.dumps({"url": self.url(), "status_code": 200})
+        ret = '{"template":"a","error":"connection refused"}\n'
+        self.assertEqual(tara("", ret), ["hata", "hata"])
+        self.assertEqual(tara(yanit, ret), ["hata", "tamam"])
+        self.assertEqual(tara("", ret + '{"template":"b","error":"none"}\n'), ["tamam", "tamam"])
 
     def test_zap_argumansiz_sarmalayici_zap_sh_kullanir(self):
         sarmalayici = self.ev / "bin" / "zaproxy"

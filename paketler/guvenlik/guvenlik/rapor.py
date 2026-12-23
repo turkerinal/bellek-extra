@@ -225,12 +225,18 @@ def kisa_ozet(bilgi: dict, liste: list[dict], en_cok: int = 8) -> list[str]:
     adimlar = bilgi.get("adimlar", [])
     tamam = [metin(a["ad"]) + (" (kapsayıcı)" if a.get("yer") == "kap" else "") for a in adimlar
              if a["durum"] == "tamam"]
-    atla = [f"{metin(a['ad'])} ({metin(a['neden'])})" for a in adimlar if a["durum"] == "atlandi"]
+    nedenler: dict[str, list[str]] = {}  # aynı neden bir kez yazılır: "syft, trivy (yok; kapsayıcı motoru yok)"
+    for a in adimlar:
+        if a["durum"] == "atlandi":
+            ad = metin(a["ad"])
+            nedenler.setdefault(metin(a["neden"]).removeprefix(f"{ad} "), []).append(ad)
+    atla = [f"{', '.join(adlar)} ({neden})" for neden, adlar in nedenler.items()]
     hata = [f"{metin(a['ad'])} ({metin(a['neden'])})" for a in adimlar if a["durum"] == "hata"]
     if tamam:
         satir.append("çalışan: " + ", ".join(tamam))
     if atla:
-        satir.append("atlandı: " + "; ".join(atla))
+        kap_ipucu = any("kapsayıcı" in neden for neden in nedenler)
+        satir.append("atlandı: " + "; ".join(atla) + (" (ne yapılacağı: guvenlik araclar)" if kap_ipucu else ""))
     if hata:
         satir.append("hata: " + "; ".join(hata))
     ayiklanan = (bilgi.get("ek") or {}).get("ayiklanan")

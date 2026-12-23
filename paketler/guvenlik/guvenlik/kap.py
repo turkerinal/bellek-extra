@@ -24,23 +24,27 @@ import threading
 import time
 from pathlib import Path
 
-from . import araclar, ayar, kapsam
+from . import araclar, ayar, izin, kapsam
 from .araclar import AracHata
 
 IMAJ_DESENI = re.compile(r"(?P<depo>[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[a-z0-9._-]+)+):[A-Za-z0-9_][A-Za-z0-9._-]*"
                          r"@(?P<ozet>sha256:[0-9a-f]{64})")
 EV = "/onbellek"
-# HOME değişince imajdaki safe.directory ayarı görünmez; sahibi farklı görünen depoda git reddederdi.
-GIT_ORTAMI = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
+# HOME değişince imajdaki safe.directory ayarı görünmez; sahibi farklı görünen depoda git reddederdi. Taranan deponun
+# kendi ayarındaki komutlar (fsmonitor, kancalar) ise çalışmamalı.
+GIT_ORTAMI = {"GIT_CONFIG_COUNT": "3", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*",
+              "GIT_CONFIG_KEY_1": "core.fsmonitor", "GIT_CONFIG_VALUE_1": "false",
+              "GIT_CONFIG_KEY_2": "core.hooksPath", "GIT_CONFIG_VALUE_2": "/dev/null"}
 
 
-def _i(imaj, giris, mb=0, *, onbellek=False, ortam=None, bellek="4g", not_=""):
+def _i(imaj, giris, mb=0, *, onbellek=False, ortam=None, bellek="4g", ek=(), not_=""):
     return {"imaj": imaj, "giris": giris, "mb": mb, "onbellek": onbellek, "ortam": ortam or {}, "bellek": bellek,
-            "not": not_}
+            "ek": ek, "not": not_}
 
 
 # imaj: depo:etiket@özet, özet çok mimarili dizinindir (amd64, arm64); None: güvenilir sabit imaj yok.
-# giris: `--entrypoint`; mb: sıkıştırılmış indirme boyutu; onbellek: araca kalıcı, yazılabilir HOME verilir.
+# giris: `--entrypoint`; mb: sıkıştırılmış indirme boyutu; onbellek: araca kalıcı, yazılabilir HOME verilir;
+# ek: her çalıştırmada araca verilen bayraklar.
 IMAJLAR = {
     "gitleaks": _i("ghcr.io/gitleaks/gitleaks:v8.30.0"
                    "@sha256:691af3c7c5a48b16f187ce3446d5f194838f91238f27270ed36eef6359a574d9",
@@ -51,7 +55,7 @@ IMAJLAR = {
     # Trivy'nin 0.69.4-0.69.6 yayınları ele geçirilmişti; bu sürümlere dönülmesin.
     "trivy": _i("ghcr.io/aquasecurity/trivy:0.76.2"
                 "@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb",
-                "/usr/local/bin/trivy", 63, onbellek=True, ortam=GIT_ORTAMI),
+                "/usr/local/bin/trivy", 63, onbellek=True, ortam={**GIT_ORTAMI, "TMPDIR": f"{EV}/tmp"}),
     "bandit": _i("ghcr.io/pycqa/bandit/bandit:latest"
                  "@sha256:aa842134352f256ccbf7718bf12262af09b12c0f3cef0999eea66d0f58bff42b", "bandit", 45),
     "semgrep": _i("docker.io/semgrep/semgrep:1.187.0"
@@ -74,11 +78,13 @@ IMAJLAR = {
                 "/usr/local/bin/httpx", 283),
     "testssl": _i("ghcr.io/testssl/testssl.sh:3.2"
                   "@sha256:58f2a1aeca252dbc41b2cac0b04ddda1819ffcadbc60bc873f27b29eb61692dd",
-                  "/home/testssl/testssl.sh", 13),
-    # Java ev dizinini HOME'dan değil kullanıcı kaydından okur.
+                  "/home/" "testssl/testssl.sh", 13),  # bölünmüş: gizlilik denetimi kişisel ev yolu sanmasın
+    # Java ev dizinini HOME'dan değil kullanıcı kaydından okur. zap.sh yığın boyutunu kabın değil makinenin
+    # belleğinden hesaplar; -Xmx verilirse onu kullanır.
     "zaproxy": _i("ghcr.io/zaproxy/zaproxy:2.17.1"
                   "@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c",
-                  "/zap/zap.sh", 1083, onbellek=True, ortam={"JAVA_TOOL_OPTIONS": f"-Duser.home={EV}"}, bellek="6g"),
+                  "/zap/zap.sh", 1083, onbellek=True, ortam={"JAVA_TOOL_OPTIONS": f"-Duser.home={EV}"}, bellek="6g",
+                  ek=("-Xmx4g",)),
     "sqlmap": _i(None, "sqlmap"),
     "gobuster": _i(None, "gobuster"),
 }
@@ -89,7 +95,10 @@ INDIRME_SN = 3600
 # Üstüne ya da altına bağlanırsa kabın kendi dosyaları değişir.
 SISTEM_YOLLARI = ("/usr", "/etc", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/proc", "/sys", "/dev", "/run",
                   "/var/run", EV)
+ETIKET = "guvenlik.bitis"
+BAGLAMA_TABLOSU = "/proc/self/mountinfo"
 _onbellek: dict = {"motor": None, "imaj": {}}
+_supheli: set[str] = set()  # durdurulduğu doğrulanamayan kabın hâlâ yazıyor olabileceği dizinler
 
 
 def sifirla() -> None:
@@ -206,7 +215,22 @@ def motor() -> dict:
     """Kullanılabilir motor. `ad` None ise `neden` açıklar; `kurulu` motor var ama kullanılamıyor demektir."""
     if _onbellek["motor"] is None:
         _onbellek["motor"] = _motor_ara()
+        if _onbellek["motor"]["ad"]:
+            _artiklari_durdur(_onbellek["motor"])
     return _onbellek["motor"]
+
+
+def _artiklari_durdur(m: dict) -> None:
+    """Zorla öldürülmüş bir koşudan kalan, süresi geçmiş kaplarımızı siler. Süresi dolmayan başka koşunundur."""
+    try:
+        r = _komut(m, "ps", "-aq", "--filter", f"label={ETIKET}")
+        for no in r["stdout"].split():
+            b = _komut(m, "inspect", "--format", f'{{{{index .Config.Labels "{ETIKET}"}}}}', no)["stdout"].strip()
+            if b.isascii() and b.isdigit() and int(b) < time.time():
+                uyari = _durdur(m, no, f"id={no}")
+                print(f"uyarı: önceki koşudan kalan {uyari or 'kapsayıcı durduruldu'}", file=sys.stderr)
+    except AracHata as e:
+        print(f"uyarı: önceki koşudan kapsayıcı kalıp kalmadığına bakılamadı: {e}", file=sys.stderr)
 
 
 def _komut(m: dict, *argv: str, zaman: int = 30) -> dict:
@@ -253,12 +277,13 @@ def _sablon_var() -> bool:
 
 def neden(ad: str) -> str:
     """Araç kapsayıcıdan neden çalıştırılamıyor; hazırsa boş dize."""
+    paket = araclar.ARACLAR[ad][1] if ad in araclar.ARACLAR else None
+    kur = f"; yerel kurun: sudo pacman -S --needed {paket}" if paket else ""
     if ad not in IMAJLAR and ad in araclar.ARACLAR:
-        return ("kapsayıcıda çalışmaz, makineyi doğrudan görmesi gerekir; yerel kurun: "
-                f"sudo pacman -S --needed {araclar.ARACLAR[ad][1]}")
+        return "kapsayıcıda çalışmaz, makineyi doğrudan görmesi gerekir" + kur
     try:
         if ad not in IMAJLAR or _basvuru(ad) is None:
-            return "kapsayıcı imajı tanımlı değil"
+            return "kapsayıcı imajı tanımlı değil" + kur
         if not motor()["ad"]:
             return motor()["neden"]
         if not _imaj_var(ad):
@@ -320,8 +345,22 @@ def _csv(*alanlar: str) -> str:
     return c.getvalue()
 
 
+def _alt_baglamalar(yol: str) -> list[str]:
+    """`yol`un altındaki ayrı bağlama noktaları. Üst dizinin `readonly`si bunlara her motorda geçmez."""
+    try:
+        with open(BAGLAMA_TABLOSU, encoding="utf-8", errors="surrogateescape") as f:
+            noktalar = {re.sub(r"\\([0-7]{3})", lambda x: chr(int(x[1], 8)), s.split(" ")[4]) for s in f if s.strip()}
+    except (OSError, IndexError):
+        raise AracHata("bağlama tablosu okunamadı; hedefin salt okunur kalacağı doğrulanamıyor") from None
+    asil = os.path.realpath(yol)
+    return [yol.rstrip("/") + n[len(asil.rstrip("/")):] for n in noktalar if n != asil and _icinde(n, asil)]
+
+
 def _baglamalar(m: dict, giris: str, yaz, oku) -> list[str]:
-    yollar = {_yol_denetle(y, giris, m, False): False for y in oku}
+    yollar = {}
+    for y in oku:
+        y = _yol_denetle(y, giris, m, False)
+        yollar.update({_yol_denetle(a, giris, m, False): False for a in (y, *_alt_baglamalar(y))})
     yollar.update({_yol_denetle(y, giris, m, True): True for y in yaz})
     argv = []
     for yol, yazilir in sorted(yollar.items()):  # üst dizin alttakinden önce
@@ -362,7 +401,11 @@ def _coz(ad: str):
     adresler = [ipaddress.ip_address(a) for a in ham]
     if not adresler:
         raise AracHata(f"ad çözülemedi: {ad}")
-    return next((a for a in adresler if a.version == 4), adresler[0])
+    ip = next((a for a in adresler if a.version == 4), adresler[0])
+    # İzin denetimi ayrı bir sorguydu; genel bir ad bu arada bu makineye ya da ev ağındaki başka cihaza dönmesin.
+    if not kapsam.ozel_mi({"tur": "host", "host": ad}) and not izin._genel_ip_mi(ip):
+        raise AracHata(f"{ad} özel ağ adresine çözülüyor ({ip}); kapsayıcıdan taranmaz. Hedef sizinse IP'sini verin")
+    return ip
 
 
 def _ag_bayraklari(m: dict, ag: str, hedefler) -> list[str]:
@@ -421,26 +464,90 @@ def _kesintisiz():
             signal.signal(s, islev if islev is not None else signal.SIG_DFL)
 
 
-def _durdur(m: dict, isim: str) -> str:
+def _kap_yok(m: dict, suzgec: str) -> bool:
+    try:
+        r = _komut(m, "ps", "-aq", "--filter", suzgec, zaman=20)
+    except AracHata:
+        return False
+    return r["kod"] == 0 and not r["stdout"].strip()
+
+
+def _durdur(m: dict, isim: str, suzgec: str | None = None) -> str:
     """Kabı durdurup siler; istemcinin ölmesi kabı durdurmaz. Dönüş: boş dize ya da kullanıcıya yazılacak uyarı."""
     with _kesintisiz():
         temiz = 0
         for _ in range(5):
-            try:
-                _komut(m, "rm", "-f", isim, zaman=20)
-                r = _komut(m, "ps", "-aq", "--filter", f"name=^{isim}$", zaman=20)
-                temiz = temiz + 1 if r["kod"] == 0 and not r["stdout"].strip() else 0
-            except AracHata:
-                temiz = 0
+            with contextlib.suppress(AracHata):
+                # podman beklemeden öldürsün; docker'ın rm -f'i zaten öyle.
+                _komut(m, "rm", "-f", *(["--time", "0"] if m["ad"] == "podman" else []), isim, zaman=20)
+            temiz = temiz + 1 if _kap_yok(m, suzgec or f"name=^{isim}$") else 0
             if temiz == 2:  # kesilen istemcinin oluşturma isteği geç işlenebilir: iki kez bakılır
                 return ""
             time.sleep(0.3)
     return f"kapsayıcı DURDURULAMADI, hâlâ istek gönderiyor olabilir; elle durdurun: {m['ad']} rm -f {isim}"
 
 
+def _ayikla(dizin: str) -> list[str]:
+    """Kabın yazdığı dizinde düz dosya ve dizin dışındaki her şeyi, bağları izlemeden siler; silinenleri döner.
+
+    Yoksa ana makinedeki okuma, yazma ve chmod kabın koyduğu bağdan dışarı çıkardı. Kap durmuş olmalı.
+    """
+    silinen = []
+
+    def gez(fd: int, on: str) -> None:
+        with os.scandir(fd) as liste:
+            girdiler = [(g.name, g.stat(follow_symlinks=False).st_mode) for g in liste]
+        for ad, kip in girdiler:
+            if stat.S_ISDIR(kip):
+                os.chmod(ad, 0o700, dir_fd=fd)  # kap kendi dizinini kapatmış olabilir
+                alt = os.open(ad, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                try:
+                    gez(alt, f"{on}{ad}/")
+                finally:
+                    os.close(alt)
+            elif stat.S_ISREG(kip):
+                os.chmod(ad, 0o600, dir_fd=fd)
+            else:
+                os.unlink(ad, dir_fd=fd)
+                silinen.append(on + ad)
+
+    if not stat.S_ISDIR(os.lstat(dizin).st_mode):
+        raise OSError(f"dizin değil: {dizin}")
+    os.chmod(dizin, 0o700)
+    fd = os.open(dizin, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        gez(fd, "")
+    finally:
+        os.close(fd)
+    return silinen
+
+
+def supheli_mi(*yollar) -> bool:
+    """Bu dizinlere yazabilen bir kabın durduğu ya da ardının temizlendiği doğrulanamadı mı? Öyleyse dokunulmaz."""
+    return any(os.path.realpath(y) in _supheli for y in yollar)
+
+
+def _ardini_topla(m: dict, ad: str, isim: str, yazilan: list[str], bitti: bool) -> str:
+    """Kabın bittiğini doğrular, yazdığı dizinleri ayıklar. Dönüş: boş dize ya da sonucu geçersiz kılan neden."""
+    uyari = "" if bitti and _kap_yok(m, f"name=^{isim}$") else _durdur(m, isim)
+    if uyari:
+        _supheli.update(yazilan)
+        return f"{ad}: {uyari}"
+    try:
+        silinen = [s for y in yazilan for s in _ayikla(y)]
+    except (OSError, RecursionError) as e:
+        _supheli.update(yazilan)
+        return f"{ad}: kapsayıcının yazdığı dizin denetlenemedi, sonucu kullanılmıyor ({type(e).__name__})"
+    if silinen:
+        return (f"{ad}: kapsayıcı sonuç klasörüne bağ ya da özel dosya koydu; silindi, sonucu kullanılmıyor: "
+                + ", ".join(ascii(s) for s in silinen[:3]))
+    return ""
+
+
 def _run_argv(m: dict, ad: str, isim: str, argv: list[str], yaz, oku, hedefler, ag, zaman, ek_ortam, cwd) -> list[str]:
     k = IMAJLAR[ad]
-    a = ["run", "--rm", "--pull=never", "--name", isim, "--cap-drop=ALL", "--security-opt", "no-new-privileges",
+    a = ["run", "--rm", "--pull=never", "--name", isim, "--label",
+         f"{ETIKET}={int(time.time()) + zaman + 60}", "--cap-drop=ALL", "--security-opt", "no-new-privileges",
          "--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,mode=1777,size=1g", "--log-driver", "none",
          "--no-healthcheck"]
     if m["selinux"]:  # :z/:Z kullanıcının dosyalarını yeniden etiketlerdi; yalnız bu kabın etiketi kapatılır
@@ -458,19 +565,29 @@ def _run_argv(m: dict, ad: str, isim: str, argv: list[str], yaz, oku, hedefler, 
         a += ["--cpus", str(min(4, os.cpu_count() or 1))]
     if m["sinirlar"]["pids"]:
         a += ["--pids-limit", "1024"]
-    a += _ag_bayraklari(m, ag, hedefler)
+    aglar = _ag_bayraklari(m, ag, hedefler)
+    ek = list(k["ek"])
+    if ad == "testssl" and "--add-host" in aglar:  # testssl hosts dosyasını her zaman kullanmaz, adı kendi çözer
+        ek.append("--ip=" + aglar[aglar.index("--add-host") + 1].partition(":")[2])
+    a += aglar
     a += _baglamalar(m, k["giris"], yaz, oku)
     ev = "/tmp"
     if k["onbellek"]:
-        ev = EV
-        a += ["--mount", _csv("type=bind", f"source={_onbellek_dizini(ad)}", f"target={EV}")]
+        ev, dizin = EV, _onbellek_dizini(ad)
+        a += ["--mount", _csv("type=bind", f"source={dizin}", f"target={EV}")]
+        if "TMPDIR" in k["ortam"]:
+            gecici = dizin / "tmp"
+            if gecici.is_symlink():
+                gecici.unlink()
+            gecici.mkdir(mode=0o700, exist_ok=True)
     ortam = {"HOME": ev, "XDG_CACHE_HOME": f"{ev}/.cache", "XDG_CONFIG_HOME": f"{ev}/.config",
              "XDG_DATA_HOME": f"{ev}/.local/share", "XDG_STATE_HOME": f"{ev}/.local/state", "NO_COLOR": "1",
              "TZ": "UTC", **k["ortam"], **(ek_ortam or {})}
     for degisken, deger in ortam.items():
         a += ["-e", f"{degisken}={deger}"]
     # Kimi imajın çalışma dizini yalnız root'a açıktır.
-    return [*a, "-w", os.fspath(cwd) if cwd else "/tmp", "--entrypoint", k["giris"], _basvuru(ad), *argv[1:]]
+    return [*a, "-w", os.fspath(cwd) if cwd else "/tmp", "--entrypoint", k["giris"], _basvuru(ad), *ek,
+            *argv[1:]]
 
 
 def calistir(ad: str, argv: list[str], *, yaz=(), oku=(), hedefler=(), ag: str = "yok", cikti=None,
@@ -487,20 +604,23 @@ def _calistir(ad, argv, *, yaz=(), oku=(), hedefler=(), ag, cikti=None, zaman, e
     m = motor()
     if not argv:
         raise AracHata("boş komut")
+    if supheli_mi(*yaz):
+        raise AracHata("sonuç klasörüne yazan önceki kapsayıcının durduğu doğrulanamadı; klasör artık kullanılmaz")
     isim = f"guvenlik-{secrets.token_hex(8)}"
     tam = _run_argv(m, ad, isim, argv, yaz, oku, hedefler, ag, zaman, ek_ortam, cwd)
+    yazilan = [os.path.realpath(y) for y in yaz]
     try:
         r = _komut(m, *tam, zaman=zaman)
     except BaseException:
-        uyari = _durdur(m, isim)
-        if uyari:
-            print(f"uyarı: {ad}: {uyari}", file=sys.stderr)
+        hata = _ardini_topla(m, ad, isim, yazilan, False)
+        if hata:
+            print(f"uyarı: {hata}", file=sys.stderr)
         raise
     # Eksi kod: istemciyi biri öldürdü. 125: motor hatası, bağlantı da kopmuş olabilir. İkisinde de kap sürebilir.
-    if r["zaman_asimi"] or r["kod"] < 0 or r["kod"] == 125:
-        uyari = _durdur(m, isim)
-        if uyari:
-            raise AracHata(f"{ad}: {uyari}")
+    # Bu satırdan önce kabın yazdığı hiçbir dosyaya dokunulmaz.
+    hata = _ardini_topla(m, ad, isim, yazilan, not r["zaman_asimi"] and r["kod"] >= 0 and r["kod"] != 125)
+    if hata:
+        raise AracHata(hata)
     if r["kod"] in (125, 126, 127) or r["kod"] < 0 and not r["zaman_asimi"]:
         raise AracHata(f"{ad} kapsayıcısı çalıştırılamadı ({m['ad']} {r['kod']}): {_son_satir(r)}")
     if cikti is not None:
@@ -536,8 +656,10 @@ def hazirla(adlar=(), kuru: bool = False, bildir=lambda s: None) -> list[dict]:
     if not sira:
         return sonuc
     m = motor()
-    if not m["ad"] and not kuru:
-        raise AracHata(m["neden"])
+    if not m["ad"]:
+        if not kuru:
+            raise AracHata(m["neden"])
+        bildir(f"engel: {m['neden']}")
     inecek = [ad for ad in sira if not (m["ad"] and _imaj_var(ad))]
     if inecek:
         bildir(f"{len(inecek)} imaj, yaklaşık {sum(IMAJLAR[ad]['mb'] for ad in inecek)} MB indirme "

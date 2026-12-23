@@ -8,6 +8,7 @@
 import contextlib
 import json
 import os
+import secrets
 from pathlib import Path
 
 try:
@@ -89,23 +90,28 @@ def json_oku(yol: Path, varsayilan=None):
         return varsayilan
 
 
+def _atomik_yaz(yol: Path, metin: str, izin: int) -> None:
+    """Yeni bir dosyaya yazıp yerine koyar: `yol` bir araçtan kalmış sembolik bağ ya da FIFO olsa da izlenmez."""
+    dizin_hazirla(yol.parent)
+    gecici = yol.with_name(f".{secrets.token_hex(8)}.gecici")
+    fd = os.open(gecici, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), izin)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(metin)
+        os.chmod(gecici, izin)
+        os.replace(gecici, yol)
+    except BaseException:
+        gecici.unlink(missing_ok=True)
+        raise
+
+
 def json_yaz(yol: Path, veri, izin=0o600):
     """Atomik yazım; dosya izni varsayılan 0600."""
-    dizin_hazirla(yol.parent)
-    gecici = yol.with_name(yol.name + ".gecici")
-    fd = os.open(gecici, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, izin)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(veri, f, ensure_ascii=False, indent=1)
-        f.write("\n")
-    os.chmod(gecici, izin)
-    os.replace(gecici, yol)
+    _atomik_yaz(yol, json.dumps(veri, ensure_ascii=False, indent=1) + "\n", izin)
 
 
 def metin_yaz(yol: Path, metin: str, izin=0o600):
-    dizin_hazirla(yol.parent)
-    fd = os.open(yol, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, izin)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(metin)
+    _atomik_yaz(yol, metin, izin)
 
 
 def ayar_oku() -> dict:

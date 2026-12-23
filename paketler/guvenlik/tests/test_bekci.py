@@ -113,6 +113,45 @@ class Bekci(Temel):
         with self.assertRaisesRegex(OSError, "geçerli HTTP"):
             bekci.http_istek(f"http://{IP}:{p}/")
 
+    def test_eksi_parca_boyu(self):
+        giden = []
+
+        def isle(c, boy):
+            c.recv(4096)
+            c.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + boy + b"\r\n")
+            for _ in range(100):
+                c.sendall(b"x" * 1_000_000)
+                giden.append(1)
+        for boy in (b"-5", b"-1", b"zz"):
+            giden.clear()
+            p = self.sunucu(lambda c, boy=boy: isle(c, boy))
+            with self.assertRaises(OSError):
+                bekci.http_istek(f"http://{IP}:{p}/", azami_govde=1000)
+            self.assertLess(len(giden), 20)
+
+    def test_parcali_yanit(self):
+        p = self.sunucu(lambda c: (c.recv(4096), c.sendall(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n")))
+        self.assertEqual(bekci.http_istek(f"http://{IP}:{p}/")["govde"], b"abcde")
+
+    def test_arguman_hatasi_yutulmaz(self):
+        with self.assertRaises(ValueError) as e:
+            bekci.http_istek(f"http://{IP}:99999/")
+        self.assertNotIsInstance(e.exception, OSError)
+        p = self.sunucu(lambda c: c.recv(4096))
+        with self.assertRaises(ValueError):
+            bekci.http_istek(f"http://{IP}:{p}/", basliklar={"X": "a\r\nb"})
+
+    def test_cihaz_dogrula(self):
+        k = {"id": "C-1"}
+        for simdiki in (k, None, {"id": "C-2"}):
+            with mock.patch.object(izin, "ip_cihazi", return_value=simdiki):
+                if simdiki == k:
+                    bekci.cihaz_dogrula("192.168.77.2", k)
+                else:
+                    with self.assertRaises(kapsam.KapsamHata):
+                        bekci.cihaz_dogrula("192.168.77.2", k)
+
     def test_izin_yoksa_baglanti_acilmaz(self):
         self.dogrula.side_effect = self.host_dogrula.side_effect = kapsam.KapsamHata("yok")
         with mock.patch.object(socket, "create_connection", side_effect=AssertionError("bağlandı")):

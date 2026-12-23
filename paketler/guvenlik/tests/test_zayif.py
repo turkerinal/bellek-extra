@@ -30,7 +30,7 @@ def yanit(govde="", durum="200 OK", *basliklar) -> bytes:
 
 def kexinit(*listeler: str, tur=20) -> bytes:
     """Verilmeyen listeler güçlü örnekle dolar."""
-    tam = ["curve25519-sha256", "ssh-ed25519", *["aes256-gcm@openssh.com"] * 2, *["hmac-sha2-256"] * 2,
+    tam = ["curve25519-sha256", "ssh-ed25519", *["aes256-gcm@" "openssh.com"] * 2, *["hmac-sha2-256"] * 2,
            "none", "none", "", ""]
     tam[:len(listeler)] = listeler
     yuk = bytes([tur]) + b"\0" * 16 + b"".join(struct.pack(">I", len(x)) + x.encode() for x in tam) + b"\0" * 5
@@ -45,8 +45,8 @@ def igd(denetim="/ctl", ek="", tur=IGD_TUR) -> str:
             "</root>")
 
 
-def kayit_xml(dis, ic, istemci="192.168.77.5", acik=1) -> str:
-    return ("<e><b><NewRemoteHost/>"
+def kayit_xml(dis, ic, istemci="192.168.77.5", acik=1, uzak="") -> str:
+    return (f"<e><b><NewRemoteHost>{uzak}</NewRemoteHost>"
             f"<NewExternalPort>{dis}</NewExternalPort><NewProtocol>TCP</NewProtocol><NewInternalPort>{ic}"
             f"</NewInternalPort><NewInternalClient>{istemci}</NewInternalClient><NewEnabled>{acik}</NewEnabled>"
             "<NewPortMappingDescription>oyun</NewPortMappingDescription></b></e>")
@@ -59,6 +59,8 @@ class TemelZayif(Temel):
     def setUp(self):
         super().setUp()
         self.yamala(izin, "host_dogrula", lambda *a: None)
+        self.sahip = lambda: self.kayit  # IP'nin şu anki cihazı
+        self.yamala(izin, "ip_cihazi", lambda ip: self.sahip())
         self.yamala(zayif, "SSDP_BEKLEME", 0.3)
         self.yamala(zayif, "ISTEK_SURESI", 1.0)
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -137,7 +139,8 @@ class TemelZayif(Temel):
         c = {"ip": IP, "mac": "", "portlar": [
             {"port": p[0], "proto": "tcp", "durum": "open", "servis": p[1], "urun": "", "surum": "", "betikler": {},
              **(p[2] if len(p) > 2 else {})} for p in portlar], **cihaz}
-        self.bulgular = zayif.denetle(c, kayit or {"sinif": "modem"}, "hedef", self.yanitsiz)
+        self.kayit = kayit or {"id": "C-1", "sinif": "modem"}
+        self.bulgular = zayif.denetle(c, self.kayit, "hedef", self.yanitsiz)
         for b in self.bulgular:
             self.assertRegex(b["konum"], r"^127\.0\.0\.1:\d+$")
         return {b["kural"]: b for b in self.bulgular}
@@ -204,6 +207,77 @@ class Panel(TemelZayif):
     def test_kosullu_uyari_kullaniliyor_sayilmaz(self):
         p = self.http(yanit("<p>If you are using the default password, change it.</p><input type=password>"))
         self.assertNotIn("varsayilan-parola-kullaniliyor", self.denetle((p, "http")))
+
+    def test_genel_uyarilar_durum_sayilmaz(self):
+        for metin in ("If you are still using the default password, change it.",
+                      "If this router is new and you are currently using the default password, change it",
+                      "Varsayılan parola kullanılıyorsa değiştirin.", "Varsayılan parola kullanılıyor ise değiştirin",
+                      "Are you still using the default password?", "Check whether the default password is in use.",
+                      "If this is the first-time setup, call us", "If no password is set, set one"):
+            p = self.http(yanit(f"<p>{metin}</p><input type=password>"))
+            self.assertEqual(self.denetle((p, "http")), {}, metin)
+        p = self.http(yanit("<p>If login fails call us</p><div>You are still using the default password</div>"))
+        self.assertIn("varsayilan-parola-kullaniliyor", self.denetle((p, "http")))
+
+    def test_giris_sozcugu_paneli_susturmaz(self):
+        for ek in ("<a>Change Password</a>", "<p>WPA Authentication</p>"):
+            p = self.http(yanit(PANEL + ek))
+            self.assertEqual(list(self.denetle((p, "http"))), ["panel-parolasiz-olasi"])
+        for ek in ('<form action="/login.cgi">', "<script>x.type = 'password'</script>"):
+            p = self.http(yanit(PANEL + ek))
+            self.assertEqual(self.denetle((p, "http")), {})
+
+    def test_openwrt_parola_yok(self):
+        """LuCI: kök sayfa meta yenileme, giriş sayfası 403."""
+        def cevap(istek):
+            if istek.startswith(b"GET / "):
+                return yanit('<meta http-equiv="refresh" content="0; URL=cgi-bin/luci/" />')
+            return yanit("<h4>No password set!</h4><p>There is no password set on this router.</p>"
+                         '<input type="password">', "403 Forbidden")
+        p = self.http(cevap)
+        self.assertEqual(self.denetle((p, "http"))["parola-belirlenmemis"]["ciddiyet"], "yuksek")
+        self.assertEqual(self.yanitsiz, [])
+
+    def test_cerceve_izlenir(self):
+        def cevap(istek):
+            if istek.startswith(b"GET / "):
+                return yanit('<frameset><frame src="/ust.htm?reboot=1"><frame name=a src=ana.htm></frameset>')
+            return yanit(PANEL if b"/ana.htm" in istek else "ust")
+        p = self.http(cevap)
+        self.assertIn("panel-parolasiz", self.denetle((p, "http")))
+        self.assertEqual(self.yanitsiz, [])
+        self.assertFalse([i for i in self.istekler if b"reboot" in i])
+
+    def test_cerceve_sonsuz_ve_disari(self):
+        sayac = iter(range(1000))
+        p = self.http(lambda i: yanit(f'<frame src="/{next(sayac)}">'))
+        self.denetle((p, "http"))
+        self.assertEqual(self.yanitsiz, [f"{IP}:{p}"])
+        self.assertEqual(len(self.istekler), 1 + zayif.AZAMI_CERCEVE)
+        p = self.http(yanit('<frame src="http://127.0.0.2/x">'))
+        self.denetle((p, "http"))
+        self.assertEqual(self.yanitsiz, [f"{IP}:{p}"])
+
+    def test_gorulmeyen_kok_sayfa_temiz_sayilmaz(self):
+        for cevap in (yanit("", "404 Yok"), yanit("yasak", "403 Yasak"), yanit("", "503 Yok"),
+                      yanit("", "302 Git", "Location: http://tplinkwifi.net/"),
+                      yanit("", "302 Git", "Location: http://[bozuk/"),
+                      yanit("<title>Kutu</title><script src=/app.js></script>")):
+            p = self.http(cevap)
+            self.assertEqual(self.denetle((p, "http")), {})
+            self.assertEqual(self.yanitsiz, [f"{IP}:{p}"], cevap[:60])
+
+    def test_bakilan_porta_yonlendirme_goruldu_sayilir(self):
+        diger = self.http(yanit("<p>Merhaba</p>"))
+        p = self.http(yanit("", "302 Git", f"Location: http://{IP}:{diger}/"))
+        self.assertEqual(self.denetle((p, "http"), (diger, "http")), {})
+        self.assertEqual(self.yanitsiz, [])
+
+    def test_marka_bilinmiyorsa_ve_upnp_okunamadiysa(self):
+        self.udp_port = self.udp([])
+        p = self.http(yanit("<input type=password>"))
+        self.assertEqual(self.denetle((p, "http")), {})
+        self.assertEqual(self.yanitsiz, [f"{IP}:{self.udp_port}", f"{IP}:{p}"])
 
     def test_ilk_kurulum(self):
         p = self.http(yanit("<h1>İlk kurulum</h1><p>Yönetici parolası oluşturun</p>"))
@@ -379,9 +453,9 @@ class Upnp(TemelZayif):
         self.kutu([yanit(kayit_xml(8443, 443)), yanit(kayit_xml(2222, 22)), yanit(kayit_xml(9, 9, acik=0))])
         b = self.denetle()
         self.assertEqual({k: v["ciddiyet"] for k, v in b.items()}, {
-            "upnp-ssdp": "bilgi", "upnp-igd": "orta", "upnp-yonlendirme|TCP|8443": "orta",
-            "upnp-yonlendirme|TCP|2222": "yuksek"})
-        self.assertIn("192.168.77.5:22", b["upnp-yonlendirme|TCP|2222"]["kanit"])
+            "upnp-ssdp": "bilgi", "upnp-igd": "orta", "upnp-yonlendirme|TCP|8443|*|192.168.77.5:443": "orta",
+            "upnp-yonlendirme|TCP|2222|*|192.168.77.5:22": "yuksek"})
+        self.assertIn("192.168.77.5:22", b["upnp-yonlendirme|TCP|2222|*|192.168.77.5:22"]["kanit"])
         self.assertEqual(self.yanitsiz, [])
         self.assertNotIn("GIZLISERI", repr(self.bulgular))
         self.assertEqual(len(bulgu.tekillestir(self.bulgular)), 4)
@@ -433,9 +507,47 @@ class Upnp(TemelZayif):
 
     def test_hep_ayni_kayit(self):
         self.kutu([yanit(kayit_xml(80, 80))] * 200)
-        self.assertIn("upnp-yonlendirme|TCP|80", self.denetle())
+        self.assertIn("upnp-yonlendirme|TCP|80|*|192.168.77.5:80", self.denetle())
         self.assertEqual(self.yanitsiz, self.konum())
         self.assertLess(len(self.istekler), 10)
+
+    def test_ayni_dis_portun_her_kaydi_ayri_bulgu(self):
+        self.kutu([yanit(kayit_xml(80, 80)), yanit(kayit_xml(80, 80, uzak="203.0.113.9")),
+                   yanit(kayit_xml(80, 22)), yanit(kayit_xml(80, 80, "192.168.77.6"))])
+        self.assertEqual({k for k in self.denetle() if k.startswith("upnp-yonlendirme")}, {
+            f"upnp-yonlendirme|TCP|80|{x}" for x in ("*|192.168.77.5:80", "203.0.113.9|192.168.77.5:80",
+                                                     "*|192.168.77.5:22", "*|192.168.77.6:80")})
+        self.assertEqual(self.yanitsiz, [])
+
+    def test_sorgulu_adresler_istenmez(self):
+        self.udp_port = self.ssdp(f"http://{IP}:9/x?reboot=1")
+        with mock.patch.object(bekci, "baglan", side_effect=AssertionError("istek gitti")):
+            self.assertEqual(set(self.denetle()), {"upnp-ssdp"})
+        self.assertEqual(self.yanitsiz, self.konum())
+        self.kutu(tanim=igd("/ctl?reboot=1"))
+        self.denetle()
+        self.assertFalse([i for i in self.istekler if i.startswith(b"POST")])
+        self.assertEqual(self.yanitsiz, self.konum())
+
+    def test_uzun_ad_alani_ve_cok_oge(self):
+        uzun = f'<r xmlns:a="u:{"x" * 30_000}">' + "".join(f"<a:e{i}/>" for i in range(4000)) + "</r>"
+        for x in (uzun, uzun.replace("xmlns:a=", "xmlns:a" + " " * 30 + "="), "<r>" + "<e/>" * 6000 + "</r>",
+                  f"<r xmlns:{'a' * 60}='x'/>"):
+            with mock.patch.object(zayif.ET, "fromstring", side_effect=AssertionError("ayrıştırıldı")):
+                with self.assertRaises(OSError):
+                    zayif._xml(x.encode())
+        zayif._xml(igd().encode())
+        bas = time.monotonic()
+        with self.assertRaises(OSError):
+            zayif._xml(b"xmlns:" * 42_000)
+        self.assertLess(time.monotonic() - bas, 1)
+
+    def test_ic_ice_hizmetler(self):
+        self.kutu(tanim="<r>" + "<service>" * 2000 + "</service>" * 2000 + "</r>")
+        bas = time.monotonic()
+        self.denetle()
+        self.assertLess(time.monotonic() - bas, 2)
+        self.assertEqual(self.yanitsiz, self.konum())
 
     def test_en_cok_64_kayit(self):
         self.kutu([yanit(kayit_xml(1000 + i, 80)) for i in range(200)])
@@ -444,7 +556,8 @@ class Upnp(TemelZayif):
         self.assertEqual(self.yanitsiz, self.konum())
 
     def test_bozuk_kayit(self):
-        for x in (kayit_xml("99999", 80), kayit_xml(80, 80, "$(id)"), "<e/>", kayit_xml("a|b", 1)):
+        for x in (kayit_xml("99999", 80), kayit_xml(80, 80, "$(id)"), "<e/>", kayit_xml("a|b", 1),
+                  kayit_xml(80, 80, uzak="a|b")):
             self.kutu([yanit(x)])
             self.assertEqual(set(self.denetle()), {"upnp-ssdp", "upnp-igd"})
             self.assertEqual(self.yanitsiz, self.konum())
@@ -490,6 +603,11 @@ class Betikler(TemelZayif):
         self.assertEqual(self.yanitsiz, [])
         self.assertEqual(self.denetle((445, "microsoft-ds"), (5432, "")), {})
         self.assertEqual(self.yanitsiz, [f"{IP}:445"])
+
+    def test_sertifika_betigi_ciktisiz(self):
+        for port, servis, ek in ((993, "imaps", {}), (5555, "x", {"betikler": {"ssl-cert": ""}})):
+            self.denetle((port, servis, ek))
+            self.assertEqual(self.yanitsiz, [f"{IP}:{port}"])
 
     def test_nmap_surumu(self):
         b = self.denetle((9999, "x", {"urun": "Boa httpd", "surum": "0.94.13"}),
@@ -544,6 +662,30 @@ class Dusmanca(TemelZayif):
         self.denetle((9999, "x", {"urun": "Boa/0.\x1b[31m", "surum": "9"}))
         self.assertNotIn("\x1b", repr([b["kanit"] + b["baslik"] for b in self.bulgular]))
 
+    def test_eksi_parca_boyu(self):
+        def isle(c, boy):
+            self.oku(c)
+            c.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + boy + b"\r\n")
+            with contextlib.suppress(OSError):
+                for _ in range(100):
+                    c.sendall(b"x" * 1_000_000)
+                    self.giden += 1_000_000
+        for boy in (b"-5", b"-1"):
+            self.giden = 0
+            p = self.tcp(lambda c, boy=boy: isle(c, boy))
+            self.assertEqual(self.denetle((p, "http")), {})
+            self.assertEqual(self.yanitsiz, [f"{IP}:{p}"])
+            self.assertLess(self.giden, 20_000_000)
+
+    def test_ip_el_degistirince_durur(self):
+        def cevap(istek):
+            self.sahip = lambda: {"id": "C-2"}
+            return yanit("<title>x</title>", "302 Git", "Location: /b")
+        p, q = self.http(cevap), self.http(cevap)
+        self.assertEqual(self.denetle((p, "http"), (q, "http")), {})
+        self.assertEqual(len(self.istekler), 1)
+        self.assertEqual(set(self.yanitsiz), {f"{IP}:{p}", f"{IP}:{q}"})
+
     def test_istek_siniri(self):
         self.yamala(zayif, "AZAMI_ISTEK", 2)
         self.udp_port = self.udp([])
@@ -572,7 +714,7 @@ class Dusmanca(TemelZayif):
         s.close()
         p = self.http(yanit(PANEL))
         self.assertIn("panel-parolasiz", self.denetle((kapali, "ssh"), (p, "http")))
-        self.assertEqual(self.yanitsiz, [f"{IP}:{kapali}"])
+        self.assertEqual(self.yanitsiz, [f"{IP}:{kapali}", f"{IP}:{p}"])  # marka SSH yazısında olabilirdi
 
 
 if __name__ == "__main__":

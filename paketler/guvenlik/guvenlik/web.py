@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, urljoin, urlsplit
 
-from . import adim, ayar, bekci, bulgu, izin, kapsam, sinir
+from . import adim, ayar, bekci, bulgu, izin, kap, kapsam, sinir
 from .kosu import Kosu
 
 SAHTE_KOKEN = "https://guvenlik-denetimi.invalid"
@@ -338,6 +338,9 @@ def _izin(kosu, arac: str, url: str, turler: list[str], tur: str) -> bool | None
     Araçlar dakikalarca sürebilir: süreli yetki dolmuş ya da IP el değiştirmiş olabilir, her araçtan önce bakılır.
     O ana kadarki bulgular kaybolmasın diye koşu düşürülmez.
     """
+    if kap.supheli_mi(kosu.ham):
+        kosu.hata(arac, "sonuç klasörüne yazan önceki kapsayıcının durduğu doğrulanamadı; klasör kullanılmaz")
+        return None
     try:
         izin.dogrula(url, "kesif")
         if tur in turler:
@@ -347,6 +350,15 @@ def _izin(kosu, arac: str, url: str, turler: list[str], tur: str) -> bool | None
         kosu.hata(arac, f"izin tarama sürerken düştü: {e}")
         return None
     return False
+
+
+def _nuclei_ulasti(iz: Path) -> bool:
+    """İstek günlüğünde yanıt alınmış bir istek var mı? nuclei yanıtsız hedefte de 0 koduyla ve boş biter."""
+    try:
+        with open(iz, "rb") as f:
+            return any(b'"error":"none"' in satir for satir in f)
+    except OSError:
+        return False
 
 
 def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
@@ -377,6 +389,12 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
         kosu.tamam("yerlesik-web", round(time.monotonic() - bas, 2), len(y))
     b += y
 
+    iz = h("nuclei-istekler.jsonl")
+
+    def ulasti() -> bool:
+        return _nuclei_ulasti(iz) or any(a["ad"] == "httpx" and a["durum"] == "tamam" and a.get("yer") == "kap"
+                                         for a in kosu.adimlar)
+
     def sure(tur: str) -> int:
         return adim.sinirli(izin.kalan_sn(url, tur))
 
@@ -397,15 +415,19 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
             etiket = ["-etags", "dos"] if yetkili else [
                 "-etags", "intrusive,dos,fuzz,bruteforce,sqli,xss,rce,lfi,ssrf",
                 "-severity", "info,low,medium,high,critical"]
+            if adim.yer("nuclei") == "kap":
+                etiket += ["-trace-log", str(iz)]
             # -pt http, -ni: yalnız bu HTTP servisi; dış geri çağrı sunucusu yok
             b += adim.arac(kosu, "nuclei", lambda yol: [yol, "-u", arac, "-jsonl", "-o", str(h("nuclei.jsonl")),
                                                          "-pt", "http", "-ni", "-silent", "-nc",
                                                          "-disable-update-check", "-disable-redirects",
                                                          *sinir.arac_bayraklari("nuclei"), *etiket],
-                           h("nuclei.jsonl"), hedef, sure_siniri=sure("web-tarama") if yetkili else None, **ag)
+                           h("nuclei.jsonl"), hedef, sure_siniri=sure("web-tarama") if yetkili else None,
+                           kanit=lambda: _nuclei_ulasti(iz), **ag)
         yetkili = _izin(kosu, "zaproxy", url, turler, "riskli")
         if yetkili is not None:
-            b += _zap(kosu, hedef, arac, ag, aktif=yetkili, sure=sure("riskli") if yetkili else None)
+            b += _zap(kosu, hedef, arac, {**ag, "kanit": ulasti}, aktif=yetkili,
+                      sure=sure("riskli") if yetkili else None)
 
     def kapali(ad: str, tur: str) -> bool:
         if not aktif:
@@ -420,7 +442,7 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
         b += adim.arac(kosu, "nikto", lambda yol: [yol, "-h", arac, "-Format", "json", "-o", str(h("nikto.json")),
                                                     "-ask", "no", "-nointeractive", "-maxtime", "600s",
                                                     *sinir.arac_bayraklari("nikto")],
-                       h("nikto.json"), hedef, sure_siniri=sure("web-tarama"), **ag)
+                       h("nikto.json"), hedef, sure_siniri=sure("web-tarama"), kanit=ulasti, **ag)
     if not kapali("gobuster", "web-tarama"):
         liste = h("kelimeler.txt")
         ayar.metin_yaz(liste, KELIME_LISTESI)

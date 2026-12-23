@@ -229,6 +229,8 @@ def k_ag(args):
         argv += ["--yerel"] if args.yerel else []
         return _kosu_ciktisi(args, ag.tara(args.host, args.derin, argv, args.cihaz, args.yerel))
     if args.islem == "denetle":
+        if args.cidr:
+            return _hata("--cidr yalnız `ag kesfet` içindir; denetle yerel alt ağı kendisi bulur", 2)
         return _ag_denetle(args)
     f = ag.fark()
     _yaz(args, f, _fark_satirlari(f))
@@ -243,7 +245,11 @@ def _liste_metni(liste, en_cok=6):
 def _fark_satirlari(f):
     satir = []
     if f["yeterli"]:
-        satir.append("bir öncekine göre fark:")
+        # Arada yalnız `ag kesfet` çalıştıysa iki listenin önceki zamanı farklıdır.
+        nelere = [f"önceki keşif {f['onceki_kesif']}"] if f.get("onceki_kesif") else []
+        if zamanlar := sorted({x["onceki"] for x in f["karsilastirilan"]}):
+            nelere.append(f"önceki port taraması {zamanlar[0]}" + (f" … {zamanlar[-1]}" if zamanlar[1:] else ""))
+        satir.append(f"bir öncekine göre fark ({'; '.join(nelere)}):")
         for alan, baslik in (("yeni_cihaz", "yeni cihaz"), ("kaybolan_cihaz", "kaybolan cihaz"),
                              ("yeni_port", "yeni port"), ("kapanan_port", "kapanan port"),
                              ("servis_degisen", "servis/sürüm değişti"), ("yeni_bulgu", "yeni bulgu"),
@@ -253,7 +259,7 @@ def _fark_satirlari(f):
             if f[alan]:
                 satir.append(f"  {baslik} ({len(f[alan])}): {_liste_metni(f[alan], 4)}")
         if len(satir) == 1:
-            satir = ["bir öncekine göre fark: karşılaştırılan yerlerde değişiklik yok"]
+            satir[0] += " karşılaştırılan yerlerde değişiklik yok"
     elif not f["karsilastirilamayan"]:
         return ["karşılaştıracak önceki yok; fark bir sonraki `guvenlik ag denetle`den sonra görünür"]
     if f["onceki_yok"]:
@@ -270,7 +276,7 @@ def _ag_denetle(args):
     if s["kesif"]:
         satir.append(f"keşif: {s['kesif']['hedef']}  cihaz: {s['kesif']['ek'].get('cihaz_sayisi', 0)}")
     elif s["kesif_notu"]:
-        satir.append(f"keşif atlandı: {bulgu.kisalt(s['kesif_notu'], 200)}")
+        satir.append(f"keşif {'hata verdi' if s['kesif_hatasi'] else 'atlandı'}: {bulgu.kisalt(s['kesif_notu'], 200)}")
     if s["tara"]:
         satir.append(f"tarama: {s['tara']['ad']}  yanıt veren cihaz: {len(s['tara']['ek']['taranan'])}")
     else:
@@ -286,11 +292,12 @@ def _ag_denetle(args):
     if s["tara"]:
         liste = kosu.bulgular_oku(kosu.kosu_bul(s["tara"]["ad"]))
         s["tara"] = {**s["tara"], "bulgular": liste}
-        # Koşu adı ve hatalar yukarıda; çalışan adımlar raporda.
-        satir += [x for x in rapor.kisa_ozet(s["tara"], liste, en_cok=3)[1:]
+        # Koşu adı ve hatalar yukarıda; çalışan adımlar raporda. Fark uzunsa bulgu satırları kısalır, rapor yolu kalır.
+        en_cok = max(0, min(3, AZAMI_SATIR - len(satir) - 3))
+        satir += [x for x in rapor.kisa_ozet(s["tara"], liste, en_cok=en_cok)[1:]
                   if not x.startswith(("çalışan:", "hata:", "atlandı:"))]
     _yaz(args, s, satir)
-    return 1 if hatalar else 0 if s["tara"] else 2
+    return 1 if hatalar or s["kesif_hatasi"] else 0 if s["tara"] else 2
 
 
 def k_yerel(args):
@@ -445,9 +452,14 @@ def k_yeniden(args):
     yeni_dizin = kosu.kosu_bul(bilgi["ad"])
     yeni = kosu.bulgular_oku(yeni_dizin)
     gorulen = karsilastir.izler(yeni)
-    duzelen, karsilastirilamayan = [], []
+    duzelen, karsilastirilamayan, yanlis = [], [], []
     for b in eski:
         if b["durum"] != "acik" or karsilastir.goruldu(b, gorulen):
+            continue
+        neden = karsilastir.yanlis_uyari(eski_bilgi, bilgi, b)
+        if neden:  # "yanlis-pozitif" kalıcıdır; bu durum ise bulgu gerçekten görülürse yeniden açılır
+            kosu.isaretle(b, "duzeltildi", f"yanlış uyarıydı: {neden}", kaynak="yeniden")
+            yanlis.append(b["id"])
             continue
         if not karsilastir.bakildi_mi(eski_bilgi, bilgi, b):
             karsilastirilamayan.append(b["id"])
@@ -459,7 +471,9 @@ def k_yeniden(args):
     if karsilastirilamayan:
         satir.insert(2, f"karşılaştırılamadı (aynı yere yeniden bakılamadı; açık kaldı): {', '.join(karsilastirilamayan[:6])}")
         satir.insert(3, "  düzeldiğini başka yoldan doğruladıysanız: guvenlik isaretle <bulgu-id> duzeltildi")
-    _yaz(args, {**bilgi, "duzelen": duzelen, "karsilastirilamayan": karsilastirilamayan}, satir)
+    if yanlis:
+        satir.insert(2, f"yanlış uyarı olduğu için kapatıldı: {', '.join(yanlis[:6])}")
+    _yaz(args, {**bilgi, "duzelen": duzelen, "karsilastirilamayan": karsilastirilamayan, "yanlis_uyari": yanlis}, satir)
     return 1 if bilgi.get("hatalar") else 0
 
 

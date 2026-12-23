@@ -153,6 +153,12 @@ class KapsayiciVeAyiklanan(unittest.TestCase):
         self.assertIn("çalışan: syft (kapsayıcı), ss", m)
         self.assertIn("bulgu sayılmayan uyarılar: TIME-3185 (saat eşit)", m)
 
+    def test_ayni_neden_bir_kez(self):
+        adimlar = [{"ad": a, "durum": "atlandi", "neden": f"{a} yok; motor yok"} for a in ("syft", "trivy")]
+        adimlar.append({"ad": "nikto", "durum": "atlandi", "neden": "seviye aktif değil"})
+        m = rapor.kisa_ozet({**self.BILGI, "adimlar": adimlar}, [])
+        self.assertIn("atlandı: syft, trivy (yok; motor yok); nikto (seviye aktif değil)", m)
+
     def test_rapor_md(self):
         m = rapor.rapor_md(self.BILGI, [])
         self.assertIn("| syft | tamam | kapsayıcıda; 0 sonuç", m)
