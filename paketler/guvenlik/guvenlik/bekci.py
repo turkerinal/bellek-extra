@@ -53,7 +53,8 @@ def yanit_al(baglanti: http.client.HTTPConnection, yontem: str, yol: str, baslik
              govde: bytes | None = None) -> tuple[int, list[tuple[str, str]], bytes]:
     """Açık bağlantıda tek istek. Dönüş: (durum, küçük harfli başlıklar, en çok `azami` bayt gövde).
 
-    Başlık ve parça işaretleri dahil soketten okunan da sınırlıdır. Bozuk yanıt OSError'dur.
+    Başlık ve parça işaretleri dahil soketten okunan da sınırlıdır. Bozuk ya da bildirdiği uzunluktan kısa yanıt
+    OSError'dur; `azami`de kesilen uzun gövde hata değildir.
     """
     class Yanit(http.client.HTTPResponse):
         def __init__(self, *a, **k):
@@ -66,6 +67,8 @@ def yanit_al(baglanti: http.client.HTTPConnection, yontem: str, yol: str, baslik
         try:
             with baglanti.getresponse() as yanit:
                 veri = yanit.read(azami)[:azami]
+                if len(veri) < azami and yanit.length:  # kalan Content-Length: bağlantı gövde bitmeden kapandı
+                    raise OSError("yanıt yarım kaldı")
                 return yanit.status, [(k.lower(), v) for k, v in yanit.getheaders()], veri
         except ValueError as e:  # ör. eksi parça boyu
             raise OSError(f"geçerli HTTP yanıtı yok ({type(e).__name__})") from None

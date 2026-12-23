@@ -352,13 +352,36 @@ def _izin(kosu, arac: str, url: str, turler: list[str], tur: str) -> bool | None
     return False
 
 
-def _nuclei_ulasti(iz: Path) -> bool:
-    """İstek günlüğünde yanıt alınmış bir istek var mı? nuclei yanıtsız hedefte de 0 koduyla ve boş biter."""
+def _nuclei_istekleri(iz: Path) -> list[bool]:
+    """nuclei'nin istek günlüğü: her istek için yanıt alındı mı?"""
     try:
         with open(iz, "rb") as f:
-            return any(b'"error":"none"' in satir for satir in f)
+            return [b'"error":"none"' in satir for satir in f if b'"error":' in satir]
     except OSError:
+        return []
+
+
+def _nuclei_ulasti(iz: Path) -> bool:
+    """İsteklerin çoğu ve sonuncularından biri yanıt aldı mı? nuclei yanıtsız hedefte de 0 koduyla ve boş biter;
+    hedef tarama ortasında düştüyse ya da istekleri engellediyse sonuç yarımdır."""
+    istek = _nuclei_istekleri(iz)
+    return any(istek[-20:]) and 2 * sum(istek) >= len(istek)
+
+
+def _yanit_veriyor(url: str, seviye: str) -> bool:
+    try:
+        return bekci.http_istek(url, seviye)["durum"] < 500
+    except (kapsam.KapsamHata, OSError):
         return False
+
+
+def _zap_gezdi(rapor: Path) -> bool:
+    """ZAP hiç yanıt alamadığı hedefi raporunda site olarak yazmaz."""
+    try:
+        veri = json.loads(rapor.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError, RecursionError):
+        return False
+    return isinstance(veri, dict) and bool(veri.get("site"))
 
 
 def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
@@ -392,8 +415,10 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
     iz = h("nuclei-istekler.jsonl")
 
     def ulasti() -> bool:
-        return _nuclei_ulasti(iz) or any(a["ad"] == "httpx" and a["durum"] == "tamam" and a.get("yer") == "kap"
-                                         for a in kosu.adimlar)
+        """Kap ağı hedefi en az bir kez gördü mü ve hedef, araç bittikten sonra hâlâ yanıt veriyor mu?"""
+        gordu = any(_nuclei_istekleri(iz)) or any(
+            a["ad"] == "httpx" and a["durum"] == "tamam" and a.get("yer") == "kap" for a in kosu.adimlar)
+        return gordu and _yanit_veriyor(url, taban)
 
     def sure(tur: str) -> int:
         return adim.sinirli(izin.kalan_sn(url, tur))
@@ -426,7 +451,7 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
                            kanit=lambda: _nuclei_ulasti(iz), **ag)
         yetkili = _izin(kosu, "zaproxy", url, turler, "riskli")
         if yetkili is not None:
-            b += _zap(kosu, hedef, arac, {**ag, "kanit": ulasti}, aktif=yetkili,
+            b += _zap(kosu, hedef, arac, {**ag, "kanit": lambda: _zap_gezdi(h("zaproxy.json")) and ulasti()}, aktif=yetkili,
                       sure=sure("riskli") if yetkili else None)
 
     def kapali(ad: str, tur: str) -> bool:
@@ -445,11 +470,12 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
                        h("nikto.json"), hedef, sure_siniri=sure("web-tarama"), kanit=ulasti, **ag)
     if not kapali("gobuster", "web-tarama"):
         liste = h("kelimeler.txt")
-        ayar.metin_yaz(liste, KELIME_LISTESI)
-        b += adim.arac(kosu, "gobuster", lambda yol: [yol, "dir", "-u", arac, "-w", str(liste), "-q", "--no-color",
-                                                       "--no-follow-redirects", *sinir.arac_bayraklari("gobuster"),
-                                                       "-o", str(h("gobuster.txt"))],
-                       h("gobuster.txt"), hedef, sure_siniri=sure("web-tarama"), **ag)
+        if _hazirla(kosu, "gobuster", lambda: ayar.metin_yaz(liste, KELIME_LISTESI)):
+            b += adim.arac(kosu, "gobuster", lambda yol: [yol, "dir", "-u", arac, "-w", str(liste), "-q",
+                                                           "--no-color", "--no-follow-redirects",
+                                                           *sinir.arac_bayraklari("gobuster"),
+                                                           "-o", str(h("gobuster.txt"))],
+                           h("gobuster.txt"), hedef, sure_siniri=sure("web-tarama"), **ag)
     if aktif and not parametre:
         kosu.atla("sqlmap", "--parametre verilmedi")
     elif not kapali("sqlmap", "web-enjeksiyon"):
@@ -462,12 +488,24 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
     return kosu.bitir(b)
 
 
+def _hazirla(kosu, arac: str, islev) -> bool:
+    """Önceki araç aynı adla başka bir şey bırakmışsa yalnız bu araç düşer, koşu sürer."""
+    try:
+        islev()
+        return True
+    except OSError as e:
+        kosu.hata(arac, f"dosyası yazılamadı ({e.strerror})")
+        return False
+
+
 def _httpx(kosu, hedef: str, arac: str, ag: dict) -> list[dict]:
     """Tek istekle sunucu, teknoloji ve başlık. Şema verilenle sınırlı: yoksa httpx öteki şemanın portuna geçerdi.
 
     Kullanıcının kendi httpx ayar dosyası yönlendirme izleme ya da buluta yükleme açabilir; araç boş bir evle çalışır.
     """
-    ev = ayar.dizin_hazirla(kosu.ham_yol("httpx-ev"))
+    ev = kosu.ham_yol("httpx-ev")
+    if not _hazirla(kosu, "httpx", lambda: ayar.dizin_hazirla(ev)):
+        return []
     try:
         return adim.arac(kosu, "httpx", lambda yol: [yol, "-u", arac, "-json", "-silent", "-nc",
                                                       "-disable-update-check", "-no-fallback-scheme", "-no-stdin",
@@ -531,7 +569,8 @@ def _zap(kosu, hedef: str, arac: str, ag: dict, aktif: bool, sure: int | None = 
             f"      includePaths: [{json.dumps(kapsam_deseni)}]\n"
             "  parameters: {failOnError: false, progressToStdout: false}\njobs:\n" + "".join(isler))
     plan_yolu = h("zap-plan.yaml")
-    ayar.metin_yaz(plan_yolu, plan)
+    if not _hazirla(kosu, "zaproxy", lambda: ayar.metin_yaz(plan_yolu, plan)):
+        return []
     return adim.arac(kosu, "zaproxy",
                      lambda y: [zap, "-cmd", "-silent", "-notel", "-autorun", str(plan_yolu)],
                      rapor, hedef, basarili_kodlar=(0, 2), sure_siniri=sure, **ag)

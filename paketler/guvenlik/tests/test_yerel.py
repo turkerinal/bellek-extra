@@ -60,6 +60,8 @@ class YerelTemel(Temel):
         self.yaz(self.etc / "nsswitch.conf", "hosts: files myhostname dns\n")
         for ad, icerik in (("public", '<zone><service name="ssh"/></zone>'), ("trusted", '<zone target="ACCEPT"/>')):
             self.yaz(self.ev / "lib-firewalld" / "zones" / f"{ad}.xml", icerik)
+        self.yaz(self.ev / "lib-firewalld" / "services" / "ssh.xml",
+                 '<service><port protocol="tcp" port="22"/></service>')
         self.yaz(self.kaynak / "functions", "for FILE in ${SEARCH_PROFILES}; do\n")
         self.yaz(self.kaynak / "profiles", "skip-test)\nskip_upgrade_test | skip-upgrade-test)\n")
 
@@ -260,6 +262,43 @@ class DuvarVarsayilani(YerelTemel):
         self.assertEqual(self.bolge("trusted", '<zone target="ACCEPT"><source address="0.0.0.0/0"/></zone>'),
                          "okunamadi")
 
+    def test_firewalld_dar_ve_genis_izinler(self):
+        self.yaz(self.etc / "firewalld" / "firewalld.conf", "DefaultZone=public\n")
+        servisler = self.etc / "firewalld" / "services"
+        self.yaz(servisler / "genis.xml", '<service><port port="1-65535" protocol="tcp"/></service>')
+        kaynak = '<rule family="ipv4"><source {}/><accept/></rule>'
+        for izin, beklenen in (
+                ('<service name="ssh"/><protocol value="igmp"/>', "kapali"),
+                (kaynak.format('address="192.168.1.0/24"'), "kapali"),
+                ('<rule><service name="ssh"/><accept/></rule>', "kapali"),
+                ('<rule><port port="1-65535" protocol="tcp"/><reject/></rule>', "kapali"),
+                ('<protocol value="tcp"/>', "okunamadi"), ('<source-port port="53" protocol="udp"/>', "okunamadi"),
+                (kaynak.format('address="0.0.0.0/0"'), "okunamadi"), (kaynak.format('ipset="x"'), "okunamadi"),
+                (kaynak.format('address="192.168.1.0/24" invert="True"'), "okunamadi"),
+                ('<rule priority="-1"><accept/></rule>', "okunamadi"),
+                ('<rule><protocol value="tcp"/><accept/></rule>', "okunamadi"),
+                ('<rule><port port="1-65535" protocol="tcp"/><accept/></rule>', "okunamadi"),
+                ('<service name="genis"/>', "okunamadi"), ('<service name="tanimsiz"/>', "okunamadi"),
+                ('<port port="1-500" protocol="tcp"/><port port="501-1400" protocol="tcp"/>', "okunamadi")):
+            self.assertEqual(self.bolge("public", f"<zone>{izin}</zone>"), beklenen, izin)
+        self.bolge("public", "<zone/>")
+        self.assertEqual(self.bolge("trusted", '<zone target="ACCEPT"><source address="192.168.1.0/24"/></zone>'),
+                         "kapali")
+        self.yaz(self.etc / "firewalld" / "direct.xml", "<direct><rule>-j ACCEPT</rule></direct>")
+        self.assertEqual(yerel._firewalld()["gelen"], "okunamadi")
+
+    @unittest.skipIf(os.geteuid() == 0, "root her klasörü okur")
+    def test_firewalld_bolge_klasoru_okunamaz(self):
+        self.yaz(self.etc / "firewalld" / "firewalld.conf", "DefaultZone=public\n")
+        self.assertEqual(self.bolge("public", '<zone target="ACCEPT"/>'), "acik")
+        klasor = self.etc / "firewalld" / "zones"
+        for izin in (0, 0o400):
+            klasor.chmod(izin)
+            try:
+                self.assertEqual(yerel._firewalld()["gelen"], "okunamadi")
+            finally:
+                klasor.chmod(0o700)
+
     def test_firewalld_onerisi(self):
         conf = self.etc / "firewalld" / "firewalld.conf"
         self.yaz(conf, "DefaultZone=trusted\n")
@@ -311,6 +350,54 @@ class DuvarVarsayilani(YerelTemel):
             self.yaz(self.etc / "nftables.conf", "table inet f {\n chain izin { accept }\n chain g {\n"
                      f"type filter hook input priority 0; policy drop;\n{kural}\n}}\n}}\n")
             self.assertEqual(yerel._nftables()["gelen"], beklenen, kural)
+
+    def nft(self, kural, ek=""):
+        self.yaz(self.etc / "nftables.conf", f"table inet f {{\n{ek}\n chain g {{\n"
+                 f"type filter hook input priority 0; policy drop;\niif lo accept\n{kural}\n}}\n"
+                 " chain cikis {\n type filter hook output priority 0; policy accept;\n accept\n }\n}\n")
+        return yerel._nftables()["gelen"]
+
+    def test_nftables_taninmayan_izin(self):
+        for kural in ("ct state new accept", "ct state { new, established, related } accept",
+                      "ct state new,established accept", "ct state != invalid accept", "meta l4proto tcp accept",
+                      "ct state established | new accept", "ct state established or new accept",
+                      "meta l4proto { tcp, udp } accept", "ip protocol tcp accept", "tcp dport 0-65535 accept",
+                      "tcp dport 1-65535 accept", "tcp dport 1 - 65535 accept", "tcp dport ssh-65535 accept",
+                      "tcp dport != 22 accept", "tcp dport @izinli accept", "tcp dport $izinli accept",
+                      "tcp dport 1-600 accept\nudp dport { 1-300, 400-700 } accept", "tcp sport 53 accept",
+                      "ip saddr 0.0.0.0/0 accept", "ip saddr != 192.168.1.0/24 accept", "ip saddr @ev accept",
+                      "ip saddr . tcp dport { 0.0.0.0/0 . 22 } accept", "meta nfproto ipv4 accept",
+                      "tcp flags syn accept", "limit rate 100/second accept", "ip daddr 192.168.1.5 accept",
+                      "meta mark 0 accept", "goto yok", "jump { accept; }", "tcp dport vmap @kararlar",
+                      "ct state vmap { established : accept, new : accept }", "queue num 0"):
+            self.assertEqual(self.nft(kural), "okunamadi", kural)
+
+    def test_nftables_dar_izin(self):
+        for kural in ("ct state established,related accept", "ct state vmap { established : accept, invalid : drop }",
+                      "meta l4proto { icmp, ipv6-icmp } accept",
+                      "icmpv6 type { nd-neighbor-solicit, echo-request } accept",
+                      "ip protocol igmp accept", "tcp dport { ssh, 80,\n 443 } ct state new counter accept",
+                      "tcp dport vmap { 22 : accept, 80 : accept }", "udp dport 1714-1764 accept",
+                      "ip saddr 192.168.1.0/24 accept", "ip6 saddr { fe80::/10, fd00::/8 } accept",
+                      "meta l4proto tcp tcp dport 22 limit rate 5/minute accept", 'log prefix "accept" drop'):
+            self.assertEqual(self.nft(kural), "kapali", kural)
+
+    def test_nftables_gidilen_zincirler(self):
+        def zincir(govde):
+            return f" chain izin {{\n{govde}\n}}\n"
+        self.assertEqual(self.nft("jump izin", zincir("tcp dport 22 accept")), "kapali")
+        self.assertEqual(self.nft("jump izin", zincir("jump izin")), "kapali")
+        self.assertEqual(self.nft("goto izin", zincir("meta l4proto tcp accept")), "okunamadi")
+        self.assertEqual(self.nft("iifname vmap { lo : accept, eth0 : jump izin }", zincir("ct state new accept")),
+                         "okunamadi")
+        self.assertEqual(self.nft("", " flags dormant;"), "okunamadi")
+
+    def test_belirsiz_duvar_ufw_bulgusunu_bastirmaz(self):
+        self.ufw("ACCEPT")
+        self.nft("ct state new accept")
+        self.assertEqual([b["kural"] for b in self.bak("nftables", "ufw")], ["guvenlik-duvari-gelen|ufw"])
+        self.nft("tcp dport 22 accept")
+        self.assertEqual(self.bak("nftables", "ufw"), [])
 
     def test_nftables(self):
         def zincir(ilke, kural="", aile="inet"):
@@ -516,7 +603,17 @@ class Lynis(YerelTemel):
         self.assertNotIn(sonuc["yanlis_uyari"][0], sonuc["duzelen"])
         with mock.patch.object(yerel, "_golge_okunamaz", return_value=False):  # sonradan gerçekten bakılabildi
             yeni = kosu.bulgular_oku(Path(yerel.tara()["dizin"]))
-        self.assertEqual([b["durum"] for b in yeni if b["kural"].startswith("AUTH-9228")], ["acik"])
+        gercek = [b for b in yeni if b["kural"].startswith("AUTH-9228")]
+        self.assertEqual([b["durum"] for b in gercek], ["acik"])
+        self.assertNotIn("durum_notu", gercek[0])
+        # Bakabilen koşu bulguyu gösterdi: eski koşu yeniden çalıştırılınca "yanlış uyarı" denmez.
+        cikti = io.StringIO()
+        with contextlib.redirect_stdout(cikti), contextlib.redirect_stderr(io.StringIO()):
+            cli.ana(["yeniden", eski["ad"], "--json"])
+        sonuc = json.loads(cikti.getvalue())
+        self.assertEqual(sonuc["yanlis_uyari"], [])
+        self.assertIn(gercek[0]["id"], sonuc["karsilastirilamayan"])
+        self.assertEqual(kosu.durum_oku()["bulgular"][gercek[0]["parmak_izi"]]["durum"], "acik")
 
 
 class Guncelleme(YerelTemel):

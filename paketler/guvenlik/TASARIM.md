@@ -48,14 +48,17 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 - Süre dolunca ya da kesilince kapsayıcı adıyla durdurulur. Uzak Docker sunucusu kabul edilmez.
 - Kapsayıcının bıraktığı çıktıya, durduğu doğrulanmadan dokunulmaz; düz dosya ve dizin dışındaki her şey (sembolik bağ,
   FIFO) silinir ve adım hata sayılır. Doğrulanamazsa o klasör bir daha kullanılmaz.
-- Kapsayıcıdaki nuclei, ZAP ve nikto hiçbir şey bulmadıysa hedeften yanıt aldığı kanıtlanmadıkça sonuç temiz sayılmaz.
+- Kapsayıcıdaki nuclei, ZAP ve nikto adımı, hedefin tarama boyunca yanıt verdiği gösterilemezse hata sayılır; bulguları
+  kalır ama eski bulgular düzelmiş sayılmaz. Bunun için ZAP ve nikto'dan sonra hedefe bir istek daha gider.
 
 ## Ağ ve cihaz denetimi (0.4)
 
 - `ag denetle` = keşif (ağ kapsamdaysa) + kayıtlı cihazların port taraması + `zayif.py` + fark. Hiçbir şey eklemez.
 - `zayif.py` yalnız okur: panel, HTTP Basic, TLS, SSH algoritmaları, UPnP (yönlendirme listesini okuyan sorgu dahil), nmap
   betik sonuçları. Parola denenmez: marka tanınınca "varsayılan parola riski" yazılır. Cihaz başına istek ve süre sınırı vardır.
-- nmap betikleri `safe` sınıfındandır; üçüncü bir siteye istek deneyenler (`external`) dışarıdadır. `ftp-anon` adsız FTP
+- nmap betikleri kaynağı okunmuş kısa, açık bir listedir (`ag.NMAP_BETIKLERI`). Sınıf adına güvenilmez: `safe` etiketli
+  `jdwp-info` hedefte kod çalıştırır. `--version-intensity 6`, `-sV`'nin kendiliğinden eklediği betikleri kapatır;
+  alışılmadık porttaki nadir bir servis bu yüzden tanınmayabilir. `ftp-anon` adsız FTP
   girişini dener, başka giriş denemesi yoktur.
 - Fark: her cihaz, kendi kimliğiyle ve aynı araçla aynı derinlikte yapılmış önceki taramasıyla karşılaştırılır.
 
@@ -108,6 +111,8 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 - **Zorla öldürülen süreç:** guvenlik SIGKILL ile ölürse Docker kapsayıcısı, sonraki guvenlik komutu motoru kullanana
   kadar sürebilir (o zaman süresi geçmişse silinir). Podman'da süre sınırı motorun kendisindedir.
 - **Ham çıktı:** nmap betik çıktısı (sayfa başlığı, dosya adı) rapora girmez, `ham/` ve ağ envanterinde durur.
+- **Yerel ad:** `.lan`, `.local` ve noktasız adlar kapsayıcı açılırken yeniden çözülür; ad o arada başka bir cihaza
+  dönerse keşif isteği oraya gidebilir. Aktif testte cihaz MAC adresiyle doğrulanır.
 - **UPnP yönlendirmesi** iç adresiyle tanınır; o cihazın IP'si değişirse yeni bulgu gibi görünür.
 - **Dış veri tabanı sorguları:** osv-scanner paket adlarını ve sürümlerini OSV'ye sorar. httpx ve nuclei alan adlı
   hedefi genel DNS'e de sorabilir. Makine adı yerelde çözülemiyorsa lynis çalıştırılmaz.
@@ -120,8 +125,8 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 - **Dış araçların yolu:** nuclei ve nikto verilen adresin yol kısmının dışına, aynı sunucunun başka yollarına da bakar;
   onay metni bunu söyler. nuclei yalnız HTTP şablonlarıyla (`-pt http -ni`) çalışır, ZAP hedefin adresine sabitlenir.
   Bu sınırlar gerçek araçlarla denenmedi.
-- **IP değişince bulgu kimliği de değişir:** ağ bulgusu IP ve portla tanınır; cihazın IP'si değişirse eski bulgu açık
-  kalır, yenisi ayrı görünür.
+- **IP değişince bulgu kimliği de değişir:** ağ bulgusu IP ve portla (varsayılan parola riski yalnız IP'yle) tanınır.
+  Cihazın IP'si değişirse eski bulgunun açık kaydı `bulgular` listesinde kalır, yenisi ayrı görünür. Genel rapor taşındığını bildiği cihazınkini yinelemez.
 - **"Düzeldi" kararı temkinlidir.** Bulguyu bulan denetim aynı hedefte aynı yere yeniden bakmadıysa (araç yok, yetki dar,
   cihaz ya da sunucu yanıtsız, tarayıcı farklı) bulgu açık kalır; elle `isaretle` gerekir. 0.2'nin ağ koşuları hangi
   cihaza bakıldığını yazmadığı için hiç karşılaştırılamaz.
@@ -216,7 +221,7 @@ guvenlik ag kesfet [--cidr ..]            varsayılan: yerel alt ağ (ip route).
                                           TCP ping; MAC/üretici (ip neigh + nmap), ad (mDNS/rDNS)
 guvenlik ag tara [--cihaz ..|--host ..|--yerel] [--derin]
                                           yalnız kayıtlı cihazlar. nmap -sT -sV --top-ports 1000 (derin: -p-), NSE
-                                          güvenli betikler (default, safe; external hariç); zayıf ayar ve yönetim paneli denetimi
+                                          salt okunur betikler (açık liste); zayıf ayar ve yönetim paneli denetimi
 guvenlik ag fark                          yeni/kaybolan cihaz, yeni/kapanan port, servis sürümü, yeni bulgu
 guvenlik yerel                            lynis audit system --quick (root'suz kısım), ss -tulpn ile 0.0.0.0
                                           dinleyenler, güvenlik duvarı ve gelen varsayılanı; lynis'in dış sorguları kapalı

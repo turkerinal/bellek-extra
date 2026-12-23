@@ -162,12 +162,19 @@ def _satirsiz(b: dict) -> tuple | None:
     return b["arac"], b.get("kural"), kod._konum_yolu(b["konum"]), b["kanit"]
 
 
+def _kimlikler(b: dict) -> list:
+    return [x for x in (*bulgu.tum_parmak_izleri(b), _satirsiz(b)) if x]
+
+
 def izler(bulgular: list[dict]) -> set:
-    return {x for b in bulgular for x in (*bulgu.tum_parmak_izleri(b), _satirsiz(b)) if x}
+    """`goruldu` için kimlikler. Ağ bulgusunun izi cihaz numarasını da taşır: aynı IP'yi alan başka cihaz ayrıdır."""
+    return {x for b in bulgular for i in _kimlikler(b) for x in (
+        ((i, b["cihaz"]), (i, "*")) if b.get("cihaz") else (i,))}
 
 
 def goruldu(b: dict, gorulen: set) -> bool:
-    return bool(izler([b]) & gorulen)
+    """İki taraftan birinin cihazı bilinmiyorsa (eski koşu) yalnız parmak izine bakılır."""
+    return any(i in gorulen or (i, b.get("cihaz") or "*") in gorulen for i in _kimlikler(b))
 
 
 def guncel(kosular: list[tuple[dict, list[dict]]]) -> list[tuple[dict, list[dict]]]:

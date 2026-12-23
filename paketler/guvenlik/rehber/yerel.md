@@ -11,6 +11,8 @@ kendisi uygular (komutu göster, çalıştırma).
 - [ ] **Güvenlik duvarı**: nftables/firewalld/ufw etkin mi? Gelen varsayılan: reddet; yalnız gerekli portlara izin.
       Örnek (kullanıcı çalıştırır): `sudo systemctl enable --now firewalld` ya da nftables kural dosyası.
       Birimin etkin olması yetmez: "gelen varsayılan açık" bulgusu duvarın kuralsız her bağlantıyı kabul ettiğini söyler.
+      "Okunamadı" sonucu duvarın kapalı olduğu anlamına gelmez: kuralları kullanıcı `sudo nft list ruleset` ile kendisi
+      gözden geçirir.
       Önce gereken yerel ağ izinlerini (ve uzaktan bağlıysa SSH'yi) ekletip sonra `sudo ufw default deny incoming` öner.
 - [ ] **SSH** (açıksa): `PasswordAuthentication no`, `PermitRootLogin no`, yalnız anahtar; gerekirse yalnız LAN.
 - [ ] **Güncellemeler**: `pacman -Syu` düzenli; çekirdek güncellemesinden sonra yeniden başlatma.

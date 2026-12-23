@@ -15,7 +15,7 @@ from unittest import mock
 
 from yardim import Temel
 
-from guvenlik import bekci, bulgu, izin, kapsam, zayif
+from guvenlik import bekci, bulgu, izin, kapsam, kosu, zayif
 
 IP = "127.0.0.1"
 IGD_TUR = "urn:schemas-upnp-org:service:WANIPConnection:1"
@@ -278,6 +278,97 @@ class Panel(TemelZayif):
         p = self.http(yanit("<input type=password>"))
         self.assertEqual(self.denetle((p, "http")), {})
         self.assertEqual(self.yanitsiz, [f"{IP}:{self.udp_port}", f"{IP}:{p}"])
+
+    def test_yarim_yanit_bakilamadi(self):
+        g = PANEL.encode()
+        z = gzip.compress(g * 3)
+        for cevap in (b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(g) + g[:60],
+                      yanit(z[:len(z) // 4], "200 OK", "Content-Encoding: gzip"),
+                      yanit(b"\x01\x02", "200 OK", "Content-Encoding: br")):
+            p = self.http(cevap)
+            self.assertEqual(self.denetle((p, "http")), {})
+            self.assertEqual(self.yanitsiz, [f"{IP}:{p}"])
+
+    def test_parola_riski_kimligi_porttan_bagimsiz(self):
+        kapali = {"port": 0}
+
+        def cevap(port):
+            return lambda i: b"" if kapali["port"] == port[0] else yanit("<title>TP-Link</title><input type=password>")
+        a, b = [0], [0]
+        a[0], b[0] = self.http(cevap(a)), self.http(cevap(b))
+        portlar = [(x[0], "http") for x in (a, b)]
+        ilk = self.denetle(*portlar)["varsayilan-parola-riski"]
+        for kapali["port"] in (a[0], b[0]):
+            yeni = self.denetle(*portlar)["varsayilan-parola-riski"]
+            self.assertEqual((yeni["parmak_izi"], yeni["id"], yeni["konum"]),
+                             (ilk["parmak_izi"], ilk["id"], ilk["konum"]))
+        self.assertEqual(self.denetle(portlar[0])["varsayilan-parola-riski"]["parmak_izi"], ilk["parmak_izi"])
+        eski = {bulgu.parmak_izi("yerlesik", "varsayilan-parola-riski", f"{IP}:{x[0]}", h)
+                for x in (a, b) for h in ("hedef", IP, "kayitli-cihazlar")}
+        self.assertLessEqual(eski, set(bulgu.tum_parmak_izleri(ilk)))
+
+    def test_eski_kimlikle_kabul_surer(self):
+        p = self.http(yanit("<title>TP-Link</title><input type=password>"))
+        eski = bulgu.yeni("yerlesik", "ag", "dusuk", "x", f"{IP}:{p}", "hedef", kural="varsayilan-parola-riski")
+        kosu.isaretle(eski, "kabul")
+        b = self.denetle((p, "http"))["varsayilan-parola-riski"]
+        self.assertNotEqual(b["parmak_izi"], eski["parmak_izi"])
+        kosu.durum_uygula([b])
+        self.assertEqual(b["durum"], "kabul")
+
+    def test_panel_bakilamadiysa_parola_riski_kapanmaz(self):
+        site, olu = self.http(yanit("<p>Merhaba</p>")), self.http(b"")
+        self.assertEqual(self.denetle((site, "http"), (olu, "http")), {})
+        self.assertEqual(set(self.yanitsiz), {f"{IP}:{site}", f"{IP}:{olu}"})
+
+    def test_fabrika_parolasi_degeri(self):
+        def ciddiyet(metin):
+            p = self.http(yanit(f"<title>TP-Link</title><input type=password>{metin}"))
+            return self.denetle((p, "http"))["varsayilan-parola-riski"]["ciddiyet"]
+        for metin in ("Default password: see the label on the device", "Default password:", "Default password: ****",
+                      "<td>Default password:</td><td><input></td><td>New name</td>", "Default password: Username: x",
+                      "Varsayılan parola: etikete bakın", "Varsayılan şifre: cihazın altındadır",
+                      "Default password: printed on the sticker"):
+            self.assertEqual(ciddiyet(metin), "dusuk", metin)
+        for metin in ("Default password: 1234", "Default Name:admin Password:admin", "Varsayılan parola: superonline"):
+            self.assertEqual(ciddiyet(metin), "orta", metin)
+
+    def test_giris_sayfasinda_ilk_kurulum_yazilmaz(self):
+        alan = "<form><input type=password><input type=submit value='Log in'></form>"
+        for metin in (alan + "<a href=/h>Initial Setup Guide</a>", alan + "<a>Initial setup</a>",
+                      alan + "<p>Set your router password to protect your network</p>", "<a>Initial Setup Guide</a>",
+                      "<form><input type=password></form><p>Set your router password regularly.</p>"):
+            p = self.http(yanit(metin))
+            self.assertEqual(self.denetle((p, "http")), {}, metin)
+        for metin in ("<h1>Create an admin password</h1><input type=password><button>Next</button>",
+                      "<h1>Initial setup</h1><input type=password name=a><input type=password name=b>",
+                      "<h1>İlk kurulum</h1><p>Yeni parola</p><input type=password>",
+                      "<h1>Set the router password</h1><p>Confirm password</p><input type=password><a>Log in</a>"):
+            p = self.http(yanit(metin))
+            self.assertIn("ilk-kurulum", self.denetle((p, "http")), metin)
+
+    def test_varlik_ve_kodlama(self):
+        metin = "Parola belirlenmemiş <input type=password>"
+        for govde, *bas in ((metin,), (metin.replace("ş", "&#351;"),), (metin.replace("ş", "&scedil;"),),
+                            (metin.encode("iso-8859-9"), "Content-Type: text/html; charset=iso-8859-9"),
+                            (b"<meta charset='windows-1254'>" + metin.encode("cp1254"),), (metin.encode("cp1254"),),
+                            (metin.encode("utf-16"),)):
+            p = self.http(yanit(govde, "200 OK", *bas))
+            self.assertIn("parola-belirlenmemis", self.denetle((p, "http")), govde)
+
+    def test_tehlikeli_ya_da_bilinmeyen_kodek(self):
+        for ad in ("zip", "zlib_codec", "hex", "rot13", "utf-7", "punycode", "idna", "unicode_escape", "undefined",
+                   "yok-boyle", "../x", "a" * 40):
+            y = {"govde": "Şifre".encode("cp1254"), "basliklar": [("content-type", f"text/html; charset={ad}")]}
+            self.assertEqual(zayif._sayfa_metni(y), "Şifre", ad)
+
+    def test_betikle_cizilen_sayfa(self):
+        betik = "<div id=root></div><script src=/a.js></script>"
+        for ek in ("<title>R</title><noscript>You need to enable JavaScript to run this app.</noscript>",
+                   "<title>\n  My  R \n</title>", "<title>A &amp; B</title>"):
+            p = self.http(yanit(ek + betik))
+            self.assertEqual(self.denetle((p, "http")), {})
+            self.assertEqual(self.yanitsiz, [f"{IP}:{p}"], ek)
 
     def test_ilk_kurulum(self):
         p = self.http(yanit("<h1>İlk kurulum</h1><p>Yönetici parolası oluşturun</p>"))
@@ -603,6 +694,14 @@ class Betikler(TemelZayif):
         self.assertEqual(self.yanitsiz, [])
         self.assertEqual(self.denetle((445, "microsoft-ds"), (5432, "")), {})
         self.assertEqual(self.yanitsiz, [f"{IP}:445"])
+
+    def test_139_betiksiz(self):
+        for port, servis in ((139, "netbios-ssn"), (139, ""), (1139, "netbios-ssn")):
+            self.denetle((port, servis))
+            self.assertEqual(self.yanitsiz, [f"{IP}:{port}"])
+        b = {"betikler": {"smb-protocols": "3:1:1", "smb2-security-mode": "Message signing enabled and required"}}
+        self.denetle((445, "microsoft-ds", b), (139, "netbios-ssn"))
+        self.assertEqual(self.yanitsiz, [])
 
     def test_sertifika_betigi_ciktisiz(self):
         for port, servis, ek in ((993, "imaps", {}), (5555, "x", {"betikler": {"ssl-cert": ""}})):

@@ -113,6 +113,14 @@ class Durum(Temel):
         yeni.bitir([_b(konum="c.py:7", kural="c7")])
         self.assertEqual(kosu.bulgular_oku(yeni.dizin)[0]["durum"], "acik")
 
+    def test_yeniden_ac_eski_notu(self):
+        """Paketin "görülmedi" notu bulgu yeniden görülünce silinir; kullanıcının notu kalır."""
+        for kaynak, beklenen in (("yeniden", None), ("elle", "x")):
+            kosu.isaretle(self.b, "duzeltildi", "x", kaynak=kaynak)
+            kosu.yeniden_ac([self.b["parmak_izi"]])
+            okunan = kosu.bulgular_oku(self.k.dizin)[0]
+            self.assertEqual((okunan["durum"], okunan.get("durum_notu")), ("acik", beklenen))
+
     def test_duzeltildi_kosuda_acik_gibi_durur(self):
         """Düzeltilmiş bulgu yeniden görülmezse durum dosyası korunur; eski koşu okununca düzeltildi görünür."""
         kosu.isaretle(self.b, "duzeltildi")

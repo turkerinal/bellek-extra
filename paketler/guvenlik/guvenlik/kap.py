@@ -96,6 +96,7 @@ INDIRME_SN = 3600
 SISTEM_YOLLARI = ("/usr", "/etc", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/proc", "/sys", "/dev", "/run",
                   "/var/run", EV)
 ETIKET = "guvenlik.bitis"
+SUREC_ETIKETI = "guvenlik.surec"
 BAGLAMA_TABLOSU = "/proc/self/mountinfo"
 _onbellek: dict = {"motor": None, "imaj": {}}
 _supheli: set[str] = set()  # durdurulduğu doğrulanamayan kabın hâlâ yazıyor olabileceği dizinler
@@ -220,13 +221,33 @@ def motor() -> dict:
     return _onbellek["motor"]
 
 
+def _surec_kimligi(pid: int) -> str:
+    """`pid:başlangıç`; süreç yoksa ya da /proc okunamıyorsa boş. Başlangıç, yeniden kullanılan pid'i ayırır."""
+    try:
+        alanlar = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()
+        return f"{pid}:{alanlar[19]}"
+    except (OSError, IndexError):
+        return ""
+
+
+def _sahibi_yasiyor(kimlik: str) -> bool:
+    pid = kimlik.partition(":")[0]
+    return pid.isascii() and pid.isdigit() and _surec_kimligi(int(pid)) == kimlik
+
+
 def _artiklari_durdur(m: dict) -> None:
-    """Zorla öldürülmüş bir koşudan kalan, süresi geçmiş kaplarımızı siler. Süresi dolmayan başka koşunundur."""
+    """Zorla öldürülmüş bir koşudan kalan, süresi geçmiş kaplarımızı siler. Süresi dolmayan başka koşunundur.
+
+    Makine uyursa duvar saati ilerler ama koşunun süresi ilerlemez: sahibi yaşayan kaba süresi geçse de dokunulmaz.
+    """
     try:
         r = _komut(m, "ps", "-aq", "--filter", f"label={ETIKET}")
+        if r["kod"] != 0:
+            raise AracHata("zaman aşımı" if r["zaman_asimi"] else _son_satir(r))
         for no in r["stdout"].split():
-            b = _komut(m, "inspect", "--format", f'{{{{index .Config.Labels "{ETIKET}"}}}}', no)["stdout"].strip()
-            if b.isascii() and b.isdigit() and int(b) < time.time():
+            bicim = " ".join(f'{{{{index .Config.Labels "{e}"}}}}' for e in (ETIKET, SUREC_ETIKETI))
+            b, _, surec = _komut(m, "inspect", "--format", bicim, no)["stdout"].strip().partition(" ")
+            if b.isascii() and b.isdigit() and int(b) < time.time() and not _sahibi_yasiyor(surec):
                 uyari = _durdur(m, no, f"id={no}")
                 print(f"uyarı: önceki koşudan kalan {uyari or 'kapsayıcı durduruldu'}", file=sys.stderr)
     except AracHata as e:
@@ -547,7 +568,8 @@ def _ardini_topla(m: dict, ad: str, isim: str, yazilan: list[str], bitti: bool) 
 def _run_argv(m: dict, ad: str, isim: str, argv: list[str], yaz, oku, hedefler, ag, zaman, ek_ortam, cwd) -> list[str]:
     k = IMAJLAR[ad]
     a = ["run", "--rm", "--pull=never", "--name", isim, "--label",
-         f"{ETIKET}={int(time.time()) + zaman + 60}", "--cap-drop=ALL", "--security-opt", "no-new-privileges",
+         f"{ETIKET}={int(time.time()) + zaman + 60}", "--label",
+         f"{SUREC_ETIKETI}={_surec_kimligi(os.getpid())}", "--cap-drop=ALL", "--security-opt", "no-new-privileges",
          "--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,mode=1777,size=1g", "--log-driver", "none",
          "--no-healthcheck"]
     if m["selinux"]:  # :z/:Z kullanıcının dosyalarını yeniden etiketlerdi; yalnız bu kabın etiketi kapatılır
@@ -577,9 +599,12 @@ def _run_argv(m: dict, ad: str, isim: str, argv: list[str], yaz, oku, hedefler, 
         a += ["--mount", _csv("type=bind", f"source={dizin}", f"target={EV}")]
         if "TMPDIR" in k["ortam"]:
             gecici = dizin / "tmp"
-            if gecici.is_symlink():
-                gecici.unlink()
-            gecici.mkdir(mode=0o700, exist_ok=True)
+            try:  # önceki kap bu adla başka bir şey bırakmış olabilir
+                if gecici.is_symlink() or not gecici.is_dir():
+                    gecici.unlink(missing_ok=True)
+                gecici.mkdir(mode=0o700, exist_ok=True)
+            except OSError as e:
+                raise AracHata(f"{ad} önbelleği kullanılamıyor ({e.strerror}): {gecici}") from None
     ortam = {"HOME": ev, "XDG_CACHE_HOME": f"{ev}/.cache", "XDG_CONFIG_HOME": f"{ev}/.config",
              "XDG_DATA_HOME": f"{ev}/.local/share", "XDG_STATE_HOME": f"{ev}/.local/state", "NO_COLOR": "1",
              "TZ": "UTC", **k["ortam"], **(ek_ortam or {})}
@@ -670,6 +695,9 @@ def hazirla(adlar=(), kuru: bool = False, bildir=lambda s: None) -> list[dict]:
         sonuc.append(s)
         if kuru:
             s["sonuc"] = "indirilecek" if ad in inecek else "var"
+            if ad == "nuclei":
+                ek = "şablonları güncellenecek" if _sablon_var() else "şablonları da indirilecek"
+                s["not"] = "; ".join(x for x in (k["not"], ek) if x)
             continue
         try:
             if ad in inecek:

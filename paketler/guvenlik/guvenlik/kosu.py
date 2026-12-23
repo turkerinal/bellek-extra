@@ -113,6 +113,11 @@ def kosu_oku(p: Path) -> dict:
 
 def bulgular_oku(p: Path) -> list[dict]:
     liste = ayar.json_oku(p / "bulgular.json", []) or []
+    if any(b.get("tur") == "ag" and not b.get("cihaz") for b in liste):  # önceki sürümün koşusu
+        taranan = _taranan(p)
+        for b in liste:
+            if not b.get("cihaz") and (c := taranan.get(b["konum"].rpartition(":")[0])):
+                b["cihaz"] = c
     durum_uygula(liste)
     return liste
 
@@ -143,13 +148,47 @@ def durum_yaz(veri: dict):
     ayar.json_yaz(ayar.durum_dosyasi(), veri, 0o600)
 
 
+def _taranan(p: Path) -> dict[str, str]:
+    """Ağ taramasında yanıt veren cihazlar: ip -> cihaz numarası."""
+    return ((ayar.json_oku(p / "kosu.json", {}) or {}).get("ek") or {}).get("taranan") or {}
+
+
+def _kayit_cihazi(pi: str, k: dict) -> str | None:
+    """İşaretin verildiği cihaz. Önceki sürüm numara yazmıyordu: işaret anındaki son koşudan bulunur, yoksa None."""
+    if k.get("cihaz"):
+        return k["cihaz"]
+    an = k.get("zaman") or k.get("bellege") or ""
+    for p in kosular():
+        if "-ag-tara-" not in p.name or an and kosu_oku(p).get("baslangic", "") > an:
+            continue
+        for b in ayar.json_oku(p / "bulgular.json", []) or []:
+            if pi in bulgu.tum_parmak_izleri(b):
+                return b.get("cihaz") or _taranan(p).get(b["konum"].rpartition(":")[0])
+    return None
+
+
+def _baska_cihazin(pi: str, k: dict, b: dict) -> bool:
+    """Cihazı bilinemeyen işaret geçerli kalır: başka cihaza ait olduğunu gösteren bir şey yoktur."""
+    return bool(b.get("cihaz")) and _kayit_cihazi(pi, k) not in (None, b["cihaz"])
+
+
+def _kayit(veri: dict, b: dict) -> dict:
+    """Bulgunun durum kaydı (yoksa açılır). Aynı IP'yi önce taşıyan cihazın kaydı silinir; notu yenisine geçmez."""
+    k = veri["bulgular"].setdefault(b["parmak_izi"], {})
+    if k and _baska_cihazin(b["parmak_izi"], k, b):
+        k.clear()
+    if b.get("cihaz"):
+        k["cihaz"] = b["cihaz"]
+    return k
+
+
 def durum_uygula(liste: list[dict]):
-    """durum.json'daki işaretleri bulgulara giydirir."""
+    """durum.json'daki işaretleri bulgulara giydirir. IP başka cihaza geçtiyse eskisinin işareti uygulanmaz."""
     kayitlar = durum_oku()["bulgular"]
     for b in liste:
         for pi in bulgu.tum_parmak_izleri(b):
             k = kayitlar.get(pi)
-            if k and k.get("durum") in bulgu.DURUMLAR:
+            if k and k.get("durum") in bulgu.DURUMLAR and not _baska_cihazin(pi, k, b):
                 b["durum"] = k["durum"]
                 if k.get("not"):
                     b["durum_notu"] = k["not"]
@@ -162,7 +201,7 @@ def isaretle(b: dict, durum: str, notu: str = "", kaynak: str = "elle") -> dict:
     if durum not in bulgu.DURUMLAR:
         raise ValueError(f"bilinmeyen durum: {durum} ({'|'.join(bulgu.DURUMLAR)})")
     veri = durum_oku()
-    k = veri["bulgular"].setdefault(b["parmak_izi"], {})
+    k = _kayit(veri, b)
     k.update({"id": b["id"], "durum": durum, "zaman": time.strftime("%Y-%m-%dT%H:%M:%S"), "kaynak": kaynak})
     if notu:
         k["not"] = notu
@@ -179,6 +218,8 @@ def yeniden_ac(parmak_izleri: list[str]):
         if k and k.get("durum") == "duzeltildi":
             k["durum"] = "acik"
             k["zaman"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            if k.get("kaynak") == "yeniden":  # "görülmedi" notu artık yanlış; kullanıcının notu kalır
+                k.pop("not", None)
             k["kaynak"] = "yeniden-goruldu"
             degisti = True
     if degisti:
@@ -187,7 +228,9 @@ def yeniden_ac(parmak_izleri: list[str]):
 
 def bellege_isaretle(b: dict, gorev: str):
     veri = durum_oku()
-    k = veri["bulgular"].setdefault(b["parmak_izi"], {"id": b["id"], "durum": b.get("durum", "acik")})
+    k = _kayit(veri, b)
+    k.setdefault("id", b["id"])
+    k.setdefault("durum", b.get("durum", "acik"))
     k["bellege"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     k["bellek_gorevi"] = bulgu.kisalt(gorev, 200)
     durum_yaz(veri)

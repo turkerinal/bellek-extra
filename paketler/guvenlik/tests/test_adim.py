@@ -77,6 +77,24 @@ class Kapsayici(KapTemel):
         self.arac()
         self.assertEqual(self.kosu.adimlar[-1]["neden"], "kapsayıcı açılamadı")
 
+    def test_yazilamayan_dosya_yalniz_adimi_dusurur(self):
+        self.kap(stderr="uyarı")
+        self.kosu.ham_yol("trivy.stderr.txt").mkdir()
+        self.assertEqual(self.arac(), [])
+        self.assertEqual((self.kosu.adimlar[-1]["durum"], self.kosu.adimlar[-1]["yer"]), ("hata", "kap"))
+
+    def test_zaman_asiminda_bulunanlar_kalir(self):
+        satir = json.dumps({"url": "http://192.168.1.5", "status_code": 200, "webserver": "nginx/1.2"})
+        self.kap(kod=-1, zaman_asimi=True, metin=satir + "\n")
+        self.assertEqual(len(self.arac("httpx")), 1)
+        self.assertEqual([(a["durum"], a["neden"]) for a in self.kosu.adimlar], [("hata", "zaman aşımı")])
+
+    def test_kanit_yoksa_bulgu_kalir_adim_hata(self):
+        satir = json.dumps({"url": "http://192.168.1.5", "status_code": 200, "webserver": "nginx/1.2"})
+        self.kap(metin=satir + "\n")
+        self.assertEqual(len(self.arac("httpx", kanit=lambda: False)), 1)
+        self.assertEqual([a["durum"] for a in self.kosu.adimlar], ["hata"])
+
 
 class Httpx(KapTemel):
     SATIR = json.dumps({"url": "http://192.168.1.5", "status_code": 200, "webserver": "nginx/1.2"})

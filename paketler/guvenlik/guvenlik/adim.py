@@ -54,8 +54,9 @@ def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool 
     """`argv_kur(yol) -> list[str]`; `cikti` aracın yazdığı (ya da stdout'un kaydedildiği) dosya.
 
     `yaz` (varsayılanı koşunun ham klasörü), `oku`, `hedefler`, `ag`: bkz. `calistir`. Kapsayıcıda çalışan aracın
-    adımı kosu.json'da `"yer": "kap"` taşır. `kanit() -> bool`: kapsayıcının hedefe ulaştığını gösterir; araç
-    bulgusuz bitti ve kanıt yoksa adım hata sayılır (kap ağı hedefi göremeyebilir, kimi araç buna 0 döner).
+    adımı kosu.json'da `"yer": "kap"` taşır. `kanit() -> bool`: kapsayıcının hedefe sonuna kadar ulaştığını
+    gösterir; kanıt yoksa bulgular kalır ama adım hata sayılır (kimi araç yanıtsız hedefte de 0 döner; `tamam`
+    sayılsaydı eski bulgular düzelmiş görünürdü).
     """
     yeri = yer(ad)
     if not yeri:
@@ -66,10 +67,13 @@ def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool 
         bulgular = _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, basarili_kodlar,
                          sure_siniri, ek_ortam=ek_ortam, yaz=(kosu.ham,) if yaz is None else yaz, oku=oku,
                          hedefler=hedefler, ag=ag, cwd=cwd)
-        if yeri == "kap" and kanit and not bulgular and kosu.adimlar[-1]["durum"] == "tamam" and not kanit():
+        if yeri == "kap" and kanit and kosu.adimlar[-1]["durum"] == "tamam" and not kanit():
             kosu.adimlar.pop()
-            kosu.hata(ad, "kapsayıcının hedefe ulaştığı doğrulanamadı; bulgu çıkmaması temiz demek değil")
+            kosu.hata(ad, "kapsayıcının hedefe tarama boyunca ulaştığı doğrulanamadı; bulgu çıkmaması temiz demek değil")
         return bulgular
+    except OSError as e:  # kapsayıcı, yazılacak dosyanın adıyla dizin bırakmış ya da disk dolmuş olabilir
+        kosu.hata(ad, f"sonuç dosyası yazılamadı ({e.strerror})")
+        return []
     finally:
         if yeri == "kap":
             for a in kosu.adimlar[bas:]:
@@ -115,11 +119,7 @@ def _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, ba
     if ad == "nuclei" and "no templates" in r["stderr"].lower():  # çıkış kodu ne olursa olsun hiçbir denetim koşmadı
         kosu.hata(ad, "şablonları kurulu değil; hiçbir denetim çalışmadı")
         return []
-    if not metin.strip() and r["kod"] not in basarili_kodlar:
-        son = (r["stderr"].strip().splitlines() or ["?"])[-1]
-        kosu.hata(ad, f"çıkış kodu {r['kod']}: {son}")
-        return []
-    if r["kod"] not in basarili_kodlar:
+    if r["kod"] not in basarili_kodlar and not r["zaman_asimi"]:  # süre dolduysa o ana kadarki bulgular kalır
         # Kısmi çıktı olsa da araç hata kodu verdiyse sonuç "temiz" sayılmaz.
         son = (r["stderr"].strip().splitlines() or ["?"])[-1]
         kosu.hata(ad, f"çıkış kodu {r['kod']}: {son}")

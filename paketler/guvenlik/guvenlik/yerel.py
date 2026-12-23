@@ -176,22 +176,91 @@ def _ufw() -> dict:
             "kanit": f"{UFW_VARSAYILAN}: DEFAULT_INPUT_POLICY={gelen}", **ek}
 
 
-def _firewalld_bolgeleri() -> dict[str, ET.Element | None]:
-    """Bölge adı → tanım; /etc paketin tanımını ezer, okunamayan tanım None."""
-    dosyalar = {p.stem: p for kok in (FIREWALLD_PAKET, FIREWALLD_DIZINI) for p in (kok / "zones").glob("*.xml")}
-    sonuc: dict[str, ET.Element | None] = {}
-    for ad, yol in dosyalar.items():
+# "Gelen kapalı" yalnız her izin bilinen dar biçimlerden biriyse söylenir; tanınmayan izin "okunamadı"dır.
+GENIS_ARALIK = 1000  # izin verilen portların toplamı
+_DAR_PROTOKOLLER = {"icmp", "icmpv6", "ipv6-icmp", "igmp"}
+
+
+def _port_sayisi(deger: str) -> int:
+    """'22' → 1, '100-199' → 100; çözülemeyen değer geniş sayılır."""
+    m = re.fullmatch(r"(\d+)(?:-(\d+))?", deger)
+    return max(1, int(m[2] or m[1]) - int(m[1]) + 1) if m else GENIS_ARALIK
+
+
+def _dar_ag(deger: str) -> bool:
+    try:
+        ag = ipaddress.ip_network(deger, strict=False)
+    except ValueError:
+        return False
+    return ag.is_private or ag.prefixlen >= (16 if ag.version == 4 else 32)
+
+
+def _firewalld_xml(tur: str, ad: str) -> ET.Element | None:
+    """/etc paketin tanımını ezer; yoksa ya da okunamıyorsa None."""
+    for kok in (FIREWALLD_DIZINI, FIREWALLD_PAKET):
         try:
-            sonuc[ad] = ET.fromstring(_oku(yol) or "")
-        except ET.ParseError:
-            sonuc[ad] = None
-    return sonuc
+            return ET.fromstring((kok / tur / f"{ad}.xml").read_text(encoding="utf-8", errors="replace"))
+        except FileNotFoundError:
+            continue
+        except (OSError, ET.ParseError):
+            return None
+    return None
 
 
-def _genis_port(bolge: ET.Element) -> bool:
-    for p in bolge.iter("port"):
-        m = re.fullmatch(r"(\d+)-(\d+)", p.get("port") or "")
-        if m and int(m[2]) - int(m[1]) >= 1000:
+def _firewalld_bolgeleri() -> dict[str, ET.Element | None] | None:
+    """Bölge adı → tanım (okunamayan None); bölge klasörü okunamıyorsa None."""
+    adlar = set()
+    for kok in (FIREWALLD_PAKET, FIREWALLD_DIZINI):
+        try:
+            adlar |= {a[:-4] for a in os.listdir(kok / "zones") if a.endswith(".xml")}
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+    return {ad: _firewalld_xml("zones", ad) for ad in adlar}
+
+
+def _dar_kaynak(x: ET.Element) -> bool:
+    return (x.get("invert") or "").lower() not in ("true", "yes", "1") and _dar_ag(x.get("address") or "")
+
+
+def _firewalld_izni(dugum: ET.Element) -> int:
+    """Bölge, servis ya da kuralın açtığı port sayısı; tanınmayan izin GENIS_ARALIK."""
+    toplam = 0
+    for x in dugum:
+        if x.tag in ("port", "forward-port"):
+            toplam += _port_sayisi(x.get("port") or "")
+        elif x.tag == "protocol":
+            toplam += 0 if (x.get("value") or "").lower() in _DAR_PROTOKOLLER | {"ah", "esp"} else GENIS_ARALIK
+        elif x.tag in ("source-port", "include"):
+            toplam += GENIS_ARALIK
+        elif x.tag == "service" and dugum.tag != "service":
+            tanim = _firewalld_xml("services", x.get("name") or "")
+            toplam += GENIS_ARALIK if tanim is None else _firewalld_izni(tanim)
+        elif x.tag == "rule" and x.find("accept") is not None:
+            if not any(_dar_kaynak(k) for k in x.findall("source")):
+                ogeler = ("port", "forward-port", "protocol", "source-port", "service")
+                toplam += _firewalld_izni(x) if any(x.find(o) is not None for o in ogeler) else GENIS_ARALIK
+        elif x.tag == "rule":
+            toplam += sum(_port_sayisi(f.get("port") or "") for f in x.findall("forward-port"))
+    return toplam
+
+
+def _firewalld_ek_izin() -> bool:
+    """Bölgelerin dışındaki yerel kurallar (direct.xml, policies) izin veriyor ya da okunamıyor mu?"""
+    try:
+        dosyalar = [FIREWALLD_DIZINI / "policies" / a for a in os.listdir(FIREWALLD_DIZINI / "policies")]
+    except FileNotFoundError:
+        dosyalar = []
+    except OSError:
+        return True
+    for yol in (FIREWALLD_DIZINI / "direct.xml", *dosyalar):
+        try:
+            if "accept" in yol.read_text(encoding="utf-8", errors="replace").lower():
+                return True
+        except FileNotFoundError:
+            continue
+        except OSError:
             return True
     return False
 
@@ -204,6 +273,8 @@ def _firewalld() -> dict:
     if not ad:
         return {"gelen": "okunamadi", "neden": f"{dosya} okunamadı" if metin is None else f"{dosya}: DefaultZone yok"}
     bolgeler = _firewalld_bolgeleri()
+    if bolgeler is None:
+        return {"gelen": "okunamadi", "neden": f"{FIREWALLD_DIZINI / 'zones'} okunamadı"}
     bolge = bolgeler.get(ad)
     if bolge is None:
         return {"gelen": "okunamadi", "neden": f"firewalld {ad} bölgesinin tanımı okunamadı"}
@@ -215,11 +286,13 @@ def _firewalld() -> dict:
                           f"Sonra: sudo firewall-cmd --permanent --zone={ad} --set-target=default ve "
                           "sudo firewall-cmd --reload. Komutları kendiniz çalıştırın.")
         return {"gelen": "acik", **d}
-    if _genis_port(bolge):
-        return {"gelen": "okunamadi", "neden": f"firewalld {ad} bölgesi geniş bir port aralığını açıyor"}
+    if _firewalld_izni(bolge) >= GENIS_ARALIK:
+        return {"gelen": "okunamadi", "neden": f"firewalld {ad} bölgesinde geniş ya da tanınmayan bir izin var"}
+    if _firewalld_ek_izin():
+        return {"gelen": "okunamadi", "neden": f"{FIREWALLD_DIZINI}: direct.xml ya da policies izinleri çözülemedi"}
     for baska, x in bolgeler.items():
-        if x is None or (x.get("target") == "ACCEPT" or _genis_port(x)) and (
-                x.find("interface") is not None or x.find("source") is not None):
+        if x is None or (x.get("target") == "ACCEPT" or _firewalld_izni(x) >= GENIS_ARALIK) and (
+                x.find("interface") is not None or not all(_dar_kaynak(k) for k in x.findall("source"))):
             return {"gelen": "okunamadi", "neden": f"firewalld {baska} bölgesi okunamadı ya da gelenleri geniş açıyor"}
     return {"gelen": "kapali", **d}
 
@@ -238,16 +311,63 @@ def _bloklar(metin: str, desen: str) -> list[tuple[re.Match, str]]:
     return sonuc
 
 
-def _nft_genel_izin(govde: str) -> bool:
-    """Koşulsuz ya da yalnız arayüze bağlı (lo dışında) `accept` kuralı var mı?"""
-    sayac = r"\bcounter(\s+packets\s+\d+\s+bytes\s+\d+)?(?=\s)"
-    gunluk = r"\blog(\s+(prefix|level|flags)\s+\S+)*(?=\s)"
-    for kural in re.split(r"[;\n]|\bchain\s+[\w-]+\s*\{", govde):
-        kural = re.sub(f"{sayac}|{gunluk}", "", kural)
-        m = re.fullmatch(r"\s*(?:(?:meta\s+)?iif(?:name)?\s+((?:!=\s+)?(?:\{[^}]*\}|\S+))\s+)?accept[\s}]*", kural)
-        if m and m[1] != "lo":
+def _nft_ogeler(kural: str, desen: str) -> list[str]:
+    """`desen <değer | a,b | { a, b }>` içindeki değerler; ifade yoksa boş liste."""
+    m = re.search(rf"\b(?:{desen})\s+(?:==\s+)?(\{{[^{{}}]*\}}|[^\s{{}},]+(?:\s*,\s*[^\s{{}},]+)*)", kural)
+    return re.split(r"[\s,]+", m[1].strip("{} ")) if m else []
+
+
+def _nft_izni(kural: str) -> int:
+    """`accept` kuralının açtığı port sayısı; tanınan dar koşulu yoksa GENIS_ARALIK. Koşullar birbirini daraltır."""
+    def hepsi(desen, kosul):
+        ogeler = _nft_ogeler(kural, desen)
+        return bool(ogeler) and all(kosul(o) for o in ogeler)
+    if (hepsi(r"iif|iifname", lambda o: o == "lo")
+            or hepsi(r"ct\s+state", lambda o: o in ("established", "related"))
+            or hepsi(r"l4proto|ip\s+protocol|ip6\s+nexthdr", lambda o: o in _DAR_PROTOKOLLER)
+            or re.search(r"\b(icmp|icmpv6|igmp)\s+type\b", kural)
+            or hepsi(r"ip6?\s+saddr", _dar_ag)):
+        return 0
+    portlar = _nft_ogeler(kural, r"(?:tcp|udp|sctp|dccp|udplite|th)\s+dport")
+    # Servis adı tek porttur; adlar arasındaki aralık çözülemez.
+    return sum(1 if re.fullmatch(r"[a-z][a-z0-9_]*", p) else _port_sayisi(p) for p in portlar) or GENIS_ARALIK
+
+
+def _nft_kurallari(govde: str) -> list[str]:
+    """Zincirin yalın kuralları; `vmap { anahtar : karar }` her anahtar için ayrı kurala açılır."""
+    govde = re.sub(r"\{[^{}]*\}", lambda m: re.sub(r"\s+", " ", m[0]), govde.replace("\\\n", " "))
+    sonuc = []
+    for kural in re.split(r"[;\n]", govde):
+        kural = re.sub(r"\blog(\s+(prefix|level|flags)\s+\S+)*(?=\s)|\bpolicy\s+\S+", "", kural)
+        kural = re.sub(r"\s+(-|\||or|xor)\s+", r"\1", kural)  # aralık ve bit işlemi tek değer kalsın
+        m = re.fullmatch(r"(.*)\bvmap\s*\{([^{}]*)\}(.*)", kural)
+        if not m:
+            sonuc.append(kural)
+            continue
+        for oge in m[2].split(","):
+            anahtar, _, karar = oge.rpartition(":")
+            sonuc.append(f"{m[1]} {anahtar} {karar} {m[3]}")
+    return sonuc
+
+
+def _nft_genis(zincirler: dict[str, str], ad: str) -> bool:
+    """Zincirde ya da jump/goto ile gidilen zincirlerde bilinen dar biçim dışında bir izin var mı?"""
+    bakilacak, gorulen, portlar = [ad], set(), 0
+    while bakilacak:
+        ad = bakilacak.pop()
+        if ad in gorulen:
+            continue
+        gorulen.add(ad)
+        if ad not in zincirler:
             return True
-    return False
+        for kural in _nft_kurallari(zincirler[ad]):
+            if re.search(r"\b(vmap|queue)\b", kural):
+                return True
+            hedefler = re.findall(r"\b(?:jump|goto)\b\s*(\S*)", kural)
+            bakilacak += hedefler
+            if not hedefler and re.search(r"\baccept\b", kural):
+                portlar += _nft_izni(kural)
+    return portlar >= GENIS_ARALIK
 
 
 def _nftables() -> dict:
@@ -269,13 +389,19 @@ def _nftables() -> dict:
             aile = tablo.group(1) or "ip"
             if aile not in ("ip", "ip6", "inet"):
                 continue
-            for _, zincir in _bloklar(govde, r"\bchain\s+[\w-]+"):
+            if re.search(r"\bflags\b[^;\n]*\bdormant\b", govde):
+                return bilinmiyor
+            bloklar = [(b[1], z) for b, z in _bloklar(govde, r"\bchain\s+([\w-]+)")]
+            zincirler: dict[str, str] = {}
+            for ad, z in bloklar:
+                zincirler[ad] = f"{zincirler.get(ad, '')}\n{z}"
+            for ad, zincir in bloklar:
                 if not re.search(r"\btype\s+filter\s+hook\s+input\b", zincir):
                     continue
                 m = re.search(r"\bpolicy\s+([^\s;]+)", zincir)
                 ilke = m.group(1) if m else "accept"
                 if ilke == "drop":
-                    if _nft_genel_izin(govde if re.search(r"\b(jump|goto)\b", zincir) else zincir):
+                    if _nft_genis(zincirler, ad):
                         return bilinmiyor
                     kapali.add(aile)
                 elif ilke == "accept" and not re.search(r"\b(drop|reject|jump|goto|queue)\b", zincir):

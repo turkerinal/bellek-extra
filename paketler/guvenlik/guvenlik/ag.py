@@ -2,8 +2,8 @@
 
 - kesfet: kurulu nmap'in -sn'i (root'suz: TCP bağlantı yoklaması) ya da yerleşik TCP yoklaması; MAC'ler `ip neigh`ten,
   üretici nmap'in MAC önek dosyasından (varsa), ad ters DNS'ten (yalnız çözümleyici kapsamdaysa).
-- tara: yalnız kayıtlı cihazlar (cihaz.py). nmap -sT -sV --top-ports 1000 (derin: -p-) ve "safe" sınıfı betikler,
-  kurulu değilse kapsayıcıdan; o da yoksa yerleşik TCP taraması. Açık porta göre kural tabanlı bulgular (telnet, SMB,
+- tara: yalnız kayıtlı cihazlar (cihaz.py). nmap -sT -sV --top-ports 1000 (derin: -p-) ve salt okunur betikler, kurulu
+  değilse kapsayıcıdan; o da yoksa yerleşik TCP taraması. Açık porta göre kural tabanlı bulgular (telnet, SMB,
   UPnP, yönetim paneli...) ve zayıf ayar denetimi (zayif.py).
 - fark: son iki keşif, her cihazın son iki port taraması ve bulguları.
 - denetle: hepsi tek komutta.
@@ -31,10 +31,13 @@ WEB_PORTLARI = {80: "http", 81: "http", 8000: "http", 8008: "http", 8080: "http"
                 3000: "http", 9000: "http", 443: "https", 8443: "https"}
 MAC_ONEK_DOSYALARI = ("/usr/share/nmap/nmap-mac-prefixes",)
 AZAMI_YERLESIK_ADRES = 4096
-# Hepsi nmap'in "safe" sınıfındadır (nmap.org/nsedoc); intrusive, brute ya da exploit sınıfından betik eklenmez.
-# external dışarıda: açık vekil denetimleri cihaz üzerinden üçüncü bir siteye istek dener.
-NMAP_BETIKLERI = ("(default and safe and not external) or ssh2-enum-algos or smb-protocols or smb2-security-mode or "
-                  "ssl-cert or http-title")
+# Tek tek kaynağı okunmuş, salt okunur betikler. Sınıf adı (default, safe) kullanılmaz: safe sayılan jdwp-info hedefte
+# kod çalıştırır, ftp-bounce cihazı üçüncü bir siteye bağlatır. ftp-anon adsız giriş yapıp yalnız dizini listeler.
+NMAP_BETIKLERI = ("smb-protocols", "smb2-security-mode", "smb-security-mode", "ftp-anon", "ssl-cert", "http-title")
+# -sV, "version" sınıfındaki betikleri kendiliğinden ekler (ör. mqtt-subscribe ileti okur); TCP'de istek atanları 7'nin
+# altındaki yoğunlukta çalışmaz. smbnoguest: SMB kitaplığı boş parolalı guest oturumu denemesin.
+NMAP_BETIK_BAYRAKLARI = ("--version-intensity", "6", "--script", ",".join(NMAP_BETIKLERI), "--script-args",
+                         "smbnoguest=1")
 
 # port: (ciddiyet, kural, başlık, öneri, kaynak)
 PORT_KURALLARI = {
@@ -74,14 +77,13 @@ PORT_KURALLARI = {
 SERVIS_KURALLARI = {"telnet": 23, "ftp": 21, "microsoft-ds": 445, "netbios-ssn": 139, "ms-wbt-server": 3389,
                     "vnc": 5900, "redis": 6379, "mongodb": 27017, "mysql": 3306, "postgresql": 5432, "mqtt": 1883,
                     "upnp": 1900, "rtsp": 554, "memcached": 11211}
-PANEL_DESENI = re.compile(r"(?i)type=[\"']?password|login|giri[sş]|admin|router|modem|yönetim|yonetim|"
-                          r"<title[^<>]{0,100}>[^<]{0,300}?(?:gateway|router|modem|camera|kamera|nas|printer)")
-# Sayfa düşmanca olabilir: sınırsız `.*?` kapanmayan binlerce <title>'da karesel yavaşlardı.
-BASLIK_DESENI = re.compile(r"(?i)<title[^<>]{0,100}>([^<]{0,300})")
+# Yalnız görünen metinde ve başlıkta aranır: dosya adı (vue-router.js) ya da betik içi sözcük panel göstermez.
+PANEL_DESENI = re.compile(r"(?i)login|giri[sş]|admin|router|modem|yönetim|yonetim")
+PANEL_BASLIGI = re.compile(r"(?i)gateway|camera|kamera|\bnas\b|printer")
 
 
 TUM_CIHAZLAR = "kayitli-cihazlar"
-AZAMI_PANEL_ISTEGI = 20    # cihaz başına
+AZAMI_PANEL_ISTEGI = 20    # cihaz başına web portu
 AZAMI_PANEL_SURESI = 90.0  # cihaz başına toplam saniye
 # Sanal köprüler ve VPN'ler ev ağı değildir. "br0" ev ağı köprüsü olabilir; docker'ınki "br-<numara>"dır.
 SANAL_AYGIT = re.compile(r"docker|br-|veth|virbr|podman|cni|lxc|lxd|incus|vmnet|vboxnet")
@@ -216,8 +218,10 @@ def _anahtar(c: dict) -> str:
     return c.get("mac") or c.get("kimlik") or c.get("ip", "")
 
 
-def _nmap(kosu, dosya: str, bayraklar: list[str], hedefler: list[str], sure: int) -> tuple[list[dict], bool]:
-    """(cihazlar, tamamlandı mı). Yarım kalan taramada bitmiş cihazların sonucu korunur ama adım hata sayılır."""
+def _nmap(kosu, dosya: str, bayraklar: list[str], hedefler: list[str], sure: int,
+          onceki: dict[str, set[int]] | None = None) -> tuple[list[dict], bool]:
+    """(cihazlar, tamamlandı mı). Yarım kalan taramada bitmiş cihazların sonucu korunur ama adım hata sayılır.
+    `onceki`: ip -> önceki taramada açık portlar; şimdi yanıtsız kalanları cihazın `bakilamayan_port`una yazılır."""
     cikti = kosu.ham_yol(dosya)
     try:
         r = adim.calistir("nmap", lambda yol: [yol, *bayraklar, *sinir.arac_bayraklari("nmap"), "-oX", str(cikti),
@@ -230,7 +234,7 @@ def _nmap(kosu, dosya: str, bayraklar: list[str], hedefler: list[str], sure: int
     tam = "</nmaprun>" in metin and ayristicilar.nmap.gecerli(metin)
     if not tam and "</host>" in metin:
         metin = metin[:metin.rindex("</host>")] + "</host></nmaprun>"
-    cihazlar = ayristicilar.nmap.envanter(metin)
+    cihazlar = ayristicilar.nmap.envanter(metin, onceki)
     if r["zaman_asimi"]:
         kosu.hata("nmap", "zaman aşımı")
     elif r["kod"] != 0:
@@ -351,11 +355,11 @@ def _onceki_acik(ip: str, kayit: dict) -> set[int]:
 def _panel_bulgulari(kosu, c: dict, kayit: dict, hedef: str, yanitsiz: list) -> list[dict]:
     """Web portlarında yönetim paneli. Her istekten önce cihaz kimliği denetlenir; sınırdan sonrası bakılamadı olur."""
     ip, sonuc = c["ip"], []
-    isler = [(p["port"], WEB_PORTLARI.get(p["port"]) or ("https" if re.search("https|ssl", p.get("servis") or "")
-                                                          else "http"))
+    isler = [(p["port"], "https" if p.get("tunel") == "ssl" or re.search("https|ssl", p.get("servis") or "")
+              else WEB_PORTLARI.get(p["port"], "http"))
              for p in c.get("portlar", [])
              if p["port"] in WEB_PORTLARI or p.get("servis") in ("http", "https", "http-proxy", "https-alt")]
-    bitis = time.monotonic() + AZAMI_PANEL_SURESI
+    bitis, web_portlari = time.monotonic() + AZAMI_PANEL_SURESI, {p for p, _ in isler}
     for i, (port, sema) in enumerate(isler):
         kalan = bitis - time.monotonic()
         ayni = _ayni_cihaz(ip, kayit)
@@ -365,7 +369,7 @@ def _panel_bulgulari(kosu, c: dict, kayit: dict, hedef: str, yanitsiz: list) -> 
                 kosu.atla("panel", f"{ip}: istek ya da süre sınırı doldu, {len(isler) - i} web portuna bakılmadı")
             break
         try:
-            sonuc += _panel_denetimi(ip, port, sema, hedef, yanitsiz, min(20.0, kalan))
+            sonuc += _panel_denetimi(ip, port, sema, hedef, yanitsiz, min(20.0, kalan), kayit, web_portlari)
         except AssertionError:
             raise
         except Exception as e:  # bozuk yanıt öteki portların ve cihazların sonucunu düşürmesin
@@ -374,23 +378,32 @@ def _panel_bulgulari(kosu, c: dict, kayit: dict, hedef: str, yanitsiz: list) -> 
     return sonuc
 
 
-def _panel_denetimi(ip: str, port: int, sema: str, hedef: str, yanitsiz: list | None = None,
-                    toplam: float = 20.0) -> list[dict]:
-    url = f"{sema}://{ip}:{port}/"
+def _panel_denetimi(ip: str, port: int, sema: str, hedef: str, yanitsiz: list | None = None, toplam: float = 20.0,
+                    kayit: dict | None = None, web_portlari=()) -> list[dict]:
+    """Sayfayı zayif.py'nin okuyucusuyla alır: aynı IP ve porttaki yönlendirme ve çerçeve izlenir, sıkıştırma açılır."""
+    yanitsiz = [] if yanitsiz is None else yanitsiz
     try:
-        y = bekci.http_istek(url, "kesif", zaman=5, azami_govde=200_000, toplam=toplam)
-    except (OSError, kapsam.KapsamHata):
-        if yanitsiz is not None:  # bakılamadı: eski panel bulgusu düzelmiş sayılmasın
-            yanitsiz.append(f"{ip}:{port}")
+        z = zayif._Denetim({"ip": ip}, kayit or izin.ip_cihazi(ip), hedef, yanitsiz)
+        z.bitis, z.web_portlari = time.monotonic() + toplam, {port, *web_portlari}
+        y, yol, tam = z._sayfa(port, sema, "/")
+        if sema == "http" and y["durum"] == 400 and b"https" in y["govde"].lower():
+            sema = "https"
+            y, yol, tam = z._sayfa(port, sema, "/")
+        sayfalar, tam = z._cerceveler(port, sema, y, yol, tam)
+    except (OSError, ValueError, kapsam.KapsamHata, zayif._Sinir):
+        tam, sayfalar = False, []
+    if not tam:  # bakılamadı: eski panel bulgusu düzelmiş sayılmasın
+        yanitsiz += {f"{ip}:{port}"} - set(yanitsiz)
+    ham = "\n".join(m for _, m in sayfalar)
+    metin = " | ".join(zayif._gorunur(m) for _, m in sayfalar)
+    basliklar = " | ".join(x[:300] for x in zayif._BASLIK.findall(ham)[:zayif.AZAMI_CERCEVE + 1])
+    giris_alani = zayif.GIRIS_ALANI.search(ham)
+    if not (giris_alani or PANEL_DESENI.search(metin) or PANEL_BASLIGI.search(basliklar)):
         return []
-    govde = y["govde"].decode("utf-8", errors="replace")
-    if not PANEL_DESENI.search(govde):
-        return []
-    baslik = BASLIK_DESENI.search(govde)
     # Başlıkta ağ adı ya da seri numarası olabilir: kanıta yalnız tanınan marka girer.
-    marka = next((ad for ad, desen in zayif.MARKALAR if baslik and desen.search(baslik[1])), None)
+    marka = next((ad for ad, desen in zayif.MARKALAR if desen.search(basliklar)), None)
     kanit = f"HTTP {y['durum']}" + (f"; marka: {marka}" if marka else "")
-    if sema == "http" and re.search(r"(?i)type=[\"']?password", govde):
+    if sema == "http" and giris_alani:
         return [bulgu.yeni("yerlesik", "ag", "orta", "Yönetim paneli şifrelemesiz HTTP üzerinden", f"{ip}:{port}",
                            hedef, kural="panel-http", aciklama="Giriş formu HTTPS olmadan sunuluyor.", kanit=kanit,
                            oneri="Paneli yalnız HTTPS ile sunun, varsayılan parolayı değiştirin, uzaktan (WAN) "
@@ -437,6 +450,8 @@ def port_bulgulari(c: dict, hedef: str) -> list[dict]:
     for p in c.get("portlar", []):
         port = p["port"]
         kural_port = port if port in PORT_KURALLARI else SERVIS_KURALLARI.get(p.get("servis", ""))
+        if kural_port != port and p.get("tunel") == "ssl" and "CWE-319" in PORT_KURALLARI.get(kural_port, [()])[-1]:
+            kural_port = None  # TLS içindeki servis (ör. 8883'te MQTT) "şifresiz" değildir
         urun = _servis_metni(p)
         if kural_port in PORT_KURALLARI:
             ciddiyet, kural, baslik, oneri, kaynak = PORT_KURALLARI[kural_port]
@@ -528,16 +543,17 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
     nmap = adim.yer("nmap")
     b, yanitsiz = [], []
     if nmap:
-        bayraklar = ["-sT", "-sV", *(["-p-"] if derin else ["--top-ports", "1000"]), "--script", NMAP_BETIKLERI, "-n",
+        bayraklar = ["-sT", "-sV", *(["-p-"] if derin else ["--top-ports", "1000"]), *NMAP_BETIK_BAYRAKLARI, "-n",
                      "-Pn"]
         gruplar = [("nmap-tara.xml", hostlar)]
         if nmap == "kap" and any(map(_bu_makine, hostlar)) and not all(map(_bu_makine, hostlar)):
             # Köksüz motor bu makineye ulaşamayabilir; o hata ağdaki cihazların taramasını düşürmesin.
             gruplar = [("nmap-tara.xml", [ip for ip in hostlar if not _bu_makine(ip)]),
                        ("nmap-tara-yerel.xml", [ip for ip in hostlar if _bu_makine(ip)])]
-        cihazlar = []
+        cihazlar, acikti = [], {ip: _onceki_acik(ip, k) for ip, k in hedefler}
         for dosya, grup in gruplar:
-            cihazlar += _nmap(kosu, dosya, bayraklar, grup, adim.zaman_asimi() * (4 if derin else 1))[0]
+            cihazlar += _nmap(kosu, dosya, bayraklar, grup, adim.zaman_asimi() * (4 if derin else 1), acikti)[0]
+        yanitsiz += [f"{c['ip']}:{p}" for c in cihazlar for p in c.get("bakilamayan_port", [])]
     else:
         kosu.atla("nmap", "nmap yok (yerleşik TCP port taraması kullanıldı)")
         cihazlar = []
@@ -596,7 +612,9 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
             "cihazlar": sorted(eski.values(), key=lambda c: ipaddress.ip_address(c["ip"]))}
     if cihazlar:
         kosu.ek["envanter"] = str(envanter_yaz(veri))
-    for x in b:  # `ag tara --host` ile verilen kabul işareti `ag denetle`de de geçsin
+    for x in b:
+        x["cihaz"] = kimlikler[x["konum"].rpartition(":")[0]]  # IP el değiştirince işareti yeni cihaza geçmesin
+        # `ag tara --host` ile verilen kabul işareti `ag denetle`de de geçsin
         izler = [bulgu.parmak_izi(x["arac"], x["kural"], x["konum"], h)
                  for h in _hedef_adlari(x["konum"].rpartition(":")[0])]
         x["ek_parmak_izleri"] = [i for i in dict.fromkeys([*x.get("ek_parmak_izleri", []), *izler])
@@ -703,7 +721,8 @@ def _servis_degisti(e: dict, y: dict) -> bool:
 
 
 def _bulgu_farki(o: dict, s: dict) -> dict[str, list[str]] | None:
-    """İki taramanın aynı cihazdaki bulguları, port ve kuralla eşlenir (IP değişmiş olabilir). Koşusu yoksa None."""
+    """İki taramanın aynı cihazdaki bulguları, port ve kuralla (IP değişmiş olabilir) ya da kimlikle eşlenir.
+    Koşusu yoksa None."""
     kosular = []
     for t in (o, s):
         yol = kosu_bul(t["kosu"]) if t["kosu"] else None
@@ -720,8 +739,9 @@ def _bulgu_farki(o: dict, s: dict) -> dict[str, list[str]] | None:
     for liste, oteki, b1, b2, ip2, bakildi, bakilamadi in (
             (yeni, eski, yb, eb, eip, "yeni_bulgu", "ilk_kez_bakilan"),
             (eski, yeni, eb, yb, yip, "gorulmeyen_bulgu", "bakilamayan_bulgu")):
+        izler = karsilastir.izler(oteki.values())  # kimi bulgunun konumu değişir, kimliği değişmez
         for k, b in liste.items():
-            if k not in oteki and b["durum"] not in ("kabul", "yanlis-pozitif"):
+            if k not in oteki and not karsilastir.goruldu(b, izler) and b["durum"] not in ("kabul", "yanlis-pozitif"):
                 alan = bakildi if karsilastir.cihaza_bakildi(b1, b2, b, ip2) else bakilamadi
                 f[alan].append(f"{b['id']} {b['ciddiyet']} {b['baslik']} ({b['konum']})")
     return f

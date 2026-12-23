@@ -129,6 +129,21 @@ class Bekci(Temel):
                 bekci.http_istek(f"http://{IP}:{p}/", azami_govde=1000)
             self.assertLess(len(giden), 20)
 
+    def test_yarim_govde(self):
+        for tur in (b"Content-Length: 100\r\n\r\nabc", b"Content-Length: 100\r\n\r\n",
+                    b"Transfer-Encoding: chunked\r\n\r\n5\r\nab", b"Transfer-Encoding: chunked\r\n\r\n2\r\nab\r\n"):
+            p = self.sunucu(lambda c, tur=tur: (c.recv(4096), c.sendall(b"HTTP/1.1 200 OK\r\n" + tur)))
+            with self.assertRaises(OSError):
+                bekci.http_istek(f"http://{IP}:{p}/")
+
+    def test_govdesi_olmayan_yanit_yarim_sayilmaz(self):
+        for bas in (b"HTTP/1.1 304 X\r\nContent-Length: 9\r\n\r\n", b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+                    b"HTTP/1.1 200 OK\r\n\r\n"):
+            p = self.sunucu(lambda c, bas=bas: (c.recv(4096), c.sendall(bas)))
+            self.assertEqual(bekci.http_istek(f"http://{IP}:{p}/")["govde"], b"")
+        p = self.sunucu(lambda c: (c.recv(4096), c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n")))
+        self.assertEqual(bekci.http_istek(f"http://{IP}:{p}/", yontem="HEAD")["durum"], 200)
+
     def test_parcali_yanit(self):
         p = self.sunucu(lambda c: (c.recv(4096), c.sendall(
             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n")))

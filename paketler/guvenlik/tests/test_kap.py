@@ -277,6 +277,10 @@ class Bayraklar(KapTemel):
         tmp.symlink_to(self.proje)  # önceki kap koymuş olabilir
         self.assertIn("TMPDIR=/onbellek/tmp", self.deger(self.run_argv(), "-e"))
         self.assertTrue(tmp.is_dir() and not tmp.is_symlink())
+        tmp.rmdir()
+        tmp.write_text("x", encoding="utf-8")
+        self.run_argv()
+        self.assertTrue(tmp.is_dir())
 
     def test_zap_yigin_siniri(self):
         self.kur()
@@ -533,6 +537,25 @@ class Artik(KapTemel):
                 self.assertEqual("durduruldu" in err.getvalue(), silinir)
         self.assertEqual(self.cagrilar("ps")[0]["argv"], ["ps", "-aq", "--filter", "label=guvenlik.bitis"])
 
+    def test_sahibi_yasayan_kaba_dokunulmaz(self):
+        gecmis = int(time.time()) - 5
+        ben = kap._surec_kimligi(os.getpid())
+        self.assertRegex(ben, r"^\d+:\d+$")
+        for surec, silinir in ((ben, False), (f"{os.getpid()}:1", True), ("", True), ("bozuk", True)):
+            with self.subTest(surec):
+                (self.ev / "gunluk.jsonl").unlink(missing_ok=True)
+                kap.sifirla()
+                self.kur(artik=["abc123", "", 0], inspect=[f"{gecmis} {surec}", "", 0])
+                with contextlib.redirect_stderr(io.StringIO()):
+                    kap.motor()
+                self.assertEqual(bool(self.cagrilar("rm")), silinir)
+
+    def test_bakilamazsa_soylenir(self):
+        self.kur(artik=["", "daemon yanıt vermiyor", 1])
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            kap.motor()
+        self.assertIn("bakılamadı: daemon yanıt vermiyor", err.getvalue())
+
 
 class Kacis(KapTemel):
     """Kabın yazılabilir dizine koyduğu bağ ana makinedeki yazma, okuma ve chmod'u dışarı taşıyamaz."""
@@ -651,6 +674,11 @@ class Hazirlama(KapTemel):
         self.assertEqual(kod, 1)
         self.assertIn("ağ yok", out)
         self.assertFalse(kap.hazir_mi("nuclei"))
+
+    def test_kuru_sablon_indirmesini_soyler(self):
+        self.assertIn("şablonları da indirilecek", self.cli("--hazirla", "nuclei", "--kuru")[1])
+        with mock.patch.object(kap, "_sablon_var", return_value=True):
+            self.assertIn("şablonları güncellenecek", self.cli("--hazirla", "nuclei", "--kuru")[1])
 
     def test_kuru(self):
         kod, out, err = self.cli("--hazirla", "--kuru")  # motor olmadan da listeler

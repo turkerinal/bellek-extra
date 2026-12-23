@@ -453,11 +453,26 @@ def k_yeniden(args):
     yeni = kosu.bulgular_oku(yeni_dizin)
     gorulen = karsilastir.izler(yeni)
     duzelen, karsilastirilamayan, yanlis = [], [], []
+
+    def dogrulanmis(b):
+        """Testin gerçekten bakabildiği en yeni 0.4 koşusu bu bulguyu gösteriyor mu?"""
+        for y in kosu.kosular():
+            k = kosu.kosu_oku(y)
+            ek = k.get("ek") or {}
+            if (k.get("tur"), k.get("hedef")) != (bilgi["tur"], bilgi["hedef"]) or "root" not in ek:
+                continue
+            if karsilastir.goruldu(b, karsilastir.izler(kosu.bulgular_oku(y))):
+                return True
+            if karsilastir.bakildi_mi(eski_bilgi, k, b):
+                return False
+        return False
+
     for b in eski:
         if b["durum"] != "acik" or karsilastir.goruldu(b, gorulen):
             continue
         neden = karsilastir.yanlis_uyari(eski_bilgi, bilgi, b)
-        if neden:  # "yanlis-pozitif" kalıcıdır; bu durum ise bulgu gerçekten görülürse yeniden açılır
+        # "yanlis-pozitif" kalıcıdır; "duzeltildi" ise bulgu gerçekten görülürse yeniden açılır.
+        if neden and not dogrulanmis(b):
             kosu.isaretle(b, "duzeltildi", f"yanlış uyarıydı: {neden}", kaynak="yeniden")
             yanlis.append(b["id"])
             continue
