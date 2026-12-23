@@ -10,19 +10,13 @@ import signal
 import subprocess
 from pathlib import Path
 
-# ad: (çalıştırılabilir adaylar, resmi pacman paketi ya da None, kullanım alanı)
+# ad: (çalıştırılabilir adaylar, resmi pacman paketi, kullanım alanı)
 ARACLAR = {
     "gitleaks": (("gitleaks",), "gitleaks", "kod: sır taraması"),
     "osv-scanner": (("osv-scanner",), "osv-scanner", "kod: bağımlılık zafiyetleri"),
-    "trivy": (("trivy",), "trivy", "kod: zafiyet, sır, yapılandırma (IaC)"),
     "bandit": (("bandit",), "bandit", "kod: Python SAST"),
-    "semgrep": (("semgrep",), None, "kod: çok dilli SAST"),
-    "syft": (("syft",), "syft", "kod: SBOM"),
     "nmap": (("nmap",), "nmap", "ağ: keşif ve port/servis"),
     "nikto": (("nikto",), "nikto", "web (aktif): sunucu denetimi"),
-    "nuclei": (("nuclei",), None, "web: şablon tabanlı tarama"),
-    # PATH'teki `httpx` çoğunlukla aynı adlı Python HTTP istemcisidir.
-    "httpx": (("httpx-toolkit", "pdhttpx"), None, "web: HTTP yoklama ve parmak izi"),
     "testssl": (("testssl.sh", "testssl"), "testssl.sh", "web: TLS ayrıntılı denetim"),
     "zaproxy": (("zap-baseline.py", "zaproxy"), "zaproxy", "web: ZAP baseline (pasif) / hızlı tarama (aktif)"),
     "sqlmap": (("sqlmap",), "sqlmap", "web (aktif): SQL enjeksiyonu kanıtı"),
@@ -31,9 +25,8 @@ ARACLAR = {
     "bwrap": (("bwrap",), "bubblewrap", "denetim: hedef kodunu ağsız, salt okunur kumda çalıştırma"),
 }
 
-# Kuruluysa kullanılır ama kurulması önerilmez: ad -> neden.
-ONERILMEYEN = {"trivy": "yaklaşık 252 MB; bağımlılıklara osv-scanner, sırlara gitleaks bakıyor",
-               "syft": "yaklaşık 85 MB; yalnız bileşen listesi çıkarır, bulgu üretmez"}
+# 0.5'te desteği kaldırılanlar. Eski koşuların bulguları okunur ama bu araçlarla yeniden bakılamaz.
+KALDIRILAN = frozenset(("trivy", "semgrep", "syft", "nuclei", "httpx"))
 
 # Kurulum önerisi işe göre ayrıdır: kullanıcı yalnız gerekeni kurar. (ad, {araç: paketin kurulu boyutu, MB})
 GRUPLAR = (
@@ -84,8 +77,7 @@ def kur_komutu(liste: list[dict] | None = None) -> dict:
             paketler = [eksik[a] for a in var]
             gruplar.append({"ad": ad, "paketler": paketler, "mb": sum(araclar_mb[a] for a in var),
                             "komut": "sudo pacman -S --needed " + " ".join(paketler)})
-    return {"gruplar": gruplar, "resmi_depoda_yok": sorted(a for a, paket in eksik.items() if not paket),
-            "onerilmeyen": {a: ONERILMEYEN[a] for a in eksik if a in ONERILMEYEN}}
+    return {"gruplar": gruplar}
 
 
 def _grubu_oldur(p: subprocess.Popen) -> None:

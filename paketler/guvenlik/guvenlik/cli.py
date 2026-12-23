@@ -46,11 +46,7 @@ def k_araclar(args):
             satir.append("yalnız işinize yarayanı kurun (komutu kendiniz çalıştırın; bu araç sudo çağırmaz):")
         for g in kur["gruplar"]:
             satir.append(f"  {g['ad']}, yaklaşık {g['mb']} MB: {g['komut']}")
-        if kur["resmi_depoda_yok"]:
-            satir.append("resmi depoda yok (AUR önerilmez; atlanır): " + ", ".join(kur["resmi_depoda_yok"]))
-        for ad, neden in kur["onerilmeyen"].items():
-            satir.append(f"kurmanız önerilmez: {ad} ({neden})")
-        if not any(kur.values()):
+        else:
             satir.append("eksik araç yok.")
     _yaz(args, {"araclar": liste, "kur": kur}, satir)
     return 0
@@ -176,8 +172,7 @@ def _kosu_ciktisi(args, bilgi):
 def k_kod(args):
     # Tam yol: göreli yol saklansa `yeniden` başka klasörden çağrıldığında başka projeyi tarardı.
     dizin = os.path.abspath(os.path.expanduser(args.dizin))
-    argv = ["kod", dizin] + (["--hizli"] if args.hizli else [])
-    return _kosu_ciktisi(args, kod.tara(dizin, args.hizli, argv))
+    return _kosu_ciktisi(args, kod.tara(dizin))
 
 
 def k_web(args):
@@ -403,7 +398,7 @@ def calistir_komut(komut: list[str]) -> dict:
     p = _ayristirici()
     a = p.parse_args(komut)
     if a.komut == "kod":
-        return kod.tara(a.dizin, a.hizli, komut)
+        return kod.tara(a.dizin, komut)
     if a.komut == "web":
         return web.tara(a.url, a.seviye, a.parametre, komut)
     if a.komut == "yerel":
@@ -669,7 +664,7 @@ def _ayristirici():
 
     a = alt.add_parser("kod", parents=[ortak], help="kod dizini taraması")
     a.add_argument("dizin")
-    a.add_argument("--hizli", action="store_true", help="trivy, semgrep ve syft'i atla")
+    a.add_argument("--hizli", action="store_true", help=argparse.SUPPRESS)  # 0.5'ten beri etkisiz; eski koşular taşıyor
     a.set_defaults(f=k_kod)
 
     a = alt.add_parser("web", parents=[ortak], help="web uygulaması taraması")

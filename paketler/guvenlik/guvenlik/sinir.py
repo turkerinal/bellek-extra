@@ -30,8 +30,6 @@ BUDAMA_ESIGI = 1024
 # testssl ve zaproxy'nin komut satırında hız bayrağı yok; ZAP'ın sınırı otomasyon planına yazılır.
 ARAC_BAYRAKLARI = {
     "nmap": ("--max-rate", "100", "--max-retries", "2"),
-    "nuclei": ("-rl", "20", "-c", "5"),
-    "httpx": ("-rl", "5", "-t", "1"),
     "nikto": ("-Pause", "0.05"),
     "sqlmap": ("--delay", "0.1"),
     "gobuster": ("-t", "2", "--delay", "100ms"),

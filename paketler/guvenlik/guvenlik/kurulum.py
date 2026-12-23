@@ -254,8 +254,6 @@ def satirlar(sonuc: dict) -> list[str]:
     a = d["araclar"]
     if a["gruplar"]:
         cikti.append("Hiçbir güvenlik aracı zorunlu değil. İşe göre seçenekler ve boyutları: guvenlik araclar --kur-komutu")
-    if a["resmi_depoda_yok"]:
-        cikti.append(f"Resmi depoda olmayan, atlanan araçlar: {', '.join(a['resmi_depoda_yok'])}")
     if kuru:
         cikti.append("Sıradaki adım: gerçekten kurmak için python3 -m guvenlik kur")
     elif d["sarmalayici"]["hal"] == "ayni":

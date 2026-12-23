@@ -33,23 +33,8 @@ class Maskeleme(Temel):
         self.assertNotIn(govde, b["kanit"])
 
     def test_siradan_metin_dokunulmaz(self):
-        b = bulgu.yeni("semgrep", "sast", "orta", "SQL", "a.py:1", "/k", kanit="cursor.execute('select 1')")
+        b = bulgu.yeni("bandit", "sast", "orta", "SQL", "a.py:1", "/k", kanit="cursor.execute('select 1')")
         self.assertEqual(b["kanit"], "cursor.execute('select 1')")
-
-    def test_trivy_sir_kaniti(self):
-        veri = {"Results": [{"Target": ".env", "Secrets": [
-            {"RuleID": "aws-key", "Title": "AWS", "Severity": "CRITICAL", "StartLine": 2,
-             "Match": "AWS_KEY=AKIA" "IOSFODNN7EXAMPL2"}]}]}
-        b = ayristicilar.ayristir("trivy", json.dumps(veri), "/k", kok="/k")
-        self.assertNotIn("AKIA" "IOSFODNN7EXAMPL2", b[0]["kanit"])
-        self.assertIn("AKIA…", b[0]["kanit"])
-
-    def test_semgrep_satiri_sir_icerirse(self):
-        veri = {"results": [{"check_id": "generic.secret", "path": "a.py", "start": {"line": 3},
-                             "extra": {"severity": "ERROR", "message": "gizli değer",
-                                       "lines": 'token = "ghp_' + "z" * 36 + '"'}}]}
-        b = ayristicilar.ayristir("semgrep", json.dumps(veri), "/k", kok="/k")
-        self.assertNotIn("ghp_" + "z" * 36, b[0]["kanit"])
 
     def test_baslik_metni_dokunulmaz(self):
         b = bulgu.yeni("x", "web", "orta", "b", "k", "h", aciklama="server: nginx/1.24", kanit="id=1")

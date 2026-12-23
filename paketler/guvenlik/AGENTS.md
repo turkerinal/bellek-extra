@@ -18,7 +18,7 @@ istenen adımları yine sorun.
   (curl, nmap, sqlmap'i doğrudan çalıştırma). Genel IP/alan adı yalnız kullanıcı sahipliğini açıkça beyan edip
   `--genel` verdiğinde eklenir.
 - **Tarama yalnız kullanıcı isteyince.** Zamanlanmış görev kurma, kendiliğinden tarama başlatma.
-- **Seviye:** `pasif` (yalnız okuma), `kesif` (port/servis, güvenli şablonlar), `aktif` (nikto, gobuster, sqlmap, ZAP
+- **Seviye:** `pasif` (yalnız okuma), `kesif` (port/servis, TLS, ZAP pasif tarama), `aktif` (nikto, gobuster, sqlmap, ZAP
   aktif tarama). `aktif` yalnız kayıtlı bir bilgisayar ya da sunucunun bildirilmiş web servisinde, o test türü için
   yetki verilmişse çalışır. Modem, IoT, telefon ve `diger` sınıfı aktif teste kapalıdır.
 - **Onayı sahibi verir, sen veremezsin.** Yeni ağ hedefi, cihaz ve yetki bellek'in onay isteğiyle sorulur. Kod tahmin
@@ -101,12 +101,9 @@ komutlar yazar; gerekeni göster, sen çalıştırma. Araçlar kapsayıcıda de�
 | `gobuster` | web (aktif): açıkta kalmış yol | Apache-2.0 | 9 MB |
 | `sqlmap` | web (aktif): SQL enjeksiyonu kanıtı | GPL-2.0+ | 33 MB |
 | `zaproxy` | web: sayfaları gezerek denetim | Apache-2.0 | 267 MB; Java yoksa 177 MB daha |
-| `syft` | bileşen listesi (SBOM); bulgu üretmez | Apache-2.0 | 85 MB, **önerilmez** |
-| `trivy` | osv-scanner ve gitleaks ile çoğu örtüşür; ek olarak IaC ayarı | Apache-2.0 | 252 MB, **önerilmez** |
 
 - Yalnız ev ağı ve bu makine için `nmap` ile `lynis` yeter. Web araçları kendi web uygulaması olana gerekir.
-- `nuclei`, `semgrep` ve `httpx` (ProjectDiscovery'nin aracı) resmi depoda yoktur: önerme. Kullanıcı kendisi
-  kurmuşsa kullanılır. PyPI'daki `httpx` ve depodaki `python-httpx` başka programdır.
+- `trivy`, `syft`, `nuclei`, `semgrep` ve `httpx` 0.5'ten beri desteklenmez: önerme; kuruluysa da kullanılmaz.
 - `bubblewrap` (`bwrap`) denetim kumudur. Yoksa `guvenlik denetim` yine çalışır ama hedef kodu çalıştırılmaz; yerel
   kanıt gereken adaylar `dogrulama-gerekli` kalır.
 
@@ -147,7 +144,7 @@ noktası (modem) `bilgisayar` ya da `sunucu` diye kaydedilemez; çıkış noktas
 Yalnız kullanıcı aktif test isterse:
 
 ```sh
-guvenlik yetki ver <cihaz> --tur web-tarama       # nikto, nuclei, gobuster
+guvenlik yetki ver <cihaz> --tur web-tarama       # nikto, gobuster
 guvenlik yetki ver <cihaz> --tur web-enjeksiyon   # sqlmap, tek parametre
 guvenlik yetki ver <cihaz> --tur riskli --sure 60 # ZAP aktif tarama: servis çökebilir, veri değişebilir
 guvenlik yetki liste
@@ -167,7 +164,7 @@ yeniden çalıştırın: beklemek için başına `BELLEK_ONAY_BEKLE=1 `, kod yaz
 Kullanıcı isterse:
 
 ```sh
-guvenlik kod . --hizli          # bu klasörün kendisi: temiz çıkmalı (tests/ .guvenlik-yoksay ile elenir)
+guvenlik kod .                  # bu klasörün kendisi: temiz çıkmalı (tests/ .guvenlik-yoksay ile elenir)
 guvenlik yerel                  # bu makine: dinleyen portlar, güvenlik duvarı
 guvenlik bulgular
 guvenlik rapor --genel          # son koşular ve henüz yeniden bakılmamış eski açıklar
@@ -235,6 +232,12 @@ Tam denetim çok alt ajan çalıştırır (kota harcar); kullanıcı açıkça i
 - `guvenlik yerel` lynis'in dış sorgularını kapatır; güncelleme durumu yalnız yerel paket kaydından okunur.
 - Eski "saat eşitlenmedi" (TIME-3185) ve parola dosyası (AUTH-9228) uyarıları `guvenlik yeniden <eski koşu>` ile kapanır.
   Eski güncelleme uyarısı (PKGS-7312) artık denetlenmez; `isaretle` ile kapatın.
+
+## 0.4'ten geçiş
+
+- `trivy`, `syft`, `nuclei`, `semgrep` ve `httpx` desteği kalktı; `kod --hizli` artık bir şey değiştirmez.
+- Yalnız bu araçların bulduğu eski açıklar kendiliğinden kapanmaz. Düzeldiğini doğruladıysanız
+  `guvenlik isaretle <bulgu-id> duzeltildi`.
 
 ## 0.2'den geçiş
 

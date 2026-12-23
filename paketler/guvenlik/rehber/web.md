@@ -9,9 +9,9 @@ Görev: kullanıcıya ait web uygulamasını seviyesine uygun biçimde tara, OWA
 - [ ] Mümkünse üretim yerine yerel/test ortamını tara (`http://127.0.0.1:<port>`).
 - [ ] Hangi seviye?
   - `pasif` (varsayılan): yerleşik başlık, çerez, CORS ve TLS denetimi. Birkaç GET isteği atar.
-  - `kesif`: + testssl.sh, nuclei (saldırgan etiketler hariç), ZAP pasif tarama (spider + pasif kurallar).
+  - `kesif`: + testssl.sh, ZAP pasif tarama (spider + pasif kurallar).
   - `aktif`: kayıtlı bilgisayar/sunucunun bildirilmiş servisinde, yalnız yetkisi verilmiş türler çalışır:
-    - `web-tarama`: nikto, nuclei (yalnız `dos` hariç), gobuster (küçük liste).
+    - `web-tarama`: nikto, gobuster (küçük liste).
     - `web-enjeksiyon`: sqlmap (yalnız URL'nin sorgusunda geçen ve `--parametre` ile verilen tek parametre, `--level 1 --risk 1`).
     - `riskli`: ZAP aktif tarama. Servis çökebilir, veri değişebilir; yetki sürelidir. Tercihen test ortamında.
 - [ ] Yetki yoksa ve kullanıcı aktif test istiyorsa: `guvenlik cihaz ekle <ad> --sinif sunucu .. --servis <url>`, sonra
@@ -24,7 +24,7 @@ Görev: kullanıcıya ait web uygulamasını seviyesine uygun biçimde tara, OWA
 - [ ] **A01 Erişim denetimi:** yönetim yolları (`/admin`) kimliksiz açık mı? Başka kullanıcının kaydına kimlik
       değiştirerek (IDOR) erişilebiliyor mu? Yalnız kendi test hesaplarınla dene.
 - [ ] **A02 Kriptografi:** HTTPS zorunlu mu, HSTS var mı, TLS 1.0/1.1 kapalı mı, sertifika süresi yeterli mi?
-- [ ] **A03 Enjeksiyon:** sqlmap bulgusu, nuclei sqli/xss şablonları (aktif). Kodda parametreli sorgu var mı?
+- [ ] **A03 Enjeksiyon:** sqlmap ve ZAP bulgusu (aktif). Kodda parametreli sorgu var mı?
 - [ ] **A04 Güvensiz tasarım:** parola sıfırlama ve giriş akışında hız sınırı ve hesap kilidi var mı?
 - [ ] **A05 Yanlış yapılandırma:** CSP, X-Content-Type-Options, frame-ancestors, sürüm ifşası, dizin
       listeleme, hata sayfasında yığın izi.

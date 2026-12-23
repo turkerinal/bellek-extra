@@ -13,21 +13,6 @@ def json_coz(metin):
         return None
 
 
-def jsonl_coz(metin):
-    sonuc = []
-    for satir in str(metin or "").splitlines():
-        satir = satir.strip()
-        if not satir:
-            continue
-        try:
-            v = json.loads(satir)
-        except ValueError:
-            continue
-        if isinstance(v, dict):
-            sonuc.append(v)
-    return sonuc
-
-
 def goreli(yol, kok):
     yol = str(yol or "")
     if kok and yol:

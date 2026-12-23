@@ -41,7 +41,7 @@ class Yoksay(Temel):
 
     def test_ucdan_uca_ve_kosu_ekinde(self):
         d = self._proje("tests/\n")
-        bilgi = kod.tara(str(d), hizli=True)
+        bilgi = kod.tara(str(d))
         self.assertEqual(bilgi["bulgu_sayisi"], 1)
         self.assertEqual(bilgi["ek"]["kod_yoksay"], ["tests/"])
 
@@ -57,7 +57,7 @@ json.dump([
    "RuleID": "github", "Description": "G", "Match": "ghp_bbbb"}], open(rapor, "w"))
 """)
         self.path_ekle(self.ev / "bin")
-        bilgi = kod.tara(str(d), hizli=True)
+        bilgi = kod.tara(str(d))
         konumlar = {b["konum"] for b in kosu.bulgular_oku(__import__("pathlib").Path(bilgi["dizin"]))}
         self.assertNotIn("tests/ornek.py:1", konumlar)
         self.assertIn("src/gercek.py:1", konumlar)

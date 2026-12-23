@@ -16,7 +16,7 @@ ayrıntı koşu klasöründeki `rapor.md` ve `ham/` dosyalarındadır. Tam veri 
    `guvenlik kapsam ekle <hedef> --seviye pasif|kesif` ·
    `guvenlik cihaz ekle <ad> --sinif <sınıf> --yerel|--ip ..|--mac ..|--alan .. [--servis <url>]`.
 3. Tarama:
-   - `guvenlik kod <dizin> [--hizli]` ve `guvenlik yerel` (kapsam gerekmez)
+   - `guvenlik kod <dizin>` ve `guvenlik yerel` (kapsam gerekmez)
    - `guvenlik web <url> [--seviye kesif]` · aktif: `--seviye aktif [--parametre ad]`
    - `guvenlik ag denetle [--cihaz <ad>]`: keşif, kayıtlı cihazlar, zayıf ayar, öncekine göre fark (parola denenmez)
 4. `guvenlik bulgular [--ciddiyet orta+]` → `guvenlik goster <id>`; yanlış pozitifi ayır:

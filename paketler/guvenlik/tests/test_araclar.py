@@ -7,7 +7,7 @@ from pathlib import Path
 
 from yardim import Temel
 
-from guvenlik import adim, araclar, ayar
+from guvenlik import adim, araclar, ayar, ayristicilar, bulgu, sinir
 from guvenlik.kosu import Kosu
 
 
@@ -33,17 +33,13 @@ class Kayit(Temel):
         kur = araclar.kur_komutu(yok)
         self.assertEqual(kur["gruplar"][0]["komut"], "sudo pacman -S --needed nmap lynis")
         onerilen = [p for g in kur["gruplar"] for p in g["paketler"]]
-        self.assertEqual(sorted(onerilen + kur["resmi_depoda_yok"] + list(kur["onerilmeyen"])),
-                         sorted(p or ad for ad, (_, p, _a) in araclar.ARACLAR.items()))  # hiçbiri unutulmasın
-        self.assertEqual(kur["resmi_depoda_yok"], ["httpx", "nuclei", "semgrep"])
-        self.assertEqual(sorted(kur["onerilmeyen"]), ["syft", "trivy"])
+        self.assertEqual(sorted(onerilen), sorted(p for _, p, _a in araclar.ARACLAR.values()))  # hiçbiri unutulmasın
         tek = araclar.kur_komutu([{**a, "var": a["ad"] != "sqlmap"} for a in yok])
         self.assertEqual([(g["paketler"], g["mb"]) for g in tek["gruplar"]], [(["sqlmap"], 33)])
 
-    def test_python_httpx_komutu_guvenlik_araci_degil(self):
-        self.betik("httpx", "pass\n")
-        self.path_ekle(self.ev / "bin")
-        self.assertIsNone(araclar.bul("httpx"))
+    def test_kaldirilan_araclar_hicbir_yerde_kayitli_degil(self):
+        for tablo in (araclar.ARACLAR, ayristicilar.AYRISTIRICILAR, bulgu.CIDDIYET_ESLEME, sinir.ARAC_BAYRAKLARI):
+            self.assertFalse(araclar.KALDIRILAN & set(tablo))
 
     def test_eksik_yoksa_komut_bos(self):
         self.assertEqual(araclar.kur_komutu([{"ad": "x", "var": True, "paket": "x"}])["gruplar"], [])
@@ -132,22 +128,22 @@ open(rapor, "w").write(json.dumps([{"File": "a.py", "StartLine": 3, "Secret": "g
 
     def test_bos_stdout_basarili_kod(self):
         """Başarılı kodla boş çıktı hata değildir."""
-        self.betik("nuclei", "pass\n")
+        self.betik("gobuster", "pass\n")
         self.path_ekle(self.ev / "bin")
-        b = adim.arac(self.kosu, "nuclei", lambda y: [y], self.cikti, "/tmp/x")
+        b = adim.arac(self.kosu, "gobuster", lambda y: [y], self.cikti, "/tmp/x")
         self.assertEqual(b, [])
         self.assertEqual(self.kosu.adimlar[-1]["durum"], "tamam")
 
     def test_bozuk_json_patlatmaz(self):
-        self.betik("trivy", "print('bu json değil')\n")
+        self.betik("gitleaks", "print('bu json değil')\n")
         self.path_ekle(self.ev / "bin")
-        self.assertEqual(adim.arac(self.kosu, "trivy", lambda y: [y], self.cikti, "/tmp/x"), [])
+        self.assertEqual(adim.arac(self.kosu, "gitleaks", lambda y: [y], self.cikti, "/tmp/x"), [])
 
     def test_sifir_disi_kod_ve_bos_cikti_hata(self):
         """Araç çökerse (stderr + sıfır olmayan kod) sonuç 'temiz' sayılmamalı."""
-        self.betik("trivy", "import sys\nsys.stderr.write('Traceback: patladı')\nsys.exit(2)\n")
+        self.betik("gitleaks", "import sys\nsys.stderr.write('Traceback: patladı')\nsys.exit(2)\n")
         self.path_ekle(self.ev / "bin")
-        self.assertEqual(adim.arac(self.kosu, "trivy", lambda y: [y], self.cikti, "/tmp/x"), [])
+        self.assertEqual(adim.arac(self.kosu, "gitleaks", lambda y: [y], self.cikti, "/tmp/x"), [])
         self.assertEqual(self.kosu.adimlar[-1]["durum"], "hata")
         self.assertIn("patladı", self.kosu.adimlar[-1]["neden"])
 

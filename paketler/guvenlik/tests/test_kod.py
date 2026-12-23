@@ -83,7 +83,7 @@ class UcucaKod(Temel):
         self.assertEqual(bilgi["bulgu_sayisi"], 1)
         adlar = {a["ad"]: a["durum"] for a in bilgi["adimlar"]}
         self.assertEqual(adlar["yerlesik-sir"], "tamam")
-        for ad in ("gitleaks", "trivy", "bandit"):
+        for ad in ("gitleaks", "osv-scanner"):
             self.assertEqual(adlar[ad], "atlandi")
         self.assertTrue(Path(bilgi["dizin"], "rapor.md").is_file())
         self.assertTrue(Path(bilgi["dizin"], "kosu.json").is_file())
@@ -110,47 +110,10 @@ json.dump([{"File": sys.argv[2] + "/a.py", "StartLine": 1, "Secret": "ghp_""" ""
         self.assertIn("github-pat", b[0]["kural"])
         self.assertEqual(b[0]["konum"], "a.py:1")
 
-    def test_hizli_mod_semgrep_atlar(self):
-        d = self.ev / "proje"
-        d.mkdir()
-        (d / "a.py").write_text("x = 1\n", encoding="utf-8")
-        bilgi = kod.tara(str(d), hizli=True)
-        adlar = {a["ad"]: a["durum"] for a in bilgi["adimlar"]}
-        for ad in ("trivy", "semgrep", "syft"):
-            self.assertEqual(adlar[ad], "atlandi")
-
     def test_komut_kaydedilir(self):
         d = self.ev / "proje"
         d.mkdir()
-        bilgi = kod.tara(str(d), hizli=True)
-        self.assertEqual(bilgi["komut"], ["kod", str(d), "--hizli"])
-
-    def test_syft_guncelleme_denetimi_yalniz_cagrida_kapali(self):
-        import json
-        import os
-        d = self.ev / "proje"
-        d.mkdir()
-        (d / "a.py").write_text("x = 1\n", encoding="utf-8")
-        syft_env = self.ev / "syft-env.json"
-        gitleaks_env = self.ev / "gitleaks-env.json"
-        self.betik("syft", f"""
-import json, os, sys
-open({str(syft_env)!r}, "w").write(json.dumps(dict(os.environ)))
-for i, a in enumerate(sys.argv):
-    if a == "-o" and i + 1 < len(sys.argv) and "=" in sys.argv[i + 1]:
-        open(sys.argv[i + 1].split("=", 1)[1], "w").write('{{"artifacts": []}}')
-""")
-        self.betik("gitleaks", f"""
-import json, os, sys
-open({str(gitleaks_env)!r}, "w").write(json.dumps(dict(os.environ)))
-open(sys.argv[sys.argv.index("--report-path") + 1], "w").write("[]")
-""")
-        self.path_ekle(self.ev / "bin")
-        onceki = os.environ.get("SYFT_CHECK_FOR_APP_UPDATE")
-        kod.tara(str(d))
-        self.assertEqual(os.environ.get("SYFT_CHECK_FOR_APP_UPDATE"), onceki)
-        self.assertEqual(json.loads(syft_env.read_text(encoding="utf-8")).get("SYFT_CHECK_FOR_APP_UPDATE"), "false")
-        self.assertNotIn("SYFT_CHECK_FOR_APP_UPDATE", json.loads(gitleaks_env.read_text(encoding="utf-8")))
+        self.assertEqual(kod.tara(str(d))["komut"], ["kod", str(d)])
 
     def test_bandit_haric_yalniz_proje_icini_kapsar(self):
         from fnmatch import fnmatch
@@ -158,34 +121,6 @@ open(sys.argv[sys.argv.index("--report-path") + 1], "w").write("[]")
             desenler = kod._bandit_haric(hedef).split(",")
             for yol, haric in (("a.py", False), ("alt/a.py", False), ("build/a.py", True), ("alt/venv/b/a.py", True)):
                 self.assertEqual(any(fnmatch(f"{hedef}/{yol}", d) for d in desenler), haric, (hedef, yol))
-
-    def test_telemetri_ortami(self):
-        d = self.ev / "proje"
-        d.mkdir()
-        (d / "a.py").write_text("x = 1\n", encoding="utf-8")
-        with mock.patch.object(araclar, "bul", lambda ad: ad), \
-                mock.patch.object(araclar, "calistir", side_effect=araclar.AracHata("deneme")) as c:
-            kod.tara(str(d))
-        k = {x.args[0][0]: x.kwargs["ek_ortam"] for x in c.call_args_list}
-        self.assertEqual(k["semgrep"]["SEMGREP_SEND_METRICS"], "off")
-        self.assertEqual(k["trivy"]["TRIVY_DISABLE_TELEMETRY"], "true")
-        self.assertEqual(k["syft"], {"SYFT_CHECK_FOR_APP_UPDATE": "false"})
-
-    def test_trivy_telemetri_kapali(self):
-        import json
-        d = self.ev / "proje"
-        d.mkdir()
-        (d / "a.py").write_text("x = 1\n", encoding="utf-8")
-        kayit = self.ev / "trivy-argv.json"
-        self.betik("trivy", f"""
-import json, sys
-open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
-open(sys.argv[sys.argv.index("--output") + 1], "w").write('{{"Results": []}}')
-""")
-        self.path_ekle(self.ev / "bin")
-        kod.tara(str(d))
-        argv = json.loads(kayit.read_text(encoding="utf-8"))
-        self.assertIn("--disable-telemetry", argv)
 
 
 if __name__ == "__main__":

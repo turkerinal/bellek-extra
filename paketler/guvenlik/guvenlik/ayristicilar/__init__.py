@@ -3,24 +3,17 @@
 Her ayrıştırıcı `ayristir(metin, hedef, kok=None, ham="") -> list[dict]` imzasındadır ve bozuk girdide
 boş liste döner (istisna atmaz). `kok` verilirse dosya yolları ona göre göreli yazılır.
 nmap XML'i bulgu değil cihaz/port envanteri verir (`nmap.envanter`); bulgulara `ag.py` çevirir.
-syft SBOM'u bulgu üretmez; `syft.ozet` paket sayısını verir.
 """
 
 import re
 
-from . import (_ortak, bandit, gitleaks, gobuster, httpx, lynis, nikto, nmap, nuclei, osv, semgrep, sqlmap, syft,
-               testssl, trivy, zaproxy)
+from . import _ortak, bandit, gitleaks, gobuster, lynis, nikto, nmap, osv, sqlmap, testssl, zaproxy
 
 AYRISTIRICILAR = {
     "gitleaks": gitleaks.ayristir,
     "osv-scanner": osv.ayristir,
-    "trivy": trivy.ayristir,
     "bandit": bandit.ayristir,
-    "semgrep": semgrep.ayristir,
-    "syft": syft.ayristir,
     "nikto": nikto.ayristir,
-    "nuclei": nuclei.ayristir,
-    "httpx": httpx.ayristir,
     "testssl": testssl.ayristir,
     "zaproxy": zaproxy.ayristir,
     "sqlmap": sqlmap.ayristir,
@@ -30,7 +23,7 @@ AYRISTIRICILAR = {
 
 
 # Bulgu olmasa da JSON rapor yazan araçlar: boş ya da bozuk çıktı "temiz" değildir.
-JSON_ARACLARI = ("gitleaks", "osv-scanner", "trivy", "bandit", "semgrep", "syft", "nikto", "testssl", "zaproxy")
+JSON_ARACLARI = ("gitleaks", "osv-scanner", "bandit", "nikto", "testssl", "zaproxy")
 
 
 def coz(arac, metin, hedef, kok=None, ham=""):
@@ -40,8 +33,7 @@ def coz(arac, metin, hedef, kok=None, ham=""):
     if arac == "sqlmap" and not re.search(r"injectable|injection point|is vulnerable", str(metin or "")):
         return [], True  # sonuca varmadan bitti (ör. bağlanamadı)
     try:
-        sonuc = AYRISTIRICILAR[arac](metin, hedef, kok=kok, ham=ham)
-        return sonuc, arac == "httpx" and not sonuc  # yanıt alan httpx her zaman bir satır yazar
+        return AYRISTIRICILAR[arac](metin, hedef, kok=kok, ham=ham), False
     except Exception:  # bozuk/beklenmedik çıktı taramayı düşürmemeli
         return [], True
 

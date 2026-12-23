@@ -8,7 +8,7 @@ from yardim import Temel
 from guvenlik import SURUM, ayar, bulgu, kosu
 
 
-def _b(arac="semgrep", konum="a.py:1", ciddiyet="orta", kural=None, hedef="/kok"):
+def _b(arac="bandit", konum="a.py:1", ciddiyet="orta", kural=None, hedef="/kok"):
     return bulgu.yeni(arac, "sast", ciddiyet, "bulgu", konum, hedef, kural=kural or f"{arac}-{konum}")
 
 
@@ -30,11 +30,11 @@ class KosuSinifi(Temel):
         k = kosu.Kosu("kod", "/tmp/a", [])
         k.atla("gitleaks", "yok")
         k.tamam("bandit", 1.5, 2)
-        k.hata("trivy", "çıkış kodu 2")
+        k.hata("gitleaks", "çıkış kodu 2")
         bilgi = k.bitir([_b()])
         self.assertEqual(len(bilgi["adimlar"]), 3)
         self.assertEqual(bilgi["atlananlar"], ["gitleaks: yok"])
-        self.assertEqual(bilgi["hatalar"], ["trivy: çıkış kodu 2"])
+        self.assertEqual(bilgi["hatalar"], ["gitleaks: çıkış kodu 2"])
         self.assertEqual(bilgi["acik_ozet"]["orta"], 1)
         self.assertEqual(bilgi["surum"], SURUM)
 
@@ -58,7 +58,7 @@ class Arama(Temel):
         self.a = kosu.Kosu("kod", "/tmp/bir", ["kod", "/tmp/bir"])
         self.a.bitir([_b(konum="a.py:1", kural="k1")])
         self.b = kosu.Kosu("web", "http://127.0.0.1:1/", ["web", "http://127.0.0.1:1/"])
-        self.bilgi = self.b.bitir([_b(arac="nuclei", konum="http://127.0.0.1:1/", kural="n2")])
+        self.bilgi = self.b.bitir([_b(arac="nikto", konum="http://127.0.0.1:1/", kural="n2")])
 
     def test_kosular_yeniden_eskiye(self):
         self.assertEqual(kosu.kosular()[0].name, self.b.ad)

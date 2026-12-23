@@ -32,7 +32,7 @@ open({str(self.kayit)!r}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
         return [json.loads(s) for s in self.kayit.read_text(encoding="utf-8").splitlines() if s.strip()]
 
     def b(self, ciddiyet="kritik", konum="a.py:1"):
-        return bulgu.yeni("semgrep", "sast", ciddiyet, "SQL enjeksiyonu", konum, "/proje",
+        return bulgu.yeni("bandit", "sast", ciddiyet, "SQL enjeksiyonu", konum, "/proje",
                           kural=f"k|{konum}", oneri="Parametreli sorgu", kaynak=["CWE-89"])
 
 

@@ -1,3 +1,3 @@
 """guvenlik — kendi uygulamalarınız ve ev ağınız için kapsam bekçili güvenlik taraması (bellek-extra paketi)."""
 
-SURUM = "0.4.0"
+SURUM = "0.5.0"

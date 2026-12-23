@@ -194,28 +194,13 @@ class AraclarAtlanir(WebTemel):
     def test_pasif_seviyede_disaraclar_atlanir(self):
         bilgi = web.tara(self.url("/"), "pasif")
         durum = {a["ad"]: a["durum"] for a in bilgi["adimlar"]}
-        for ad in ("testssl", "nuclei", "zaproxy", "nikto", "sqlmap", "gobuster"):
+        for ad in ("testssl", "zaproxy", "nikto", "sqlmap", "gobuster"):
             self.assertEqual(durum[ad], "atlandi")
         self.assertTrue(any("seviye pasif" in s for s in bilgi["atlananlar"]))
 
     def test_kesif_seviyede_https_olmadan_testssl_atlanir(self):
         bilgi = web.tara(self.url("/"), "kesif")
         self.assertTrue(any("testssl: HTTPS değil" == s for s in bilgi["atlananlar"]))
-
-    def test_kesif_seviyede_sahte_nuclei(self):
-        self.betik("nuclei", """
-import sys
-o = sys.argv[sys.argv.index("-o") + 1]
-open(sys.argv[sys.argv.index("-trace-log") + 1], "w").write('{"error":"none"}\\n')
-open(o, "w").write('{"template-id": "t1", "info": {"name": "Açık panel", "severity": "high"}, "matched-at": "http://127.0.0.1/"}\\n')
-""")
-        self.path_ekle(self.ev / "bin")
-        bilgi = web.tara(self.url("/"), "kesif")
-        durum = {a["ad"]: a["durum"] for a in bilgi["adimlar"]}
-        self.assertEqual(durum["nuclei"], "tamam")
-        from guvenlik import kosu
-        from pathlib import Path
-        self.assertIn("t1|", kosu.bulgular_oku(Path(bilgi["dizin"]))[0]["kural"])
 
 
 if __name__ == "__main__":

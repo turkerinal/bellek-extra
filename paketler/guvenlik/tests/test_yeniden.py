@@ -11,7 +11,7 @@ from unittest import mock
 
 from yardim import Temel
 
-from guvenlik import ayristicilar, cli, izin, kapsam, karsilastir, kosu, web, yetki
+from guvenlik import ayristicilar, bulgu, cli, izin, kapsam, karsilastir, kosu, web, yetki
 
 A, B = "aa:11:22:33:44:55", "ba:22:33:44:55:66"
 
@@ -193,6 +193,14 @@ class Kural(unittest.TestCase):
         self.assertTrue(self.karar("kod", b, adimlar=("yerlesik-sir", "gitleaks")))
         self.assertFalse(self.karar("ag-kesfet", {}, adimlar=("nmap",)))
 
+    def test_kaldirilan_arac(self):
+        b = {"araclar": ["osv-scanner", "trivy"], "arac": "osv-scanner", "konum": "yok.txt"}
+        self.assertTrue(self.karar("kod", b, adimlar=("osv-scanner",)))  # destekli araç yeniden baktı
+        self.assertFalse(self.karar("kod", b, adimlar=("bandit",)))
+        for tur, arac in (("kod", "semgrep"), ("kod", "trivy"), ("web", "nuclei"), ("web", "httpx")):
+            self.assertFalse(self.karar(tur, {"arac": arac, "konum": "http://h/" if tur == "web" else "yok.py:1"},
+                                        adimlar=("yerlesik-web", "yerlesik-sir", "bandit", "nikto")))
+
     def test_hatali_adim_tamam_sayilmaz(self):
         self.assertFalse(self.karar("web", {}, yeni={"adimlar": [
             {"ad": "yerlesik-web", "durum": "tamam"}, {"ad": "yerlesik-web", "durum": "hata"}]}))
@@ -207,14 +215,24 @@ class Kod(YenidenTemel):
 
     SIR = 'k = "AKIA' + "QWERTYUIOPASDFGH" + '"\n'
 
+    def test_eski_kosunun_kaldirilan_arac_bulgusu_acik_kalir(self):
+        proje = self.proje("k = 1\n")
+        k = kosu.Kosu("kod", str(proje), ["kod", str(proje), "--hizli"])  # 0.4 koşusu bu seçeneği taşıyabilir
+        k.tamam("semgrep", 1, 1)
+        k.bitir([bulgu.yeni("semgrep", "sast", "yuksek", "Eski açık", "a.py:1", str(proje), kural="x")])
+        kod, cikti = self.yeniden(self.son())
+        self.assertEqual((kod, cikti["duzelen"], len(cikti["karsilastirilamayan"])), (0, [], 1))
+        genel = karsilastir.guncel([(kosu.kosu_oku(p), kosu.bulgular_oku(p)) for p in kosu.kosular()])
+        self.assertIn("Eski açık", [b["baslik"] for _, liste in genel for b in liste])  # genel raporda da durur
+
     def test_silinen_sir_duzelir(self):
-        calistir("kod", str(self.proje(self.SIR)), "--hizli")
+        calistir("kod", str(self.proje(self.SIR)))
         ad = self.son()
         self.proje("k = 1\n")
         self.assertEqual(len(self.yeniden(ad)[1]["duzelen"]), 1)
 
     def test_satiri_kayan_sir_duzelmis_sayilmaz(self):
-        calistir("kod", str(self.proje(self.SIR)), "--hizli")
+        calistir("kod", str(self.proje(self.SIR)))
         ad = self.son()
         self.proje("# yeni satır\n" + self.SIR)
         self.assertEqual(self.yeniden(ad)[1]["duzelen"], [])
@@ -222,14 +240,14 @@ class Kod(YenidenTemel):
     @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "izin denetimi yok")
     def test_okunamayan_dosya_duzelmis_sayilmaz(self):
         proje = self.proje(self.SIR)
-        calistir("kod", str(proje), "--hizli")
+        calistir("kod", str(proje))
         ad = self.son()
         os.chmod(proje / "a.py", 0)
         self.assertEqual(self.yeniden(ad)[1]["duzelen"], [])
 
     def test_atlanan_buyuk_dosya_ve_dosya_siniri_duzelmis_saymaz(self):
         proje = self.proje(self.SIR)
-        calistir("kod", str(proje), "--hizli")
+        calistir("kod", str(proje))
         ad = self.son()
         self.proje(self.SIR + "#" * (cli.kod.AZAMI_BOYUT + 1))
         self.assertEqual(self.yeniden(ad)[1]["duzelen"], [])
@@ -242,10 +260,10 @@ class Kod(YenidenTemel):
         proje = self.proje("x = 1\n")
         self.betik("osv-scanner", "import sys\nsys.exit(128)\n")
         self.path_ekle(self.ev / "bin")
-        self.assertEqual(calistir("kod", str(proje), "--hizli")[0], 0)
+        self.assertEqual(calistir("kod", str(proje))[0], 0)
         (self.ev / "bin" / "gitleaks").write_bytes(b"\x7fELFbozuk")
         os.chmod(self.ev / "bin" / "gitleaks", 0o755)
-        self.assertEqual(calistir("kod", str(proje), "--hizli")[0], 1)
+        self.assertEqual(calistir("kod", str(proje))[0], 1)
         self.assertTrue(kosu.kosu_oku(kosu.kosular()[0])["adimlar"][-1]["ad"].startswith("yerlesik"))
 
     def test_sqlmap_sonuca_varmadiysa_temiz_degil(self):
@@ -259,7 +277,7 @@ class Kod(YenidenTemel):
         eski = os.getcwd()
         self.addCleanup(os.chdir, eski)
         os.chdir(proje)
-        calistir("kod", ".", "--hizli")
+        calistir("kod", ".")
         ad = self.son()
         os.chdir(self.ev)
         r = self.yeniden(ad)[1]
@@ -277,7 +295,7 @@ open(sys.argv[sys.argv.index("--report-path") + 1], "w").write({govde!r})
 """)
             self.path_ekle(self.ev / "bin")
             with self.subTest(govde=govde):
-                self.assertEqual(calistir("kod", str(self.ev / "bin"), "--hizli")[0], 1)
+                self.assertEqual(calistir("kod", str(self.ev / "bin"))[0], 1)
 
 
 class Web(YenidenTemel):

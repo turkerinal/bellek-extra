@@ -17,12 +17,8 @@ _ORTAK = {"critical": "kritik", "high": "yuksek", "medium": "orta", "moderate": 
           "info": "bilgi", "informational": "bilgi", "unknown": "bilgi", "negligible": "bilgi", "none": "bilgi"}
 CIDDIYET_ESLEME = {
     "gitleaks": {"*": "yuksek"},
-    "trivy": _ORTAK,
     "osv-scanner": _ORTAK,
     "bandit": {"high": "yuksek", "medium": "orta", "low": "dusuk", "undefined": "bilgi"},
-    "semgrep": {"error": "yuksek", "warning": "orta", "info": "dusuk", "inventory": "bilgi", "experiment": "bilgi",
-                **_ORTAK},
-    "nuclei": _ORTAK,
     "testssl": {"critical": "kritik", "high": "yuksek", "medium": "orta", "low": "dusuk", "warn": "dusuk",
                 "info": "bilgi"},
     "zaproxy": {"3": "yuksek", "2": "orta", "1": "dusuk", "0": "bilgi", "high": "yuksek", "medium": "orta",

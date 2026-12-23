@@ -1,4 +1,4 @@
-# guvenlik — tasarım (0.4.0)
+# guvenlik — tasarım (0.5.0)
 
 Kendi uygulamalarımızın ve ev ağımızın güvenliğini tarayan, bulguları bellek'e görev olarak yazan ve
 düzeltmeyi kodlama ajanına yaptıran bellek-extra paketi. PentAGI'nin yeteneklerini (keşif → analiz →
@@ -10,13 +10,13 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 1. **Bağlamı şişirmez.** MCP sunucusu yok (araç şemaları her oturumda bağlama girer). Tek bir skill vardır;
    oturuma yalnız tek satırlık açıklaması girer. Ayrıntılı rehberler `rehber/*.md` dosyalarındadır ve yalnız
    o iş yapılırken okunur. CLI çıktıları kısa özet verir; ham çıktı dosyada kalır.
-2. **İstenince dolu dolu.** Kod (SAST, sır, bağımlılık, IaC, SBOM), web (TLS, başlık, DAST, aktif enjeksiyon
+2. **İstenince dolu dolu.** Kod (Python SAST, sır, bağımlılık), web (TLS, başlık, DAST, aktif enjeksiyon
    denemesi), ev ağı (cihaz envanteri, port/servis, değişiklik takibi, modem denetimleri) ve yerel makine
    denetimi (lynis, dinleyen portlar) tek CLI'dadır.
 3. **Kapsam bekçisi her şeyin önündedir.** Ağ ve web komutları hedef kapsam listesinde ya da kayıtlı cihazlarda değilse
    çalışmaz. Genel IP/alan adı yalnız kullanıcı sahipliğini beyan edip `kapsam ekle --genel` dediğinde girer.
 4. **Seviyeler:** `pasif` (yalnız okuma: kod, yerel denetim, başlık okuma), `kesif` (port/servis tarama,
-   güvenli şablonlar), `aktif` (sqlmap, nikto, dizin kaba kuvveti, saldırgan nuclei şablonları, ZAP aktif tarama).
+   TLS, ZAP pasif tarama), `aktif` (sqlmap, nikto, dizin kaba kuvveti, ZAP aktif tarama).
    `aktif` izni kapsamdan değil, kayıtlı cihazın servisi için verilen yetkiden gelir (aşağıda). Modem, IoT, telefon ve
    `diger` sınıfı aktif teste kapalıdır.
 5. **Root çalıştırmaz.** Paket hiçbir zaman sudo çağırmaz. Eksik araçlar için yalnız resmi depolardan
@@ -37,12 +37,19 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 
 ## Dış araçlar
 
-- Araç PATH'te varsa kullanılır, yoksa adımı atlanır. Hiçbiri zorunlu değildir; yalnız resmi depodakiler önerilir. trivy ve
-  syft kuruluysa kullanılır ama yer/yarar oranı yüzünden önerilmez. Kurulum önerisi işe göre ayrıdır ve boyutu yazar.
+- Araç PATH'te varsa kullanılır, yoksa adımı atlanır. Hiçbiri zorunlu değildir; yalnız resmi depodakiler
+  desteklenir. Kurulum önerisi işe göre ayrıdır ve boyutu yazar.
+- **0.5'te çıkarılan araçlar:** trivy (çoğu osv-scanner ve gitleaks ile örtüşüyordu), syft (bulgu üretmiyordu), nuclei,
+  semgrep ve httpx (resmi depoda yok). Kuruluysa da çalıştırılmazlar. Karşılığı kalmayanlar: IaC ve Dockerfile ayarı,
+  Python dışı dillerde SAST, hazır şablonla bilinen web açığı arama, site yazılımını tanıma. Bunları `guvenlik denetim`
+  ajan incelemesiyle kısmen arar.
+- **Eski bulgular:** yalnız çıkarılan aracın bulduğu açık, yeniden bakılamadığı için açık kalır; kullanıcı `isaretle` ile
+  kapatır. Destekli bir araçla birlikte bulunduysa o aracın yeniden bakması yeter. `kod --hizli` artık etkisizdir; eski
+  koşuların komutu bozulmasın diye kabul edilir.
 - **Kapsayıcı yoktur.** 0.4 geliştirilirken yazılan Docker/Podman katmanı yayımlanmadan çıkarıldı: ek motor ve imaj yükü
   getiriyordu, araçların çoğu zaten resmi depoda.
-- nuclei, ZAP, nikto, gobuster ve sqlmap adımı, hedefin tarama boyunca yanıt verdiği gösterilemezse hata sayılır; bulguları
-  kalır ama eski bulgular düzelmiş sayılmaz. nuclei'de istek günlüğüne bakılır, ötekilerden sonra hedefe bir istek daha gider.
+- ZAP, nikto, gobuster ve sqlmap adımı, hedefin tarama boyunca yanıt verdiği gösterilemezse hata sayılır; bulguları
+  kalır ama eski bulgular düzelmiş sayılmaz. Araç bitince hedefe bir istek daha gider.
 
 ## Ağ ve cihaz denetimi (0.4)
 
@@ -66,7 +73,7 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 
   | Tür | Araçlar | Süre |
   |---|---|---|
-  | `web-tarama` | nikto, nuclei (`dos` hariç), gobuster | süresiz; istenirse 5 dakika - 90 gün |
+  | `web-tarama` | nikto, gobuster | süresiz; istenirse 5 dakika - 90 gün |
   | `web-enjeksiyon` | sqlmap (yalnız `--parametre`) | süresiz; istenirse 5 dakika - 90 gün |
   | `riskli` | ZAP aktif tarama (servis çökebilir, veri değişebilir) | 5-240 dakika, varsayılan 60 |
 
@@ -82,8 +89,7 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 
 - **Yineleme** (`sinir.py`): aynı `ag kesfet`, `ag tara` ya da `web` komutu art arda 3 kez sonuçsuz yinelenirse (bulgusuz
   hata ya da değişmeyen bulgular) 1 saat reddedilir. `kod` ve `yerel` sayılmaz.
-- **Hız:** yerleşik istekler hedef başına saniyede en çok 10. Dış araçlar: nmap `--max-rate 100`, nuclei `-rl 20 -c 5`,
-  nikto `-Pause 0.05`, sqlmap `--delay 0.1`, gobuster `-t 2 --delay 100ms`, ZAP'ta plan içinde 2 iş parçacığı ve 100 ms.
+- **Hız:** yerleşik istekler hedef başına saniyede en çok 10. Dış araçlar: nmap `--max-rate 100`, nikto `-Pause 0.05`, sqlmap `--delay 0.1`, gobuster `-t 2 --delay 100ms`, ZAP'ta plan içinde 2 iş parçacığı ve 100 ms.
   testssl'in hız bayrağı yok.
 - **Süre:** araç başına 900 sn (`ayar.json`, `zaman_asimi_sn`), `ag tara --derin` 4 katı; nikto bu süreden 30 sn azını alır, ZAP aktif
   tarama en çok 10 dakika. Süresi dolan ya da kesilen araç alt süreçleriyle birlikte kapatılır. `--derin` tek cihaz ister.
@@ -102,16 +108,16 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
   projenin kendi kodu ise yalnız ağsız `bwrap` kumunda çalışır.
 - **Ham çıktı:** nmap betik çıktısı (sayfa başlığı, dosya adı) rapora girmez, `ham/` ve ağ envanterinde durur.
 - **UPnP yönlendirmesi** iç adresiyle tanınır; o cihazın IP'si değişirse yeni bulgu gibi görünür.
-- **Dış veri tabanı sorguları:** osv-scanner paket adlarını ve sürümlerini OSV'ye, kimi zaman deps.dev'e sorar. httpx ve nuclei alan adlı
-  hedefi genel DNS'e de sorabilir. Makine adı yerelde çözülemiyorsa lynis çalıştırılmaz.
+- **Dış veri tabanı sorguları:** osv-scanner paket adlarını ve sürümlerini OSV'ye, kimi zaman deps.dev'e sorar.
+  Makine adı yerelde çözülemiyorsa lynis çalıştırılmaz.
 - **Duvar denetimi kayıtlı ayarı okur**, yüklü kuralları görmek root ister. Elle eklenmiş kural sonucu değiştirebilir.
 - **Hız bayrakları gerçek araçlarla denenmedi.** Testler sahte betik kullanır; bir sürüm bayrağı tanımazsa adım hata
   verebilir ya da hız beklenenden farklı olabilir.
 - **ARP verisi bayat olabilir.** Komşu tablosu eski MAC'i gösterebilir, ayrıca 5 saniye bellekte tutulur; MAC taklit de
   edilebilir. IP yeni el değiştirdiyse kısa süre yanlış cihaza istek gidebilir.
 
-- **Dış araçların yolu:** nuclei ve nikto verilen adresin yol kısmının dışına, aynı sunucunun başka yollarına da bakar;
-  onay metni bunu söyler. nuclei yalnız HTTP şablonlarıyla (`-pt http -ni`) çalışır, ZAP hedefin adresine sabitlenir.
+- **Dış araçların yolu:** nikto verilen adresin yol kısmının dışına, aynı sunucunun başka yollarına da bakar;
+  onay metni bunu söyler. ZAP hedefin adresine sabitlenir.
   Bu sınırlar gerçek araçlarla denenmedi.
 - **IP değişince bulgu kimliği de değişir:** ağ bulgusu IP ve portla (varsayılan parola riski yalnız IP'yle) tanınır.
   Cihazın IP'si değişirse eski bulgunun açık kaydı `bulgular` listesinde kalır, yenisi ayrı görünür. Genel rapor taşındığını bildiği cihazınkini yinelemez.
@@ -197,12 +203,9 @@ guvenlik cihaz liste|ekle|sil             ekle <ad> --sinif bilgisayar|sunucu|te
                                           --yerel|--ip ..|--mac ..|--alan .. [--servis URL]... [--not ..]
 guvenlik yetki liste|ver|geri-al          ver <cihaz> --tur web-tarama|web-enjeksiyon|riskli [--servis URL]
                                           [--sure DAKIKA]; geri-al <cihaz> [--tur ..] [--servis URL]
-guvenlik kod <dizin> [--hizli]            gitleaks, osv-scanner, trivy fs (vuln,secret,misconfig), bandit (py),
-                                          semgrep (varsa, --config auto yerine yerel kurallar/p/default),
-                                          syft SBOM, yerleşik sır deseni taraması
+guvenlik kod <dizin>                      gitleaks, osv-scanner, bandit (py), yerleşik sır deseni taraması
 guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre AD]
-                                          yerleşik başlık/çerez/CORS/TLS; testssl.sh; httpx (kesif); nikto (aktif); nuclei
-                                          (varsa; kesif: -severity, saldırgan etiketler hariç); zaproxy baseline
+                                          yerleşik başlık/çerez/CORS/TLS; testssl.sh; nikto (aktif); zaproxy baseline
                                           (varsa); sqlmap --batch --level 1 (aktif, yalnız verilen parametre);
                                           gobuster dir (aktif, küçük yerleşik kelime listesi)
 guvenlik ag denetle [--cihaz ..|--host ..] [--derin]

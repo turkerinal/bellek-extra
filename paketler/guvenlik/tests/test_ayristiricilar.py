@@ -6,7 +6,7 @@ import unittest
 from yardim import Temel
 
 from guvenlik import ayristicilar
-from guvenlik.ayristicilar import lynis, nmap, syft
+from guvenlik.ayristicilar import lynis, nmap
 
 
 def _ay(arac, veri, hedef="/kok", kok="/kok"):
@@ -42,64 +42,6 @@ class Gitleaks(Temel):
         self.assertEqual(b[0]["konum"], "")
 
 
-class Httpx(Temel):
-    def _b(self, **ek):
-        return _ay("httpx", {"url": "http://192.168.1.5", "status_code": 200, "webserver": "nginx/1.24.0",
-                             "tech": ["PHP:8.1", "Nginx:1.24.0"], "title": "Panel", **ek},
-                   hedef="http://192.168.1.5:80/")
-
-    def test_tek_bilgi_bulgusu(self):
-        b, = self._b()
-        self.assertEqual((b["tur"], b["ciddiyet"], b["konum"]), ("web", "bilgi", "http://192.168.1.5:80/"))
-        self.assertEqual(b["kanit"], "durum 200; sunucu: nginx/1.24.0; teknoloji: Nginx:1.24.0, PHP:8.1; başlık: Panel")
-
-    def test_surum_degisince_parmak_izi_ayni(self):
-        yeni = self._b(webserver="nginx/1.26.0", tech=None, title="Başka", status_code=302, location="/giris")
-        self.assertEqual(self._b()[0]["parmak_izi"], yeni[0]["parmak_izi"])
-        self.assertIn("yönlendirme: /giris", yeni[0]["kanit"])
-
-
-class Trivy(Temel):
-    ORNEK = {"Results": [
-        {"Target": "/kok/requirements.txt",
-         "Vulnerabilities": [{"VulnerabilityID": "CVE-2024-1", "PkgName": "django", "InstalledVersion": "4.0",
-                              "FixedVersion": "4.0.1", "Severity": "HIGH", "Title": "XSS",
-                              "CweIDs": ["CWE-79"], "PrimaryURL": "https://nvd/CVE-2024-1"}]},
-        {"Target": "/kok/.env",
-         "Secrets": [{"RuleID": "aws-key", "Title": "AWS Key", "Severity": "CRITICAL", "StartLine": 2,
-                      "Match": "AKIA****", "Category": "AWS"}]},
-        {"Target": "/kok/Dockerfile",
-         "Misconfigurations": [
-             {"ID": "DS002", "AVDID": "AVD-DS-0002", "Title": "root user", "Severity": "HIGH", "Status": "FAIL",
-              "CauseMetadata": {"StartLine": 3}, "Resolution": "USER ekleyin", "Message": "root"},
-             {"ID": "DS999", "Title": "geçti", "Status": "PASS"}]},
-    ]}
-
-    def test_uc_tur(self):
-        b = _ay("trivy", self.ORNEK)
-        turler = {x["tur"] for x in b}
-        self.assertEqual(turler, {"bagimlilik", "sir", "yapilandirma"})
-        self.assertEqual(len(b), 3)
-        dep = next(x for x in b if x["tur"] == "bagimlilik")
-        self.assertEqual(dep["ciddiyet"], "yuksek")
-        self.assertEqual(dep["konum"], "requirements.txt")
-        self.assertIn("CVE-2024-1", dep["kaynak"])
-        self.assertIn("CWE-79", dep["kaynak"])
-        self.assertIn("4.0.1", dep["oneri"])
-        self.assertEqual(next(x for x in b if x["tur"] == "sir")["konum"], ".env:2")
-        yap = next(x for x in b if x["tur"] == "yapilandirma")
-        self.assertEqual(yap["konum"], "Dockerfile:3")
-        self.assertEqual(yap["kural"], "AVD-DS-0002")
-
-    def test_duzeltilmis_yok(self):
-        b = _ay("trivy", {"Results": [{"Target": "a", "Vulnerabilities": [
-            {"VulnerabilityID": "CVE-1", "PkgName": "x", "InstalledVersion": "1", "Severity": "LOW"}]}]})
-        self.assertIn("düzeltilmiş sürüm yok", b[0]["oneri"].lower())
-
-    def test_bos_sonuc(self):
-        self.assertEqual(_ay("trivy", {"Results": []}), [])
-
-
 class Osv(Temel):
     ORNEK = {"results": [{"source": {"path": "/kok/go.mod"}, "packages": [{
         "package": {"name": "golang.org/x/net", "version": "0.1.0", "ecosystem": "Go"},
@@ -132,26 +74,6 @@ class Osv(Temel):
         self.assertEqual(_ay("osv-scanner", ornek)[0]["ciddiyet"], "dusuk")
 
 
-class Semgrep(Temel):
-    def test_bulgu(self):
-        b = _ay("semgrep", {"results": [{"check_id": "py.sqli", "path": "/kok/a.py", "start": {"line": 12},
-                                        "extra": {"severity": "ERROR", "message": "SQL", "lines": "cursor.execute(q)",
-                                                  "metadata": {"cwe": ["CWE-89: SQL Injection"],
-                                                               "references": ["https://a", "https://b", "https://c"],
-                                                               "fix": "parametreli kullan"}}}]})
-        self.assertEqual(len(b), 1)
-        self.assertEqual(b[0]["ciddiyet"], "yuksek")
-        self.assertEqual(b[0]["konum"], "a.py:12")
-        self.assertIn("CWE-89", b[0]["kaynak"])
-        self.assertEqual(len([k for k in b[0]["kaynak"] if k.startswith("http")]), 2)
-        self.assertEqual(b[0]["oneri"], "parametreli kullan")
-
-    def test_giris_kaniti_temizlenir(self):
-        b = _ay("semgrep", {"results": [{"check_id": "x", "path": "a", "start": {"line": 1},
-                                        "extra": {"severity": "INFO", "message": "m", "lines": "requires login"}}]})
-        self.assertEqual(b[0]["kanit"], "")
-
-
 class Bandit(Temel):
     def test_bulgu(self):
         b = _ay("bandit", {"results": [{"filename": "/kok/kod.py", "line_number": 5, "issue_severity": "HIGH",
@@ -162,17 +84,6 @@ class Bandit(Temel):
         self.assertEqual(b[0]["konum"], "kod.py:5")
         self.assertIn("CWE-78", b[0]["kaynak"])
         self.assertIn("B605", b[0]["aciklama"])
-
-
-class Syft(Temel):
-    def test_ozet(self):
-        o = syft.ozet(json.dumps({"artifacts": [{"type": "python"}, {"type": "python"}, {"type": "deb"}]}))
-        self.assertEqual(o["paket"], 3)
-        self.assertEqual(o["ekosistemler"], {"python": 2, "deb": 1})
-
-    def test_bos(self):
-        self.assertEqual(syft.ozet("bozuk")["paket"], 0)
-        self.assertEqual(_ay("syft", {"artifacts": []}), [])
 
 
 class Nikto(Temel):
@@ -191,25 +102,6 @@ class Nikto(Temel):
         b = _ay("nikto", [{"host": "h", "port": 80, "vulnerabilities": [
             {"id": "1", "msg": "eski", "url": "/", "references": "CVE-2020-1234"}]}])
         self.assertIn("CVE-2020-1234", b[0]["kaynak"])
-
-
-class Nuclei(Temel):
-    def test_jsonl(self):
-        satirlar = "\n".join([
-            json.dumps({"template-id": "t1", "info": {"name": "Açık yönetim", "severity": "high",
-                                                      "classification": {"cve-id": ["CVE-2024-2"],
-                                                                         "cwe-id": ["CWE-306"]},
-                                                      "reference": ["https://x"]},
-                        "matched-at": "http://h/admin", "matcher-name": "kelime"}),
-            json.dumps({"template-id": "t2", "info": {"name": "Bilgi", "severity": "info"},
-                        "matched-at": "http://h/", "extracted-results": ["v1", "v2"]}),
-            "bozuk satır"])
-        b = ayristicilar.ayristir("nuclei", satirlar, "h", ham="ham/n")
-        self.assertEqual(len(b), 2)
-        self.assertEqual(b[0]["ciddiyet"], "yuksek")
-        self.assertIn("CVE-2024-2", b[0]["kaynak"])
-        self.assertEqual(b[1]["ciddiyet"], "bilgi")
-        self.assertIn("v1", b[1]["kanit"])
 
 
 class Testssl(Temel):

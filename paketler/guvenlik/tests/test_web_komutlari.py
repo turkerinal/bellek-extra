@@ -141,14 +141,6 @@ open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
         self.assertIn("--batch", argv)
         self.assertIn("--level", argv)
 
-    def test_nuclei_yonlendirme_izlemez(self):
-        kayit = self._argv_kaydet("nuclei", "-o")
-        kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
-        web.tara(self.url(), "kesif")
-        argv = json.loads(kayit.read_text(encoding="utf-8"))
-        self.assertIn("-disable-redirects", argv)
-        self.assertIn("-silent", argv)
-
     def test_gobuster_yonlendirme_izlemez(self):
         kayit = self._argv_kaydet("gobuster", "-o")
         self.cihaz(servisler=[self.kok()], turler=["web-tarama"])
@@ -192,46 +184,14 @@ open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
         self.assertIn("-silent", z_deger)
         self.assertIn("-notel", z_deger)
 
-    def test_httpx_yalniz_verilen_adrese_gider(self):
-        kayit = self._argv_kaydet("httpx-toolkit")
-        ortam = self.ev / "httpx-ortam"
-        self.betik("httpx-toolkit", f"""
-import json, os, sys
-open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
-open({str(ortam)!r}, "w").write(os.environ["HOME"] + "\\n" + os.environ["XDG_CONFIG_HOME"])
-print(json.dumps({{"url": sys.argv[2], "status_code": 200, "webserver": "x/1"}}))
-""")
-        kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
-        bilgi = web.tara(self.url(), "kesif")
-        argv = json.loads(kayit.read_text(encoding="utf-8"))
-        self.assertEqual([a for a in argv if a.startswith("http")], [self.url()])
-        self.assertIn("-no-fallback-scheme", argv)
-        self.assertIn("-rl", argv)
-        self.assertFalse([a for a in argv if "follow" in a])
-        ham = Path(bilgi["dizin"]) / "ham"
-        for yol in ortam.read_text(encoding="utf-8").splitlines():  # kullanıcının ayar dosyası okunmaz
-            self.assertTrue(yol.startswith(str(ham)))
-        self.assertFalse((ham / "httpx-ev").exists())
-        self.assertTrue(any(a["ad"] == "httpx" and a["durum"] == "tamam" for a in bilgi["adimlar"]))
-
-    def test_httpx_pasifte_atlanir(self):
-        kayit = self._argv_kaydet("httpx-toolkit")
-        kapsam.ekle(kapsam.hazirla(self.kok(), "pasif"))
-        bilgi = web.tara(self.url(), "pasif")
-        self.assertFalse(kayit.exists())
-        self.assertTrue(any(a.startswith("httpx: seviye pasif") for a in bilgi["atlananlar"]))
-
     def test_hedefe_ulasma_kaniti_gerekir(self):
         self.cihaz(servisler=[self.kok()], turler=["web-tarama", "web-enjeksiyon"])
         kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
-        ret, olur = '{"template":"a","error":"connection refused"}\n', '{"template":"b","error":"none"}\n'
 
-        def tara(iz, site='[{"@name": "x"}]', dusen=None):
+        def tara(site='[{"@name": "x"}]', dusen=None):
             def calistir(argv, **k):
                 if argv[0] == dusen:
                     canli.return_value = False
-                if argv[0] == "nuclei":
-                    Path(argv[argv.index("-trace-log") + 1]).write_text(iz, encoding="utf-8")
                 if argv[0] == "nikto":
                     Path(argv[argv.index("-o") + 1]).write_text('{"vulnerabilities": []}', encoding="utf-8")
                 if k.get("cikti"):
@@ -246,13 +206,9 @@ print(json.dumps({{"url": sys.argv[2], "status_code": 200, "webserver": "x/1"}})
                 adimlar = web.tara(self.url(), "aktif", parametre="id")["adimlar"]
             return {a["ad"] for a in adimlar if a["durum"] == "tamam"}
 
-        self.assertLessEqual({"nuclei", "zaproxy", "nikto", "gobuster", "sqlmap"}, tara(olur))
-        self.assertIn("nuclei", tara(ret + olur))
-        self.assertNotIn("nuclei", tara(ret))
-        self.assertNotIn("nuclei", tara(olur * 30 + ret * 20))  # hedef ortada düştü
-        self.assertNotIn("nuclei", tara(ret * 9 + olur))  # isteklerin çoğu engellendi
-        self.assertNotIn("zaproxy", tara(olur, site="[]"))
-        self.assertFalse({"nikto", "gobuster", "sqlmap"} & tara(olur, dusen="nikto"))  # tarama sırasında çöktü
+        self.assertLessEqual({"zaproxy", "nikto", "gobuster", "sqlmap"}, tara())
+        self.assertNotIn("zaproxy", tara(site="[]"))
+        self.assertFalse({"nikto", "gobuster", "sqlmap"} & tara(dusen="nikto"))  # tarama sırasında çöktü
 
     def test_yanit_veriyor(self):
         kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))

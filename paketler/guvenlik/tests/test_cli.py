@@ -50,9 +50,6 @@ class Komutlar(Temel):
         kod, out, _ = calistir(["araclar", "--kur-komutu"])
         self.assertEqual(kod, 0)
         self.assertIn("sudo pacman -S --needed", out)
-        self.assertIn("resmi depoda yok", out)
-        self.assertIn("kurmanız önerilmez: trivy", out)
-        self.assertNotIn("trivy", next(s for s in out.splitlines() if "pacman" in s))
 
     def test_kapsam_ekle_liste_sil(self):
         self.motor()

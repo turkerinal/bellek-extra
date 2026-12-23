@@ -9,11 +9,11 @@ from guvenlik import bulgu
 
 class Ciddiyet(Temel):
     def test_esleme(self):
-        self.assertEqual(bulgu.ciddiyet_esle("trivy", "HIGH"), "yuksek")
-        self.assertEqual(bulgu.ciddiyet_esle("trivy", "MODERATE"), "orta")
+        self.assertEqual(bulgu.ciddiyet_esle("osv-scanner", "HIGH"), "yuksek")
+        self.assertEqual(bulgu.ciddiyet_esle("osv-scanner", "MODERATE"), "orta")
         self.assertEqual(bulgu.ciddiyet_esle("bandit", "Low"), "dusuk")
-        self.assertEqual(bulgu.ciddiyet_esle("semgrep", "ERROR"), "yuksek")
-        self.assertEqual(bulgu.ciddiyet_esle("semgrep", "bilinmeyen"), "orta")
+        self.assertEqual(bulgu.ciddiyet_esle("lynis", "WARNING"), "orta")
+        self.assertEqual(bulgu.ciddiyet_esle("lynis", "bilinmeyen"), "orta")
 
     def test_yildiz_esleme(self):
         self.assertEqual(bulgu.ciddiyet_esle("gitleaks", "LOW"), "yuksek")
@@ -88,35 +88,35 @@ class Tekillestir(Temel):
                           kural=kural or f"{arac}-{konum}", kaynak=list(kaynak))
 
     def test_ayni_iz_tek(self):
-        a = self._b("semgrep", "orta", "a.py:3")
+        a = self._b("gitleaks", "orta", "a.py:3")
         b = {**a}
         self.assertEqual(len(bulgu.tekillestir([a, b])), 1)
 
     def test_capraz_arac_ayni_cwe_ayni_satir(self):
-        a = self._b("semgrep", "orta", "a.py:3", ["CWE-78"])
+        a = self._b("gitleaks", "orta", "a.py:3", ["CWE-78"])
         b = self._b("bandit", "yuksek", "a.py:3", ["CWE-78"])
         sonuc = bulgu.tekillestir([a, b])
         self.assertEqual(len(sonuc), 1)
         self.assertEqual(sonuc[0]["ciddiyet"], "yuksek")
-        self.assertEqual(set(sonuc[0]["araclar"]), {"semgrep", "bandit"})
+        self.assertEqual(set(sonuc[0]["araclar"]), {"gitleaks", "bandit"})
         self.assertIn(b["parmak_izi"], sonuc[0]["ek_parmak_izleri"])
 
     def test_farkli_satir_ayri(self):
-        self.assertEqual(len(bulgu.tekillestir([self._b("semgrep", "orta", "a.py:3"),
-                                                self._b("semgrep", "orta", "a.py:9")])), 2)
+        self.assertEqual(len(bulgu.tekillestir([self._b("gitleaks", "orta", "a.py:3"),
+                                                self._b("gitleaks", "orta", "a.py:9")])), 2)
 
     def test_siralama(self):
-        liste = bulgu.tekillestir([self._b("semgrep", "dusuk", "a.py:1"), self._b("bandit", "kritik", "b.py:1")])
+        liste = bulgu.tekillestir([self._b("gitleaks", "dusuk", "a.py:1"), self._b("bandit", "kritik", "b.py:1")])
         self.assertEqual([b["ciddiyet"] for b in liste], ["kritik", "dusuk"])
 
     def test_tum_parmak_izleri(self):
-        a = self._b("semgrep", "orta", "a.py:3", ["CWE-78"])
+        a = self._b("gitleaks", "orta", "a.py:3", ["CWE-78"])
         b = self._b("bandit", "orta", "a.py:3", ["CWE-78"])
         birlesik = bulgu.tekillestir([a, b])[0]
         self.assertEqual(len(bulgu.tum_parmak_izleri(birlesik)), 2)
 
     def test_satirsiz_konum_capraz_birlesmez(self):
-        a = bulgu.yeni("nuclei", "web", "orta", "x", "http://h/", "h", kural="k1", kaynak=["CWE-79"])
+        a = bulgu.yeni("nikto", "web", "orta", "x", "http://h/", "h", kural="k1", kaynak=["CWE-79"])
         b = bulgu.yeni("zaproxy", "web", "orta", "x", "http://h/", "h", kural="k2", kaynak=["CWE-79"])
         self.assertEqual(len(bulgu.tekillestir([a, b])), 2)
 

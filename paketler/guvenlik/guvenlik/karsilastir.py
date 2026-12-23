@@ -8,10 +8,10 @@ kullanır.
 import re
 from pathlib import Path
 
-from . import bulgu, kod, yetki
+from . import araclar, bulgu, kod, yetki
 
 YERLESIK_ADIM = {"kod": "yerlesik-sir", "web": "yerlesik-web"}
-ARAC_YETKISI = {"nuclei": "web-tarama", "zaproxy": "riskli"}
+ARAC_YETKISI = {"zaproxy": "riskli"}
 
 
 def _ek(bilgi: dict) -> dict:
@@ -142,7 +142,9 @@ def bakildi_mi(eski: dict, yeni: dict, b: dict) -> bool:
     if tur == "kod" and (kod.yoksayilan(kod._konum_yolu(b["konum"]), ek.get("kod_yoksay") or [])
                          or not _dosyaya_bakildi(yeni["hedef"], b)):
         return False
-    for arac in b.get("araclar") or [b["arac"]]:
+    # Bulguyu birlikte bulan araçlardan desteği kalkan aranmaz. Yalnız o bulduysa yeniden bakan yoktur: açık kalır.
+    bulanlar = set(b.get("araclar") or [b["arac"]]) - araclar.KALDIRILAN
+    for arac in bulanlar:
         if arac == "yerlesik":
             kural = str(b.get("kural") or "")
             arac = YERLESIK_ADIM.get(tur) or (
@@ -152,7 +154,7 @@ def bakildi_mi(eski: dict, yeni: dict, b: dict) -> bool:
             return False
         if arac == "lynis" and not _lynis(eski, yeni, b):
             return False
-    return True
+    return bool(bulanlar)
 
 
 def _satirsiz(b: dict) -> tuple | None:

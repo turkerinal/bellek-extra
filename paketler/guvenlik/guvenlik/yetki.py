@@ -18,7 +18,7 @@ except ImportError:
     fcntl = None
 
 TURLER = {
-    "web-tarama": "Bilinen açıkları ve unutulmuş dosyaları arar (nikto, nuclei, gobuster): çok sayıda deneme isteği "
+    "web-tarama": "Bilinen açıkları ve unutulmuş dosyaları arar (nikto, gobuster): çok sayıda deneme isteği "
                   "gönderir, aynı sunucunun başka yollarına da bakar.",
     "web-enjeksiyon": "Adresteki tek bir parametreye veritabanı komutu sızdırılıp sızdırılamadığını dener (sqlmap). "
                       "Denemeler servisin kayıtlarında saldırı gibi görünür.",

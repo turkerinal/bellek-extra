@@ -9,7 +9,7 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
 - **Bağlamda hafif.** MCP sunucusu yok (araç şemaları her oturuma girer). Tek skill, tek satırlık açıklamayla;
   ayrıntılı rehberler `rehber/` altında ve yalnız o iş yapılırken okunur. CLI çıktısı kısa özet; ham araç çıktısı
   koşu klasöründe kalır.
-- **İstenince dolu.** Kod (SAST, sır, bağımlılık, IaC, SBOM), web (yerleşik başlık/çerez/CORS/TLS, testssl, nuclei,
+- **İstenince dolu.** Kod (Python SAST, sır, bağımlılık), web (yerleşik başlık/çerez/CORS/TLS, testssl,
   ZAP, nikto, sqlmap, gobuster), ev ağı (cihaz keşfi, port/servis, zayıf ayar, yönetim paneli, öncekine göre fark) ve bu
   makine (lynis, dinleyen servisler, güvenlik duvarı ve gelen bağlantı varsayılanı).
 - **Kapsam önce gelir.** Kapsam listesinde ya da kayıtlı cihazlarda olmayan hedefe istek gitmez. Klasörler ve bu
@@ -18,7 +18,7 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
   kapsam dışına izlenmez; ters DNS yalnız çözümleyicinin kendisi kapsamdaysa yapılır.
 - **IP değil cihaz.** Cihaz kimliğiyle kaydedilir: MAC adresi, bu makine ya da kendi alan adınız. O anki IP her
   çalıştırmada bulunur. `ag tara` yalnız kayıtlı cihazları tarar.
-- **Seviyeler.** `pasif` yalnız okur, `kesif` güvenli şablonlarla port/servis tarar, `aktif` saldırgan denetimleri
+- **Seviyeler.** `pasif` yalnız okur, `kesif` port/servis tarar, `aktif` saldırgan denetimleri
   çalıştırır. Bunun için kayıtlı bir bilgisayar ya da sunucu, bildirilmiş web servisi ve o test türü için yetki gerekir.
   Yetki bir kez sorulur, siz geri alana kadar geçerlidir; `riskli` (servis çökebilir) her zaman sürelidir. Modem, IoT ve
   telefonlara aktif test yapılmaz.
@@ -84,7 +84,7 @@ guvenlik yetki geri-al pc              # geri alma onay istemez
 
 | Yetki | Araçlar | Geçerlilik |
 |---|---|---|
-| `web-tarama` | nikto, nuclei (DoS şablonları hariç), gobuster | geri alınana kadar ya da `--sure` dakika |
+| `web-tarama` | nikto, gobuster | geri alınana kadar ya da `--sure` dakika |
 | `web-enjeksiyon` | sqlmap, yalnız `--parametre` ile verilen parametre | geri alınana kadar ya da `--sure` dakika |
 | `riskli` | ZAP aktif tarama; servis çökebilir, veri değişebilir | 5-240 dakika, varsayılan 60 |
 
@@ -172,7 +172,7 @@ guvenlik cihaz ekle <ad> --sinif bilgisayar|sunucu|telefon|modem|iot|diger (--ye
                     [--servis URL]... [--not ..]
 guvenlik yetki liste | geri-al <cihaz> [--tur T] [--servis URL]
 guvenlik yetki ver <cihaz> --tur web-tarama|web-enjeksiyon|riskli [--servis URL] [--sure DAKIKA]
-guvenlik kod <dizin> [--hizli]
+guvenlik kod <dizin>
 guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre AD]
 guvenlik ag denetle [--cihaz AD | --host IP] [--derin]
 guvenlik ag kesfet [--cidr ..] | tara [--cihaz AD | --host IP | --yerel] [--derin] | fark

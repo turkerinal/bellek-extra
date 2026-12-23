@@ -222,7 +222,7 @@ def kisa_ozet(bilgi: dict, liste: list[dict], en_cok: int = 8) -> list[str]:
     satir = [f"koşu: {metin(bilgi['ad'])}", f"açık bulgular: {sayim_metni(s)}"]
     adimlar = bilgi.get("adimlar", [])
     tamam = [metin(a["ad"]) for a in adimlar if a["durum"] == "tamam"]
-    nedenler: dict[str, list[str]] = {}  # aynı neden bir kez yazılır: "syft, trivy (yok)"
+    nedenler: dict[str, list[str]] = {}  # aynı neden bir kez yazılır: "nmap, lynis (yok)"
     for a in adimlar:
         if a["durum"] == "atlandi":
             ad = metin(a["ad"])

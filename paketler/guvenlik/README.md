@@ -9,8 +9,8 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
 - **Light in context.** No MCP server (tool schemas would load into every session). One skill with a one-line
   description; detailed playbooks live in `rehber/` and are read only while that work is done. CLI output is a
   short summary; raw tool output stays in the run folder.
-- **Full when asked.** Code (SAST, secrets, dependencies, IaC, SBOM), web (built-in header/cookie/CORS/TLS checks,
-  testssl, nuclei, ZAP, nikto, sqlmap, gobuster), home network (device discovery, port/service scan, weak
+- **Full when asked.** Code (Python SAST, secrets, dependencies), web (built-in header/cookie/CORS/TLS checks,
+  testssl, ZAP, nikto, sqlmap, gobuster), home network (device discovery, port/service scan, weak
   settings, management panels, changes since the last audit) and this machine (lynis, listening services, firewall state
   and its inbound default).
 - **Scope first.** No request leaves for a target that is neither in the scope list nor a registered device. Folders
@@ -19,7 +19,7 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
   reverse lookups run only when the resolver itself is in scope.
 - **Devices, not IPs.** A device is registered by its identity: MAC address, this machine or your own domain name. The
   current IP is looked up on each run. `ag tara` scans registered devices only.
-- **Levels.** `pasif` reads only, `kesif` scans ports/services with safe templates, `aktif` runs intrusive checks. It
+- **Levels.** `pasif` reads only, `kesif` scans ports/services, `aktif` runs intrusive checks. It
   needs a registered computer or server, its declared web service, and a grant for that test type. A grant is asked
   once and stays valid until you revoke it; `riskli` (the service may go down) is always time limited. Modems, IoT
   devices and phones never get active tests.
@@ -86,7 +86,7 @@ guvenlik yetki geri-al pc              # revoke; no approval needed
 
 | Grant | Tools | Validity |
 |---|---|---|
-| `web-tarama` | nikto, nuclei (without DoS templates), gobuster | until revoked, or `--sure` minutes |
+| `web-tarama` | nikto, gobuster | until revoked, or `--sure` minutes |
 | `web-enjeksiyon` | sqlmap, only the parameter given with `--parametre` | until revoked, or `--sure` minutes |
 | `riskli` | ZAP active scan; may take the service down or change data | 5-240 minutes, default 60 |
 
@@ -173,7 +173,7 @@ guvenlik cihaz ekle <name> --sinif bilgisayar|sunucu|telefon|modem|iot|diger (--
                     [--servis URL]... [--not ..]
 guvenlik yetki liste | geri-al <device> [--tur T] [--servis URL]
 guvenlik yetki ver <device> --tur web-tarama|web-enjeksiyon|riskli [--servis URL] [--sure MINUTES]
-guvenlik kod <dir> [--hizli]
+guvenlik kod <dir>
 guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre NAME]
 guvenlik ag denetle [--cihaz NAME | --host IP] [--derin]
 guvenlik ag kesfet [--cidr ..] | tara [--cihaz NAME | --host IP | --yerel] [--derin] | fark

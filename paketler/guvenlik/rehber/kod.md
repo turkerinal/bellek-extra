@@ -4,18 +4,19 @@ Görev: `guvenlik kod <dizin>` bulgularını önceliklendir, yanlış pozitifi a
 
 ## Çalıştırma
 
-- [ ] `guvenlik araclar`: gitleaks, osv-scanner, trivy, bandit, semgrep ve syft'ten hangileri var? Eksik
+- [ ] `guvenlik araclar`: gitleaks, osv-scanner ve bandit'ten hangileri var? Eksik
       olanlar atlanır. Bunu kullanıcıya bir satırla söyle.
-- [ ] İlk tarama: `guvenlik kod <dizin>`. Büyük depoda önce `--hizli` ile başla (trivy, semgrep ve syft'i atlar).
+- [ ] İlk tarama: `guvenlik kod <dizin>`.
 - [ ] `guvenlik bulgular --ciddiyet orta+` ile listele. Her önemli bulguyu `guvenlik goster <id>` ile oku.
 
 ## Önceliklendirme (yukarıdan aşağı)
 
 1. **Sırlar** (`tur: sir`): canlı anahtar, özel anahtar, bağlantı dizesindeki parola.
 2. **Kritik/yüksek bağımlılık zafiyetleri**: kodda gerçekten kullanılan ve düzeltilmiş sürümü olan paketler.
-3. **SAST yüksek**: komut enjeksiyonu (CWE-78), SQL enjeksiyonu (CWE-89), güvensiz serileştirme (CWE-502),
+3. **SAST yüksek** (bandit yalnız Python'a bakar; öteki dilleri kendin oku ya da `guvenlik denetim`): komut enjeksiyonu (CWE-78), SQL enjeksiyonu (CWE-89), güvensiz serileştirme (CWE-502),
    yol geçişi (CWE-22), `eval`/`exec`, `shell=True`, `verify=False`.
-4. **Yapılandırma (IaC)**: root olarak çalışan konteyner, açık bucket, aşırı izinli rol.
+4. **Yapılandırma (IaC)**: araç taraması bakmaz, varsa dosyaları kendin oku: root olarak
+   çalışan konteyner, açık bucket, aşırı izinli rol.
 5. Orta ve düşük bulgular toplu ele alınır.
 
 ## Yanlış pozitif ayırma

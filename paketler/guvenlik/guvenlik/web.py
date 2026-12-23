@@ -1,10 +1,9 @@
 """Web taraması: yerleşik başlık/çerez/CORS/TLS denetimi + seviyeye göre dış araçlar.
 
 pasif: yalnız yerleşik denetimler (birkaç GET isteği, TLS el sıkışması)
-kesif: + testssl.sh, httpx (sunucu/teknoloji tanıma), nuclei (saldırgan etiketler hariç),
-         ZAP pasif tarama (spider + pasif kurallar)
+kesif: + testssl.sh, ZAP pasif tarama (spider + pasif kurallar)
 aktif: yalnız kayıtlı cihazın servisinde ve türüne yetki verilmişse:
-       web-tarama: nikto, nuclei (dos hariç), gobuster (küçük liste) · web-enjeksiyon: sqlmap (yalnız --parametre)
+       web-tarama: nikto, gobuster (küçük liste) · web-enjeksiyon: sqlmap (yalnız --parametre)
        riskli: ZAP aktif tarama
 """
 
@@ -305,7 +304,7 @@ def yerlesik(url, seviye, hedef, kosu) -> list[dict]:
 def arac_hedefi(url: str) -> str:
     """Dış araçlara verilecek hedef: yol normalize, özel karakterler yüzde kodlu.
 
-    Virgül kodlanmazsa nuclei ve nikto bunu hedef listesi, `*` kodlanmazsa sqlmap ek deneme noktası sayar.
+    Virgül kodlanmazsa nikto bunu hedef listesi, `*` kodlanmazsa sqlmap ek deneme noktası sayar.
     """
     c = kapsam.hedef_coz(url)
     hedef = c["deger"][:len(c["deger"]) - len(c["sorgu"])]
@@ -347,22 +346,6 @@ def _izin(kosu, arac: str, url: str, turler: list[str], tur: str) -> bool | None
         kosu.hata(arac, f"izin tarama sürerken düştü: {e}")
         return None
     return False
-
-
-def _nuclei_istekleri(iz: Path) -> list[bool]:
-    """nuclei'nin istek günlüğü: her istek için yanıt alındı mı?"""
-    try:
-        with open(iz, "rb") as f:
-            return [b'"error":"none"' in satir for satir in f if b'"error":' in satir]
-    except OSError:
-        return []
-
-
-def _nuclei_ulasti(iz: Path) -> bool:
-    """İsteklerin çoğu ve sonuncularından biri yanıt aldı mı? nuclei yanıtsız hedefte de 0 koduyla ve boş biter;
-    hedef tarama ortasında düştüyse ya da istekleri engellediyse sonuç yarımdır."""
-    istek = _nuclei_istekleri(iz)
-    return any(istek[-20:]) and 2 * sum(istek) >= len(istek)
 
 
 def _yanit_veriyor(url: str, seviye: str) -> bool:
@@ -408,8 +391,6 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
         kosu.tamam("yerlesik-web", round(time.monotonic() - bas, 2), len(y))
     b += y
 
-    iz = h("nuclei-istekler.jsonl")
-
     def ulasti() -> bool:
         """Araç bittikten sonra hedef hâlâ yanıt veriyor mu?"""
         return _yanit_veriyor(url, taban)
@@ -418,7 +399,7 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
         return adim.sinirli(izin.kalan_sn(url, tur))
 
     if seviye == "pasif":
-        for ad in ("testssl", "httpx", "nuclei", "zaproxy"):
+        for ad in ("testssl", "zaproxy"):
             kosu.atla(ad, "seviye pasif (kesif gerekir)")
     else:
         if not url.startswith("https://"):
@@ -427,20 +408,6 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
             b += adim.arac(kosu, "testssl", lambda yol: [yol, "--jsonfile", str(h("testssl.json")), "--quiet",
                                                           "--warnings", "off", "--color", "0", arac],
                            h("testssl.json"), hedef, basarili_kodlar=range(50))  # belirsiz bulgu başına kod artar
-        if _izin(kosu, "httpx", url, [], "") is not None:
-            b += _httpx(kosu, hedef, arac)
-        yetkili = _izin(kosu, "nuclei", url, turler, "web-tarama")
-        if yetkili is not None:
-            etiket = ["-etags", "dos"] if yetkili else [
-                "-etags", "intrusive,dos,fuzz,bruteforce,sqli,xss,rce,lfi,ssrf",
-                "-severity", "info,low,medium,high,critical"]
-            # -pt http, -ni: yalnız bu HTTP servisi; dış geri çağrı sunucusu yok
-            b += adim.arac(kosu, "nuclei", lambda yol: [yol, "-u", arac, "-jsonl", "-o", str(h("nuclei.jsonl")),
-                                                         "-pt", "http", "-ni", "-silent", "-nc",
-                                                         "-disable-update-check", "-disable-redirects",
-                                                         "-trace-log", str(iz), *sinir.arac_bayraklari("nuclei"), *etiket],
-                           h("nuclei.jsonl"), hedef, sure_siniri=sure("web-tarama") if yetkili else None,
-                           kanit=lambda: _nuclei_ulasti(iz))
         yetkili = _izin(kosu, "zaproxy", url, turler, "riskli")
         if yetkili is not None:
             b += _zap(kosu, hedef, arac, lambda: _zap_gezdi(h("zaproxy.json")) and ulasti(), aktif=yetkili,
@@ -480,23 +447,6 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
     return kosu.bitir(b)
 
 
-def _httpx(kosu, hedef: str, arac: str) -> list[dict]:
-    """Tek istekle sunucu, teknoloji ve başlık. Şema verilenle sınırlı: yoksa httpx öteki şemanın portuna geçerdi.
-
-    Kullanıcının kendi httpx ayar dosyası yönlendirme izleme ya da buluta yükleme açabilir; araç boş bir evle çalışır.
-    """
-    ev = ayar.dizin_hazirla(kosu.ham_yol("httpx-ev"))
-    try:
-        return adim.arac(kosu, "httpx", lambda yol: [yol, "-u", arac, "-json", "-silent", "-nc",
-                                                      "-disable-update-check", "-no-fallback-scheme", "-no-stdin",
-                                                      "-random-agent=false", "-title", "-tech-detect", "-web-server",
-                                                      "-status-code", *sinir.arac_bayraklari("httpx")],
-                         kosu.ham_yol("httpx.jsonl"), hedef, stdout_dosyaya=True,
-                         ek_ortam={"HOME": str(ev), "XDG_CONFIG_HOME": str(ev / ".config")})
-    finally:
-        shutil.rmtree(ev, ignore_errors=True)
-
-
 _ZAP_SH_ADAYLARI = ("/usr/share/zaproxy/zap.sh",)
 
 
@@ -531,7 +481,7 @@ def _zap(kosu, hedef: str, arac: str, kanit, aktif: bool, sure: int | None = Non
             return adim.arac(kosu, "zaproxy",
                              lambda y: [temel, "-t", arac, "-J", str(rapor), "-I", "-z", "-silent -notel"],
                              rapor, hedef, basarili_kodlar=(0, 1, 2), kanit=kanit)
-        kosu.atla("zaproxy", adim.yok_nedeni("zaproxy"))
+        kosu.atla("zaproxy", "zaproxy yok")
         return []
     kapsam_deseni = _zap_deseni(hedef)
     isler = ["  - type: spider\n    parameters: {maxDuration: 2, threadCount: 2}\n",

@@ -57,14 +57,14 @@ class CikisKodu(Temel):
         self.cikti = self.k.ham_yol("a.json")
 
     def test_kismi_cikti_ama_hata_kodu(self):
-        self.betik("trivy", """
+        self.betik("gitleaks", """
 import sys
-print('{"Results": []}')
+print('[]')
 sys.stderr.write('veritabani guncellenemedi')
 sys.exit(2)
 """)
         self.path_ekle(self.ev / "bin")
-        adim.arac(self.k, "trivy", lambda y: [y], self.cikti, "/tmp/x")
+        adim.arac(self.k, "gitleaks", lambda y: [y], self.cikti, "/tmp/x")
         self.assertEqual(self.k.adimlar[-1]["durum"], "hata")
         self.assertIn("çıkış kodu 2", self.k.adimlar[-1]["neden"])
 
@@ -110,16 +110,16 @@ class Ortam(Temel):
 
 class Izinler(Temel):
     def test_ham_dosya_0600(self):
-        self.betik("trivy", """
+        self.betik("gitleaks", """
 import sys, os
 o = sys.argv[sys.argv.index("--output") + 1]
-open(o, "w").write('{"Results": []}')
+open(o, "w").write('[]')
 os.chmod(o, 0o644)
 """)
         self.path_ekle(self.ev / "bin")
         k = kosu.Kosu("kod", "/tmp/x", [])
-        cikti = k.ham_yol("trivy.json")
-        adim.arac(k, "trivy", lambda y: [y, "fs", "--output", str(cikti)], cikti, "/tmp/x")
+        cikti = k.ham_yol("gitleaks.json")
+        adim.arac(k, "gitleaks", lambda y: [y, "fs", "--output", str(cikti)], cikti, "/tmp/x")
         self.assertEqual(cikti.stat().st_mode & 0o777, 0o600)
 
 

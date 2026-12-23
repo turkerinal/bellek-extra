@@ -20,7 +20,7 @@ def _bilgi(tur="kod", hedef="/proje", adimlar=None, baslangic="2026-01-01T10:00:
             "ek": {}, "dizin": "/veri/kosu", **ek}
 
 
-ATLANAN = {"ad": "trivy", "durum": "atlandi", "neden": "trivy yok"}
+ATLANAN = {"ad": "lynis", "durum": "atlandi", "neden": "lynis yok"}
 HATALI = {"ad": "nmap", "durum": "hata", "neden": "zaman aşımı"}
 
 
@@ -58,7 +58,7 @@ class RaporMd(Temel):
         self.assertIn("yanlış alarm", m.split("## Kapalı bulgular")[1])
 
     def test_eksik_adimda_sorun_yok_izlenimi_verilmez(self):
-        for adim, ad in ((ATLANAN, "trivy atlandı"), (HATALI, "nmap hata verdi")):
+        for adim, ad in ((ATLANAN, "lynis atlandı"), (HATALI, "nmap hata verdi")):
             for liste in ([], [_b("dusuk")], [_b("kritik")]):
                 with self.subTest(ad=ad, n=liste and liste[0]["ciddiyet"]):
                     bas = _bas(rapor.rapor_md(_bilgi(adimlar=[adim]), liste))
@@ -145,19 +145,19 @@ class KisaOzet(Temel):
 
 class AyiklananVeAtlanan(unittest.TestCase):
     BILGI = {"ad": "k", "dizin": "/k", "tur": "yerel", "ek": {"ayiklanan": [{"test": "TIME-3185", "neden": "saat eşit"}]},
-             "adimlar": [{"ad": "syft", "durum": "tamam", "bulgu": 0, "sure": 1},
+             "adimlar": [{"ad": "nmap", "durum": "tamam", "bulgu": 0, "sure": 1},
                          {"ad": "ss", "durum": "tamam", "bulgu": 0, "sure": 1}]}
 
     def test_kisa_ozet(self):
         m = "\n".join(rapor.kisa_ozet(self.BILGI, []))
-        self.assertIn("çalışan: syft, ss", m)
+        self.assertIn("çalışan: nmap, ss", m)
         self.assertIn("bulgu sayılmayan uyarılar: TIME-3185 (saat eşit)", m)
 
     def test_ayni_neden_bir_kez(self):
-        adimlar = [{"ad": a, "durum": "atlandi", "neden": f"{a} yok"} for a in ("syft", "trivy")]
+        adimlar = [{"ad": a, "durum": "atlandi", "neden": f"{a} yok"} for a in ("nmap", "lynis")]
         adimlar.append({"ad": "nikto", "durum": "atlandi", "neden": "seviye aktif değil"})
         m = rapor.kisa_ozet({**self.BILGI, "adimlar": adimlar}, [])
-        self.assertIn("atlandı: syft, trivy (yok); nikto (seviye aktif değil)", m)
+        self.assertIn("atlandı: nmap, lynis (yok); nikto (seviye aktif değil)", m)
 
 
 if __name__ == "__main__":

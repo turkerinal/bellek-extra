@@ -34,7 +34,7 @@ def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool 
     sayılır (kimi araç yanıtsız hedefte de 0 döner; `tamam` sayılsaydı eski bulgular düzelmiş görünürdü).
     """
     if not araclar.bul(ad):
-        kosu.atla(ad, yok_nedeni(ad))
+        kosu.atla(ad, f"{ad} yok")
         return []
     try:
         bulgular = _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, basarili_kodlar,
@@ -46,11 +46,6 @@ def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool 
     except OSError as e:  # disk dolmuş ya da klasör yazılamaz olabilir; öteki adımların sonucu kaybolmasın
         kosu.hata(ad, f"sonuç dosyası yazılamadı ({e.strerror})")
         return []
-
-
-def yok_nedeni(ad: str) -> str:
-    resmi = ad not in araclar.ARACLAR or araclar.ARACLAR[ad][1]
-    return f"{ad} yok" + ("" if resmi else " (resmi depoda da yok)")
 
 
 def _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, basarili_kodlar, sure_siniri,
@@ -83,9 +78,6 @@ def _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, ba
         metin = r["stdout"]
     if ad == "osv-scanner" and r["kod"] == 128:  # taranacak bağımlılık dosyası yok
         kosu.tamam(ad, r["sure"], 0, "bağımlılık dosyası yok")
-        return []
-    if ad == "nuclei" and "no templates" in r["stderr"].lower():  # çıkış kodu ne olursa olsun hiçbir denetim koşmadı
-        kosu.hata(ad, "şablonları kurulu değil; hiçbir denetim çalışmadı")
         return []
     if r["kod"] not in basarili_kodlar and not r["zaman_asimi"]:  # süre dolduysa o ana kadarki bulgular kalır
         # Kısmi çıktı olsa da araç hata kodu verdiyse sonuç "temiz" sayılmaz.
