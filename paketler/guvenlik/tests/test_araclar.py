@@ -28,17 +28,17 @@ class Kayit(Temel):
         self.assertFalse(liste["lynis"]["var"])
         self.assertEqual(liste["nmap"]["paket"], "nmap")
 
-    def test_kur_komutu_yalniz_resmi_depolar(self):
-        kur = araclar.kur_komutu([{"ad": "nmap", "var": False, "paket": "nmap"},
-                                  {"ad": "semgrep", "var": False, "paket": None},
-                                  {"ad": "gitleaks", "var": True, "paket": "gitleaks"}])
-        self.assertEqual(kur["komut"], "sudo pacman -S --needed nmap")
-        self.assertEqual(kur["resmi_depoda_yok"], ["semgrep"])
-
-    def test_trivy_onerilmez(self):
-        kur = araclar.kur_komutu([{"ad": "trivy", "var": False, "paket": "trivy"}])
-        self.assertEqual((kur["komut"], kur["paketler"], list(kur["onerilmeyen"])), ("", [], ["trivy"]))
-        self.assertEqual(araclar.kur_komutu([{"ad": "trivy", "var": True, "paket": "trivy"}])["onerilmeyen"], {})
+    def test_kur_komutu_ise_gore_ayri(self):
+        yok = [{"ad": ad, "var": False, "paket": p} for ad, (_, p, _a) in araclar.ARACLAR.items()]
+        kur = araclar.kur_komutu(yok)
+        self.assertEqual(kur["gruplar"][0]["komut"], "sudo pacman -S --needed nmap lynis")
+        onerilen = [p for g in kur["gruplar"] for p in g["paketler"]]
+        self.assertEqual(sorted(onerilen + kur["resmi_depoda_yok"] + list(kur["onerilmeyen"])),
+                         sorted(p or ad for ad, (_, p, _a) in araclar.ARACLAR.items()))  # hiçbiri unutulmasın
+        self.assertEqual(kur["resmi_depoda_yok"], ["httpx", "nuclei", "semgrep"])
+        self.assertEqual(sorted(kur["onerilmeyen"]), ["syft", "trivy"])
+        tek = araclar.kur_komutu([{**a, "var": a["ad"] != "sqlmap"} for a in yok])
+        self.assertEqual([(g["paketler"], g["mb"]) for g in tek["gruplar"]], [(["sqlmap"], 33)])
 
     def test_python_httpx_komutu_guvenlik_araci_degil(self):
         self.betik("httpx", "pass\n")
@@ -46,7 +46,7 @@ class Kayit(Temel):
         self.assertIsNone(araclar.bul("httpx"))
 
     def test_eksik_yoksa_komut_bos(self):
-        self.assertEqual(araclar.kur_komutu([{"ad": "x", "var": True, "paket": "x"}])["komut"], "")
+        self.assertEqual(araclar.kur_komutu([{"ad": "x", "var": True, "paket": "x"}])["gruplar"], [])
 
 
 class Calistir(Temel):

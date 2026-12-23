@@ -239,12 +239,12 @@ class DurumVeOzet(KurulumTemel):
         with mock.patch.object(subprocess, "run", side_effect=AssertionError("alt süreç")), \
                 mock.patch.object(subprocess, "Popen", side_effect=AssertionError("alt süreç")):
             s = kurulum.kur(self.yuva)
-        komut = s["durum"]["araclar"]["komut"]
+        komut = s["durum"]["araclar"]["gruplar"][0]["komut"]
         self.assertIn("nmap", komut)
-        self.assertIn(komut, "\n".join(kurulum.satirlar(s)))
+        self.assertIn("guvenlik araclar --kur-komutu", "\n".join(kurulum.satirlar(s)))
         for ad in araclar.ARACLAR:
             self.betik(araclar.ARACLAR[ad][0][0], "", self.kok / "bos")
-        self.assertNotIn("pacman", "\n".join(kurulum.satirlar(kurulum.kur(self.yuva))))
+        self.assertNotIn("--kur-komutu", "\n".join(kurulum.satirlar(kurulum.kur(self.yuva))))
 
     def test_ozet_kisa_ve_siradaki_adimla_biter(self):
         self.ajanlar()

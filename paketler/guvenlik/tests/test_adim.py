@@ -67,6 +67,19 @@ class Adim(SahteArac):
         self.assertEqual(len(self.arac("httpx")), 1)
         self.assertEqual([(a["durum"], a["neden"]) for a in self.kosu.adimlar], [("hata", "zaman aşımı")])
 
+    def test_nikto_yarida_keserse_hata(self):
+        acik = json.dumps({"host": "h", "vulnerabilities": [{"id": "1", "url": "/x", "msg": "admin"}]})
+        fail = json.dumps({"host": "h", "vulnerabilities": [{"id": "FAIL", "url": "/", "msg": "Unable to connect"}]})
+        for metin, err, sayi in ((acik, "+ ERROR: Host maximum execution time of 600 seconds reached", 1),
+                                 (acik, "+ ERROR: *** Error limit (20) reached for host, giving up.", 1), (fail, "", 0)):
+            with self.subTest(err or "FAIL"):
+                self.sahte(metin=metin, stderr=err)
+                self.assertEqual(len(self.arac("nikto")), sayi)
+                self.assertEqual(self.kosu.adimlar[-1]["durum"], "hata")
+        self.sahte(metin=acik)
+        self.arac("nikto")
+        self.assertEqual(self.kosu.adimlar[-1]["durum"], "tamam")
+
     def test_kanit_yoksa_bulgu_kalir_adim_hata(self):
         satir = json.dumps({"url": "http://192.168.1.5", "status_code": 200, "webserver": "nginx/1.2"})
         self.sahte(metin=satir + "\n")

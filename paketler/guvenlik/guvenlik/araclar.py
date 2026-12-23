@@ -32,7 +32,17 @@ ARACLAR = {
 }
 
 # Kuruluysa kullanılır ama kurulması önerilmez: ad -> neden.
-ONERILMEYEN = {"trivy": "yaklaşık 250 MB; bağımlılıklara osv-scanner, sırlara gitleaks bakıyor"}
+ONERILMEYEN = {"trivy": "yaklaşık 252 MB; bağımlılıklara osv-scanner, sırlara gitleaks bakıyor",
+               "syft": "yaklaşık 85 MB; yalnız bileşen listesi çıkarır, bulgu üretmez"}
+
+# Kurulum önerisi işe göre ayrıdır: kullanıcı yalnız gerekeni kurar. (ad, {araç: paketin kurulu boyutu, MB})
+GRUPLAR = (
+    ("ev ağı ve bu makine", {"nmap": 27, "lynis": 2}),
+    ("kod", {"gitleaks": 16, "osv-scanner": 60, "bandit": 1}),
+    ("kendi web uygulamanız", {"testssl": 4, "nikto": 2, "gobuster": 9, "sqlmap": 33}),
+    ("kendi web uygulamanız, gezerek denetim (Java yoksa 177 MB daha)", {"zaproxy": 267}),
+    ("kaynak öncelikli denetimin kumu", {"bwrap": 1}),
+)
 
 YASAK_KOMUTLAR = {"sudo", "doas", "pkexec", "su", "run0"}
 
@@ -65,13 +75,17 @@ def durum() -> list[dict]:
 
 
 def kur_komutu(liste: list[dict] | None = None) -> dict:
-    """Eksik araçlar için resmi depo komutu. Ajan bu komutu çalıştırmaz, kullanıcıya gösterir."""
-    liste = liste if liste is not None else durum()
-    eksik = [a for a in liste if not a["var"]]
-    paketler = sorted({a["paket"] for a in eksik if a["paket"] and a["ad"] not in ONERILMEYEN})
-    komut = ("sudo pacman -S --needed " + " ".join(paketler)) if paketler else ""
-    return {"komut": komut, "paketler": paketler, "resmi_depoda_yok": sorted(a["ad"] for a in eksik if not a["paket"]),
-            "onerilmeyen": {a["ad"]: ONERILMEYEN[a["ad"]] for a in eksik if a["ad"] in ONERILMEYEN}}
+    """Eksik araçlar için işe göre ayrılmış resmi depo komutları. Ajan çalıştırmaz, kullanıcıya gösterir."""
+    eksik = {a["ad"]: a["paket"] for a in (liste if liste is not None else durum()) if not a["var"]}
+    gruplar = []
+    for ad, araclar_mb in GRUPLAR:
+        var = [a for a in araclar_mb if eksik.get(a)]
+        if var:
+            paketler = [eksik[a] for a in var]
+            gruplar.append({"ad": ad, "paketler": paketler, "mb": sum(araclar_mb[a] for a in var),
+                            "komut": "sudo pacman -S --needed " + " ".join(paketler)})
+    return {"gruplar": gruplar, "resmi_depoda_yok": sorted(a for a, paket in eksik.items() if not paket),
+            "onerilmeyen": {a: ONERILMEYEN[a] for a in eksik if a in ONERILMEYEN}}
 
 
 def _grubu_oldur(p: subprocess.Popen) -> None:

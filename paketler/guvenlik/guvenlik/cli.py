@@ -42,9 +42,10 @@ def k_araclar(args):
     satir.append("hiçbiri zorunlu değil; yerleşik denetimler (başlık, çerez, CORS, TLS, sır deseni, TCP yoklama) her "
                  "zaman çalışır.")
     if args.kur_komutu:
-        if kur["komut"]:
-            satir.append("resmi depodan kurmak için (kendiniz çalıştırın; bu araç sudo çağırmaz):")
-            satir.append("  " + kur["komut"])
+        if kur["gruplar"]:
+            satir.append("yalnız işinize yarayanı kurun (komutu kendiniz çalıştırın; bu araç sudo çağırmaz):")
+        for g in kur["gruplar"]:
+            satir.append(f"  {g['ad']}, yaklaşık {g['mb']} MB: {g['komut']}")
         if kur["resmi_depoda_yok"]:
             satir.append("resmi depoda yok (AUR önerilmez; atlanır): " + ", ".join(kur["resmi_depoda_yok"]))
         for ad, neden in kur["onerilmeyen"].items():

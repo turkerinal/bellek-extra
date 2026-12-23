@@ -86,22 +86,22 @@ açıklaması girer.
 ## 5. Araçlar (isteğe bağlı, resmi depolardan)
 
 **Hiçbiri zorunlu değildir.** Kurulu olan kullanılır, olmayanın adımı atlanır ve raporda yazar. Hepsini birden önerme:
-kullanıcının işine yarayanı, yerini ve lisansını söyle, seçimi ona bırak. `guvenlik araclar --kur-komutu` çıktısındaki
-komutu göster; sen çalıştırma. Araçlar kapsayıcıda değil, doğrudan kullanıcının yetkisiyle çalışır.
+kullanıcının işine yarayanı, yerini ve lisansını söyle, seçimi ona bırak. `guvenlik araclar --kur-komutu` işe göre ayrı
+komutlar yazar; gerekeni göster, sen çalıştırma. Araçlar kapsayıcıda değil, doğrudan kullanıcının yetkisiyle çalışır.
 
-| Araç | Ne işe yarar | Lisans | Yer (yaklaşık) |
+| Araç | Ne işe yarar | Lisans | Paketin yeri (yaklaşık) |
 |---|---|---|---|
-| `nmap` | ev ağı: açık port, servis | NPSL (kaynağı açık, OSI onaylı değil) | 29 MB |
+| `nmap` | ev ağı: açık port, servis | NPSL (kaynağı açık, OSI onaylı değil) | 27 MB |
 | `lynis` | bu makinenin ayarları | GPL-3.0 | 2 MB |
 | `gitleaks` | kodda ve ayarda unutulmuş anahtar | MIT | 16 MB |
 | `osv-scanner` | bilinen açığı olan bağımlılık | Apache-2.0 | 60 MB |
-| `bandit` | Python kodu | Apache-2.0 | 5 MB |
-| `testssl.sh` | web: TLS ayarı | GPL-2.0 | 4 MB |
-| `nikto` | web (aktif): sunucu ayarı | GPL-3.0 | 5 MB |
+| `bandit` | Python kodu | Apache-2.0 | 1 MB |
+| `testssl.sh` | web: TLS ayarı | GPL-2.0 | 4 MB; `bind` yoksa 8 MB daha |
+| `nikto` | web (aktif): sunucu ayarı | GPL-3.0 | 2 MB |
 | `gobuster` | web (aktif): açıkta kalmış yol | Apache-2.0 | 9 MB |
 | `sqlmap` | web (aktif): SQL enjeksiyonu kanıtı | GPL-2.0+ | 33 MB |
-| `zaproxy` | web: sayfaları gezerek denetim | Apache-2.0 | 267 MB, Java ister |
-| `syft` | bileşen listesi (SBOM); bulgu üretmez | Apache-2.0 | 85 MB |
+| `zaproxy` | web: sayfaları gezerek denetim | Apache-2.0 | 267 MB; Java yoksa 177 MB daha |
+| `syft` | bileşen listesi (SBOM); bulgu üretmez | Apache-2.0 | 85 MB, **önerilmez** |
 | `trivy` | osv-scanner ve gitleaks ile çoğu örtüşür; ek olarak IaC ayarı | Apache-2.0 | 252 MB, **önerilmez** |
 
 - Yalnız ev ağı ve bu makine için `nmap` ile `lynis` yeter. Web araçları kendi web uygulaması olana gerekir.

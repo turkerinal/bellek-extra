@@ -21,7 +21,7 @@ def ayristir(metin, hedef, kok=None, ham=""):
             continue
         taban = f"{site.get('host') or site.get('ip') or ''}:{site.get('port', '')}".strip(":")
         for v in liste(site.get("vulnerabilities")):
-            if not isinstance(v, dict):
+            if not isinstance(v, dict) or v.get("id") == "FAIL":  # FAIL: hedefe bağlanamadı
                 continue
             msg = str(v.get("msg", ""))
             url = str(v.get("url", ""))

@@ -457,14 +457,15 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
 
     if not kapali("nikto", "web-tarama"):
         b += adim.arac(kosu, "nikto", lambda yol: [yol, "-h", arac, "-Format", "json", "-o", str(h("nikto.json")),
-                                                    "-ask", "no", "-nointeractive", "-maxtime", "600s",
+                                                    "-ask", "no", "-nocheck", "-nointeractive", "-maxtime", f"{max(30, sure('web-tarama') - 30)}s",
                                                     *sinir.arac_bayraklari("nikto")],
                        h("nikto.json"), hedef, sure_siniri=sure("web-tarama"), kanit=ulasti)
     if not kapali("gobuster", "web-tarama"):
         liste = h("kelimeler.txt")
         ayar.metin_yaz(liste, KELIME_LISTESI)
+        # Yönlendirme izlememek gobuster'ın varsayılanıdır; kapatan bayrağı yoktur.
         b += adim.arac(kosu, "gobuster", lambda yol: [yol, "dir", "-u", arac, "-w", str(liste), "-q", "--no-color",
-                                                       "--no-follow-redirects", *sinir.arac_bayraklari("gobuster"),
+                                                       *sinir.arac_bayraklari("gobuster"),
                                                        "-o", str(h("gobuster.txt"))],
                        h("gobuster.txt"), hedef, sure_siniri=sure("web-tarama"), kanit=ulasti)
     if aktif and not parametre:

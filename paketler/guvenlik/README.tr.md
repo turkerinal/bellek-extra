@@ -33,7 +33,7 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
 - **Root yok.** Paket hiçbir zaman `sudo` çağırmaz; eksik araçlar için resmi depo kurulum komutunu yazdırır. Root
   gerektiren tarama türleri (nmap `-sS`/`-O`, `arp-scan`) root'suz karşılıklarıyla değiştirilir.
 - **Yalnız standart kütüphane.** Eksik dış araç "atlandı: araç yok" olur, hata olmaz.
-- **Hiçbir araç zorunlu değil.** Kurulu olan kullanılır, olmayanın adımı atlanır. Yalnız resmî depodaki açık kaynaklı
+- **Hiçbir araç zorunlu değil.** Kurulu olan kullanılır, olmayanın adımı atlanır. Yalnız resmî depodaki, kaynağı açık
   araçlar önerilir; lisans ve yer listesi `AGENTS.md`'dedir. Araçlar sizin kullanıcı yetkinizle çalışır.
 - **Kaynak öncelikli denetim (0.2).** Hazır araçlar bilinen kalıpları bulur; bozuk yetkilendirmeyi, iş mantığı ve güven
   sınırı hatalarını kaçırır. `guvenlik denetim`, Cloudflare'in

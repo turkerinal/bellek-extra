@@ -166,7 +166,7 @@
    ],
    "gerekenler": [
     "Python >= 3.10",
-    "Optional: gitleaks, osv-scanner, trivy, bandit, syft (code)",
+    "Optional: gitleaks, osv-scanner, bandit (code)",
     "Optional: testssl.sh, nikto, zaproxy, sqlmap, gobuster, nmap (web and network)",
     "Optional: lynis (local machine)",
     "Optional: bubblewrap (bwrap) for the audit sandbox; a CLI that can spawn sub-agents for a full audit",

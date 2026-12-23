@@ -1,6 +1,7 @@
 """Dış araç adımı: araç yoksa atla, varsa çalıştır, ham çıktıyı sakla, ayrıştır."""
 
 import os
+import re
 from pathlib import Path
 
 from . import araclar, ayar, ayristicilar
@@ -8,6 +9,8 @@ from . import araclar, ayar, ayristicilar
 
 # Bulgu bulunca 1 dönenler; ötekilerde 1 hatadır.
 BULGUDA_BIR = ("osv-scanner", "bandit", "nikto", "testssl")
+# Aracın 0 koduyla ve geçerli çıktıyla bittiği hâlde taramayı yarıda kestiğini söyleyen satırlar.
+YARIDA = {"nikto": re.compile(r'maximum execution time|Error limit \(\d+\) reached|"id"\s*:\s*"FAIL"')}
 
 
 def sinirli(kalan: float | None) -> int:
@@ -92,6 +95,9 @@ def _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, ba
     bulgular, bozuk = ayristicilar.coz(ayristirici or ad, metin, hedef, kok=kok, ham=kosu.goreli(cikti))
     if (bozuk or (ad == "lynis" and not metin.strip())) and not r["zaman_asimi"]:
         kosu.hata(ad, "çıktısı boş ya da okunamadı")
+        return bulgular
+    if ad in YARIDA and YARIDA[ad].search("\n".join((r["stderr"], r["stdout"], metin))) and not r["zaman_asimi"]:
+        kosu.hata(ad, "taramayı yarıda kesti (süre ya da bağlantı hatası); bulgu çıkmaması temiz demek değil")
         return bulgular
     if not r["zaman_asimi"]:
         kosu.tamam(ad, r["sure"], len(bulgular))

@@ -154,7 +154,7 @@ open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
         self.cihaz(servisler=[self.kok()], turler=["web-tarama"])
         web.tara(self.url(), "aktif")
         argv = json.loads(kayit.read_text(encoding="utf-8"))
-        self.assertIn("--no-follow-redirects", argv)
+        self.assertFalse([a for a in argv if "redirect" in a or a == "-r"])  # izlememek varsayılan, bayrağı yok
 
     def test_dis_araclar_yalniz_kapsamdaki_hedefi_alir(self):
         kayit = self._argv_kaydet("nikto", "-o")

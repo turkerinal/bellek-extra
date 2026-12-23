@@ -252,8 +252,8 @@ def satirlar(sonuc: dict) -> list[str]:
     if not (kuru and str(ayar.ayar_dosyasi()) in sonuc["yazilan"]):
         cikti.append(f"bellek onayı (cihaz ve yetki eklemek için gerekir): {d['bellek']['onay']}")
     a = d["araclar"]
-    if a["komut"]:
-        cikti.append(f"İsteğe bağlı araçlar (kendiniz çalıştırın): {a['komut']}")
+    if a["gruplar"]:
+        cikti.append("Hiçbir güvenlik aracı zorunlu değil. İşe göre seçenekler ve boyutları: guvenlik araclar --kur-komutu")
     if a["resmi_depoda_yok"]:
         cikti.append(f"Resmi depoda olmayan, atlanan araçlar: {', '.join(a['resmi_depoda_yok'])}")
     if kuru:

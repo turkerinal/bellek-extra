@@ -37,8 +37,8 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 
 ## Dış araçlar
 
-- Araç PATH'te varsa kullanılır, yoksa adımı atlanır. Hiçbiri zorunlu değildir; yalnız resmi depodakiler önerilir. trivy
-  kuruluysa kullanılır ama yükü ve örtüşmesi yüzünden önerilmez.
+- Araç PATH'te varsa kullanılır, yoksa adımı atlanır. Hiçbiri zorunlu değildir; yalnız resmi depodakiler önerilir. trivy ve
+  syft kuruluysa kullanılır ama yer/yarar oranı yüzünden önerilmez. Kurulum önerisi işe göre ayrıdır ve boyutu yazar.
 - **Kapsayıcı yoktur.** 0.4 geliştirilirken yazılan Docker/Podman katmanı yayımlanmadan çıkarıldı: ek motor ve imaj yükü
   getiriyordu, araçların çoğu zaten resmi depoda.
 - nuclei, ZAP, nikto, gobuster ve sqlmap adımı, hedefin tarama boyunca yanıt verdiği gösterilemezse hata sayılır; bulguları
@@ -102,7 +102,7 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
   projenin kendi kodu ise yalnız ağsız `bwrap` kumunda çalışır.
 - **Ham çıktı:** nmap betik çıktısı (sayfa başlığı, dosya adı) rapora girmez, `ham/` ve ağ envanterinde durur.
 - **UPnP yönlendirmesi** iç adresiyle tanınır; o cihazın IP'si değişirse yeni bulgu gibi görünür.
-- **Dış veri tabanı sorguları:** osv-scanner paket adlarını ve sürümlerini OSV'ye sorar. httpx ve nuclei alan adlı
+- **Dış veri tabanı sorguları:** osv-scanner paket adlarını ve sürümlerini OSV'ye, kimi zaman deps.dev'e sorar. httpx ve nuclei alan adlı
   hedefi genel DNS'e de sorabilir. Makine adı yerelde çözülemiyorsa lynis çalıştırılmaz.
 - **Duvar denetimi kayıtlı ayarı okur**, yüklü kuralları görmek root ister. Elle eklenmiş kural sonucu değiştirebilir.
 - **Hız bayrakları gerçek araçlarla denenmedi.** Testler sahte betik kullanır; bir sürüm bayrağı tanımazsa adım hata

@@ -2,10 +2,12 @@
 
 Ağ hedefine gitmez; kapsam kaydı gerekmez. trivy ve semgrep kendi veritabanını/kurallarını indirir. osv-scanner
 OSV'ye paket adı ve sürümü, git commit kimliği, projeye kopyalanmış C/C++ kitaplıkları için de dosya yolu ve özeti
-sorar. Hiçbiri kaynak kodu göndermez.
+sorar; kimi bildirim dosyasında geçişli bağımlılıkları bulmak için deps.dev'e de paket adı
+gider. Hiçbiri kaynak kodu göndermez.
 """
 
 import fnmatch
+import glob
 import math
 import os
 import re
@@ -167,6 +169,12 @@ def _semgrep_yapilandirma(kok: Path) -> str:
     return "p/default"
 
 
+def _bandit_haric(hedef: str) -> str:
+    """bandit deseni tam yolla eşler: `*/build/*`, ~/build altındaki projenin bütün dosyalarını atlardı."""
+    kok = glob.escape(hedef).replace(",", "?")  # virgül desen ayracı
+    return ",".join(f"{kok}/{ara}{d}/*" for d in sorted(ATLANAN_DIZINLER) for ara in ("", "*/"))
+
+
 def tara(dizin: str, hizli: bool = False, argv: list[str] | None = None) -> dict:
     kok = Path(os.path.expanduser(dizin)).resolve()
     if not kok.is_dir():
@@ -195,7 +203,7 @@ def tara(dizin: str, hizli: bool = False, argv: list[str] | None = None) -> dict
                        h("trivy.json"), hedef, kok=hedef, ek_ortam=TRIVY_ORTAMI)
     if _python_var(kok):
         b += adim.arac(kosu, "bandit", lambda y: [y, "-r", hedef, "-f", "json", "-o", str(h("bandit.json")), "-q",
-                                                   "-x", ",".join(f"*/{d}/*" for d in sorted(ATLANAN_DIZINLER))],
+                                                   "-x", _bandit_haric(hedef)],
                        h("bandit.json"), hedef, kok=hedef)
     else:
         kosu.tamam("bandit", not_="Python dosyası yok")  # bakılacak dosya kalmadı: eski bulgular kapanabilir
