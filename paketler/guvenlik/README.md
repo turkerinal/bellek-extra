@@ -77,6 +77,11 @@ modems/cameras/IoT/phones, and writes ONLY the findings (no fixes — hand the r
 into one 6-layer report from the innermost (data, accounts) outward to
 the modem. Layers that cannot be seen from the network are marked "bakılamadı" (not looked at), not clean.
 
+Your own USB-connected phone/tablet (`guvenlik usb`): read-only posture audit of Android (adb) and iOS (ideviceinfo)
+devices — OS version, security patch, encryption, wireless debugging, screen lock. It tries no password, does not enter
+the device, changes no setting; it needs no approval (you plugged the device in and trusted it). An untrusted device is
+never forced.
+
 For a manual, step-by-step discovery (you approve the scope entry and each device once):
 
 ```sh
@@ -193,6 +198,7 @@ guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre NAME]
 guvenlik ag denetle [--cihaz NAME | --host IP] [--derin]
 guvenlik ag kesfet [--cidr ..] | tara [--cihaz NAME | --host IP | --yerel] [--derin] | fark
 guvenlik ev [--sifirla]
+guvenlik usb
 guvenlik yerel
 guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor [--kosu ..] [--genel]
 guvenlik duzelt <id> [--devret --ajan opencode|claude|agy]

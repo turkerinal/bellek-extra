@@ -11,7 +11,7 @@ import sys
 import threading
 
 from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, ev, izin, kapsam, karsilastir, kod, kosu,
-               kum, kurulum, onay, rapor, sinir, temiz, web, yerel, yetki)
+               kum, kurulum, onay, rapor, sinir, temiz, usb, web, yerel, yetki)
 
 AZAMI_SATIR = 20
 
@@ -318,6 +318,10 @@ def k_ev(args):
     satir.append(f"katmanlı rapor: {s['rapor']}")
     _yaz(args, s, satir)
     return 1 if hatalar else 0
+
+
+def k_usb(args):
+    return _kosu_ciktisi(args, usb.denetle(["usb"]))
 
 
 def k_yerel(args):
@@ -738,6 +742,12 @@ def _ayristirici():
                                    "ağınızda çalışır (çıkış noktası MAC'ine bağlı); başka ağda reddedilir.")
     a.add_argument("--sifirla", action="store_true", help="otomatik denetim onayını geri al ve çık")
     a.set_defaults(f=k_ev)
+
+    a = alt.add_parser("usb", parents=[ortak], help="USB ile bağlı kendi telefon/tabletinin salt-okunur duruş denetimi",
+                       description="USB ile bağlı kendi Android/iOS cihazının güvenlik duruşunu salt-okunur denetler "
+                                   "(sürüm, güvenlik yaması, şifreleme, kablosuz hata ayıklama, parola kilidi). "
+                                   "Sömürmez, parola denemez, ayar değiştirmez. adb/ideviceinfo gerekir.")
+    a.set_defaults(f=k_usb)
 
     a = alt.add_parser("yerel", parents=[ortak], help="yerel makine denetimi")
     a.set_defaults(f=k_yerel)

@@ -107,8 +107,11 @@ komutlar yazar; gerekeni göster, sen çalıştırma. Araçlar kapsayıcıda de�
 | `gobuster` | web (aktif): açıkta kalmış yol | Apache-2.0 | 9 MB |
 | `sqlmap` | web (aktif): SQL enjeksiyonu kanıtı | GPL-2.0+ | 33 MB |
 | `zaproxy` | web: sayfaları gezerek denetim | Apache-2.0 | 267 MB; Java yoksa 177 MB daha |
+| `adb` (android-tools) | USB ile bağlı kendi Android cihazının salt-okunur duruşu | Apache-2.0 | 15 MB |
+| `ideviceinfo` (libimobiledevice) | USB ile bağlı kendi iPhone/iPad'inin salt-okunur duruşu | LGPL-2.1 | 3 MB |
 
 - Yalnız ev ağı ve bu makine için `nmap` ile `lynis` yeter. Web araçları kendi web uygulaması olana gerekir.
+- `adb`/`ideviceinfo` yalnız `guvenlik usb` (bölüm 12) için; kendi telefon/tabletini USB ile denetler. İsteğe bağlı.
 - `trivy`, `syft`, `nuclei`, `semgrep` ve `httpx` 0.5'ten beri desteklenmez: önerme; kuruluysa da kullanılmaz.
 - `bubblewrap` (`bwrap`) denetim kumudur. Yoksa `guvenlik denetim` yine çalışır ama hedef kodu çalıştırılmaz; yerel
   kanıt gereken adaylar `dogrulama-gerekli` kalır.
@@ -264,12 +267,37 @@ reddi aşamazsın.
 - Ağdan görülemeyen veri ve hesap katmanları "temiz" değil "bakılamadı" işaretlenir; rapor kullanıcıya kısa sorular
   sorar. Kullanıcıya özeti göster: eklenen cihaz, aktif test sayısı, en yüksek ciddiyet, rapor yolu.
 
+## 12. USB ile bağlı kendi cihazların (`guvenlik usb`)
+
+Kullanıcının USB ile bağladığı **kendi** telefon/tabletinin (Android, iOS) güvenlik duruşunu **salt okunur** denetler.
+
+```sh
+guvenlik usb        # bağlı kendi cihazlarının sürüm/yama/şifreleme/kilit/hata-ayıklama duruşu
+```
+
+- `adb` (Android) ve/veya `ideviceinfo` (iOS) gerekir; yoksa o tür atlanır. İkisi de yoksa komut atlar, hata vermez.
+- **Yalnız okur:** cihazın bildirdiği özellikleri alır. Parola/PIN denemez, kilit açmaya çalışmaz, ayar değiştirmez,
+  uygulama yüklemez, veri çekmez, sömürmez. `guvenlik yerel` gibi ayrı bellek onayı istemez — çünkü cihaz fiziksel
+  bağlı ve (Android'de) bu bilgisayara **güven vermiş** olmalı; bu, sahibinin ve onayının kanıtıdır.
+- Güven vermemiş (unauthorized/unpaired) cihazda hiçbir şey zorlanmaz: yalnız "cihazda güven/izin verin" bilgisi yazılır.
+- Denetler: eski OS sürümü, eski güvenlik yaması, şifrelenmemiş depolama, açık kablosuz hata ayıklama (ADB over TCP),
+  rootlu/jailbreak izi, parolasız kilit. Rapor yalnız bulguyu yazar (düzeltme yok, bölüm 11 ile aynı ilke).
+- Yalnız kullanıcı isteyince; zamanlanmış/kendiliğinden çalışmaz.
+
 ## 0.3'ten geçiş
 
 - Kayıtlar ve komutlar aynen geçerli. Yeni: `ag denetle`, `ag tara --yerel`.
 - `guvenlik yerel` lynis'in dış sorgularını kapatır; güncelleme durumu yalnız yerel paket kaydından okunur.
 - Eski "saat eşitlenmedi" (TIME-3185) ve parola dosyası (AUTH-9228) uyarıları `guvenlik yeniden <eski koşu>` ile kapanır.
   Eski güncelleme uyarısı (PKGS-7312) artık denetlenmez; `isaretle` ile kapatın.
+
+## 0.6'dan geçiş
+
+- Kayıtlar, komutlar ve yetkiler aynen geçerli. Yeni: `guvenlik usb` (bölüm 12) — USB ile bağlı kendi telefon/
+  tabletinin salt-okunur duruş denetimi. İsteğe bağlı araçlar: `adb` (android-tools), `ideviceinfo` (libimobiledevice).
+- Ev raporu (`guvenlik ev`) artık yalnız bulguları yazar; cihaz başına düzeltme/öneri bölümü kaldırıldı (düzeltmeyi
+  ayrı bir modele verebilirsiniz). Açık/bulgu listesi ve katman yapısı aynı kalır.
+- Komutu ve skill'i yenileyin: `python3 -m guvenlik kur --uzerine`.
 
 ## 0.5'ten geçiş
 

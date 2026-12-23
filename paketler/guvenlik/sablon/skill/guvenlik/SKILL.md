@@ -20,9 +20,8 @@ ayrıntı koşu klasöründeki `rapor.md` ve `ham/` dosyalarındadır. Tam veri 
    - `guvenlik web <url> [--seviye kesif]` · aktif: `--seviye aktif [--parametre ad]`
    - `guvenlik ag denetle [--cihaz <ad>]`: keşif, kayıtlı cihazlar, zayıf ayar, öncekine göre fark (parola denenmez)
    - `guvenlik ev`: ev ağı **tam otomatik** — cihazları kendi bulup kaydeder, tek blanket onayla modem/IoT/telefon dahil aktif test, katmanlı `ev-rapor.md` ("ağımı tara", "tam otomatik")
-4. `guvenlik bulgular [--ciddiyet orta+]` → `guvenlik goster <id>`; yanlış pozitifi ayır:
-   `guvenlik isaretle <id> yanlis-pozitif|kabul --not ".."`. Tek birleşik rapor: `guvenlik rapor --genel`.
-5. Kullanıcı isterse: `guvenlik bellege --esik yuksek` (açık bulgular bellek görevi olur).
+   - `guvenlik usb`: USB ile bağlı **kendi** telefon/tabletinin salt-okunur duruşu (adb/ideviceinfo; yoksa atlar; onay istemez)
+4. `guvenlik bulgular [--ciddiyet orta+]` → `guvenlik goster <id>`; yanlış pozitifi `guvenlik isaretle <id> yanlis-pozitif|kabul --not ".."` ile ayır. Birleşik rapor `guvenlik rapor --genel`; isteğe bağlı `guvenlik bellege --esik yuksek` (açık bulgular bellek görevi olur).
 
 ## Kaynak öncelikli denetim (araç taramasının bulamadığı mantık açıkları)
 

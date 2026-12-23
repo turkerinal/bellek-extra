@@ -75,6 +75,11 @@ içten (veri, hesap) en dışa (modem) doğru 6 katmanlı tek rapora **yalnız b
 bir düzeltme modeline verebilirsiniz). Ağdan görülemeyen katmanlar "temiz" değil
 "bakılamadı" işaretlenir.
 
+USB ile bağlı kendi telefon/tabletiniz (`guvenlik usb`): Android (adb) ve iOS (ideviceinfo) cihazının güvenlik
+duruşunu **salt okunur** denetler — OS sürümü, güvenlik yaması, şifreleme, kablosuz hata ayıklama, parola kilidi.
+Parola denemez, cihaza girmez, ayar değiştirmez; onay istemez (cihazı siz takıp güven verdiniz). Güven vermemiş cihaz
+zorlanmaz.
+
 Elle, adım adım keşif isterseniz (kapsam kaydını ve her cihazı bir kez onaylarsınız):
 
 ```sh
@@ -191,6 +196,7 @@ guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre AD]
 guvenlik ag denetle [--cihaz AD | --host IP] [--derin]
 guvenlik ag kesfet [--cidr ..] | tara [--cihaz AD | --host IP | --yerel] [--derin] | fark
 guvenlik ev [--sifirla]
+guvenlik usb
 guvenlik yerel
 guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor [--kosu ..] [--genel]
 guvenlik duzelt <id> [--devret --ajan opencode|claude|agy]

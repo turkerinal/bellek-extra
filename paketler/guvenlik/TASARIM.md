@@ -1,4 +1,4 @@
-# guvenlik — tasarım (0.6.0)
+# guvenlik — tasarım (0.7.0)
 
 Kendi uygulamalarımızın ve ev ağımızın güvenliğini tarayan, bulguları bellek'e görev olarak yazan ve
 düzeltmeyi kodlama ajanına yaptıran bellek-extra paketi. PentAGI'nin yeteneklerini (keşif → analiz →
@@ -223,6 +223,9 @@ guvenlik ev [--sifirla]                   ev ağı tam otomatik: çıkış nokta
                                           onay; cihazları otomatik bulup kaydeder, salt okunur tarar, modem/IoT/telefon
                                           dahil web panellerinde aktif test; en içten (veri) dışa (modem) katmanlı
                                           ev-rapor.md. --sifirla: blanket onayı geri alır
+guvenlik usb                              USB ile bağlı kendi telefon/tabletinin salt-okunur duruşu (adb/ideviceinfo):
+                                          OS sürümü, güvenlik yaması, şifreleme, ADB-over-TCP, root, parola kilidi.
+                                          Sömürmez, parola denemez; onay istemez (yerel gibi). Güven vermemiş cihaz zorlanmaz
 guvenlik yerel                            lynis audit system --quick (root'suz kısım), ss -tulpn ile 0.0.0.0
                                           dinleyenler, güvenlik duvarı ve gelen varsayılanı; lynis'in dış sorguları kapalı
 guvenlik kosular [--son N]                geçmiş koşular
