@@ -35,18 +35,28 @@ def _parametre(bilgi: dict) -> str | None:
     return komut[komut.index("--parametre") + 1] if "--parametre" in komut[:-1] else None
 
 
-def _ag(eski: dict, yeni: dict, b: dict, tamam: set[str]) -> bool:
+def _ag(eski: dict, yeni: dict, b: dict, tamam: set[str], yeni_ip: str | None = None) -> bool:
+    """`yeni_ip`: cihazın yeni koşudaki adresi, eskisinden farklıysa."""
     ip, _, port = b["konum"].rpartition(":")
+    yeni_ip = yeni_ip or ip
     es, ys = (_ek(x).get("taranan") or {} for x in (eski, yeni))
     # `taranan`: ip -> cihaz numarası; yalnız yanıt veren cihazlar. IP başka cihaza geçtiyse numara tutmaz.
-    if not port.isdigit() or ip not in ys or ys[ip] != es.get(ip) or b["konum"] in (
+    if not port.isdigit() or yeni_ip not in ys or ys[yeni_ip] != es.get(ip) or f"{yeni_ip}:{port}" in (
             _ek(yeni).get("yanitsiz_panel") or []):
+        return False
+    # Zayıf ayar denetimi cihaz başına başarısız olabilir; port taramasının bitmesi onun baktığını göstermez.
+    if b.get("adim") == "zayif-ayar" and yeni_ip not in (_ek(yeni).get("zayif_bakilan") or []):
         return False
     # nmap ile yerleşik tarama farklı portlara bakar ve servisleri farklı tanır.
     if not any(ad in tamam and any(a["ad"] == ad and a["durum"] != "atlandi" for a in eski.get("adimlar") or [])
                for ad in ("nmap", "yerlesik-port")):
         return False
     return "--derin" in (yeni.get("komut") or []) or "--derin" not in (eski.get("komut") or [])
+
+
+def cihaza_bakildi(eski: dict, yeni: dict, b: dict, yeni_ip: str) -> bool:
+    """`ag fark` için: koşuların hedef seçimi ve cihazın IP'si farklı olsa da aynı cihazın aynı portuna bakıldı mı?"""
+    return _ag(eski, yeni, b, _tamamlanan(yeni), yeni_ip)
 
 
 def _web(eski: dict, yeni: dict, b: dict, arac: str) -> bool:
@@ -60,6 +70,13 @@ def _web(eski: dict, yeni: dict, b: dict, arac: str) -> bool:
         return False
     tur = ARAC_YETKISI.get(arac)
     return tur not in _yetkiler(eski) or tur in _yetkiler(yeni)
+
+
+def _lynis(eski: dict, yeni: dict, b: dict) -> bool:
+    """Profille atlanan ya da yönetici izni olmadığı için bakılamayan test yeniden bakmış sayılmaz."""
+    if str(b.get("kural") or "").split("|")[0] in (_ek(yeni).get("lynis_bakilamayan") or []):
+        return False
+    return bool(_ek(yeni).get("root")) or not _ek(eski).get("root")
 
 
 def _dosyaya_bakildi(hedef: str, b: dict) -> bool:
@@ -93,9 +110,13 @@ def bakildi_mi(eski: dict, yeni: dict, b: dict) -> bool:
         return False
     for arac in b.get("araclar") or [b["arac"]]:
         if arac == "yerlesik":
+            kural = str(b.get("kural") or "")
             arac = YERLESIK_ADIM.get(tur) or (
-                "guvenlik-duvari" if b.get("kural") == "guvenlik-duvari-yok" else "ss")
+                "guvenlik-duvari" if kural == "guvenlik-duvari-yok" else
+                "guvenlik-duvari-varsayilan" if kural.startswith("guvenlik-duvari-") else "ss")
         if arac not in tamam or tur == "web" and not _web(eski, yeni, b, arac):
+            return False
+        if arac == "lynis" and not _lynis(eski, yeni, b):
             return False
     return True
 

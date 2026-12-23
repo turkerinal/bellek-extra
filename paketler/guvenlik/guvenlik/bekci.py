@@ -3,15 +3,53 @@
 Dış araçlar ise yalnız `izin` denetimi geçtikten sonra, yalnız doğrulanan hedefle çağrılır.
 """
 
+import contextlib
 import http.client
+import os
 import socket
 import ssl
+import threading
+import time
 from urllib.parse import quote, urlsplit
 
 from . import izin, sinir
 
-KULLANICI_AJANI = "guvenlik-denetimi/0.3 (+bellek-extra)"
+KULLANICI_AJANI = "guvenlik-denetimi/0.4 (+bellek-extra)"
 _HIZ = sinir.Hiz(10)  # hedef başına saniyede istek; ev cihazlarını yormasın
+
+
+def _bitis(zaman: float, toplam: float | None) -> float:
+    return time.monotonic() + (max(zaman * 2, 20.0) if toplam is None else toplam)
+
+
+@contextlib.contextmanager
+def sureli(s: socket.socket, bitis: float):
+    """Blok `bitis`e (time.monotonic) kadar bitmezse bağlantıyı keser; sonuç TimeoutError'dur.
+
+    Soket zaman aşımı her okumada sıfırlanır: yanıtı bayt bayt damlatan sunucuyu tek başına durdurmaz.
+    """
+    doldu = threading.Event()
+    # TLS sarmalı asıl soketi devralır: kesme ayrı tanıtıcıdan yapılır (SSLSocket.dup() desteklenmiyor).
+    kesici = socket.socket(fileno=os.dup(s.fileno()))
+
+    def kes():
+        doldu.set()
+        with contextlib.suppress(OSError):
+            kesici.shutdown(socket.SHUT_RDWR)
+
+    sayac = threading.Timer(max(0.05, bitis - time.monotonic()), kes)
+    sayac.daemon = True
+    sayac.start()
+    try:
+        yield
+    except Exception:
+        if not doldu.is_set():
+            raise
+    finally:
+        sayac.cancel()
+        kesici.close()
+    if doldu.is_set():  # kesilen yanıt tam sanılmasın
+        raise TimeoutError("yanıt süre sınırında tamamlanmadı")
 
 
 def baglan(host: str, port: int, seviye: str = "kesif", zaman: float = 2.0) -> socket.socket:
@@ -43,8 +81,12 @@ def tcp_yokla(host: str, port: int, seviye: str = "kesif", zaman: float = 0.5) -
 
 
 def http_istek(url: str, seviye: str = "pasif", yontem: str = "GET",
-               basliklar: dict | None = None, zaman: float = 10.0, azami_govde: int = 1_000_000) -> dict:
-    """Tek HTTP isteği; yönlendirme izlenmez. Dönüş: {"durum", "basliklar" (liste), "govde", "url"}."""
+               basliklar: dict | None = None, zaman: float = 10.0, azami_govde: int = 1_000_000,
+               toplam: float | None = None) -> dict:
+    """Tek HTTP isteği; yönlendirme izlenmez. Dönüş: {"durum", "basliklar" (liste), "govde", "url"}.
+
+    `zaman` tek okumanın, `toplam` bütün isteğin süresidir (saniye; verilmezse en az 20 ve `zaman`ın iki katı).
+    """
     izin.dogrula(url, seviye)
     p = urlsplit(url)
     host = p.hostname
@@ -61,10 +103,13 @@ def http_istek(url: str, seviye: str = "pasif", yontem: str = "GET",
     b = {"User-Agent": KULLANICI_AJANI, "Accept": "*/*"}
     b.update(basliklar or {})
     _HIZ.bekle(host)
+    bitis = _bitis(zaman, toplam)
     try:
-        baglanti.request(yontem, yol, headers=b)
-        yanit = baglanti.getresponse()
-        govde = yanit.read(azami_govde)
+        baglanti.connect()
+        with sureli(baglanti.sock, bitis):
+            baglanti.request(yontem, yol, headers=b)
+            yanit = baglanti.getresponse()
+            govde = yanit.read(azami_govde)
         return {"durum": yanit.status, "basliklar": [(k.lower(), v) for k, v in yanit.getheaders()],
                 "govde": govde, "url": url}
     except http.client.HTTPException as e:  # HTTP konuşmayan servis; çağıranlar bağlantı hatası sayar
@@ -74,8 +119,8 @@ def http_istek(url: str, seviye: str = "pasif", yontem: str = "GET",
 
 
 def tls_baglan(host: str, port: int, seviye: str = "pasif", dogrula: bool = True,
-               ctx: ssl.SSLContext | None = None, zaman: float = 8.0) -> dict:
-    """TLS el sıkışması. Dönüş: {"surum", "sertifika" (dict), "der" (bytes), "hata"}."""
+               ctx: ssl.SSLContext | None = None, zaman: float = 8.0, toplam: float | None = None) -> dict:
+    """TLS el sıkışması; süreler `http_istek`teki gibi. Dönüş: {"surum", "sertifika" (dict), "der" (bytes), "hata"}."""
     izin.host_dogrula(host, port, seviye)
     if ctx is None:
         ctx = ssl.create_default_context()
@@ -83,9 +128,10 @@ def tls_baglan(host: str, port: int, seviye: str = "pasif", dogrula: bool = True
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
     _HIZ.bekle(host)
+    bitis = _bitis(zaman, toplam)
     ham = socket.create_connection((host, int(port)), timeout=zaman)
     try:
-        with ctx.wrap_socket(ham, server_hostname=host) as s:
+        with sureli(ham, bitis), ctx.wrap_socket(ham, server_hostname=host) as s:
             return {"surum": s.version(), "sertifika": s.getpeercert() or {},
                     "der": s.getpeercert(binary_form=True), "hata": ""}
     except (ssl.SSLError, ssl.CertificateError) as e:

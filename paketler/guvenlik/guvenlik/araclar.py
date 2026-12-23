@@ -21,6 +21,8 @@ ARACLAR = {
     "nmap": (("nmap",), "nmap", "ağ: keşif ve port/servis"),
     "nikto": (("nikto",), "nikto", "web (aktif): sunucu denetimi"),
     "nuclei": (("nuclei",), None, "web: şablon tabanlı tarama"),
+    # PATH'teki `httpx` çoğunlukla aynı adlı Python HTTP istemcisidir.
+    "httpx": (("httpx-toolkit", "pdhttpx"), None, "web: HTTP yoklama ve parmak izi"),
     "testssl": (("testssl.sh", "testssl"), "testssl.sh", "web: TLS ayrıntılı denetim"),
     "zaproxy": (("zap-baseline.py", "zaproxy"), "zaproxy", "web: ZAP baseline (pasif) / hızlı tarama (aktif)"),
     "sqlmap": (("sqlmap",), "sqlmap", "web (aktif): SQL enjeksiyonu kanıtı"),
@@ -51,22 +53,35 @@ def bul(ad: str) -> str | None:
 
 
 def durum() -> list[dict]:
+    """`var`/`yol` yalnız PATH'i anlatır; `yer` yerel|kap|None, `kap_neden` kapsayıcıdan neden çalışamadığı."""
+    from . import kap
     sonuc = []
     for ad, (_, paket, alan) in ARACLAR.items():
         yol = bul(ad)
+        neden = "" if yol else kap.neden(ad)
         sonuc.append({"ad": ad, "var": bool(yol), "yol": yol, "paket": paket, "alan": alan,
-                      "calistirilabilir": os.path.basename(yol) if yol else None})
+                      "calistirilabilir": os.path.basename(yol) if yol else None,
+                      "yer": "yerel" if yol else None if neden else "kap", "kap_neden": neden})
     return sonuc
 
 
 def kur_komutu(liste: list[dict] | None = None) -> dict:
-    """Eksik araçlar için resmi depo komutu. Ajan bu komutu çalıştırmaz, kullanıcıya gösterir."""
+    """Eksik araçlar için resmi depo komutu. Ajan bu komutu çalıştırmaz, kullanıcıya gösterir.
+
+    `kap`: aynı eksiklerin kapsayıcıdan çalışması için gereken adım; `motor_komutu`nu kullanıcı çalıştırır.
+    """
+    from . import kap
     liste = liste if liste is not None else durum()
-    eksik = [a for a in liste if not a["var"]]
+    eksik = [a for a in liste if not a["var"] and a.get("yer") != "kap"]
     paketler = sorted({a["paket"] for a in eksik if a["paket"]})
     resmi_yok = sorted(a["ad"] for a in eksik if not a["paket"])
     komut = ("sudo pacman -S --needed " + " ".join(paketler)) if paketler else ""
-    return {"komut": komut, "paketler": paketler, "resmi_depoda_yok": resmi_yok}
+    imajli = sorted(a["ad"] for a in eksik if (kap.IMAJLAR.get(a["ad"]) or {}).get("imaj"))
+    motor = kap.motor()
+    return {"komut": komut, "paketler": paketler, "resmi_depoda_yok": resmi_yok,
+            "kap": {"motor": motor["ad"], "neden": motor.get("neden", ""), "hazirlanabilir": imajli,
+                    "komut": "guvenlik araclar --hazirla" if imajli else "",
+                    "motor_komutu": "" if motor["ad"] or not imajli else kap.MOTOR_KOMUTU}}
 
 
 def _grubu_oldur(p: subprocess.Popen) -> None:

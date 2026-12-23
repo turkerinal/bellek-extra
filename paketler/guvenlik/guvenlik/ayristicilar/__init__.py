@@ -8,8 +8,8 @@ syft SBOM'u bulgu üretmez; `syft.ozet` paket sayısını verir.
 
 import re
 
-from . import (_ortak, bandit, gitleaks, gobuster, lynis, nikto, nmap, nuclei, osv, semgrep, sqlmap, syft, testssl,
-               trivy, zaproxy)
+from . import (_ortak, bandit, gitleaks, gobuster, httpx, lynis, nikto, nmap, nuclei, osv, semgrep, sqlmap, syft,
+               testssl, trivy, zaproxy)
 
 AYRISTIRICILAR = {
     "gitleaks": gitleaks.ayristir,
@@ -20,6 +20,7 @@ AYRISTIRICILAR = {
     "syft": syft.ayristir,
     "nikto": nikto.ayristir,
     "nuclei": nuclei.ayristir,
+    "httpx": httpx.ayristir,
     "testssl": testssl.ayristir,
     "zaproxy": zaproxy.ayristir,
     "sqlmap": sqlmap.ayristir,
@@ -39,7 +40,8 @@ def coz(arac, metin, hedef, kok=None, ham=""):
     if arac == "sqlmap" and not re.search(r"injectable|injection point|is vulnerable", str(metin or "")):
         return [], True  # sonuca varmadan bitti (ör. bağlanamadı)
     try:
-        return AYRISTIRICILAR[arac](metin, hedef, kok=kok, ham=ham), False
+        sonuc = AYRISTIRICILAR[arac](metin, hedef, kok=kok, ham=ham)
+        return sonuc, arac == "httpx" and not sonuc  # yanıt alan httpx her zaman bir satır yazar
     except Exception:  # bozuk/beklenmedik çıktı taramayı düşürmemeli
         return [], True
 

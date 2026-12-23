@@ -10,8 +10,8 @@ import signal
 import sys
 import threading
 
-from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, izin, kapsam, karsilastir, kod, kosu, kum,
-               kurulum, onay, rapor, sinir, temiz, web, yerel, yetki)
+from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, izin, kap, kapsam, karsilastir, kod, kosu,
+               kum, kurulum, onay, rapor, sinir, temiz, web, yerel, yetki)
 
 AZAMI_SATIR = 20
 
@@ -32,13 +32,39 @@ def _hata(metin, kod_=1):
 
 # --- komutlar -------------------------------------------------------------------------------------------
 
+def _arac_isleri(args, isler):
+    """--hazirla / --kaldir sonucu: araç başına bir satır; biri bile hata verdiyse çıkış kodu 1."""
+    satir = [f"{s['ad']}: {s['sonuc']}" + (f" (~{s['mb']} MB)" if s.get("mb") else "")
+             + (f" — {s['not']}" if s["not"] else "") for s in isler]
+    _yaz(args, {"sonuclar": isler}, satir or ["yapılacak iş yok."])
+    return 1 if any(s["sonuc"] == "hata" for s in isler) else 0
+
+
 def k_araclar(args):
+    if args.hazirla is not None:
+        bilinmeyen = [ad for ad in args.hazirla if ad not in araclar.ARACLAR]
+        if bilinmeyen:
+            return _hata(f"bilinmeyen araç: {', '.join(bilinmeyen)}", 2)
+        return _arac_isleri(args, kap.hazirla(args.hazirla, args.kuru,
+                                              lambda s: print(s, file=sys.stderr, flush=True)))
+    if args.kaldir:
+        return _arac_isleri(args, kap.kaldir(args.kuru))
+    if args.kuru:
+        return _hata("--kuru yalnız --hazirla ya da --kaldir ile kullanılır", 2)
     liste = araclar.durum()
     kur = araclar.kur_komutu(liste)
-    var = [a["ad"] for a in liste if a["var"]]
-    yok = [a["ad"] for a in liste if not a["var"]]
-    satir = [f"var ({len(var)}): {', '.join(var) or '-'}", f"yok ({len(yok)}): {', '.join(yok) or '-'}",
-             "yerleşik denetimler (başlık, çerez, CORS, TLS, sır deseni, TCP yoklama) her zaman çalışır."]
+    satir = []
+    for ad, yer in (("yerel", "yerel"), ("kapsayıcı", "kap"), ("yok", None)):
+        adlar = [a["ad"] for a in liste if a["yer"] == yer]
+        satir.append(f"{ad} ({len(adlar)}): {', '.join(adlar) or '-'}")
+    satir.append("yerleşik denetimler (başlık, çerez, CORS, TLS, sır deseni, TCP yoklama) her zaman çalışır.")
+    k = kur["kap"]
+    if k["hazirlanabilir"] and k["motor"]:
+        satir.append(f"eksiklerin {len(k['hazirlanabilir'])} tanesini tek komutla indirmek için: {k['komut']}")
+    elif k["hazirlanabilir"] and kap.motor()["kurulu"]:
+        satir.append(f"kapsayıcı motoru kullanılamıyor: {k['neden']}")
+    elif k["hazirlanabilir"]:
+        satir.append(f"araçları tek tek kurmamak için (kendiniz çalıştırın): {k['motor_komutu']} ; sonra: {k['komut']}")
     if args.kur_komutu:
         if kur["komut"]:
             satir.append("resmi depodan kurmak için (kendiniz çalıştırın; bu araç sudo çağırmaz):")
@@ -200,18 +226,71 @@ def k_ag(args):
     if args.islem == "tara":
         argv = ["ag", "tara"] + (["--host", args.host] if args.host else []) + (
             ["--cihaz", args.cihaz] if args.cihaz else []) + (["--derin"] if args.derin else [])
-        return _kosu_ciktisi(args, ag.tara(args.host, args.derin, argv, args.cihaz))
+        argv += ["--yerel"] if args.yerel else []
+        return _kosu_ciktisi(args, ag.tara(args.host, args.derin, argv, args.cihaz, args.yerel))
+    if args.islem == "denetle":
+        return _ag_denetle(args)
     f = ag.fark()
-    if not f["yeterli"]:
-        _yaz(args, f, [f"fark için en az iki envanter gerekir (şu an {f['envanter_sayisi']}): guvenlik ag kesfet"])
-        return 0
-    satir = [f"{f['onceki']} → {f['son']}"]
-    for ad, baslik in (("yeni_cihaz", "yeni cihaz"), ("kaybolan_cihaz", "kaybolan cihaz"),
-                       ("yeni_port", "yeni port"), ("kapanan_port", "kapanan port")):
-        satir.append(f"{baslik} ({len(f[ad])}): " + (", ".join(f[ad][:6]) or "-") +
-                     (" …" if len(f[ad]) > 6 else ""))
-    _yaz(args, f, satir)
+    _yaz(args, f, _fark_satirlari(f))
     return 0
+
+
+def _liste_metni(liste, en_cok=6):
+    return ", ".join(bulgu.kisalt(x, 90) for x in liste[:en_cok]) + (
+        f" … {len(liste) - en_cok} daha" if len(liste) > en_cok else "")
+
+
+def _fark_satirlari(f):
+    satir = []
+    if f["yeterli"]:
+        satir.append("bir öncekine göre fark:")
+        for alan, baslik in (("yeni_cihaz", "yeni cihaz"), ("kaybolan_cihaz", "kaybolan cihaz"),
+                             ("yeni_port", "yeni port"), ("kapanan_port", "kapanan port"),
+                             ("servis_degisen", "servis/sürüm değişti"), ("yeni_bulgu", "yeni bulgu"),
+                             ("ilk_kez_bakilan", "ilk kez bakılan yerde bulgu"),
+                             ("gorulmeyen_bulgu", "artık görülmeyen bulgu"),
+                             ("bakilamayan_bulgu", "eski bulguya bakılamadı")):
+            if f[alan]:
+                satir.append(f"  {baslik} ({len(f[alan])}): {_liste_metni(f[alan], 4)}")
+        if len(satir) == 1:
+            satir = ["bir öncekine göre fark: karşılaştırılan yerlerde değişiklik yok"]
+    elif not f["karsilastirilamayan"]:
+        return ["karşılaştıracak önceki yok; fark bir sonraki `guvenlik ag denetle`den sonra görünür"]
+    if f["onceki_yok"]:
+        satir.append(f"karşılaştıracak önceki taraması yok: {_liste_metni(f['onceki_yok'])}")
+    if f["karsilastirilamayan"]:
+        satir.append(f"karşılaştırılamadı: {'; '.join(f['karsilastirilamayan'][:3])}"
+                     + (" …" if len(f["karsilastirilamayan"]) > 3 else ""))
+    return satir
+
+
+def _ag_denetle(args):
+    s = ag.denetle(args.host, args.derin, args.cihaz)
+    satir, kosular = [], [k for k in (s["kesif"], s["tara"]) if k]
+    if s["kesif"]:
+        satir.append(f"keşif: {s['kesif']['hedef']}  cihaz: {s['kesif']['ek'].get('cihaz_sayisi', 0)}")
+    elif s["kesif_notu"]:
+        satir.append(f"keşif atlandı: {bulgu.kisalt(s['kesif_notu'], 200)}")
+    if s["tara"]:
+        satir.append(f"tarama: {s['tara']['ad']}  yanıt veren cihaz: {len(s['tara']['ek']['taranan'])}")
+    else:
+        satir.append(f"tarama yapılmadı: {s['tara_notu']}")
+    if s["bakilamayan_cihaz"]:
+        satir.append(f"bakılamadı (ağda yok ya da yanıtsız): {_liste_metni(s['bakilamayan_cihaz'])}")
+    hatalar = [h for k in kosular for h in k["hatalar"]]
+    if hatalar:
+        satir.append(f"hata ({len(hatalar)}; sonuç eksik): {bulgu.kisalt('; '.join(hatalar), 300)}")
+    if s["kayitsiz"]:
+        satir.append(f"kayıtlı değil, taranmadı ({len(s['kayitsiz'])}): {_liste_metni(s['kayitsiz'])}")
+    satir += _fark_satirlari(s["fark"])
+    if s["tara"]:
+        liste = kosu.bulgular_oku(kosu.kosu_bul(s["tara"]["ad"]))
+        s["tara"] = {**s["tara"], "bulgular": liste}
+        # Koşu adı ve hatalar yukarıda; çalışan adımlar raporda.
+        satir += [x for x in rapor.kisa_ozet(s["tara"], liste, en_cok=3)[1:]
+                  if not x.startswith(("çalışan:", "hata:", "atlandı:"))]
+    _yaz(args, s, satir)
+    return 1 if hatalar else 0 if s["tara"] else 2
 
 
 def k_yerel(args):
@@ -346,7 +425,7 @@ def calistir_komut(komut: list[str]) -> dict:
     if a.komut == "ag" and a.islem == "kesfet":
         return ag.kesfet(a.cidr, komut)
     if a.komut == "ag" and a.islem == "tara":
-        return ag.tara(a.host, a.derin, komut, a.cihaz)
+        return ag.tara(a.host, a.derin, komut, a.cihaz, a.yerel)
     raise ValueError(f"yeniden çalıştırılamaz: {' '.join(komut)}")
 
 
@@ -532,8 +611,12 @@ def _ayristirici():
     p.add_argument("--surum", action="version", version=f"guvenlik {SURUM}")
     alt = p.add_subparsers(dest="komut", required=True, metavar="komut")
 
-    a = alt.add_parser("araclar", parents=[ortak], help="hangi araç var/yok")
-    a.add_argument("--kur-komutu", action="store_true", help="eksikler için resmi pacman komutunu yazdır")
+    a = alt.add_parser("araclar", parents=[ortak], help="hangi araç var/yok; eksikleri kapsayıcıyla hazırla")
+    g = a.add_mutually_exclusive_group()
+    g.add_argument("--kur-komutu", action="store_true", help="eksikler için resmi pacman komutunu yazdır")
+    g.add_argument("--hazirla", nargs="*", metavar="ad", help="PATH'te olmayan araçların kapsayıcı imajlarını indir")
+    g.add_argument("--kaldir", action="store_true", help="indirilen imajları ve kapsayıcı önbelleğini sil")
+    a.add_argument("--kuru", action="store_true", help="--hazirla/--kaldir: yalnız listele")
     a.set_defaults(f=k_araclar)
 
     a = alt.add_parser("kapsam", parents=[ortak], help="kapsam listesi: liste|ekle|sil")
@@ -591,13 +674,16 @@ def _ayristirici():
     a.add_argument("--parametre", help="sqlmap'in deneyeceği tek parametre (aktif)")
     a.set_defaults(f=k_web)
 
-    a = alt.add_parser("ag", parents=[ortak], help="ev ağı: kesfet|tara|fark")
-    a.add_argument("islem", choices=("kesfet", "tara", "fark"))
-    a.add_argument("--cidr")
+    a = alt.add_parser("ag", parents=[ortak], help="ev ağı: denetle|kesfet|tara|fark",
+                       description="denetle: keşif + kayıtlı cihazların port ve zayıf ayar taraması + bir öncekine göre "
+                                   "fark. kesfet, tara ve fark aynı işin tek adımlarıdır.")
+    a.add_argument("islem", choices=("denetle", "kesfet", "tara", "fark"))
+    a.add_argument("--cidr", help="kesfet: taranacak ağ (varsayılan: yerel alt ağ)")
     x = a.add_mutually_exclusive_group()
     x.add_argument("--host", help="kayıtlı bir cihazın şu anki IP'si")
     x.add_argument("--cihaz", help="kayıtlı cihaz adı ya da numarası")
-    a.add_argument("--derin", action="store_true", help="bütün portlar (-p-)")
+    x.add_argument("--yerel", action="store_true", help="tara: kayıtlıysa bu makineyi de tara (denetle hep tarar)")
+    a.add_argument("--derin", action="store_true", help="bütün portlar (-p-); tek cihaz ister")
     a.set_defaults(f=k_ag)
 
     a = alt.add_parser("yerel", parents=[ortak], help="yerel makine denetimi")

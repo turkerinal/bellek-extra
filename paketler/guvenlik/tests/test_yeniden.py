@@ -46,6 +46,9 @@ class Ag(YenidenTemel):
         self.cihaz("A", "sunucu", A)
         self.cihaz("B", "sunucu", B)
         self.komsu({"192.168.77.2": A, "192.168.77.3": B})
+        yama = mock.patch("guvenlik.zayif.denetle", return_value=[])  # sahte açık porta gerçek bağlantı denenmesin
+        yama.start()
+        self.addCleanup(yama.stop)
 
     def komsu(self, tablo):
         izin._onbellek.update(zaman=float("inf"), tablo=tablo)

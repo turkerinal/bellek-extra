@@ -10,8 +10,9 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
   description; detailed playbooks live in `rehber/` and are read only while that work is done. CLI output is a
   short summary; raw tool output stays in the run folder.
 - **Full when asked.** Code (SAST, secrets, dependencies, IaC, SBOM), web (built-in header/cookie/CORS/TLS checks,
-  testssl, nuclei, ZAP, nikto, sqlmap, gobuster), home network (device discovery, port/service scan, inventory
-  diff, management-panel checks) and this machine (lynis, listening services, firewall state).
+  testssl, nuclei, ZAP, nikto, sqlmap, gobuster), home network (device discovery, port/service scan, weak
+  settings, management panels, changes since the last audit) and this machine (lynis, listening services, firewall state
+  and its inbound default).
 - **Scope first.** No request leaves for a target that is neither in the scope list nor a registered device. Folders
   and this machine's own addresses are added directly; every other target needs the owner's approval, and a public
   host also needs an ownership declaration (`--genel`). Redirects are not followed out of scope; the resolver's
@@ -33,6 +34,9 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
 - **No root.** The package never calls `sudo`; for missing tools it prints the official repository install
   command. Root-only scan types (nmap `-sS`/`-O`, `arp-scan`) are replaced by unprivileged equivalents.
 - **Standard library only.** A missing external tool becomes "skipped: tool not found", never an error.
+- **No need to install each tool (0.4).** With Podman or Docker, `guvenlik araclar --hazirla` fetches images for the
+  missing scanners, and scans use them for any tool not found on PATH. Images are pinned by sha256 digest, the target
+  folder is mounted read-only, and a scan never pulls an image.
 - **Source-first audit (0.2).** Scanners find known patterns; they miss broken authorization, business logic and
   trust-boundary bugs. `guvenlik denetim` runs an agent audit adapted from Cloudflare's
   [security-audit-skill](https://github.com/cloudflare/security-audit-skill): sub-agents read the code, every
@@ -51,6 +55,7 @@ follows `AGENTS.md`. Then:
 
 ```sh
 guvenlik araclar --kur-komutu          # what is installed; official install command for the rest
+guvenlik araclar --hazirla             # or: container images for the missing ones (a few GB; --kuru previews)
 guvenlik kod ~/projeler/uygulama       # secrets, dependencies, code
 guvenlik yerel                         # this machine
 guvenlik kapsam ekle http://127.0.0.1:3000/ --seviye kesif
@@ -65,8 +70,12 @@ Home network (you approve the scope entry and each device once):
 guvenlik kapsam ekle 192.168.1.0/24 --seviye kesif
 guvenlik ag kesfet                     # lists what is on the network
 guvenlik cihaz ekle modem --sinif modem --ip 192.168.1.1   # stores the MAC, not the IP
-guvenlik ag tara && guvenlik ag fark
+guvenlik ag denetle                    # discovery + registered devices + changes since last time
 ```
+
+`ag denetle` only reads: it tries no password and changes no setting. It reports weak settings such as Telnet, SMBv1,
+weak SSH, panels without a login and ports opened through UPnP, and names brands that ship with a factory password; you
+confirm that you changed it.
 
 Active tests on your own service (you approve the device and the grant once):
 
@@ -159,7 +168,7 @@ candidate stays `dogrulama-gerekli`.
 
 ```
 guvenlik kur [--kuru] [--uzerine]
-guvenlik araclar [--kur-komutu]
+guvenlik araclar [--kur-komutu | --hazirla [NAME ...] | --kaldir] [--kuru]
 guvenlik kapsam liste | ekle <target> [--seviye pasif|kesif] [--genel] [--not ..] | sil <target>
 guvenlik cihaz liste | sil <name>
 guvenlik cihaz ekle <name> --sinif bilgisayar|sunucu|telefon|modem|iot|diger (--yerel | --ip IP | --mac MAC | --alan DOMAIN)
@@ -168,7 +177,8 @@ guvenlik yetki liste | geri-al <device> [--tur T] [--servis URL]
 guvenlik yetki ver <device> --tur web-tarama|web-enjeksiyon|riskli [--servis URL] [--sure MINUTES]
 guvenlik kod <dir> [--hizli]
 guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre NAME]
-guvenlik ag kesfet [--cidr ..] | tara [--cihaz NAME | --host IP] [--derin] | fark
+guvenlik ag denetle [--cihaz NAME | --host IP] [--derin]
+guvenlik ag kesfet [--cidr ..] | tara [--cihaz NAME | --host IP | --yerel] [--derin] | fark
 guvenlik yerel
 guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor [--kosu ..] [--genel]
 guvenlik duzelt <id> [--devret --ajan opencode|claude|agy]

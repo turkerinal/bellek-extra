@@ -9,7 +9,7 @@ from pathlib import Path
 
 from yardim import Temel
 
-from guvenlik import kapsam, kosu, web, yetki
+from guvenlik import kap, kapsam, kosu, web, yetki
 
 
 class Sunucu(http.server.BaseHTTPRequestHandler):
@@ -191,6 +191,51 @@ open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
         z_deger = argv[argv.index("-z") + 1]
         self.assertIn("-silent", z_deger)
         self.assertIn("-notel", z_deger)
+
+    def test_httpx_yalniz_verilen_adrese_gider(self):
+        kayit = self._argv_kaydet("httpx-toolkit")
+        ortam = self.ev / "httpx-ortam"
+        self.betik("httpx-toolkit", f"""
+import json, os, sys
+open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
+open({str(ortam)!r}, "w").write(os.environ["HOME"] + "\\n" + os.environ["XDG_CONFIG_HOME"])
+print(json.dumps({{"url": sys.argv[2], "status_code": 200, "webserver": "x/1"}}))
+""")
+        kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
+        bilgi = web.tara(self.url(), "kesif")
+        argv = json.loads(kayit.read_text(encoding="utf-8"))
+        self.assertEqual([a for a in argv if a.startswith("http")], [self.url()])
+        self.assertIn("-no-fallback-scheme", argv)
+        self.assertIn("-rl", argv)
+        self.assertFalse([a for a in argv if "follow" in a])
+        ham = Path(bilgi["dizin"]) / "ham"
+        for yol in ortam.read_text(encoding="utf-8").splitlines():  # kullanıcının ayar dosyası okunmaz
+            self.assertTrue(yol.startswith(str(ham)))
+        self.assertFalse((ham / "httpx-ev").exists())
+        self.assertTrue(any(a["ad"] == "httpx" and a["durum"] == "tamam" for a in bilgi["adimlar"]))
+
+    def test_httpx_pasifte_atlanir(self):
+        kayit = self._argv_kaydet("httpx-toolkit")
+        kapsam.ekle(kapsam.hazirla(self.kok(), "pasif"))
+        bilgi = web.tara(self.url(), "pasif")
+        self.assertFalse(kayit.exists())
+        self.assertTrue(any(a.startswith("httpx: seviye pasif") for a in bilgi["atlananlar"]))
+
+    def test_kapta_her_araca_yalniz_hedef_acilir(self):
+        self.cihaz(servisler=[self.kok()], turler=["web-tarama", "web-enjeksiyon", "riskli"])
+        sonuc = {"kod": 0, "stdout": "", "stderr": "", "sure": 0, "zaman_asimi": False}
+        with mock.patch.object(kap, "hazir_mi", return_value=True), \
+                mock.patch.object(kap, "calistir", return_value=sonuc) as c:
+            bilgi = web.tara(self.url(), "aktif", parametre="id")
+        k = {x.args[0]: x for x in c.call_args_list}
+        self.assertEqual(set(k), {"httpx", "nuclei", "zaproxy", "nikto", "gobuster", "sqlmap"})
+        for ad, x in k.items():
+            with self.subTest(ad):
+                self.assertEqual((x.kwargs["ag"], x.kwargs["hedefler"]), ("hedef", ["127.0.0.1"]))
+                self.assertEqual([str(y) for y in x.kwargs["yaz"]], [str(Path(bilgi["dizin"]) / "ham")])
+        zap = k["zaproxy"].args[1]
+        self.assertEqual(zap[1:5], ["-cmd", "-silent", "-notel", "-autorun"])
+        self.assertIn("activeScan", Path(zap[5]).read_text(encoding="utf-8"))
 
     def test_zap_argumansiz_sarmalayici_zap_sh_kullanir(self):
         sarmalayici = self.ev / "bin" / "zaproxy"

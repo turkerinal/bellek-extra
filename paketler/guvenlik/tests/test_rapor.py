@@ -143,5 +143,21 @@ class KisaOzet(Temel):
         self.assertIn("12 bulgu daha", satir[-2])
 
 
+class KapsayiciVeAyiklanan(unittest.TestCase):
+    BILGI = {"ad": "k", "dizin": "/k", "tur": "yerel", "ek": {"ayiklanan": [{"test": "TIME-3185", "neden": "saat eşit"}]},
+             "adimlar": [{"ad": "syft", "durum": "tamam", "bulgu": 0, "sure": 1, "yer": "kap"},
+                         {"ad": "ss", "durum": "tamam", "bulgu": 0, "sure": 1}]}
+
+    def test_kisa_ozet(self):
+        m = "\n".join(rapor.kisa_ozet(self.BILGI, []))
+        self.assertIn("çalışan: syft (kapsayıcı), ss", m)
+        self.assertIn("bulgu sayılmayan uyarılar: TIME-3185 (saat eşit)", m)
+
+    def test_rapor_md(self):
+        m = rapor.rapor_md(self.BILGI, [])
+        self.assertIn("| syft | tamam | kapsayıcıda; 0 sonuç", m)
+        self.assertIn("| ss | tamam | 0 sonuç", m)
+
+
 if __name__ == "__main__":
     unittest.main()

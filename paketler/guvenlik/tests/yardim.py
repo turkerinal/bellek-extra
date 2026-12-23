@@ -13,6 +13,20 @@ KOK = Path(__file__).resolve().parent.parent
 if str(KOK) not in sys.path:
     sys.path.insert(0, str(KOK))
 
+
+
+def _ag_kilidi(olay, args):
+    """Testler yalnız bu makineyle konuşur: yamalanmamış bir çağrı gerçek ağa istek göndermeden burada düşer."""
+    if olay not in ("socket.connect", "socket.sendto"):
+        return
+    adres = args[-1]
+    if isinstance(adres, tuple) and adres and not str(adres[0]).startswith("127.") and adres[0] not in (
+            "localhost", "::1", ""):
+        raise AssertionError(f"test gerçek ağa çıkmaya çalıştı: {adres[0]}:{adres[1]}")
+
+
+sys.addaudithook(_ag_kilidi)
+
 PORT = 8765  # kullanılmıyor; testler dinamik port alır
 
 

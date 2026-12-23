@@ -18,7 +18,8 @@ isteyince çalışır, zamanlanmış görev kurma.
 
 ## Port/servis taraması
 
-- [ ] `guvenlik ag tara`: MAC ile kayıtlı ve o an ağda görünen cihazlar. Tek cihaz: `--cihaz <ad>` ya da kayıtlı
+- [ ] Tek komut: `guvenlik ag denetle` keşfi, kayıtlı cihazların taramasını, zayıf ayar denetimini ve farkı birlikte yapar.
+- [ ] `guvenlik ag tara`: MAC ile kayıtlı ve o an ağda görünen cihazlar (`--yerel`: bu makine de). Tek cihaz: `--cihaz <ad>` ya da kayıtlı
       cihazın şu anki IP'siyle `--host <ip>`. Derin tarama (`--derin`, tüm portlar) uzun sürer ve tek cihaz ister.
 - [ ] Önce şunlara bak:
   - **Telnet (23), FTP (21):** şifresiz. Kapatılmalı.
@@ -28,6 +29,17 @@ isteyince çalışır, zamanlanmış görev kurma.
   - **SMB (445/139):** misafir erişimi ve SMBv1 kapalı olmalı, imzalama açık olmalı.
   - **UPnP (1900/5000/49152), TR-069 (7547):** modemde UPnP'yi ve uzaktan yönetimi kapatmayı öner.
   - **Yönetim paneli HTTP üzerinden:** parola şifresiz gider. HTTPS ya da yalnız kablolu erişim öner.
+
+## Zayıf ayar denetimi
+
+Port taramasının ardından kendiliğinden çalışır ve yalnız okur. Parola denenmez.
+
+- **Varsayılan parola riski:** marka tanındı demektir, parola denendi demek değildir. Kullanıcıya fabrika ya da etiketteki
+  parolayı değiştirip değiştirmediğini sor. Değiştirdiyse `isaretle <id> kabul --not ".."`.
+- **Parolasız panel:** kullanıcı kendi tarayıcısında açıp doğrulasın; sen panelde bir şeye basma.
+- **UPnP yönlendirmesi:** hangi cihazın hangi portu internete açtığını sor. Tanınmıyorsa modemden silinmeli ve UPnP kapatılmalı.
+- **SSH, SMB:** zayıf algoritma ve SMBv1 çoğu cihazda ürün yazılımı güncellemesiyle ya da ayardan kapanır.
+- "Bakılamadı" temiz demek değildir; cihaz açıkken yeniden dene.
 
 ## Modem denetim listesi (kullanıcıyla, arayüzde)
 
@@ -43,7 +55,8 @@ isteyince çalışır, zamanlanmış görev kurma.
 
 ## Değişiklik takibi
 
-- [ ] Her taramadan sonra `guvenlik ag fark`: yeni cihaz, kaybolan cihaz, yeni ve kapanan portlar.
+- [ ] `ag denetle` sonundaki fark (ya da `guvenlik ag fark`): yeni ve kaybolan cihaz, port, servis sürümü, yeni bulgu. Farklı
+      araç ya da derinlikle yapılan taramalar karşılaştırılmaz.
 - [ ] Yeni bilinmeyen cihaz görülürse kullanıcıya bildir. Modemden engelleme ve Wi-Fi parolasını değiştirme öner.
 
 ## Root gerektirenler

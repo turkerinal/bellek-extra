@@ -4,10 +4,11 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from yardim import Temel
 
-from guvenlik import adim, araclar, ayar
+from guvenlik import adim, araclar, ayar, kap
 from guvenlik.kosu import Kosu
 
 
@@ -34,6 +35,28 @@ class Kayit(Temel):
                                   {"ad": "gitleaks", "var": True, "paket": "gitleaks"}])
         self.assertEqual(kur["komut"], "sudo pacman -S --needed nmap")
         self.assertEqual(kur["resmi_depoda_yok"], ["semgrep"])
+
+    def test_yer_ve_kapsayici_onerisi(self):
+        self.betik("nmap", "pass\n")
+        self.path_ekle(self.ev / "bin")
+        kap.sifirla()
+        self.addCleanup(kap.sifirla)
+        with mock.patch.object(kap, "neden", lambda ad: "" if ad == "trivy" else "imaj yok"):
+            liste = araclar.durum()
+        d = {a["ad"]: a for a in liste}
+        self.assertEqual([d[x]["yer"] for x in ("nmap", "trivy", "nikto")], ["yerel", "kap", None])
+        self.assertFalse(d["trivy"]["var"])
+        self.assertEqual(d["nikto"]["kap_neden"], "imaj yok")
+        kur = araclar.kur_komutu(liste)
+        self.assertNotIn("trivy", kur["paketler"])
+        self.assertIn("nikto", kur["paketler"])
+        self.assertIn("nikto", kur["kap"]["hazirlanabilir"])
+        self.assertEqual(kur["kap"]["motor_komutu"], "sudo pacman -S --needed podman")
+
+    def test_python_httpx_komutu_tarayici_degil(self):
+        self.betik("httpx", "pass\n")
+        self.path_ekle(self.ev / "bin")
+        self.assertIsNone(araclar.bul("httpx"))
 
     def test_eksik_yoksa_komut_bos(self):
         self.assertEqual(araclar.kur_komutu([{"ad": "x", "var": True, "paket": "x"}])["komut"], "")

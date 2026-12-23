@@ -13,7 +13,8 @@ def gecerli(metin) -> bool:
 
 def envanter(metin):
     """Dönüş: [{"ip", "mac", "uretici", "ad", "durum", "portlar": [{"port", "proto", "durum", "servis",
-    "urun", "surum", "betikler": {id: çıktı}}]}]"""
+    "urun", "surum", "betikler": {id: çıktı}}], "betikler": {id: çıktı}}]. Ana makine düzeyindeki SMB betikleri
+    (hostscript) 445'e, o kapalıysa 139'a bağlanır; öteki ana makine betikleri cihazın kendi `betikler`inde kalır."""
     try:
         kok = ET.fromstring(metin)
     except (ET.ParseError, TypeError, ValueError):
@@ -48,6 +49,11 @@ def envanter(metin):
                 "urun": sv.get("product", "") if sv is not None else "",
                 "surum": sv.get("version", "") if sv is not None else "",
                 "betikler": betikler})
+        c["betikler"] = {s.get("id") or "": (s.get("output") or "").strip() for s in h.findall("hostscript/script")}
+        smb = next((p for n in (445, 139) for p in c["portlar"] if (p["port"], p["proto"]) == (n, "tcp")), None)
+        if smb:
+            for ad_ in [a for a in c["betikler"] if a.startswith("smb")]:
+                smb["betikler"][ad_] = c["betikler"].pop(ad_)
         if c["ip"]:
             cihazlar.append(c)
     return cihazlar

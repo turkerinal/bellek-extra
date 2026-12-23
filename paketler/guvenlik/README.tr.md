@@ -10,8 +10,8 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
   ayrıntılı rehberler `rehber/` altında ve yalnız o iş yapılırken okunur. CLI çıktısı kısa özet; ham araç çıktısı
   koşu klasöründe kalır.
 - **İstenince dolu.** Kod (SAST, sır, bağımlılık, IaC, SBOM), web (yerleşik başlık/çerez/CORS/TLS, testssl, nuclei,
-  ZAP, nikto, sqlmap, gobuster), ev ağı (cihaz keşfi, port/servis, envanter farkı, yönetim paneli denetimi) ve bu
-  makine (lynis, dinleyen servisler, güvenlik duvarı).
+  ZAP, nikto, sqlmap, gobuster), ev ağı (cihaz keşfi, port/servis, zayıf ayar, yönetim paneli, öncekine göre fark) ve bu
+  makine (lynis, dinleyen servisler, güvenlik duvarı ve gelen bağlantı varsayılanı).
 - **Kapsam önce gelir.** Kapsam listesinde ya da kayıtlı cihazlarda olmayan hedefe istek gitmez. Klasörler ve bu
   makinenin kendi adresleri doğrudan eklenir; başka her hedef sahibinin onayını, genel bir host ayrıca sahiplik
   beyanını (`--genel`) ister. Yönlendirmeler
@@ -33,6 +33,9 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
 - **Root yok.** Paket hiçbir zaman `sudo` çağırmaz; eksik araçlar için resmi depo kurulum komutunu yazdırır. Root
   gerektiren tarama türleri (nmap `-sS`/`-O`, `arp-scan`) root'suz karşılıklarıyla değiştirilir.
 - **Yalnız standart kütüphane.** Eksik dış araç "atlandı: araç yok" olur, hata olmaz.
+- **Araçları tek tek kurmak gerekmez (0.4).** Podman ya da Docker varsa `guvenlik araclar --hazirla` eksik tarayıcıların
+  imajlarını indirir; taramalar PATH'te bulamadığı aracı oradan çalıştırır. İmajlar sha256 kimliğiyle sabittir, hedef
+  klasör salt okunur bağlanır, tarama sırasında imaj indirilmez.
 - **Kaynak öncelikli denetim (0.2).** Tarayıcılar bilinen kalıpları bulur; bozuk yetkilendirmeyi, iş mantığı ve güven
   sınırı hatalarını kaçırır. `guvenlik denetim`, Cloudflare'in
   [security-audit-skill](https://github.com/cloudflare/security-audit-skill) iş akışından uyarlanmış bir ajan
@@ -51,6 +54,7 @@ Sonra:
 
 ```sh
 guvenlik araclar --kur-komutu          # ne kurulu; gerisi için resmi depo komutu
+guvenlik araclar --hazirla             # ya da: eksiklerin kapsayıcı imajları (birkaç GB; --kuru önce gösterir)
 guvenlik kod ~/projeler/uygulama       # sır, bağımlılık, kod
 guvenlik yerel                         # bu makine
 guvenlik kapsam ekle http://127.0.0.1:3000/ --seviye kesif
@@ -65,8 +69,11 @@ Ev ağı (kapsam kaydını ve her cihazı bir kez onaylarsınız):
 guvenlik kapsam ekle 192.168.1.0/24 --seviye kesif
 guvenlik ag kesfet                     # ağda ne var, listeler
 guvenlik cihaz ekle modem --sinif modem --ip 192.168.1.1   # IP'yi değil MAC'i kaydeder
-guvenlik ag tara && guvenlik ag fark
+guvenlik ag denetle                    # keşif + kayıtlı cihazlar + öncekine göre fark
 ```
+
+`ag denetle` yalnız okur: parola denemez, ayar değiştirmez. Telnet, SMBv1, zayıf SSH, parolasız panel, UPnP ile açılmış
+portlar gibi zayıf ayarları ve fabrika parolasıyla gelen markaları gösterir; parolayı değiştirdiğinizi siz doğrularsınız.
 
 Kendi servisinizde aktif test (cihazı ve yetkiyi bir kez onaylarsınız):
 
@@ -160,7 +167,7 @@ boyut sınırlı, 0600 kipinde dışlayıcı olarak oluşturulur. `bwrap` yoksa 
 
 ```
 guvenlik kur [--kuru] [--uzerine]
-guvenlik araclar [--kur-komutu]
+guvenlik araclar [--kur-komutu | --hazirla [AD ...] | --kaldir] [--kuru]
 guvenlik kapsam liste | ekle <hedef> [--seviye pasif|kesif] [--genel] [--not ..] | sil <hedef>
 guvenlik cihaz liste | sil <ad>
 guvenlik cihaz ekle <ad> --sinif bilgisayar|sunucu|telefon|modem|iot|diger (--yerel | --ip IP | --mac MAC | --alan ALAN)
@@ -169,7 +176,8 @@ guvenlik yetki liste | geri-al <cihaz> [--tur T] [--servis URL]
 guvenlik yetki ver <cihaz> --tur web-tarama|web-enjeksiyon|riskli [--servis URL] [--sure DAKIKA]
 guvenlik kod <dizin> [--hizli]
 guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre AD]
-guvenlik ag kesfet [--cidr ..] | tara [--cihaz AD | --host IP] [--derin] | fark
+guvenlik ag denetle [--cihaz AD | --host IP] [--derin]
+guvenlik ag kesfet [--cidr ..] | tara [--cihaz AD | --host IP | --yerel] [--derin] | fark
 guvenlik yerel
 guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor [--kosu ..] [--genel]
 guvenlik duzelt <id> [--devret --ajan opencode|claude|agy]

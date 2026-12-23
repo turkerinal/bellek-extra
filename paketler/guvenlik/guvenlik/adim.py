@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from . import araclar, ayar, ayristicilar
+from . import araclar, ayar, ayristicilar, bulgu, kap
 
 
 # Bulgu bulunca 1 dönenler; ötekilerde 1 hatadır.
@@ -22,20 +22,63 @@ def zaman_asimi() -> int:
         return 900
 
 
+def yer(ad: str) -> str | None:
+    """Aracın çalışacağı yer: 'yerel' (PATH'te), 'kap' (hazır kapsayıcı imajı) ya da None."""
+    if araclar.bul(ad):
+        return "yerel"
+    return "kap" if kap.hazir_mi(ad) else None
+
+
+def calistir(ad: str, argv_kur, *, yaz=(), oku=(), hedefler=(), ag: str = "yok", cikti: Path | None = None,
+             zaman: int | None = None, ek_ortam: dict[str, str] | None = None, cwd: str | None = None) -> dict:
+    """Aracı PATH'ten, yoksa kapsayıcıdan çalıştırır; dönüş `araclar.calistir` ile aynıdır, araç yoksa AracHata.
+
+    `argv_kur(yol) -> list[str]`. Gerisi yalnız kapsayıcıya ne açılacağını söyler: `yaz` yazılabilir dizinler,
+    `oku` salt okunur yollar, `ag` 'yok' | 'internet' (veritabanı indirme) | 'hedef' (yalnız `hedefler`e istek).
+    """
+    zaman = zaman or zaman_asimi()
+    yol = araclar.bul(ad)
+    if yol:
+        return araclar.calistir(argv_kur(yol), cikti=cikti, zaman_asimi=zaman, ek_ortam=ek_ortam, cwd=cwd)
+    return kap.calistir(ad, argv_kur(ad), yaz=yaz, oku=oku, hedefler=hedefler, ag=ag, cikti=cikti, zaman_asimi=zaman,
+                        ek_ortam=ek_ortam, cwd=cwd)
+
+
 def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool = False, kok=None,
          ayristirici: str | None = None, basarili_kodlar=None, sure_siniri: int | None = None,
-         ek_ortam: dict[str, str] | None = None) -> list[dict]:
-    """`argv_kur(yol) -> list[str]`; `cikti` aracın yazdığı (ya da stdout'un kaydedildiği) dosya."""
-    yol = araclar.bul(ad)
-    if not yol:
-        kosu.atla(ad, f"{ad} yok")
+         ek_ortam: dict[str, str] | None = None, yaz=None, oku=(), hedefler=(), ag: str = "yok",
+         cwd: str | None = None) -> list[dict]:
+    """`argv_kur(yol) -> list[str]`; `cikti` aracın yazdığı (ya da stdout'un kaydedildiği) dosya.
+
+    `yaz` (varsayılanı koşunun ham klasörü), `oku`, `hedefler`, `ag`: bkz. `calistir`. Kapsayıcıda çalışan aracın
+    adımı kosu.json'da `"yer": "kap"` taşır.
+    """
+    yeri = yer(ad)
+    if not yeri:
+        kosu.atla(ad, yok_nedeni(ad))
         return []
+    bas = len(kosu.adimlar)
+    try:
+        return _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, basarili_kodlar, sure_siniri,
+                     ek_ortam=ek_ortam, yaz=(kosu.ham,) if yaz is None else yaz, oku=oku, hedefler=hedefler, ag=ag,
+                     cwd=cwd)
+    finally:
+        if yeri == "kap":
+            for a in kosu.adimlar[bas:]:
+                a["yer"] = "kap"
+
+
+def yok_nedeni(ad: str) -> str:
+    neden = bulgu.kisalt(kap.neden(ad), 250)
+    return f"{ad} yok" + (f"; {neden}" if neden else "")
+
+
+def _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, basarili_kodlar, sure_siniri,
+          **kosul) -> list[dict]:
     if basarili_kodlar is None:
         basarili_kodlar = (0, 1) if ad in BULGUDA_BIR else (0,)
-    argv = argv_kur(yol)
     try:
-        r = araclar.calistir(argv, cikti=cikti if stdout_dosyaya else None,
-                             zaman_asimi=sure_siniri or zaman_asimi(), ek_ortam=ek_ortam)
+        r = calistir(ad, argv_kur, cikti=cikti if stdout_dosyaya else None, zaman=sure_siniri, **kosul)
     except araclar.AracHata as e:
         kosu.hata(ad, str(e))
         return []
@@ -50,11 +93,18 @@ def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool 
             pass
     metin = ""
     if cikti.is_file():
-        metin = cikti.read_text(encoding="utf-8", errors="replace")
+        try:
+            metin = cikti.read_text(encoding="utf-8", errors="replace")
+        except OSError as e:  # kapsayıcı dosyayı başka kullanıcıyla yazmış olabilir
+            kosu.hata(ad, f"çıktısı okunamadı ({e.strerror})")
+            return []
     elif r["stdout"]:
         metin = r["stdout"]
     if ad == "osv-scanner" and r["kod"] == 128:  # taranacak bağımlılık dosyası yok
         kosu.tamam(ad, r["sure"], 0, "bağımlılık dosyası yok")
+        return []
+    if ad == "nuclei" and "no templates" in r["stderr"].lower():  # çıkış kodu ne olursa olsun hiçbir denetim koşmadı
+        kosu.hata(ad, "şablonları kurulu değil; hiçbir denetim çalışmadı")
         return []
     if not metin.strip() and r["kod"] not in basarili_kodlar:
         son = (r["stderr"].strip().splitlines() or ["?"])[-1]

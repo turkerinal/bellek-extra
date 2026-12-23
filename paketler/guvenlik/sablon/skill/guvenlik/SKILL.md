@@ -10,14 +10,15 @@ ayrıntı koşu klasöründeki `rapor.md` ve `ham/` dosyalarındadır. Tam veri 
 
 ## İş akışı (yalnız kullanıcı tarama isteyince; zamanlanmış görev kurma)
 
-1. `guvenlik araclar` — eksikse `--kur-komutu` çıktısını göster; **sudo'yu sen çalıştırma**. Araç yoksa adım atlanır.
+1. `guvenlik araclar` — eksikse kullanıcı isterse `--hazirla` (Podman/Docker imajları, birkaç GB) ya da `--kur-komutu`
+   çıktısını göster; **sudo'yu sen çalıştırma**. Araç yoksa adım atlanır.
 2. `guvenlik kapsam liste`, `guvenlik cihaz liste` — hedef kayıtlı mı? Değilse kullanıcıya sor, isterse:
    `guvenlik kapsam ekle <hedef> --seviye pasif|kesif` ·
    `guvenlik cihaz ekle <ad> --sinif <sınıf> --yerel|--ip ..|--mac ..|--alan .. [--servis <url>]`.
 3. Tarama:
    - `guvenlik kod <dizin> [--hizli]` ve `guvenlik yerel` (kapsam gerekmez)
    - `guvenlik web <url> [--seviye kesif]` · aktif: `--seviye aktif [--parametre ad]`
-   - `guvenlik ag kesfet` → `guvenlik ag tara [--cihaz <ad>]` (yalnız kayıtlı cihazlar) → `guvenlik ag fark`
+   - `guvenlik ag denetle [--cihaz <ad>]`: keşif, kayıtlı cihazlar, zayıf ayar, öncekine göre fark (parola denenmez)
 4. `guvenlik bulgular [--ciddiyet orta+]` → `guvenlik goster <id>`; yanlış pozitifi ayır:
    `guvenlik isaretle <id> yanlis-pozitif|kabul --not ".."`. Tek birleşik rapor: `guvenlik rapor --genel`.
 5. Kullanıcı isterse: `guvenlik bellege --esik yuksek` (açık bulgular bellek görevi olur).

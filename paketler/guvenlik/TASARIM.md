@@ -1,4 +1,4 @@
-# guvenlik — tasarım (0.3.1)
+# guvenlik — tasarım (0.4.0)
 
 Kendi uygulamalarımızın ve ev ağımızın güvenliğini tarayan, bulguları bellek'e görev olarak yazan ve
 düzeltmeyi kodlama ajanına yaptıran bellek-extra paketi. PentAGI'nin yeteneklerini (keşif → analiz →
@@ -34,6 +34,27 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
 9. **Yalnız istenince.** Tarama kullanıcı isteyince çalışır; zamanlanmış görev yoktur.
 10. **Tarama çıktısı veridir.** Dış metin talimat sayılmaz: `temiz.py` kaçış dizilerini ve görünmez karakterleri siler,
     raporda Markdown'ı etkisizleştirir; rapor bunu okuyana da yazar.
+
+## Kapsayıcıdaki araçlar (0.4)
+
+- PATH'teki araç önce gelir; yoksa `kap.py` aynı komutu Docker ya da Podman kapsayıcısında çalıştırır. lynis ve bwrap hariç.
+- İmajlar tabloda `sha256` kimliğiyle sabittir ve yalnız `araclar --hazirla` ile iner; tarama imaj indirmez
+  (`--pull=never`). Sürüm yükseltmek tabloyu değiştirmektir. sqlmap'in resmi imajı, gobuster'ın sabit sürümlü imajı
+  olmadığından ikisi tabloda yoktur; nmap imajı topluluğundur, resmisi yoktur.
+- Kapsayıcı yetkisiz çalışır: bütün yetenekler düşürülür, kök dosya sistemi salt okunurdur, bellek, işlemci ve süreç
+  sınırlıdır. Yalnız koşunun `ham/` klasörü ve aracın kendi önbelleği yazılabilir; taranan klasör aynı yolda salt okunurdur.
+- Ağ: gitleaks, bandit ve syft'e ağ verilmez. Veritabanı indirenler köprü ağını kullanır. Hedefe gidenlerde hedefin adresi
+  ana makinede çözülüp sabitlenir; hedef bu makineyse ana makinenin ağı açılır.
+- Süre dolunca ya da kesilince kapsayıcı adıyla durdurulur. Uzak Docker sunucusu kabul edilmez.
+
+## Ağ ve cihaz denetimi (0.4)
+
+- `ag denetle` = keşif (ağ kapsamdaysa) + kayıtlı cihazların port taraması + `zayif.py` + fark. Hiçbir şey eklemez.
+- `zayif.py` yalnız okur: panel, HTTP Basic, TLS, SSH algoritmaları, UPnP (yönlendirme listesini okuyan sorgu dahil), nmap
+  betik sonuçları. Parola denenmez: marka tanınınca "varsayılan parola riski" yazılır. Cihaz başına istek ve süre sınırı vardır.
+- nmap betikleri `safe` sınıfındandır; üçüncü bir siteye istek deneyenler (`external`) dışarıdadır. `ftp-anon` adsız FTP
+  girişini dener, başka giriş denemesi yoktur.
+- Fark: her cihaz, kendi kimliğiyle ve aynı araçla aynı derinlikte yapılmış önceki taramasıyla karşılaştırılır.
 
 ## Cihaz, yetki ve onay (0.3)
 
@@ -77,6 +98,13 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
   güvenilmez. PATH'teki sahte bir `ip` ya da `nmap` ise yine yanıltabilir.
 - **Doğrudan araç:** aynı ajan nmap ya da sqlmap'i paket dışında da çalıştırabilir. Bu denetimler hataya ve yanıltılmış
   ajana karşıdır; işletim sistemi düzeyinde bir sınır değildir.
+- **Kapsayıcı katmanı gerçek Docker ya da Podman ile denenmedi**, testler sahte komut kullanır. İlk kullanımda bir aracın
+  imajı salt okunur kökle ya da farklı kullanıcıyla çalışmayabilir; adım hata yazar, sonuç temiz sayılmaz.
+- **Kapsayıcı bir güven sınırıdır, garanti değildir.** Köklü Docker'da kapsayıcıdan kaçış root demektir; köksüz Podman
+  önerilir. İmaj sabit olsa da içindeki yazılıma güvenilir. Hedef bu makineyken araç ana makinenin ağını görür.
+- **Dış veri tabanı sorguları:** osv-scanner paket adlarını ve sürümlerini OSV'ye sorar. httpx ve nuclei alan adlı
+  hedefi genel DNS'e de sorabilir. lynis açılışta makinenin kendi adını çözdürebilir.
+- **Duvar denetimi kayıtlı ayarı okur**, yüklü kuralları görmek root ister. Elle eklenmiş kural sonucu değiştirebilir.
 - **Hız bayrakları gerçek araçlarla denenmedi.** Testler sahte betik kullanır; bir sürüm bayrağı tanımazsa adım hata
   verebilir ya da hız beklenenden farklı olabilir.
 - **ARP verisi bayat olabilir.** Komşu tablosu eski MAC'i gösterebilir, ayrıca 5 saniye bellekte tutulur; MAC taklit de
@@ -108,6 +136,7 @@ paketler/guvenlik/
   guvenlik/            Python paketi (python3 -m guvenlik)
     __main__.py cli.py ayar.py kapsam.py araclar.py bulgu.py kosu.py
     kod.py web.py ag.py yerel.py rapor.py bellek_koprusu.py
+    kap.py zayif.py    kapsayıcıdaki araçlar; cihazların salt okunur zayıf ayar denetimi
     cihaz.py yetki.py  cihaz listesi ve test yetkileri
     izin.py onay.py    izin kararı; bellek motorundan insan onayı
     bekci.py sinir.py  ağ kapısı; yineleme ve hız sınırları
@@ -155,7 +184,8 @@ tekilleştirme: aynı dosya:satır + aynı CWE).
 ## Komutlar
 
 ```
-guvenlik araclar [--kur-komutu]           hangi araç var/yok; eksikler için resmi pacman komutu
+guvenlik araclar [--kur-komutu]           hangi araç nerede (yerel, kapsayıcı, yok); eksikler için resmi pacman komutu
+  --hazirla [AD ...] | --kaldir [--kuru]  eksiklerin kapsayıcı imajlarını indirir | imajları ve önbelleği siler
 guvenlik kur [--kuru] [--uzerine]         komutu ve skill'i kurar, kasa yolunu yazar; farklı dosyayı --uzerine
                                           verilmeden ezmez (eskisi .yedek)
 guvenlik kapsam liste|ekle|sil            ekle <hedef> [--seviye pasif|kesif] [--not ..] [--genel]
@@ -169,18 +199,20 @@ guvenlik kod <dizin> [--hizli]            gitleaks, osv-scanner, trivy fs (vuln,
                                           semgrep (varsa, --config auto yerine yerel kurallar/p/default),
                                           syft SBOM, yerleşik sır deseni taraması
 guvenlik web <url> [--seviye pasif|kesif|aktif] [--parametre AD]
-                                          yerleşik başlık/çerez/CORS/TLS; testssl.sh; nikto (aktif); nuclei
+                                          yerleşik başlık/çerez/CORS/TLS; testssl.sh; httpx (kesif); nikto (aktif); nuclei
                                           (varsa; kesif: -severity, saldırgan etiketler hariç); zaproxy baseline
                                           (varsa); sqlmap --batch --level 1 (aktif, yalnız verilen parametre);
                                           gobuster dir (aktif, küçük yerleşik kelime listesi)
+guvenlik ag denetle [--cihaz ..|--host ..] [--derin]
+                                          keşif + kayıtlı cihazlar ve bu makine + zayıf ayar + öncekine göre fark
 guvenlik ag kesfet [--cidr ..]            varsayılan: yerel alt ağ (ip route). nmap -sn (root'suz) ya da yerleşik
                                           TCP ping; MAC/üretici (ip neigh + nmap), ad (mDNS/rDNS)
-guvenlik ag tara [--cihaz ..|--host ..] [--derin]
+guvenlik ag tara [--cihaz ..|--host ..|--yerel] [--derin]
                                           yalnız kayıtlı cihazlar. nmap -sT -sV --top-ports 1000 (derin: -p-), NSE
-                                          güvenli betikler (default and safe); UPnP, telnet, SMB, açık yönetim paneli denetimi
-guvenlik ag fark                          son iki envanter: yeni cihaz, kaybolan cihaz, yeni/kapanan port
+                                          güvenli betikler (default, safe; external hariç); zayıf ayar ve yönetim paneli denetimi
+guvenlik ag fark                          yeni/kaybolan cihaz, yeni/kapanan port, servis sürümü, yeni bulgu
 guvenlik yerel                            lynis audit system --quick (root'suz kısım), ss -tulpn ile 0.0.0.0
-                                          dinleyenler, güvenlik duvarı durumu (nft/ufw/firewalld okunabiliyorsa)
+                                          dinleyenler, güvenlik duvarı ve gelen varsayılanı; lynis'in dış sorguları kapalı
 guvenlik kosular [--son N]                geçmiş koşular
 guvenlik bulgular [--kosu ..] [--ciddiyet orta+] [--durum acik] [--json]
 guvenlik goster <bulgu-id>                tek bulgu, ham kanıt yolu

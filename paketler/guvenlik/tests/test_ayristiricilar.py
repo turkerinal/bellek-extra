@@ -6,7 +6,7 @@ import unittest
 from yardim import Temel
 
 from guvenlik import ayristicilar
-from guvenlik.ayristicilar import nmap, syft
+from guvenlik.ayristicilar import lynis, nmap, syft
 
 
 def _ay(arac, veri, hedef="/kok", kok="/kok"):
@@ -40,6 +40,23 @@ class Gitleaks(Temel):
         b = _ay("gitleaks", [{}])
         self.assertEqual(len(b), 1)
         self.assertEqual(b[0]["konum"], "")
+
+
+class Httpx(Temel):
+    def _b(self, **ek):
+        return _ay("httpx", {"url": "http://192.168.1.5", "status_code": 200, "webserver": "nginx/1.24.0",
+                             "tech": ["PHP:8.1", "Nginx:1.24.0"], "title": "Panel", **ek},
+                   hedef="http://192.168.1.5:80/")
+
+    def test_tek_bilgi_bulgusu(self):
+        b, = self._b()
+        self.assertEqual((b["tur"], b["ciddiyet"], b["konum"]), ("web", "bilgi", "http://192.168.1.5:80/"))
+        self.assertEqual(b["kanit"], "durum 200; sunucu: nginx/1.24.0; teknoloji: Nginx:1.24.0, PHP:8.1; başlık: Panel")
+
+    def test_surum_degisince_parmak_izi_ayni(self):
+        yeni = self._b(webserver="nginx/1.26.0", tech=None, title="Başka", status_code=302, location="/giris")
+        self.assertEqual(self._b()[0]["parmak_izi"], yeni[0]["parmak_izi"])
+        self.assertIn("yönlendirme: /giris", yeni[0]["kanit"])
 
 
 class Trivy(Temel):
@@ -274,6 +291,17 @@ other[]=X|y
         self.assertEqual(b[1]["ciddiyet"], "dusuk")
         self.assertEqual(b[0]["konum"], "yerel:SSH-7408")
         self.assertIn("https://cisofy.com/lynis/controls/SSH-7408/", b[0]["kaynak"])
+        self.assertEqual(lynis.test_kimligi(b[0]), "SSH-7408")
+
+    def test_calisan_ve_atlanan(self):
+        self.assertEqual(lynis.calisan_testler("finish=true\ntests_executed=A-1|B-2|\ntests_skipped=C-3|\n"),
+                         {"A-1", "B-2"})
+        self.assertEqual(lynis.calisan_testler("warning[]=A-1|x\n"), set())
+        gunluk = ("2026-01-01 00:00:00 Skip tests: C-3 D-4\n"
+                  "2026-01-01 00:00:00 Upgrade test skipped (skip_upgrade_test)\n")
+        self.assertEqual(lynis.atlanan_testler(gunluk), {"C-3", "D-4"})
+        self.assertTrue(lynis.surum_sorgusu_kapali(gunluk))
+        self.assertEqual((lynis.atlanan_testler(None), lynis.surum_sorgusu_kapali(None)), (set(), False))
 
 
 class NmapEnvanter(Temel):

@@ -50,6 +50,8 @@ python3 -m guvenlik araclar --kur-komutu
 Yerleşik denetimler (başlık, çerez, CORS, TLS, sır deseni, TCP yoklama, `ss`) **hiçbir araç olmadan** çalışır.
 Dış araçlar yalnız derinlik katar.
 
+Podman ya da Docker varsa kullanıcı araçları tek tek kurmaz (bölüm 5).
+
 ## 2. Testler
 
 Bu klasörde çalıştır; hepsi geçmeli:
@@ -85,7 +87,20 @@ açıklaması girer.
 
 ## 5. Araçlar (isteğe bağlı, resmi depolardan)
 
-`guvenlik araclar --kur-komutu` çıktısındaki komutu kullanıcıya göster; sen çalıştırma. Önerilenler:
+İki yol vardır; PATH'teki araç her zaman önce gelir.
+
+**Kapsayıcı:** Podman ya da Docker çalışıyorsa eksiklerin imajları tek komutla iner (`sudo` gerekmez, birkaç GB):
+
+```sh
+guvenlik araclar --hazirla --kuru   # ne inecek, ne kadar
+guvenlik araclar --hazirla          # adlar da verilebilir: --hazirla nuclei trivy
+guvenlik araclar --kaldir           # imajları ve önbelleği siler
+```
+
+İkisi de yoksa kullanıcıya `sudo pacman -S --needed podman` öner. Kullanıcıyı `docker` grubuna ekletme: o grup root'a
+eşdeğerdir. lynis ve bubblewrap makineyi görmek zorunda olduğu için kapsayıcıda çalışmaz.
+
+**Yerel kurulum:** `guvenlik araclar --kur-komutu` çıktısındaki komutu kullanıcıya göster; sen çalıştırma. Önerilenler:
 
 - **Kod:** `gitleaks`, `osv-scanner`, `trivy`, `bandit`, `syft`
 - **Web:** `testssl.sh`, `nikto`, `zaproxy`, `sqlmap`, `gobuster`, `nuclei` (resmi depoda yok; atlanır)
@@ -162,11 +177,11 @@ Kullanıcıya özeti göster: kaç bulgu, en yüksek ciddiyet, rapor yolu. Ev a�
 ```sh
 guvenlik ag kesfet                        # ağ kapsamda olmalı
 guvenlik cihaz ekle <ad> --sinif modem --ip <modem ip>
-guvenlik ag tara --cihaz <ad>             # adsız: MAC ile kayıtlı bütün cihazlar
-guvenlik ag fark
+guvenlik ag denetle                       # keşif + kayıtlı cihazlar + öncekine göre fark
 ```
 
-`ag tara` kayıtlı olmayan cihaza gitmez.
+`ag denetle` kayıtlı olmayan cihaza gitmez, onları "kayıtlı değil" diye listeler. Parola denemez, ayar değiştirmez. Bu
+makine de `--yerel` ile kayıtlıysa taranır.
 
 Projelerde testlerde kasıtlı sahte anahtar varsa `.guvenlik-yoksay` dosyasını önerin (`tests/` gibi); bulguları
 tek tek yanlış-pozitif işaretlemek yerine bu dosya kalıcıdır.
@@ -211,6 +226,12 @@ guvenlik denetim rapor                    # rapor.md, bulgu-ayrinti.md, dogrulam
 ```
 
 Tam denetim çok alt ajan çalıştırır (kota harcar); kullanıcı açıkça istemeden başlatma.
+
+## 0.3'ten geçiş
+
+- Kayıtlar ve komutlar aynen geçerli. Yeni: `araclar --hazirla`, `ag denetle`, `ag tara --yerel`.
+- `guvenlik yerel` lynis'in dış sorgularını kapatır; güncelleme durumu yalnız yerel paket kaydından okunur.
+- Eski "saat eşitlenmedi" uyarısı doğrulanınca kapanır; eski güncelleme uyarısını (PKGS-7312) `isaretle` ile kapatın.
 
 ## 0.2'den geçiş
 

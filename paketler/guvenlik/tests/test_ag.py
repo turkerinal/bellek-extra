@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from unittest import mock
 
 from yardim import Temel
 
@@ -42,6 +43,11 @@ elif "-j" in sys.argv and "neigh" in sys.argv:
                       {"dst": "10.1.1.1", "lladdr": "DD:00:00:00:00:00", "state": ["REACHABLE"]}]))
 """)
         self.path_ekle(self.ev / "bin")
+        # Sahte taramanın "açık" portlarına gerçek bağlantı denenmesin.
+        for ad in ("guvenlik.zayif.denetle", "guvenlik.ag._panel_denetimi"):
+            yama = mock.patch(ad, return_value=[])
+            yama.start()
+            self.addCleanup(yama.stop)
 
     def nmap(self, xml: str):
         self.betik("nmap", f"""

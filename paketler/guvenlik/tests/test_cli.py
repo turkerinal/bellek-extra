@@ -42,7 +42,8 @@ class Komutlar(Temel):
     def test_araclar(self):
         kod, out, _ = calistir(["araclar"])
         self.assertEqual(kod, 0)
-        self.assertIn("yok (", out)
+        for parca in ("yerel (", "kapsayıcı (", "yok (", "sudo pacman -S --needed podman"):
+            self.assertIn(parca, out)
         self.assertLessEqual(len(out.splitlines()), 6)
 
     def test_araclar_kur_komutu(self):
