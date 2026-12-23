@@ -185,7 +185,8 @@ def tara(dizin: str, hizli: bool = False, argv: list[str] | None = None) -> dict
         kosu.atla("syft", "--hizli")
     else:
         b += adim.arac(kosu, "trivy", lambda y: [y, "fs", "--scanners", "vuln,secret,misconfig", "--format", "json",
-                                                  "--output", str(h("trivy.json")), "--quiet", hedef],
+                                                  "--output", str(h("trivy.json")), "--quiet", "--disable-telemetry",
+                                                  hedef],
                        h("trivy.json"), hedef, kok=hedef)
     if _python_var(kok):
         b += adim.arac(kosu, "bandit", lambda y: [y, "-r", hedef, "-f", "json", "-o", str(h("bandit.json")), "-q",
@@ -199,7 +200,7 @@ def tara(dizin: str, hizli: bool = False, argv: list[str] | None = None) -> dict
                                                     hedef],
                        h("semgrep.json"), hedef, kok=hedef)
         adim.arac(kosu, "syft", lambda y: [y, f"dir:{hedef}", "-o", f"syft-json={h('syft.json')}", "-q"],
-                  h("syft.json"), hedef, kok=hedef)
+                  h("syft.json"), hedef, kok=hedef, ek_ortam={"SYFT_CHECK_FOR_APP_UPDATE": "false"})
         if h("syft.json").is_file():
             kosu.ek["sbom"] = ayristicilar.syft.ozet(h("syft.json").read_text(encoding="utf-8", errors="replace"))
             kosu.ek["sbom"]["dosya"] = kosu.goreli(h("syft.json"))

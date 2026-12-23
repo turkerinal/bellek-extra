@@ -101,6 +101,7 @@ class TestDogrulama(Temel):
 class TestBwrap(Temel):
     def setUp(self):
         super().setUp()
+        os.environ["PATH"] = self._eski.get("PATH") or ""
         self.hedef = self.ev / "depo"
         self.hedef.mkdir()
         (self.hedef / "a.txt").write_text("hedef\n")

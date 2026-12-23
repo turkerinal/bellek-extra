@@ -87,7 +87,7 @@ def _kalan_cikti(p: subprocess.Popen) -> tuple[str, str]:
 
 
 def calistir(argv: list[str], cikti: Path | None = None, zaman_asimi: int = 900, girdi: str | None = None,
-             cwd: str | None = None) -> dict:
+             cwd: str | None = None, ek_ortam: dict[str, str] | None = None) -> dict:
     """Paketin tek alt süreç kapısı. stdout `cikti` dosyasına yazılırsa yolu döner.
 
     Dönüş: {"kod", "stdout", "stderr", "sure", "zaman_asimi"}; araç bulunamazsa AracHata.
@@ -100,6 +100,8 @@ def calistir(argv: list[str], cikti: Path | None = None, zaman_asimi: int = 900,
     bas = time.monotonic()
     # Ortam beyaz listesi: sağlayıcı anahtarları, bellek değişkenleri ve öteki sırlar araca geçmez.
     ortam = {k: os.environ[k] for k in ORTAM_IZINLI if k in os.environ}
+    if ek_ortam:
+        ortam.update(ek_ortam)
     ortam.setdefault("NO_COLOR", "1")
     ortam.setdefault("TZ", "UTC")
     try:

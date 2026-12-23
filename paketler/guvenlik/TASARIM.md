@@ -1,4 +1,4 @@
-# guvenlik — tasarım (0.3.0)
+# guvenlik — tasarım (0.3.1)
 
 Kendi uygulamalarımızın ve ev ağımızın güvenliğini tarayan, bulguları bellek'e görev olarak yazan ve
 düzeltmeyi kodlama ajanına yaptıran bellek-extra paketi. PentAGI'nin yeteneklerini (keşif → analiz →

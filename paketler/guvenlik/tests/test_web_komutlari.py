@@ -164,6 +164,49 @@ open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
         hedefler = [a for a in argv if a.startswith("http")]
         self.assertEqual(hedefler, [self.url()])
 
+    def test_zaproxy_telemetri_ve_guncelleme_kapali(self):
+        kayit = self._argv_kaydet("zaproxy")
+        kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
+        web.tara(self.url(), "kesif")
+        argv = json.loads(kayit.read_text(encoding="utf-8"))
+        self.assertIn("-cmd", argv)
+        self.assertIn("-silent", argv)
+        self.assertIn("-notel", argv)
+        self.assertIn("-autorun", argv)
+
+    def test_zaproxy_aktif_taramada_da_telemetri_kapali(self):
+        kayit = self._argv_kaydet("zaproxy")
+        self.cihaz(servisler=[self.kok()], turler=["riskli"])
+        web.tara(self.url(), "aktif")
+        argv = json.loads(kayit.read_text(encoding="utf-8"))
+        self.assertIn("-silent", argv)
+        self.assertIn("-notel", argv)
+
+    def test_zap_baseline_telemetri_kapali(self):
+        kayit = self._argv_kaydet("zap-baseline.py", "-J")
+        kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
+        web.tara(self.url(), "kesif")
+        argv = json.loads(kayit.read_text(encoding="utf-8"))
+        self.assertIn("-z", argv)
+        z_deger = argv[argv.index("-z") + 1]
+        self.assertIn("-silent", z_deger)
+        self.assertIn("-notel", z_deger)
+
+    def test_zap_argumansiz_sarmalayici_zap_sh_kullanir(self):
+        sarmalayici = self.ev / "bin" / "zaproxy"
+        sarmalayici.parent.mkdir(exist_ok=True)
+        sarmalayici.write_text("#!/bin/sh\ncd /usr/share/zaproxy\n./zap.sh\ncd -\n", encoding="utf-8")
+        sarmalayici.chmod(0o755)
+        gercek = self.ev / "zap.sh"
+        gercek.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        gercek.chmod(0o755)
+        self.path_ekle(self.ev / "bin")
+        with mock.patch.object(web, "_ZAP_SH_ADAYLARI", (str(gercek),)):
+            self.assertEqual(web._zap_komutu(), str(gercek))
+        sarmalayici.write_text('#!/bin/sh\nexec ./zap.sh "$@"\n', encoding="utf-8")
+        with mock.patch.object(web, "_ZAP_SH_ADAYLARI", (str(gercek),)):
+            self.assertEqual(web._zap_komutu(), str(sarmalayici))
+
 
 if __name__ == "__main__":
     unittest.main()

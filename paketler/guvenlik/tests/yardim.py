@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -25,6 +26,14 @@ class Temel(unittest.TestCase):
         self.ev = Path(self._tmp.name)
         self._eski = {k: os.environ.get(k) for k in self.ORTAM}
         os.environ["GUVENLIK_EV"] = str(self.ev)
+        # Yalnız temel sistem komutları: kurulu güvenlik araçları birim testlerini etkilemesin.
+        temel_bin = self.ev / "temel-bin"
+        temel_bin.mkdir()
+        for ad in ("sh", "env", "python3", "git"):
+            yol = shutil.which(ad, path=self._eski.get("PATH") or "")
+            if yol:
+                (temel_bin / ad).symlink_to(yol)
+        os.environ["PATH"] = str(temel_bin)
         os.environ.pop("GUVENLIK_BELLEK", None)
         os.environ.pop("GUVENLIK_DIZIN", None)
         from guvenlik import bekci, izin, sinir

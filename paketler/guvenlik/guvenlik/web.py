@@ -14,6 +14,7 @@ import shutil
 import ssl
 import tempfile
 import time
+from pathlib import Path
 from urllib.parse import parse_qsl, quote, urljoin, urlsplit
 
 from . import adim, ayar, bekci, bulgu, izin, kapsam, sinir
@@ -434,15 +435,40 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
     return kosu.bitir(b)
 
 
+_ZAP_SH_ADAYLARI = ("/usr/share/zaproxy/zap.sh",)
+
+
+def _zap_komutu() -> str | None:
+    """zaproxy çalıştırılabilir yolu. Arch'taki `/usr/bin/zaproxy` sarmalayıcısı `./zap.sh` çağrısına `$@`
+    aktarmaz; öyle bir sarmalayıcıysa doğrudan `zap.sh` kullanılır."""
+    zap = shutil.which("zaproxy")
+    if not zap:
+        return None
+    try:
+        yol = Path(zap)
+        if yol.is_file() and yol.stat().st_size < 512:
+            metin = yol.read_text(encoding="utf-8", errors="ignore")
+            if "zap.sh" in metin and "$@" not in metin and "$*" not in metin:
+                for aday in _ZAP_SH_ADAYLARI:
+                    p = Path(aday)
+                    if p.is_file() and os.access(p, os.X_OK):
+                        return str(p)
+    except OSError:
+        pass
+    return zap
+
+
 def _zap(kosu, hedef: str, arac: str, aktif: bool, sure: int | None = None) -> list[dict]:
     """ZAP otomasyon planı: spider + pasif kurallar (baseline eşdeğeri); aktif seviyede aktif tarama da."""
     h = kosu.ham_yol
     rapor = h("zaproxy.json")
-    if not shutil.which("zaproxy"):
+    zap = _zap_komutu()
+    if not zap:
         temel = shutil.which("zap-baseline.py")
         if temel and not aktif:
-            return adim.arac(kosu, "zaproxy", lambda y: [temel, "-t", arac, "-J", str(rapor), "-I"], rapor, hedef,
-                             basarili_kodlar=(0, 1, 2))
+            return adim.arac(kosu, "zaproxy",
+                             lambda y: [temel, "-t", arac, "-J", str(rapor), "-I", "-z", "-silent -notel"],
+                             rapor, hedef, basarili_kodlar=(0, 1, 2))
         kosu.atla("zaproxy", "zaproxy yok")
         return []
     kapsam_deseni = _zap_deseni(hedef)
@@ -460,6 +486,6 @@ def _zap(kosu, hedef: str, arac: str, aktif: bool, sure: int | None = None) -> l
             "  parameters: {failOnError: false, progressToStdout: false}\njobs:\n" + "".join(isler))
     plan_yolu = h("zap-plan.yaml")
     ayar.metin_yaz(plan_yolu, plan)
-    zap = shutil.which("zaproxy")
-    return adim.arac(kosu, "zaproxy", lambda y: [zap, "-cmd", "-autorun", str(plan_yolu)], rapor, hedef,
-                     basarili_kodlar=(0, 2), sure_siniri=sure)
+    return adim.arac(kosu, "zaproxy",
+                     lambda y: [zap, "-cmd", "-silent", "-notel", "-autorun", str(plan_yolu)],
+                     rapor, hedef, basarili_kodlar=(0, 2), sure_siniri=sure)

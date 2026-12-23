@@ -77,6 +77,14 @@ class Calistir(Temel):
                              girdi="abc\n")
         self.assertEqual(r["stdout"].strip(), "ABC")
 
+    def test_ek_ortam_yalniz_alt_surece_gider(self):
+        import os
+        self.assertNotIn("GUVENLIK_TEST_EK", os.environ)
+        r = araclar.calistir([sys.executable, "-c", "import os; print(os.environ.get('GUVENLIK_TEST_EK', ''))"],
+                             ek_ortam={"GUVENLIK_TEST_EK": "kapali"})
+        self.assertEqual(r["stdout"].strip(), "kapali")
+        self.assertNotIn("GUVENLIK_TEST_EK", os.environ)
+
 
 class Adim(Temel):
     def setUp(self):

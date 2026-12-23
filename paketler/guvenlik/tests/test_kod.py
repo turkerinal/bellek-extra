@@ -124,6 +124,49 @@ json.dump([{"File": sys.argv[2] + "/a.py", "StartLine": 1, "Secret": "ghp_""" ""
         bilgi = kod.tara(str(d), hizli=True)
         self.assertEqual(bilgi["komut"], ["kod", str(d), "--hizli"])
 
+    def test_syft_guncelleme_denetimi_yalniz_cagrida_kapali(self):
+        import json
+        import os
+        d = self.ev / "proje"
+        d.mkdir()
+        (d / "a.py").write_text("x = 1\n", encoding="utf-8")
+        syft_env = self.ev / "syft-env.json"
+        gitleaks_env = self.ev / "gitleaks-env.json"
+        self.betik("syft", f"""
+import json, os, sys
+open({str(syft_env)!r}, "w").write(json.dumps(dict(os.environ)))
+for i, a in enumerate(sys.argv):
+    if a == "-o" and i + 1 < len(sys.argv) and "=" in sys.argv[i + 1]:
+        open(sys.argv[i + 1].split("=", 1)[1], "w").write('{{"artifacts": []}}')
+""")
+        self.betik("gitleaks", f"""
+import json, os, sys
+open({str(gitleaks_env)!r}, "w").write(json.dumps(dict(os.environ)))
+open(sys.argv[sys.argv.index("--report-path") + 1], "w").write("[]")
+""")
+        self.path_ekle(self.ev / "bin")
+        onceki = os.environ.get("SYFT_CHECK_FOR_APP_UPDATE")
+        kod.tara(str(d))
+        self.assertEqual(os.environ.get("SYFT_CHECK_FOR_APP_UPDATE"), onceki)
+        self.assertEqual(json.loads(syft_env.read_text(encoding="utf-8")).get("SYFT_CHECK_FOR_APP_UPDATE"), "false")
+        self.assertNotIn("SYFT_CHECK_FOR_APP_UPDATE", json.loads(gitleaks_env.read_text(encoding="utf-8")))
+
+    def test_trivy_telemetri_kapali(self):
+        import json
+        d = self.ev / "proje"
+        d.mkdir()
+        (d / "a.py").write_text("x = 1\n", encoding="utf-8")
+        kayit = self.ev / "trivy-argv.json"
+        self.betik("trivy", f"""
+import json, sys
+open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
+open(sys.argv[sys.argv.index("--output") + 1], "w").write('{{"Results": []}}')
+""")
+        self.path_ekle(self.ev / "bin")
+        kod.tara(str(d))
+        argv = json.loads(kayit.read_text(encoding="utf-8"))
+        self.assertIn("--disable-telemetry", argv)
+
 
 if __name__ == "__main__":
     unittest.main()

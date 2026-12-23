@@ -124,7 +124,7 @@
   },
   {
    "ad": "guvenlik",
-   "surum": "0.3.0",
+   "surum": "0.3.1",
    "yol": "paketler/guvenlik",
    "ozet": {
     "tr": "Kendi uygulamalarınızın kodunu ve web yüzeyini, kayıtlı ev ağı cihazlarınızı ve bu makineyi siz isteyince güvenlik açısından tarar; kaynak koduna dayalı ajan denetimi yürütür; bulguları düzeltme döngüsüne ve bellek görevlerine bağlar.",

@@ -23,7 +23,8 @@ def zaman_asimi() -> int:
 
 
 def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool = False, kok=None,
-         ayristirici: str | None = None, basarili_kodlar=None, sure_siniri: int | None = None) -> list[dict]:
+         ayristirici: str | None = None, basarili_kodlar=None, sure_siniri: int | None = None,
+         ek_ortam: dict[str, str] | None = None) -> list[dict]:
     """`argv_kur(yol) -> list[str]`; `cikti` aracın yazdığı (ya da stdout'un kaydedildiği) dosya."""
     yol = araclar.bul(ad)
     if not yol:
@@ -34,7 +35,7 @@ def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool 
     argv = argv_kur(yol)
     try:
         r = araclar.calistir(argv, cikti=cikti if stdout_dosyaya else None,
-                             zaman_asimi=sure_siniri or zaman_asimi())
+                             zaman_asimi=sure_siniri or zaman_asimi(), ek_ortam=ek_ortam)
     except araclar.AracHata as e:
         kosu.hata(ad, str(e))
         return []
