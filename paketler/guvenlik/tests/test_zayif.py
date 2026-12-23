@@ -341,6 +341,8 @@ class Panel(TemelZayif):
             p = self.http(yanit(metin))
             self.assertEqual(self.denetle((p, "http")), {}, metin)
         for metin in ("<h1>Create an admin password</h1><input type=password><button>Next</button>",
+                      "<h1>Initial Setup</h1><input type=password><button>Next</button>",
+                      "<h1>Kurulum Sihirbazı</h1>Parola <input type=password><button>İleri</button>",
                       "<h1>Initial setup</h1><input type=password name=a><input type=password name=b>",
                       "<h1>İlk kurulum</h1><p>Yeni parola</p><input type=password>",
                       "<h1>Set the router password</h1><p>Confirm password</p><input type=password><a>Log in</a>"):

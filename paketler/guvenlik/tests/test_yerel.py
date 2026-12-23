@@ -357,6 +357,38 @@ class DuvarVarsayilani(YerelTemel):
                  " chain cikis {\n type filter hook output priority 0; policy accept;\n accept\n }\n}\n")
         return yerel._nftables()["gelen"]
 
+    def test_nftables_birlesik_anahtar_ve_bolunmus_tablo(self):
+        for kural in ("iifname . tcp dport vmap { eth0 . 1-65535 : accept }",
+                      "meta l4proto . th dport vmap { tcp . 1-65535 : accept }",
+                      "iifname . tcp dport { eth0 . 1-65535 } accept"):
+            self.assertEqual(self.nft(kural), "okunamadi", kural)
+        self.assertEqual(self.nft("tcp dport vmap { 22 : accept }"), "kapali")
+        dosya = self.etc / "nftables.conf"
+        ilk = dosya.read_text(encoding="utf-8")
+        self.yaz(dosya, ilk + "table inet f {\n chain g {\n accept\n }\n}\n")
+        self.assertEqual(yerel._nftables()["gelen"], "okunamadi")
+        self.yaz(dosya, ilk + "table ip nat {\n chain g {\n accept\n }\n}\n")
+        self.assertEqual(yerel._nftables()["gelen"], "kapali")
+
+    def test_dar_ag(self):
+        for ag, dar in (("0.0.0.0/0", False), ("::/0", False), ("0.0.0.0/1", False), ("10.0.0.0/8", True),
+                        ("fc00::/7", True), ("192.168.1.0/24", True), ("8.0.0.0/8", False)):
+            self.assertEqual(yerel._dar_ag(ag), dar, ag)
+        eski = mock.Mock(is_private=True, prefixlen=0, version=4)
+        with mock.patch.object(yerel.ipaddress, "ip_network", return_value=eski):
+            self.assertFalse(yerel._dar_ag("0.0.0.0/0"))
+
+    def test_firewalld_include(self):
+        self.yaz(self.etc / "firewalld" / "firewalld.conf", "DefaultZone=public\n")
+        servisler = self.etc / "firewalld" / "services"
+        self.yaz(servisler / "a.xml", '<service><include service="b"/><port port="138" protocol="udp"/></service>')
+        bolge = '<zone><service name="a"/></zone>'
+        self.assertEqual(self.bolge("public", bolge), "okunamadi")  # b tanımsız
+        self.yaz(servisler / "b.xml", '<service><include service="a"/><port port="137" protocol="udp"/></service>')
+        self.assertEqual(self.bolge("public", bolge), "kapali")
+        self.yaz(servisler / "b.xml", '<service><port port="1-65535" protocol="tcp"/></service>')
+        self.assertEqual(self.bolge("public", bolge), "okunamadi")
+
     def test_nftables_taninmayan_izin(self):
         for kural in ("ct state new accept", "ct state { new, established, related } accept",
                       "ct state new,established accept", "ct state != invalid accept", "meta l4proto tcp accept",

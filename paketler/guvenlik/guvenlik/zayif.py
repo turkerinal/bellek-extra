@@ -658,7 +658,7 @@ class _Denetim:
                       oneri="Yönetim parolasını hemen değiştirin; başka yerde kullanmadığınız uzun bir parola seçin.",
                       kaynak=["CWE-1392"])
         elif _bildiriyor(PAROLA_OLUSTUR, metin) and (yeni_form or not giris_alani or not dugme) or (
-                _bildiriyor(ILK_KURULUM, metin) and (yeni_form or not giris_alani)):
+                _bildiriyor(ILK_KURULUM, metin) and (yeni_form or not giris_alani or not dugme)):
             self.parola_bulgusu = True
             self.ekle("orta", "ilk-kurulum", "Cihazın ilk kurulumu tamamlanmamış görünüyor", port,
                       aciklama="Sayfa kurulum ya da ilk parola adımını gösteriyor; ağdaki herkes kurulumu tamamlayıp "

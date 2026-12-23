@@ -192,7 +192,8 @@ def _dar_ag(deger: str) -> bool:
         ag = ipaddress.ip_network(deger, strict=False)
     except ValueError:
         return False
-    return ag.is_private or ag.prefixlen >= (16 if ag.version == 4 else 32)
+    # Eski Python sürümlerinde 0.0.0.0/0 da is_private sayılır.
+    return ag.is_private and ag.prefixlen >= 7 or ag.prefixlen >= (16 if ag.version == 4 else 32)
 
 
 def _firewalld_xml(tur: str, ad: str) -> ET.Element | None:
@@ -224,7 +225,7 @@ def _dar_kaynak(x: ET.Element) -> bool:
     return (x.get("invert") or "").lower() not in ("true", "yes", "1") and _dar_ag(x.get("address") or "")
 
 
-def _firewalld_izni(dugum: ET.Element) -> int:
+def _firewalld_izni(dugum: ET.Element, gorulen: frozenset = frozenset()) -> int:
     """Bölge, servis ya da kuralın açtığı port sayısı; tanınmayan izin GENIS_ARALIK."""
     toplam = 0
     for x in dugum:
@@ -232,11 +233,13 @@ def _firewalld_izni(dugum: ET.Element) -> int:
             toplam += _port_sayisi(x.get("port") or "")
         elif x.tag == "protocol":
             toplam += 0 if (x.get("value") or "").lower() in _DAR_PROTOKOLLER | {"ah", "esp"} else GENIS_ARALIK
-        elif x.tag in ("source-port", "include"):
+        elif x.tag == "source-port":
             toplam += GENIS_ARALIK
-        elif x.tag == "service" and dugum.tag != "service":
-            tanim = _firewalld_xml("services", x.get("name") or "")
-            toplam += GENIS_ARALIK if tanim is None else _firewalld_izni(tanim)
+        elif x.tag == "service" and dugum.tag != "service" or x.tag == "include":
+            ad = x.get("service" if x.tag == "include" else "name") or ""
+            if ad not in gorulen:  # servisler birbirini içerebilir
+                tanim = _firewalld_xml("services", ad)
+                toplam += GENIS_ARALIK if tanim is None else _firewalld_izni(tanim, gorulen | {ad})
         elif x.tag == "rule" and x.find("accept") is not None:
             if not any(_dar_kaynak(k) for k in x.findall("source")):
                 ogeler = ("port", "forward-port", "protocol", "source-port", "service")
@@ -344,6 +347,9 @@ def _nft_kurallari(govde: str) -> list[str]:
         if not m:
             sonuc.append(kural)
             continue
+        if re.search(r"\s\.\s", m[1]):  # birleşik anahtar: hangi değerin port olduğu ayrılmaz, vmap olarak kalsın
+            sonuc.append(kural)
+            continue
         for oge in m[2].split(","):
             anahtar, _, karar = oge.rpartition(":")
             sonuc.append(f"{m[1]} {anahtar} {karar} {m[3]}")
@@ -378,7 +384,7 @@ def _nftables() -> dict:
     metin = re.sub(r'\bcomment\s+"[^"\n]*"', "", metin)
     metin = re.sub(r'"([^"\n]*)"', lambda m: m[1] if re.fullmatch(r"[\w.*-]+", m[1]) else '""', metin)
     metin = re.sub(r"#[^\n]*", "", metin).rsplit("flush ruleset", 1)[-1]
-    kapali, acik = set(), set()
+    kapali, acik, tablolar = set(), set(), set()
     ilk = re.search(r"\btable\b[^\n{]*\{", metin)
     # Eklenen, dahil edilen ya da sonradan silinen kurallar sonucu değiştirebilir.
     if (re.search(r"^\s*(include|add|insert|create|reset)\b", metin, re.M)
@@ -389,8 +395,11 @@ def _nftables() -> dict:
             aile = tablo.group(1) or "ip"
             if aile not in ("ip", "ip6", "inet"):
                 continue
-            if re.search(r"\bflags\b[^;\n]*\bdormant\b", govde):
+            kimlik = (aile, tablo[0].rstrip("{ \t\n").split()[-1])
+            # Aynı tablonun blokları birleşir: öteki bloktaki izin bu bloğa bakarken görülmez.
+            if kimlik in tablolar or re.search(r"\bflags\b[^;\n]*\bdormant\b", govde):
                 return bilinmiyor
+            tablolar.add(kimlik)
             bloklar = [(b[1], z) for b, z in _bloklar(govde, r"\bchain\s+([\w-]+)")]
             zincirler: dict[str, str] = {}
             for ad, z in bloklar:

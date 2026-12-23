@@ -127,6 +127,9 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
   Bu sınırlar gerçek araçlarla denenmedi.
 - **IP değişince bulgu kimliği de değişir:** ağ bulgusu IP ve portla (varsayılan parola riski yalnız IP'yle) tanınır.
   Cihazın IP'si değişirse eski bulgunun açık kaydı `bulgular` listesinde kalır, yenisi ayrı görünür. Genel rapor taşındığını bildiği cihazınkini yinelemez.
+- **Yanıtsız kalan port:** açık bir port ilk yanıtsız taramada "bakılamadı" sayılır, cihaz yanıt verdiği hâlde ikinci
+  taramada da yanıtsızsa kapanmış sayılır ve bulgusu düşer. Portu duvarla kapatmak da geçerli bir düzeltmedir; art arda
+  iki paket kaybı ise bulguyu yanlışlıkla düşürebilir. Port yeniden yanıt verirse bulgu geri gelir.
 - **"Düzeldi" kararı temkinlidir.** Bulguyu bulan denetim aynı hedefte aynı yere yeniden bakmadıysa (araç yok, yetki dar,
   cihaz ya da sunucu yanıtsız, tarayıcı farklı) bulgu açık kalır; elle `isaretle` gerekir. 0.2'nin ağ koşuları hangi
   cihaza bakıldığını yazmadığı için hiç karşılaştırılamaz.
