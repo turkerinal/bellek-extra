@@ -53,11 +53,18 @@ def _gecitler() -> set[str]:
 
 
 def cikis_noktasi_mi(kimlik: dict) -> bool:
-    """MAC bu ağın çıkış noktasının mı? Sınıfı komutu yazan seçer: modem "sunucu" diye kaydedilip teste açılmasın."""
+    """MAC bu ağın çıkış noktasının mı? Sınıfı komutu yazan seçer: modem "sunucu" diye kaydedilip teste açılmasın.
+
+    Çıkış noktasının MAC'i hiç bilinmiyorsa karar verilemez: KapsamHata.
+    """
     if kimlik["tur"] != "mac":
         return False
     tablo = _komsular()
-    return kimlik["deger"] in {tablo.get(ip) for ip in _onbellek["gecit"]}
+    macler = {tablo.get(ip) for ip in _onbellek["gecit"]} - {None}
+    if not macler:
+        raise kapsam.KapsamHata("ağın çıkış noktası (modem) belirlenemedi; cihazın o olmadığı doğrulanamıyor. Ağ "
+                                "bağlantısını denetleyip yeniden deneyin")
+    return kimlik["deger"] in macler
 
 
 def ekleme_denetle(kayit: dict) -> str | None:
@@ -69,13 +76,22 @@ def ekleme_denetle(kayit: dict) -> str | None:
     return next(iter(cihaz.guncel_ip(kayit, _komsular())), None)
 
 
+def _genel_ip_mi(ip) -> bool:
+    gomulu = None
+    if ip.version == 6:
+        gomulu = ip.ipv4_mapped or ip.sixtofour
+        if ip in ipaddress.ip_network("64:ff9b::/96"):  # NAT64: son 32 bit asıl IPv4 adresidir
+            gomulu = ipaddress.ip_address(int(ip) & 0xFFFFFFFF)
+    return ip.is_global and not ip.is_multicast and (gomulu is None or _genel_ip_mi(gomulu))
+
+
 def _genel_adres_mi(alan: str) -> bool:
     """Alan adının bütün adresleri genel mi? Ev ağına ya da bu makineye çözülen ad başka cihazı hedef yapardı."""
     try:
         adresler = {x[4][0].split("%")[0] for x in socket.getaddrinfo(alan, None, type=socket.SOCK_STREAM)}
     except (OSError, UnicodeError):
         return False
-    return bool(adresler) and all(ipaddress.ip_address(a).is_global for a in adresler)
+    return bool(adresler) and all(_genel_ip_mi(ipaddress.ip_address(a)) for a in adresler)
 
 
 def _komsular() -> dict[str, str]:
@@ -111,6 +127,8 @@ def _servis(url: str) -> tuple[dict, str] | None:
 
 def dogrula(hedef: str, seviye: str) -> None:
     """pasif/kesif isteği bu hedefe gidebilir mi? Değilse KapsamHata."""
+    if kapsam.hedef_coz(hedef)["tur"] == "dizin":
+        raise kapsam.KapsamHata(f"ağ hedefi değil: {hedef}")
     try:
         kapsam.dogrula(hedef, seviye)
         return
@@ -174,6 +192,15 @@ def aktif_dogrula(url: str, tur: str | None = None) -> list[str]:
         raise kapsam.KapsamHata(f"{servis} için {tur or 'aktif test'} yetkisi yok. Bir kez kullanıcı onayıyla: "
                                 f"guvenlik yetki ver {kayit['id']} --tur {tur or 'web-tarama'} --servis {servis}")
     return turler
+
+
+def kalan_sn(url: str, tur: str) -> float | None:
+    """`tur` yetkisinin kalan süresi (süresizse None): araç, yetkisi bittikten sonra çalışmayı sürdürmesin."""
+    bulunan = _servis(url)
+    try:
+        return yetki.kalan_sn(bulunan[0]["id"], bulunan[1], tur) if bulunan else 0.0
+    except yetki.YetkiHata as e:
+        raise kapsam.KapsamHata(str(e)) from None
 
 
 def tara_hedefleri(host: str | None = None, ad: str | None = None) -> list[tuple[str, dict]]:

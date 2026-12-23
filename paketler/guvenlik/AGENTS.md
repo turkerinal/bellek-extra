@@ -125,7 +125,7 @@ guvenlik cihaz liste
 
 Sınıflar: `bilgisayar|sunucu|telefon|modem|iot|diger`. `--servis` yalnız ilk ikisinde verilir ve yinelenebilir. Servisi
 değiştirmek için cihazı `cihaz sil` ile silip yeniden ekleyin; silinen cihazın yetkileri de kalkar. Ağın çıkış
-noktası (modem) `bilgisayar` ya da `sunucu` diye kaydedilemez. Onay sorusu en çok 600 karakterdir: servis çoksa reddedilir.
+noktası (modem) `bilgisayar` ya da `sunucu` diye kaydedilemez; çıkış noktası belirlenemiyorsa bu sınıflar MAC ile eklenmez. Onay sorusu en çok 600 karakterdir: servis çoksa reddedilir.
 
 **Yetki** aktif test iznidir: tek cihaz, tek servis, tek test türü. Bir kez sorulur, geri alınana kadar geçerlidir.
 Yalnız kullanıcı aktif test isterse:
@@ -154,7 +154,7 @@ Kullanıcı isterse:
 guvenlik kod . --hizli          # bu klasörün kendisi: temiz çıkmalı (tests/ .guvenlik-yoksay ile elenir)
 guvenlik yerel                  # bu makine: dinleyen portlar, güvenlik duvarı
 guvenlik bulgular
-guvenlik rapor --genel          # her hedefin son koşusundan tek rapor
+guvenlik rapor --genel          # son koşular ve henüz yeniden bakılmamış eski açıklar
 ```
 
 Kullanıcıya özeti göster: kaç bulgu, en yüksek ciddiyet, rapor yolu. Ev ağı için ilk keşif:

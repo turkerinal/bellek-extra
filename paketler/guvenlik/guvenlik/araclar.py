@@ -108,6 +108,8 @@ def calistir(argv: list[str], cikti: Path | None = None, zaman_asimi: int = 900,
                              errors="replace", cwd=cwd, env=ortam, start_new_session=True)
     except FileNotFoundError:
         raise AracHata(f"bulunamadı: {argv[0]}") from None
+    except OSError as e:
+        raise AracHata(f"çalıştırılamadı: {argv[0]} ({e.strerror or type(e).__name__})") from None
     try:
         out, err = p.communicate(girdi, timeout=zaman_asimi)
         kod, asim = p.returncode, False

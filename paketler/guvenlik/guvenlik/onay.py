@@ -80,6 +80,8 @@ def _motorlu(klasor: Path) -> bool:
 
 def _kasa_bul() -> Path:
     oneri = f"{ayar.ayar_dosyasi()} dosyasına \"bellek_vault\": \"<bellek kasasının tam yolu>\" yazın"
+    if ayar.ayar_dosyasi().exists() and not isinstance(ayar.json_oku(ayar.ayar_dosyasi()), dict):
+        raise OnayHata(f"onay sorulamadı: ayar dosyası bozuk: {ayar.ayar_dosyasi()}; düzeltin ya da silin")
     deger = ayar.ayar_oku().get("bellek_vault")
     if deger:
         kasa = Path(os.path.expanduser(str(deger)))

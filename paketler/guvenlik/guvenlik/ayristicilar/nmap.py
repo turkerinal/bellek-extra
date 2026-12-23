@@ -21,7 +21,10 @@ def envanter(metin):
     cihazlar = []
     for h in kok.iter("host"):
         durum = (h.find("status").get("state") if h.find("status") is not None else "up")
-        c = {"ip": "", "mac": "", "uretici": "", "ad": "", "durum": durum, "portlar": []}
+        c = {"ip": "", "mac": "", "uretici": "", "ad": "", "durum": durum, "portlar": [], "yanit": False}
+        # -Pn ile kapalı cihaz da "up" görünür: açık ya da kapalı en az bir port yanıt vermiş olmalı.
+        c["yanit"] = any(e.get("state") in ("open", "closed")
+                         for e in (*h.findall("ports/port/state"), *h.findall("ports/extraports")))
         for a in h.findall("address"):
             tur = a.get("addrtype")
             if tur in ("ipv4", "ipv6") and not c["ip"]:

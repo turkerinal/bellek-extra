@@ -84,7 +84,7 @@ def tara(argv: list[str] | None = None) -> dict:
     rapor = h("lynis-report.dat")
     b += adim.arac(kosu, "lynis", lambda y: [y, "audit", "system", "--quick", "--no-colors", "--report-file",
                                               str(rapor), "--logfile", str(h("lynis.log"))],
-                   rapor, hedef, basarili_kodlar=(0, 1, 2, 64, 78))
+                   rapor, hedef, basarili_kodlar=(0, 2, 78))
 
     bas = time.monotonic()
     ss = araclar.bul("ss")

@@ -6,6 +6,8 @@ nmap XML'i bulgu değil cihaz/port envanteri verir (`nmap.envanter`); bulgulara 
 syft SBOM'u bulgu üretmez; `syft.ozet` paket sayısını verir.
 """
 
+import re
+
 from . import (_ortak, bandit, gitleaks, gobuster, lynis, nikto, nmap, nuclei, osv, semgrep, sqlmap, syft, testssl,
                trivy, zaproxy)
 
@@ -34,6 +36,8 @@ def coz(arac, metin, hedef, kok=None, ham=""):
     """(bulgular, bozuk mu). Bozuk çıktı "bulgu yok" diye okunmasın diye ayrı bildirilir."""
     if arac in JSON_ARACLARI and _ortak.json_coz(metin) is None:
         return [], True
+    if arac == "sqlmap" and not re.search(r"injectable|injection point|is vulnerable", str(metin or "")):
+        return [], True  # sonuca varmadan bitti (ör. bağlanamadı)
     try:
         return AYRISTIRICILAR[arac](metin, hedef, kok=kok, ham=ham), False
     except Exception:  # bozuk/beklenmedik çıktı taramayı düşürmemeli

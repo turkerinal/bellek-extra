@@ -7,10 +7,11 @@ import json
 import os
 import threading
 import unittest
+from unittest import mock
 
 from yardim import Temel
 
-from guvenlik import cli, izin, kosu, web, yetki
+from guvenlik import ayristicilar, cli, izin, kapsam, karsilastir, kosu, web, yetki
 
 A, B = "aa:11:22:33:44:55", "ba:22:33:44:55:66"
 
@@ -24,7 +25,8 @@ def calistir(*argv):
 
 def nmap_xml(**portlar):
     return "<nmaprun>" + "".join(
-        f'<host><status state="up"/><address addr="192.168.77.{n[1:]}" addrtype="ipv4"/><ports>' + "".join(
+        f'<host><status state="up"/><address addr="192.168.77.{n[1:]}" addrtype="ipv4"/><ports>'
+        '<extraports state="closed" count="997"/>' + "".join(
             f'<port protocol="tcp" portid="{p}"><state state="open"/><service name="telnet"/></port>' for p in liste)
         + "</ports></host>" for n, liste in portlar.items()) + "</nmaprun>"
 
@@ -100,7 +102,141 @@ sys.exit({kod})
         self.assertEqual(json.loads(calistir("rapor", "--genel", "--json")[1])["kosular"], [self.son()])
 
 
+    def test_yanit_vermeyen_cihazin_bulgusu_acik_kalir(self):
+        ad = self.ilk()
+        self.betik("nmap", f"""
+import sys
+open(sys.argv[sys.argv.index("-oX") + 1], "w").write({nmap_xml(h2=[], h3=[]).replace("closed", "filtered")!r})
+""")
+        self.assertEqual(self.yeniden(ad)[1]["duzelen"], [])
+
+    def test_yerlesik_tarama_nmap_bulgusunu_kapatmaz_ve_sessiz_cihaz_temiz_degil(self):
+        ad = self.ilk()
+        (self.ev / "bin" / "nmap").unlink()
+        os.environ["PATH"] = str(self.ev / "bin")
+        for durum, taranan in (("kapali", 2), ("yok", 0)):
+            with self.subTest(durum=durum), mock.patch("guvenlik.bekci.tcp_yokla", return_value=durum):
+                r = self.yeniden(ad)[1]
+                self.assertEqual((r["duzelen"], len(r["ek"]["taranan"])), ([], taranan))
+
+    def test_bir_cihazin_izni_duserse_otekinin_sonucu_kalir(self):
+        os.environ["PATH"] = str(self.ev / "bin")
+
+        def yokla(ip, port, *a, **k):
+            if ip.endswith(".2"):
+                raise kapsam.KapsamHata("izin düştü")
+            return "acik" if port == 23 else "kapali"
+        with mock.patch("guvenlik.bekci.tcp_yokla", yokla):
+            self.assertEqual(calistir("ag", "tara")[0], 1)
+        self.assertEqual(list(kosu.kosu_oku(kosu.kosular()[0])["ek"]["taranan"]), ["192.168.77.3"])
+
+    def test_genel_rapor_kapali_cihazin_bulgusunu_korur(self):
+        ad = self.ilk()
+        self.komsu({"192.168.77.2": A})
+        self.nmap(h2=[])
+        calistir("ag", "tara")
+        r = json.loads(calistir("rapor", "--genel", "--json")[1])
+        self.assertEqual(r["kosular"], [self.son(), ad])
+        with open(r["rapor"], encoding="utf-8") as f:
+            metin = f.read()
+        self.assertIn("192.168.77.3:23", metin)
+        self.assertNotIn("192.168.77.2:23", metin)  # onun kapandığı görüldü
+
+
+class Kural(unittest.TestCase):
+    """bakildi_mi karar tablosu."""
+
+    def karar(self, tur, bulgu, eski=None, yeni=None, adimlar=("yerlesik-web",), hedef="h", yeni_hedef="h"):
+        adim = [{"ad": a, "durum": "tamam"} for a in adimlar]
+        ek = {"istenen": ["http://h/"]} if tur == "web" else {}
+        return karsilastir.bakildi_mi(
+            {"tur": tur, "hedef": hedef, "adimlar": adim, "komut": [], **(eski or {})},
+            {"tur": tur, "hedef": yeni_hedef, "adimlar": adim, "komut": [], "ek": ek, **(yeni or {})},
+            {"arac": "yerlesik", "konum": "http://h/", **bulgu})
+
+    def test_web(self):
+        self.assertTrue(self.karar("web", {}))
+        self.assertTrue(self.karar("web", {"konum": "h:443"}))
+        self.assertFalse(self.karar("web", {}, yeni_hedef="baska"))
+        self.assertFalse(self.karar("web", {"konum": "http://h/eski-yonlendirme"}))
+        self.assertFalse(self.karar("web", {}, yeni={"ek": {}}))  # 5xx
+        self.assertFalse(self.karar("web", {"arac": "nikto"}))
+        self.assertTrue(self.karar("web", {"arac": "nikto"}, adimlar=("yerlesik-web", "nikto")))
+        self.assertFalse(self.karar("web", {"arac": "nikto"}, adimlar=("nikto",)))  # sunucuya ulaşılamadı
+
+    def test_web_yetki(self):
+        zap = {"arac": "zaproxy"}
+        adimlar = ("yerlesik-web", "zaproxy")
+
+        def ek(**k):
+            return {"ek": {"istenen": ["http://h/"], **k}}
+        dar, genis = ek(seviye="aktif", yetkiler="web-tarama"), ek(seviye="aktif", yetkiler="web-tarama, riskli")
+        self.assertFalse(self.karar("web", zap, genis, dar, adimlar))
+        self.assertTrue(self.karar("web", zap, dar, genis, adimlar))
+        self.assertFalse(self.karar("web", zap, ek(seviye="aktif"), dar, adimlar))  # 0.2 koşusu
+        self.assertTrue(self.karar("web", zap, ek(seviye="kesif"), ek(seviye="kesif"), adimlar))
+        sql = {"arac": "sqlmap"}
+        p = {"komut": ["web", "u", "--parametre", "id"]}
+        self.assertTrue(self.karar("web", sql, p, {**p, **ek()}, ("yerlesik-web", "sqlmap")))
+        self.assertFalse(self.karar("web", sql, p, {**ek(), "komut": ["web", "u", "--parametre", "q"]},
+                                    ("yerlesik-web", "sqlmap")))
+
+    def test_yerel_ve_birlesik(self):
+        self.assertTrue(self.karar("yerel", {"konum": "0.0.0.0:80"}, adimlar=("ss",)))
+        self.assertFalse(self.karar("yerel", {"kural": "guvenlik-duvari-yok"}, adimlar=("ss",)))
+        b = {"arac": "gitleaks", "araclar": ["gitleaks", "yerlesik"], "konum": "yok.py:1"}
+        self.assertFalse(self.karar("kod", b, adimlar=("yerlesik-sir",)))
+        self.assertTrue(self.karar("kod", b, adimlar=("yerlesik-sir", "gitleaks")))
+        self.assertFalse(self.karar("ag-kesfet", {}, adimlar=("nmap",)))
+
+    def test_hatali_adim_tamam_sayilmaz(self):
+        self.assertFalse(self.karar("web", {}, yeni={"adimlar": [
+            {"ad": "yerlesik-web", "durum": "tamam"}, {"ad": "yerlesik-web", "durum": "hata"}]}))
+
+
 class Kod(YenidenTemel):
+    def proje(self, metin):
+        proje = self.ev / "proje"
+        proje.mkdir(exist_ok=True)
+        (proje / "a.py").write_text(metin, encoding="utf-8")
+        return proje
+
+    SIR = 'k = "AKIA' + "QWERTYUIOPASDFGH" + '"\n'
+
+    def test_silinen_sir_duzelir(self):
+        calistir("kod", str(self.proje(self.SIR)), "--hizli")
+        ad = self.son()
+        self.proje("k = 1\n")
+        self.assertEqual(len(self.yeniden(ad)[1]["duzelen"]), 1)
+
+    def test_satiri_kayan_sir_duzelmis_sayilmaz(self):
+        calistir("kod", str(self.proje(self.SIR)), "--hizli")
+        ad = self.son()
+        self.proje("# yeni satır\n" + self.SIR)
+        self.assertEqual(self.yeniden(ad)[1]["duzelen"], [])
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "izin denetimi yok")
+    def test_okunamayan_dosya_duzelmis_sayilmaz(self):
+        proje = self.proje(self.SIR)
+        calistir("kod", str(proje), "--hizli")
+        ad = self.son()
+        os.chmod(proje / "a.py", 0)
+        self.assertEqual(self.yeniden(ad)[1]["duzelen"], [])
+
+    def test_bagimlilik_dosyasi_yoksa_hata_degil_calismayan_arac_hata(self):
+        proje = self.proje("x = 1\n")
+        self.betik("osv-scanner", "import sys\nsys.exit(128)\n")
+        self.path_ekle(self.ev / "bin")
+        self.assertEqual(calistir("kod", str(proje), "--hizli")[0], 0)
+        (self.ev / "bin" / "gitleaks").write_bytes(b"\x7fELFbozuk")
+        os.chmod(self.ev / "bin" / "gitleaks", 0o755)
+        self.assertEqual(calistir("kod", str(proje), "--hizli")[0], 1)
+        self.assertTrue(kosu.kosu_oku(kosu.kosular()[0])["adimlar"][-1]["ad"].startswith("yerlesik"))
+
+    def test_sqlmap_sonuca_varmadiysa_temiz_degil(self):
+        self.assertTrue(ayristicilar.coz("sqlmap", "[CRITICAL] unable to connect to the target URL", "h")[1])
+        self.assertFalse(ayristicilar.coz("sqlmap", "all tested parameters do not appear to be injectable", "h")[1])
+
     def test_baska_klasorden_ayni_proje_taranir(self):
         proje = self.ev / "proje"
         proje.mkdir()

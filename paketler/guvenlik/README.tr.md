@@ -56,7 +56,7 @@ guvenlik yerel                         # bu makine
 guvenlik kapsam ekle http://127.0.0.1:3000/ --seviye kesif
 guvenlik web http://127.0.0.1:3000/    # başlık, çerez, CORS, TLS
 guvenlik bulgular --ciddiyet orta+
-guvenlik rapor --genel                 # her hedefin son koşusundan tek rapor
+guvenlik rapor --genel                 # son koşular ve henüz yeniden bakılmamış eski açıklar
 ```
 
 Ev ağı (kapsam kaydını ve her cihazı bir kez onaylarsınız):

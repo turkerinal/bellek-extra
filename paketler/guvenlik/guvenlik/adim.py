@@ -10,6 +10,11 @@ from . import araclar, ayar, ayristicilar
 BULGUDA_BIR = ("osv-scanner", "bandit", "nikto", "testssl")
 
 
+def sinirli(kalan: float | None) -> int:
+    """Araç süresi: yetkinin kalan süresini aşamaz."""
+    return zaman_asimi() if kalan is None else max(1, min(zaman_asimi(), int(kalan)))
+
+
 def zaman_asimi() -> int:
     try:
         return int(ayar.ayar_oku().get("zaman_asimi_sn", 900))
@@ -47,6 +52,9 @@ def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool 
         metin = cikti.read_text(encoding="utf-8", errors="replace")
     elif r["stdout"]:
         metin = r["stdout"]
+    if ad == "osv-scanner" and r["kod"] == 128:  # taranacak bağımlılık dosyası yok
+        kosu.tamam(ad, r["sure"], 0, "bağımlılık dosyası yok")
+        return []
     if not metin.strip() and r["kod"] not in basarili_kodlar:
         son = (r["stderr"].strip().splitlines() or ["?"])[-1]
         kosu.hata(ad, f"çıkış kodu {r['kod']}: {son}")

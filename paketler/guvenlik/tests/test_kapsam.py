@@ -4,7 +4,7 @@ import unittest
 
 from yardim import Temel
 
-from guvenlik import kapsam
+from guvenlik import izin, kapsam
 
 
 class HedefCoz(Temel):
@@ -120,9 +120,31 @@ class Ekle(Temel):
 
     def test_onay_metni_verilenden_dar_ya_da_uzun_gorunemez(self):
         for h in ("http://192.168.1.1/?sayfa=durum", "http://192.168.1.1/#x", "http://192.168.1.1/" + "a" * 300,
-                  "http://192.168.1.1/a%0Ab", "http://192.168.1.1/%E2%80%AEx"):
+                  "http://192.168.1.1/%ff"):
             with self.subTest(h=h), self.assertRaises(kapsam.KapsamHata):
                 kapsam.hazirla(h)
+        for yol in ("a/%252e%252e/", "a%3Fb", "a%23b", "my%20app", "ş/x", "a%0Ab"):
+            with self.subTest(yol=yol):
+                k = kapsam.hazirla("http://192.168.1.1/" + yol)
+                self.assertTrue(k["hedef"].isascii() and k["hedef"].isprintable())
+                self.assertEqual(kapsam.hedef_coz(k["hedef"])["yol"], kapsam.hedef_coz("http://192.168.1.1/" + yol)["yol"])
+                self.assertTrue(kapsam._eslesir(k, kapsam.hedef_coz("http://192.168.1.1/" + yol)))
+                self.assertFalse(kapsam._eslesir(k, kapsam.hedef_coz("http://192.168.1.1/admin")))
+
+    def test_klasor_adi_ag_hedefini_onaysiz_acmaz(self):
+        import os
+        (self.ev / "8.8.8.0" / "24").mkdir(parents=True)
+        (self.ev / "evil.example").mkdir()
+        eski = os.getcwd()
+        self.addCleanup(os.chdir, eski)
+        os.chdir(self.ev)
+        kapsam.ekle(kapsam.hazirla(".", "kesif"))
+        for h in ("8.8.8.0/24", "8.8.8.0", "evil.example"):
+            with self.subTest(h=h), self.assertRaises(kapsam.KapsamHata):
+                kapsam.dogrula(h, "kesif")
+        for h in ("./evil.example", str(self.ev)):
+            with self.subTest(h=h), self.assertRaises(kapsam.KapsamHata):
+                izin.dogrula(h, "kesif")
 
     def test_bozuk_url_ve_port(self):
         for h in ("http://[::1", "http://127.0.0.1:0/"):

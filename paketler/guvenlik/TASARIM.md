@@ -87,6 +87,13 @@ doğrulama → rapor → düzeltme) ayrı bir LLM yığını kurmadan sağlar: d
   Bu sınırlar gerçek araçlarla denenmedi.
 - **IP değişince bulgu kimliği de değişir:** ağ bulgusu IP ve portla tanınır; cihazın IP'si değişirse eski bulgu açık
   kalır, yenisi ayrı görünür.
+- **"Düzeldi" kararı temkinlidir.** Bulguyu bulan denetim aynı hedefte aynı yere yeniden bakmadıysa (araç yok, yetki dar,
+  cihaz ya da sunucu yanıtsız, tarayıcı farklı) bulgu açık kalır; elle `isaretle` gerekir. 0.2'nin ağ koşuları hangi
+  cihaza bakıldığını yazmadığı için hiç karşılaştırılamaz.
+- **DNS:** aktif testten önce alan adının genel adrese çözüldüğü denetlenir, ama dış araç adı yeniden çözer; arada değişen
+  yanıt yakalanmaz.
+- **Süreli yetki:** araç, yetkinin kalan süresinde durdurulur. IP'nin bir araç çalışırken el değiştirmesi ise ancak o araç
+  bitince görülür.
 - **Onay ortamı:** bellek motoruna hesabın gerçek ev klasörü verilir; özel `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
   `CODEX_HOME` ya da `CLAUDE_CONFIG_DIR` kullananın mesaj kaydı bulunamaz ve onay reddedilir.
 
@@ -105,6 +112,7 @@ paketler/guvenlik/
     izin.py onay.py    izin kararı; bellek motorundan insan onayı
     bekci.py sinir.py  ağ kapısı; yineleme ve hız sınırları
     temiz.py           dış metni zararsızlaştırma
+    karsilastir.py     eski bulgu düzeldi mi: `yeniden` ve genel raporun ortak kuralı
     kurulum.py         `kur`: komut, skill, kasa yolu
     denetim.py         kapsama defteri, kayıt doğrulayıcı, bağımsızlık, istem kurma, denetim raporu
     kesif.py           deterministik keşif (diller, alt sistemler, yüzey ipuçları, riskli çağrılar)
@@ -177,7 +185,7 @@ guvenlik kosular [--son N]                geçmiş koşular
 guvenlik bulgular [--kosu ..] [--ciddiyet orta+] [--durum acik] [--json]
 guvenlik goster <bulgu-id>                tek bulgu, ham kanıt yolu
 guvenlik isaretle <bulgu-id> duzeltildi|yanlis-pozitif|kabul [--not ..]
-guvenlik rapor [--kosu ..] [--genel]      rapor.md yolu + kısa özet; --genel: tür ve hedef başına son koşudan tek
+guvenlik rapor [--kosu ..] [--genel]      rapor.md yolu + kısa özet; --genel: son koşular + yeniden bakılmamış açıklar, tek
                                           rapor, bakılmayan alanları da yazar
 guvenlik duzelt <bulgu-id>                kodlama ajanına verilecek düzeltme özeti (dosya, satır, öneri,
                                           doğrulama komutu); --devret ile `bellek devret` önerisi yazdırır

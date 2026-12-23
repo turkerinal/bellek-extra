@@ -6,7 +6,7 @@ Dış araçlar ise yalnız `izin` denetimi geçtikten sonra, yalnız doğrulanan
 import http.client
 import socket
 import ssl
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from . import izin, sinir
 
@@ -49,7 +49,8 @@ def http_istek(url: str, seviye: str = "pasif", yontem: str = "GET",
     p = urlsplit(url)
     host = p.hostname
     port = p.port
-    yol = (p.path or "/") + (f"?{p.query}" if p.query else "")
+    # Türkçe harf ya da boşluk istek satırına ham giremez.
+    yol = quote((p.path or "/") + (f"?{p.query}" if p.query else ""), safe="%/:@!$&'()*+,;=?~[]|")
     if p.scheme == "https":
         ctx = ssl.create_default_context()
         ctx.check_hostname = False

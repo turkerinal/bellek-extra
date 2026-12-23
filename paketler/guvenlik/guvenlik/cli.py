@@ -10,8 +10,8 @@ import signal
 import sys
 import threading
 
-from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, izin, kapsam, kod, kosu, kum, kurulum, onay,
-               rapor, sinir, temiz, web, yerel, yetki)
+from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, izin, kapsam, karsilastir, kod, kosu, kum,
+               kurulum, onay, rapor, sinir, temiz, web, yerel, yetki)
 
 AZAMI_SATIR = 20
 
@@ -273,46 +273,11 @@ def k_isaretle(args):
     return 0
 
 
-def _yetki_turleri(bilgi):
-    return set(filter(None, str((bilgi.get("ek") or {}).get("yetkiler") or "").split(", ")))
-
-
-def _kapsar(yeni, eski):
-    """Yeni koşu eskisinin baktığı her şeye baktı mı? Dar bir koşu, geniş olanın bulgularını gizlememeli."""
-    if (yeni.get("tur"), yeni.get("hedef")) != (eski.get("tur"), eski.get("hedef")):
-        return False
-    yk, ek = yeni.get("komut") or [], eski.get("komut") or []
-    if "--derin" in ek and "--derin" not in yk or "--hizli" in yk and "--hizli" not in ek:
-        return False
-    if yeni.get("tur") != "web":
-        return True
-    ys, es = ((b.get("ek") or {}).get("seviye") for b in (yeni, eski))
-    return (all(s in kapsam.SEVIYELER for s in (ys, es)) and kapsam.seviye_sira(ys) >= kapsam.seviye_sira(es)
-            and _yetki_turleri(yeni) >= _yetki_turleri(eski)
-            and ("--parametre" not in ek or yk == ek))
-
-
-def _tam_mi(bilgi):
-    if bilgi.get("tur") == "denetim":
-        return (bilgi.get("ek") or {}).get("durum") == "tamam"
-    return not any(a["durum"] == "hata" for a in bilgi.get("adimlar") or [])
-
-
-def _son_kosular():
-    """Güncel koşular. Eskisi, onu kapsayan daha yeni bir koşu varsa düşer; yeni koşu yarımsa eski tam koşu kalır."""
-    secilen = []
-    for p in kosu.kosular():
-        b = kosu.kosu_oku(p)
-        if not any(_kapsar(y, b) and (_tam_mi(y) or not _tam_mi(b)) for y, _ in secilen):
-            secilen.append((b, p))
-    return [(b, kosu.bulgular_oku(p)) for b, p in secilen]
-
-
 def k_rapor(args):
     if args.genel:
         from . import ayar
         yol = ayar.veri_dizini() / "genel-rapor.md"
-        secilen = _son_kosular()
+        secilen = karsilastir.guncel([(kosu.kosu_oku(p), kosu.bulgular_oku(p)) for p in kosu.kosular()])
         ayar.metin_yaz(yol, rapor.genel_md(secilen))
         _yaz(args, {"rapor": str(yol), "kosular": [b["ad"] for b, _ in secilen]},
              [f"genel rapor: {yol}", f"birleştirilen koşu: {len(secilen)}"])
@@ -366,41 +331,6 @@ def k_bellege(args):
     return 1 if s["hatalar"] else 0
 
 
-def _ag_bakildi(eski: dict, yeni: dict, konum: str, tamam: set) -> bool:
-    """Bu ip:port yeni koşuda aynı cihazda gerçekten yoklandı mı?"""
-    ip, _, port = konum.rpartition(":")
-    es, ys = ((b.get("ek") or {}).get("taranan") or {} for b in (eski, yeni))
-    if not port.isdigit() or ip not in ys or ys[ip] != es.get(ip) or konum in (yeni["ek"].get("yanitsiz_panel") or []):
-        return False
-    if "nmap" not in tamam:
-        return "yerlesik-port" in tamam and int(port) in ag.YERLESIK_PORTLAR
-    # nmap iki koşuda da aynı komutla aynı port kümesine bakar; yerleşik taramanın portları onda olmayabilir.
-    return "--derin" in yeni["komut"] or any(
-        a["ad"] == "nmap" and a["durum"] != "atlandi" for a in eski.get("adimlar") or [])
-
-
-def _karsilastirilabilir(eski: dict, yeni: dict, b: dict) -> bool:
-    """Bulguyu bulan denetim yeni koşuda aynı yere yeniden baktı mı? Bakmadıysa "görülmedi" düzeldi demek değildir."""
-    tamam = {a["ad"] for a in yeni.get("adimlar", []) if a["durum"] == "tamam"}
-    tamam -= {a["ad"] for a in yeni.get("adimlar", []) if a["durum"] == "hata"}
-    tur, ek = yeni.get("tur"), yeni.get("ek") or {}
-    if tur == "ag-kesfet":  # "yeni cihaz" ikinci keşifte zaten yeni değildir
-        return False
-    if tur == "ag-tara":
-        return _ag_bakildi(eski, yeni, b["konum"], tamam)
-    if tur == "kod" and kod.yoksayilan(kod._konum_yolu(b["konum"]), ek.get("kod_yoksay") or []):
-        return False
-    for arac in b.get("araclar") or [b["arac"]]:
-        if arac == "yerlesik":
-            arac = {"kod": "yerlesik-sir", "web": "yerlesik-web"}.get(
-                tur, "guvenlik-duvari" if b.get("kural") == "guvenlik-duvari-yok" else "ss")
-        if arac not in tamam:
-            return False
-        if arac in ("nuclei", "zaproxy") and not _kapsar(yeni, eski):  # yetki azaldıysa daha az denediler
-            return False
-    return True
-
-
 def calistir_komut(komut: list[str]) -> dict:
     """kosu.json'daki komutu yeniden çalıştırır; yeni koşu bilgisini döner."""
     p = _ayristirici()
@@ -433,12 +363,12 @@ def k_yeniden(args):
     bilgi = calistir_komut(komut)
     yeni_dizin = kosu.kosu_bul(bilgi["ad"])
     yeni = kosu.bulgular_oku(yeni_dizin)
-    gorulen = {pi for b in yeni for pi in bulgu.tum_parmak_izleri(b)}
+    gorulen = karsilastir.izler(yeni)
     duzelen, karsilastirilamayan = [], []
     for b in eski:
-        if b["durum"] != "acik" or any(pi in gorulen for pi in bulgu.tum_parmak_izleri(b)):
+        if b["durum"] != "acik" or karsilastir.goruldu(b, gorulen):
             continue
-        if not _karsilastirilabilir(eski_bilgi, bilgi, b):
+        if not karsilastir.bakildi_mi(eski_bilgi, bilgi, b):
             karsilastirilamayan.append(b["id"])
             continue
         kosu.isaretle(b, "duzeltildi", f"yeniden taramada görülmedi ({bilgi['ad']})", kaynak="yeniden")
@@ -446,7 +376,8 @@ def k_yeniden(args):
     satir = rapor.kisa_ozet(bilgi, kosu.bulgular_oku(yeni_dizin), en_cok=5)
     satir.insert(1, f"düzelen: {len(duzelen)}" + (f" ({', '.join(duzelen[:6])})" if duzelen else ""))
     if karsilastirilamayan:
-        satir.insert(2, f"karşılaştırılamadı (bu kez aynı yere bakılmadı; açık kaldı): {', '.join(karsilastirilamayan[:6])}")
+        satir.insert(2, f"karşılaştırılamadı (aynı yere yeniden bakılamadı; açık kaldı): {', '.join(karsilastirilamayan[:6])}")
+        satir.insert(3, "  düzeldiğini başka yoldan doğruladıysanız: guvenlik isaretle <bulgu-id> duzeltildi")
     _yaz(args, {**bilgi, "duzelen": duzelen, "karsilastirilamayan": karsilastirilamayan}, satir)
     return 1 if bilgi.get("hatalar") else 0
 
@@ -692,7 +623,7 @@ def _ayristirici():
 
     a = alt.add_parser("rapor", parents=[ortak], help="rapor.md yolu ve kısa özet")
     a.add_argument("--kosu")
-    a.add_argument("--genel", action="store_true", help="her hedefin son koşusundan tek rapor")
+    a.add_argument("--genel", action="store_true", help="son koşular ve yeniden bakılmamış eski açıklardan tek rapor")
     a.set_defaults(f=k_rapor)
 
     a = alt.add_parser("duzelt", parents=[ortak], help="kodlama ajanı için düzeltme özeti")

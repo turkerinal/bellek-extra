@@ -268,13 +268,13 @@ def kesfet(cidr: str | None = None, argv: list[str] | None = None) -> dict:
 
 # --- tara -----------------------------------------------------------------------------------------------
 
-def _yerlesik_port_tarama(ip: str) -> list[dict]:
-    def dene(port):
-        return port if bekci.tcp_yokla(ip, port, "kesif", zaman=0.8) == "acik" else None
+def _yerlesik_port_tarama(ip: str) -> tuple[list[dict], bool]:
+    """(açık portlar, cihaz hiç yanıt verdi mi)."""
     with ThreadPoolExecutor(32) as h:
-        acik = [p for p in h.map(dene, YERLESIK_PORTLAR) if p]
+        durumlar = list(h.map(lambda port: bekci.tcp_yokla(ip, port, "kesif", zaman=0.8), YERLESIK_PORTLAR))
+    acik = [p for p, d in zip(YERLESIK_PORTLAR, durumlar) if d == "acik"]
     return [{"port": p, "proto": "tcp", "durum": "open", "servis": "", "urun": "", "surum": "", "betikler": {}}
-            for p in acik]
+            for p in acik], any(d != "yok" for d in durumlar)
 
 
 def _panel_denetimi(ip: str, port: int, sema: str, hedef: str, yanitsiz: list | None = None) -> list[dict]:
@@ -348,19 +348,29 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
         kosu.atla("nmap", "nmap yok (yerleşik TCP port taraması kullanıldı)")
         cihazlar = []
         for ip in hostlar:
-            portlar = _yerlesik_port_tarama(ip)
-            cihazlar.append({"ip": ip, "mac": "", "uretici": "", "ad": "", "durum": "up", "portlar": portlar})
+            try:
+                portlar, yanit = _yerlesik_port_tarama(ip)
+            except kapsam.KapsamHata as e:  # öteki cihazların sonucu kaybolmasın
+                kosu.hata("cihaz-kimligi", str(e))
+                continue
+            cihazlar.append({"ip": ip, "mac": "", "uretici": "", "ad": "", "durum": "up",
+                             "portlar": portlar, "yanit": yanit})
         kosu.tamam("yerlesik-port", round(time.monotonic() - bas, 2), sum(len(c["portlar"]) for c in cihazlar))
     # Tarama sürerken IP başka cihaza geçtiyse sonuç yanlış cihaza yazılmasın.
-    ayni = {ip for ip, k in hedefler if izin.ip_cihazi(ip) == k}
+    def hala_ayni(ip, k):
+        try:
+            return izin.ip_cihazi(ip) == k
+        except kapsam.KapsamHata:
+            return False
+    ayni = {ip for ip, k in hedefler if hala_ayni(ip, k)}
     for ip in sorted(set(hostlar) - ayni):
-        kosu.hata("cihaz-kimligi", f"{ip} tarama sırasında başka bir cihaza geçti; sonucu atıldı")
+        kosu.hata("cihaz-kimligi", f"{ip} tarama sırasında başka bir cihaza geçti ya da ağdan düştü; sonucu atıldı")
     cihazlar = [c for c in cihazlar if c["ip"] in ayni]
     b, yanitsiz = [], []
     for c in cihazlar:
         b += port_bulgulari(c, hedef, yanitsiz=yanitsiz)
     kimlikler = {ip: k["id"] for ip, k in hedefler}
-    kosu.ek["taranan"] = {c["ip"]: kimlikler[c["ip"]] for c in cihazlar}
+    kosu.ek["taranan"] = {c["ip"]: kimlikler[c["ip"]] for c in cihazlar if c.pop("yanit", False)}
     if yanitsiz:
         kosu.ek["yanitsiz_panel"] = yanitsiz
     macler = {ip: k["kimlik"]["deger"] for ip, k in hedefler if k["kimlik"]["tur"] == "mac"}

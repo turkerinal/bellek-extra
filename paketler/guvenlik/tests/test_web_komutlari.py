@@ -4,6 +4,7 @@ import json
 import threading
 import http.server
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from yardim import Temel
@@ -78,6 +79,22 @@ class DisAracKomutlari(Temel):
         self.assertNotRegex(h, r"[,*\s]")
         self.assertTrue(h.startswith(self.kok() + "x%2C192.168.1.0/24?id=1%2C2%2A"))
         self.assertNotIn("\n", web.arac_hedefi(self.kok() + "a%0Ab%20c"))
+        self.assertEqual(web.arac_hedefi(self.kok() + "app/?id=1"), self.kok() + "app/?id=1")
+
+    def test_arac_suresi_yetkinin_kalan_suresini_asamaz(self):
+        k = self.cihaz(servisler=[self.kok()])
+        yetki.ver(yetki.hazirla(k, self.kok(), "riskli", 5))
+        kalan = web.izin.kalan_sn(self.kok(), "riskli")
+        self.assertTrue(0 < kalan <= 300)
+        self.assertEqual(web.adim.sinirli(kalan), int(kalan))
+        self.assertEqual(web.izin.kalan_sn(self.kok(), "web-tarama"), 0)
+
+    def test_turkce_yol_ve_bozuk_yonlendirme_taramayi_dusurmez(self):
+        kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))
+        self.assertEqual(web.tara(self.kok() + "ş?q=ğ", "pasif")["hatalar"], [])
+        yanit = {"durum": 302, "basliklar": [("location", "http://[")], "govde": b"", "url": ""}
+        with mock.patch.object(web.bekci, "http_istek", return_value=yanit):
+            self.assertTrue(any("geçersiz adres" in a for a in web.tara(self.kok(), "pasif")["atlananlar"]))
 
     def test_zap_deseni_hedefin_disina_uymaz(self):
         for hedef, uyan, uymayan in (

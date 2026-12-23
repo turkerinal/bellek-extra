@@ -21,7 +21,8 @@ def calistir(*argv):
 
 class Karar(Temel):
     def komsu(self, **tablo):
-        izin._onbellek.update(zaman=float("inf"), tablo={k.replace("_", "."): v for k, v in tablo.items()})
+        izin._onbellek.update(zaman=float("inf"), gecit={"192.168.1.254"}, tablo={
+            "192.168.1.254": "ca:00:00:00:00:01", **{k.replace("_", "."): v for k, v in tablo.items()}})
 
     def test_cihaz_ip_degisse_de_izin_cihazi_izler(self):
         self.cihaz(kimlik=MAC)
@@ -67,6 +68,10 @@ class Karar(Temel):
         self.assertIn("192.168.1.1", cihaz.onay_metni(k, "192.168.1.1")[1])
         self.cihaz("Laptop", "sunucu", MAC, ["http://cihaz:80/"], ["web-tarama"])
         izin.aktif_dogrula("http://192.168.1.1:80/")
+        for bilinmeyen in (set(), {"10.9.9.9"}):
+            izin._onbellek["gecit"] = bilinmeyen
+            with self.assertRaises(kapsam.KapsamHata):
+                izin.ekleme_denetle(k)
         izin._onbellek["gecit"] = {"192.168.1.1"}
         self.addCleanup(izin._onbellek.update, gecit=frozenset())
         with self.assertRaises(kapsam.KapsamHata):
@@ -76,7 +81,8 @@ class Karar(Temel):
 
     def test_ev_agina_cozulen_alan_adi_aktif_teste_kapali(self):
         self.cihaz(kimlik="ornek.com", servisler=["https://ornek.com/"], turler=["web-tarama"])
-        for ip, izinli in (("8.8.8.8", True), ("192.168.1.1", False), ("127.0.0.1", False)):
+        for ip, izinli in (("8.8.8.8", True), ("192.168.1.1", False), ("127.0.0.1", False),
+                            ("64:ff9b::c0a8:101", False), ("224.0.0.1", False), ("2606:4700::1111", True)):
             with self.subTest(ip=ip), mock.patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", (ip, 0))]):
                 if izinli:
                     izin.aktif_dogrula("https://ornek.com/")

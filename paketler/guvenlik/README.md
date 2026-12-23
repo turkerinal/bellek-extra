@@ -56,7 +56,7 @@ guvenlik yerel                         # this machine
 guvenlik kapsam ekle http://127.0.0.1:3000/ --seviye kesif
 guvenlik web http://127.0.0.1:3000/    # headers, cookies, CORS, TLS
 guvenlik bulgular --ciddiyet orta+
-guvenlik rapor --genel                 # one report from the latest run of every target
+guvenlik rapor --genel                 # latest runs plus older open findings not re-checked yet
 ```
 
 Home network (you approve the scope entry and each device once):

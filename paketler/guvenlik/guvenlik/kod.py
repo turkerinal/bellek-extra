@@ -146,12 +146,7 @@ def sir_tara(kok: Path, hedef: str, ham: str = "", desenler: list[str] | None = 
 
 
 def _python_var(kok: Path) -> bool:
-    for i, yol in enumerate(_dosyalar(kok)):
-        if yol.suffix == ".py":
-            return True
-        if i > 5000:
-            break
-    return False
+    return any(yol.suffix == ".py" for yol in _dosyalar(kok))
 
 
 def _semgrep_yapilandirma(kok: Path) -> str:
@@ -191,7 +186,7 @@ def tara(dizin: str, hizli: bool = False, argv: list[str] | None = None) -> dict
                                                    "-x", ",".join(f"*/{d}/*" for d in sorted(ATLANAN_DIZINLER))],
                        h("bandit.json"), hedef, kok=hedef)
     else:
-        kosu.atla("bandit", "Python dosyası yok")
+        kosu.tamam("bandit", not_="Python dosyası yok")  # bakılacak dosya kalmadı: eski bulgular kapanabilir
     if not hizli:
         b += adim.arac(kosu, "semgrep", lambda y: [y, "scan", "--config", _semgrep_yapilandirma(kok), "--json",
                                                     "--metrics=off", "--quiet", "--output", str(h("semgrep.json")),

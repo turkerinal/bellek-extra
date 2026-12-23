@@ -15,12 +15,15 @@ import posixpath
 import re
 import time
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from . import ayar
 
 SEVIYELER = ("pasif", "kesif", "aktif")
 AZAMI_HEDEF = 200
+# Yolda kodlanmadan kalanlar. Kayıttaki yol kodludur: yeniden okununca aynı yolu vermeli. Virgül ve `*` da kodlanır,
+# araçlar bunları hedef listesi ya da deneme noktası sayabilir.
+YOL_ACIK = "/:@!$&'()+;="
 
 OZEL_AGLAR = [ipaddress.ip_network(a) for a in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16",
@@ -28,7 +31,8 @@ OZEL_AGLAR = [ipaddress.ip_network(a) for a in (
 )]
 LOOPBACK = [ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128")]
 YEREL_AD_UZANTILARI = (".local", ".lan", ".home.arpa", ".internal", ".localhost", ".home")
-AD_DESENI = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$")
+_ETIKET = r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?"
+AD_DESENI = re.compile(rf"^(?=.{{1,253}}$){_ETIKET}(?:\.{_ETIKET})*\.?$")
 
 
 class KapsamHata(Exception):
@@ -99,9 +103,10 @@ def hedef_coz(hedef: str) -> dict:
             _ad_denetle(host)
         yol = _yolu_normalize(p.path or "/")
         sorgu = f"?{p.query}" if p.query else ""
-        return {"tur": "url", "deger": f"{p.scheme}://{_host_port(host, ip)}:{port}{yol}{sorgu}",
+        return {"tur": "url", "deger": f"{p.scheme}://{_host_port(host, ip)}:{port}{quote(yol, safe=YOL_ACIK)}{sorgu}",
                 "sema": p.scheme, "host": host, "port": port, "yol": yol, "sorgu": sorgu, "ip": ip}
-    if h.startswith(("/", ".", "~")) or os.path.isdir(h):
+    # Klasör yalnız yol gibi yazılınca klasördür: "8.8.8.0" adlı bir klasör, o ağı onaysız kapsama sokardı.
+    if h.startswith(("/", ".", "~")):
         yol = Path(os.path.expanduser(h)).resolve()
         return {"tur": "dizin", "deger": str(yol), "yol": yol}
     if "/" in h:
@@ -178,8 +183,12 @@ def hazirla(hedef: str, seviye: str | None = None, notu: str = "", genel: bool =
     c = hedef_coz(hedef)
     if c["tur"] == "url" and ("?" in hedef or "#" in hedef):  # eşleşme sorguya bakmaz; metin dar bir izin gösterirdi
         raise KapsamHata("kapsam URL'sinde sorgu (?) ya da parça (#) olamaz; yalnız adres ve yol verin")
-    if c["tur"] != "dizin" and (len(c["deger"]) > AZAMI_HEDEF or not c["deger"].isprintable()):
-        raise KapsamHata(f"hedef en çok {AZAMI_HEDEF} karakter olabilir ve görünmez karakter içeremez")
+    if c["tur"] != "dizin" and len(c["deger"]) > AZAMI_HEDEF:
+        raise KapsamHata(f"hedef en çok {AZAMI_HEDEF} karakter olabilir")
+    if c["tur"] == "url" and "\ufffd" in c["yol"]:
+        raise KapsamHata("URL yolundaki yüzde kodları UTF-8 değil")
+    if c["tur"] == "host" and os.path.isdir(hedef):
+        raise KapsamHata(f"klasör eklemek için yolu ./{hedef} biçiminde yazın")
     ozel = ozel_mi(c)
     if seviye is None:
         seviye = "kesif" if (ozel and c["tur"] != "dizin") else "pasif"

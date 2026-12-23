@@ -209,6 +209,15 @@ def _gecerli(kayit: dict, simdi: datetime) -> bool:
     return kayit["tur"] != "riskli" or bitis - verildi <= timedelta(minutes=RISKLI_EN_COK)
 
 
+def kalan_sn(cid: str, servis: str, tur: str) -> float | None:
+    """Süreli yetkinin kalan saniyesi; süresizse None, geçerli yetki yoksa 0."""
+    simdi = _simdi()
+    for k in oku():
+        if (k["cihaz"], k["servis"], k["tur"]) == (cid, servis, tur) and _gecerli(k, simdi):
+            return None if k["bitis"] is None else (_an(k["bitis"]) - simdi).total_seconds()
+    return 0.0
+
+
 def var_mi(cid: str, servis: str, tur: str, simdi: datetime | None = None) -> bool:
     """Bu üçlü için şu an geçerli yetki var mı? `simdi` saat dilimli olmalı. Dosya bozuksa YetkiHata."""
     if tur not in TURLER:
