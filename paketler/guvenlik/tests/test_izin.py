@@ -146,6 +146,16 @@ class Akis(Temel):
         self.assertIn("bellek_vault", hata)
         self.assertEqual(cihaz.oku(), [])
 
+    def test_servis_kullanicinin_yazdigi_gibi_verilip_geri_alinir(self):
+        self.motor()
+        k = self.cihaz("NAS", "sunucu", MAC, ["http://192.168.7.5:9000/app/", "http://192.168.7.5:80/"])
+        url = "http://192.168.7.5:9000/app/"
+        self.assertEqual(calistir("yetki", "ver", "NAS", "--tur", "web-tarama", "--servis", url)[0], 0)
+        self.assertTrue(yetki.var_mi(k["id"], "http://cihaz:9000/app", "web-tarama"))
+        self.assertEqual(calistir("yetki", "geri-al", "NAS", "--servis", "http://192.168.7.5/")[0], 1)
+        self.assertEqual(calistir("yetki", "geri-al", "NAS", "--servis", url)[0], 0)
+        self.assertEqual(yetki.oku(), [])
+
     def test_modeme_yetki_onay_sorulmadan_reddedilir(self):
         self.motor()
         self.cihaz("Modem", "modem", MAC)

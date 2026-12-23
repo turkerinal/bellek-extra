@@ -197,6 +197,7 @@ could edit these files or call the tools directly. See the residual risks in `TA
 - `--onay` is gone; drop it from your commands. For active tests register the device with its service, then grant once.
 - Old `aktif` scope entries no longer allow active tests; they still allow `pasif` and `kesif`.
 - `ag tara` now scans registered devices only.
+- Findings of 0.2 `ag tara` runs do not match new scans; close leftovers in the general report with `isaretle`.
 - Do refresh the command and the skill with `python3 -m guvenlik kur --uzerine`: the 0.2 command could load Python files
   with matching names from the folder it was run in.
 

@@ -148,7 +148,7 @@ class Kural(unittest.TestCase):
 
     def karar(self, tur, bulgu, eski=None, yeni=None, adimlar=("yerlesik-web",), hedef="h", yeni_hedef="h"):
         adim = [{"ad": a, "durum": "tamam"} for a in adimlar]
-        ek = {"istenen": ["http://h/"]} if tur == "web" else {}
+        ek = {"istenen": ["http://h/"], "http_durum": 200} if tur == "web" else {}
         return karsilastir.bakildi_mi(
             {"tur": tur, "hedef": hedef, "adimlar": adim, "komut": [], **(eski or {})},
             {"tur": tur, "hedef": yeni_hedef, "adimlar": adim, "komut": [], "ek": ek, **(yeni or {})},
@@ -160,6 +160,7 @@ class Kural(unittest.TestCase):
         self.assertFalse(self.karar("web", {}, yeni_hedef="baska"))
         self.assertFalse(self.karar("web", {"konum": "http://h/eski-yonlendirme"}))
         self.assertFalse(self.karar("web", {}, yeni={"ek": {}}))  # 5xx
+        self.assertFalse(self.karar("web", {}, yeni={"ek": {"istenen": ["http://h/"], "http_durum": 502}}))
         self.assertFalse(self.karar("web", {"arac": "nikto"}))
         self.assertTrue(self.karar("web", {"arac": "nikto"}, adimlar=("yerlesik-web", "nikto")))
         self.assertFalse(self.karar("web", {"arac": "nikto"}, adimlar=("nikto",)))  # sunucuya ulaşılamadı
@@ -169,7 +170,7 @@ class Kural(unittest.TestCase):
         adimlar = ("yerlesik-web", "zaproxy")
 
         def ek(**k):
-            return {"ek": {"istenen": ["http://h/"], **k}}
+            return {"ek": {"istenen": ["http://h/"], "http_durum": 200, **k}}
         dar, genis = ek(seviye="aktif", yetkiler="web-tarama"), ek(seviye="aktif", yetkiler="web-tarama, riskli")
         self.assertFalse(self.karar("web", zap, genis, dar, adimlar))
         self.assertTrue(self.karar("web", zap, dar, genis, adimlar))
@@ -222,6 +223,17 @@ class Kod(YenidenTemel):
         ad = self.son()
         os.chmod(proje / "a.py", 0)
         self.assertEqual(self.yeniden(ad)[1]["duzelen"], [])
+
+    def test_atlanan_buyuk_dosya_ve_dosya_siniri_duzelmis_saymaz(self):
+        proje = self.proje(self.SIR)
+        calistir("kod", str(proje), "--hizli")
+        ad = self.son()
+        self.proje(self.SIR + "#" * (cli.kod.AZAMI_BOYUT + 1))
+        self.assertEqual(self.yeniden(ad)[1]["duzelen"], [])
+        self.proje(self.SIR)
+        with mock.patch.object(cli.kod, "AZAMI_DOSYA", 0):
+            kod, r = self.yeniden(ad)
+        self.assertEqual((kod, r["duzelen"]), (1, []))
 
     def test_bagimlilik_dosyasi_yoksa_hata_degil_calismayan_arac_hata(self):
         proje = self.proje("x = 1\n")

@@ -333,8 +333,8 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
     onceki = son_envanter() or {"cihazlar": [], "cidr": ""}
     hedefler = izin.tara_hedefleri(host, ad)
     hostlar = [ip for ip, _ in hedefler]
-    # Hedef parmak izine girer: o an kaç cihazın açık olduğuna göre değişmemeli.
-    hedef = hostlar[0] if host or ad else onceki.get("cidr") or "kayitli-cihazlar"
+    # Hedef parmak izine girer: açık cihaz sayısına ya da son keşfedilen ağa göre değişmemeli.
+    hedef = hostlar[0] if host or ad else "kayitli-cihazlar"
     komut = argv or ["ag", "tara"] + (["--host", host] if host else []) + (["--cihaz", ad] if ad else []) + (
         ["--derin"] if derin else [])
     kosu = Kosu("ag-tara", hedef, komut, yineleme=["ag", "tara", str(derin), *sorted(k["id"] for _, k in hedefler)])

@@ -52,7 +52,7 @@ def _ag(eski: dict, yeni: dict, b: dict, tamam: set[str]) -> bool:
 def _web(eski: dict, yeni: dict, b: dict, arac: str) -> bool:
     ek = _ek(yeni)
     # Ulaşılamayan ya da 5xx veren sunucuda hiçbir aracın "bulgu yok" demesi anlamlı değildir.
-    if "yerlesik-web" not in _tamamlanan(yeni) or not ek.get("istenen"):
+    if "yerlesik-web" not in _tamamlanan(yeni) or not ek.get("istenen") or ek.get("http_durum", 599) >= 500:
         return False
     if arac == "yerlesik-web" and "://" in b["konum"] and b["konum"] not in ek["istenen"]:
         return False
@@ -62,11 +62,14 @@ def _web(eski: dict, yeni: dict, b: dict, arac: str) -> bool:
     return tur not in _yetkiler(eski) or tur in _yetkiler(yeni)
 
 
-def _dosya_okunur(hedef: str, konum: str) -> bool:
-    """Silinmiş dosyanın bulgusu düzelmiştir; izni kapatılmış dosyanınki değildir."""
+def _dosyaya_bakildi(hedef: str, b: dict) -> bool:
+    """Silinmiş dosyanın bulgusu düzelmiştir; okunamayan ya da yerleşik taramanın atladığı dosyanınki değildir."""
+    yol = Path(hedef) / kod._konum_yolu(b["konum"])
     try:
-        with open(Path(hedef) / kod._konum_yolu(konum), "rb"):
-            return True
+        with open(yol, "rb") as f:
+            if "yerlesik" not in (b.get("araclar") or [b["arac"]]):
+                return True
+            return not (yol.is_symlink() or yol.stat().st_size > kod.AZAMI_BOYUT or b"\x00" in f.read(8192))
     except (FileNotFoundError, NotADirectoryError):
         return True
     except (OSError, ValueError):
@@ -86,7 +89,7 @@ def bakildi_mi(eski: dict, yeni: dict, b: dict) -> bool:
     if tur not in ("kod", "web", "yerel"):  # ag-kesfet: "yeni cihaz" ikinci keşifte zaten yeni değildir
         return False
     if tur == "kod" and (kod.yoksayilan(kod._konum_yolu(b["konum"]), ek.get("kod_yoksay") or [])
-                         or not _dosya_okunur(yeni["hedef"], b["konum"])):
+                         or not _dosyaya_bakildi(yeni["hedef"], b)):
         return False
     for arac in b.get("araclar") or [b["arac"]]:
         if arac == "yerlesik":

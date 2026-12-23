@@ -190,6 +190,11 @@ sys.exit(1)
         izin._onbellek.update(zaman=float("inf"), tablo={"192.168.77.2": "aa:11:22:33:44:55",
                                                          "192.168.77.3": "ba:22:33:44:55:66"})
         self.assertEqual(ag.tara()["hedef"], tek)
+        self.nmap(NMAP_KESIF)
+        ag.kesfet(CIDR)
+        self.nmap(NMAP_TARA)
+        izin._onbellek["zaman"] = None
+        self.assertEqual(ag.tara()["hedef"], tek)
 
     def test_sifir_kodlu_bozuk_xml_temiz_sayilmaz(self):
         for xml in ("", "<nmaprun><host></nmaprun>"):

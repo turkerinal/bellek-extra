@@ -128,11 +128,13 @@ def k_yetki(args):
                            + ("" if y["gecerli"] else "  (geçersiz)") for y in liste] or ["verilmiş yetki yok"])
         return 0
     k = _cihaz_bul(args.cihaz)
+    servis = cihaz.servis_adi(k, args.servis) if args.servis else None
     if args.islem == "geri-al":
-        n = yetki.geri_al(k["id"], args.servis, args.tur)
+        n = yetki.geri_al(k["id"], servis, args.tur)
+        if not n and (servis or args.tur):  # yanlış yazılan adres "geri alındı" sanılmasın
+            return _hata("bu servis ve tür için verilmiş yetki yok; bakın: guvenlik yetki liste")
         _yaz(args, {"geri_alinan": n}, [f"geri alınan yetki: {n}"])
         return 0
-    servis = args.servis
     if servis is None:
         if len(k["servisler"]) != 1:
             if not k["servisler"]:

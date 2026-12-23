@@ -93,7 +93,8 @@ def entropi(s: str) -> float:
     return -sum(n / len(s) * math.log2(n / len(s)) for n in sayi.values())
 
 
-def _dosyalar(kok: Path, desenler: list[str] | None = None):
+def _dosyalar(kok: Path, desenler: list[str] | None = None, kesildi: list | None = None):
+    """Taranacak dosyalar; sınır aşılıp yarıda kalırsa `kesildi`ye işaret konur."""
     desenler = desenler or []
     sayac = 0
     for dizin, altlar, dosyalar in os.walk(kok):
@@ -109,16 +110,19 @@ def _dosyalar(kok: Path, desenler: list[str] | None = None):
                 continue
             sayac += 1
             if sayac > AZAMI_DOSYA:
+                if kesildi is not None:
+                    kesildi.append(True)
                 return
             yield yol
 
 
-def sir_tara(kok: Path, hedef: str, ham: str = "", desenler: list[str] | None = None) -> list[dict]:
+def sir_tara(kok: Path, hedef: str, ham: str = "", desenler: list[str] | None = None,
+             kesildi: list | None = None) -> list[dict]:
     """Yerleşik sır deseni taraması. Kanıtta sır maskelenir; `.guvenlik-yoksay` desenleri elenir."""
     if desenler is None:
         desenler = yoksay_desenleri(kok)
     sonuc = []
-    for yol in _dosyalar(kok, desenler):
+    for yol in _dosyalar(kok, desenler, kesildi):
         try:
             veri = yol.read_bytes()
         except OSError:
@@ -146,7 +150,9 @@ def sir_tara(kok: Path, hedef: str, ham: str = "", desenler: list[str] | None = 
 
 
 def _python_var(kok: Path) -> bool:
-    return any(yol.suffix == ".py" for yol in _dosyalar(kok))
+    """Bakılamayan dosya kaldıysa da True: bandit çalışıp kendisi görsün."""
+    kesildi: list = []
+    return any(yol.suffix == ".py" for yol in _dosyalar(kok, kesildi=kesildi)) or bool(kesildi)
 
 
 def _semgrep_yapilandirma(kok: Path) -> str:
@@ -200,8 +206,12 @@ def tara(dizin: str, hizli: bool = False, argv: list[str] | None = None) -> dict
 
     import time
     bas = time.monotonic()
-    yerlesik = sir_tara(kok, hedef, desenler=desenler)
-    kosu.tamam("yerlesik-sir", round(time.monotonic() - bas, 2), len(yerlesik))
+    kesildi: list = []
+    yerlesik = sir_tara(kok, hedef, desenler=desenler, kesildi=kesildi)
+    if kesildi:
+        kosu.hata("yerlesik-sir", f"{AZAMI_DOSYA} dosya sınırı aşıldı; kalan dosyalara bakılmadı")
+    else:
+        kosu.tamam("yerlesik-sir", round(time.monotonic() - bas, 2), len(yerlesik))
     b += yerlesik
     if desenler:
         # Dış araçlar yoksayma dosyasını bilmez: bulguları konuma göre burada eleriz.

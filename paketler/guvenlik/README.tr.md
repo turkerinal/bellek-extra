@@ -198,6 +198,7 @@ program bu dosyaları değiştirebilir ya da araçları doğrudan çağırabilir
 - `--onay` kalktı; komutlarınızdan silin. Aktif test için cihazı servisiyle kaydedip bir kez yetki verin.
 - Eski `aktif` kapsam kayıtları aktif teste izin vermez; `pasif` ve `kesif` için geçerli kalır.
 - `ag tara` artık yalnız kayıtlı cihazları tarar.
+- 0.2'nin `ag tara` bulguları yeni taramayla eşleşmez; genel raporda eski kalanları `isaretle` ile kapatın.
 - Komutu ve skill'i mutlaka `python3 -m guvenlik kur --uzerine` ile yenileyin: 0.2'nin komutu, çalıştırıldığı klasördeki
   aynı adlı Python dosyalarını yükleyebiliyordu.
 

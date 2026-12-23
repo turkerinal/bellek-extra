@@ -217,6 +217,7 @@ Tam denetim çok alt ajan çalıştırır (kota harcar); kullanıcı açıkça i
 - `--onay` kalktı; komutlardan silin. Aktif test için cihazı servisiyle kaydedip bir kez yetki alın (bölüm 6).
 - Eski `aktif` kapsam kayıtları aktif teste izin vermez; pasif ve keşif için geçerli kalır.
 - `ag tara` yalnız kayıtlı cihazları tarar; ev cihazlarını `cihaz ekle` ile kaydedin.
+- 0.2'nin `ag tara` bulguları yeni taramayla eşleşmez; genel raporda eski kalanları `isaretle` ile kapatın.
 - Komutu ve skill'i **mutlaka** yenileyin: `python3 -m guvenlik kur --uzerine`. 0.2'nin komutu, çalıştırıldığı klasördeki
   aynı adlı Python dosyalarını yükleyebiliyordu.
 

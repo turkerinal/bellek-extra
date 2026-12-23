@@ -150,6 +150,11 @@ def _servis(url, kimlik: dict) -> str:
     return servis
 
 
+def servis_adi(kayit: dict, url: str) -> str:
+    """Kullanıcının yazdığı servis adresinin kayıttaki biçimi (IP yerine "cihaz", açık port, düz yol)."""
+    return _servis(url, kayit["kimlik"])
+
+
 def _kur(ad, sinif, kimlik, servisler, notu, eklendi: str) -> dict:
     ad = _metin(ad, "ad", 1, AZAMI_AD)
     if KIMLIK_NO_DESENI.fullmatch(ad):
