@@ -154,7 +154,7 @@ open(sys.argv[sys.argv.index("--report-path") + 1], "w").write("[]")
 
     def test_bandit_haric_yalniz_proje_icini_kapsar(self):
         from fnmatch import fnmatch
-        for hedef in ("/home/u/build/proje", "/home/u/a,b", "/home/u/x[1]"):
+        for hedef in ("/srv/build/proje", "/srv/a,b", "/srv/x[1]"):
             desenler = kod._bandit_haric(hedef).split(",")
             for yol, haric in (("a.py", False), ("alt/a.py", False), ("build/a.py", True), ("alt/venv/b/a.py", True)):
                 self.assertEqual(any(fnmatch(f"{hedef}/{yol}", d) for d in desenler), haric, (hedef, yol))
