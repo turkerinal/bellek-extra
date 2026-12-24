@@ -284,6 +284,38 @@ guvenlik usb        # bağlı kendi cihazlarının sürüm/yama/şifreleme/kilit
   rootlu/jailbreak izi, parolasız kilit. Rapor yalnız bulguyu yazar (düzeltme yok, bölüm 11 ile aynı ilke).
 - Yalnız kullanıcı isteyince; zamanlanmış/kendiliğinden çalışmaz.
 
+## 13. Katalog, niyet eşleştirme ve operasyon (`guvenlik oneri`, `katalog`, `operasyon`)
+
+Kullanıcı "ne yapmalıyım", "şunu nasıl tararım" gibi serbest metinle sorduysa (hackingtool'un AI katmanından
+esinlenildi; ağsız ve determinist):
+
+```sh
+guvenlik oneri "ev ağımı tam otomatik tara"    # isteği katalogdaki komutlara eşler; kapsam dışı isteği reddeder
+guvenlik katalog [arama] [--kategori kesif|ag|web|kod|cihaz|rapor]
+```
+
+- Eşleşme etiketlerle kelime aramasıdır; model çağrısı ve ağ isteği yoktur. DoS, kimlik avı, zararlı yazılım,
+  parola kırma, hesap ele geçirme gibi kapsam dışı istekler **ağa çıkmadan** reddedilir (`ret`). Ret gelen isteği
+  atlatma; kullanıcıya nedenini söyle ve meşru alternatifi öner.
+- Katalog yalnız bu paketin gerçekten yapabildiği komutları listeler. Yeni bir yetenek uydurma; komut önerisi her
+  zaman kapsam/seviye/onay kurallarına tabidir.
+
+Çok adımlı operasyon (Decepticon'un saldırı zinciri yaklaşımından esinlenildi; yeni saldırı yüzeyi eklemez):
+
+```sh
+guvenlik operasyon baslat [--dizin <dizin>]... [--ag]   # yerel + USB + kod (+ --ag ile ev ağı); tek katmanlı rapor
+```
+
+- `--ag` verilmezse hiçbir ağ adımı çalışmaz; verilirse `guvenlik ev`'in onayı ve kuralları aynen geçerlidir.
+- Adımlar sırayla çalışır; biri hata verirse kalanlar sürer ve hata raporda yazılır. Çıktı: `operasyon-rapor.md`
+  (veri → hesap → cihaz → servis → ağ → modem, yalnız açık bulgular, erişim zinciri çıkarımı; düzeltme yok) ve
+  `plan.json` (OPPLAN benzeri adım listesi). Yalnız kullanıcı isteyince; zamanlanmış görev yoktur.
+
+## 0.7'den geçiş
+
+- Kayıtlar, komutlar ve yetkiler aynen geçerli. Yeni: `guvenlik katalog`, `guvenlik oneri`, `guvenlik operasyon`.
+- Komutu ve skill'i yenileyin: `python3 -m guvenlik kur --uzerine`.
+
 ## 0.3'ten geçiş
 
 - Kayıtlar ve komutlar aynen geçerli. Yeni: `ag denetle`, `ag tara --yerel`.

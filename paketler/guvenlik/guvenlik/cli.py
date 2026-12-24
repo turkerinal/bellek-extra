@@ -10,8 +10,8 @@ import signal
 import sys
 import threading
 
-from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, ev, izin, kapsam, karsilastir, kod, kosu,
-               kum, kurulum, onay, rapor, sinir, temiz, usb, web, yerel, yetki)
+from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, ev, izin, kapsam, karsilastir, katalog,
+               kod, kosu, kum, kurulum, onay, operasyon, rapor, sinir, temiz, usb, web, yerel, yetki)
 
 AZAMI_SATIR = 20
 
@@ -322,6 +322,46 @@ def k_ev(args):
 
 def k_usb(args):
     return _kosu_ciktisi(args, usb.denetle(["usb"]))
+
+
+def k_katalog(args):
+    liste = [k for k in katalog.ara(args.arama or "", args.kategori)]
+    _yaz(args, liste, katalog.satirlar(liste) or ["eşleşen giriş yok"] +
+         (["kategoriler: " + ", ".join(katalog.KATEGORILER)] if not liste else []))
+    return 0
+
+
+def k_oneri(args):
+    r = katalog.oneri(args.istek)
+    if r["ret"]:
+        _yaz(args, r, ["ret: " + r["neden"]])
+        return 2
+    satir = []
+    for k in r["oneriler"]:
+        satir.append(f"{k['id']} ({k['puan']}): {k['ad']} — {k['ne']}")
+        satir.append(f"  komut: {k['komut']}  ·  araç: {k['arac'] or '-'}  ·  onay: {k['onay']}")
+        if k["eslesen"]:
+            satir.append("  eşleşen: " + ", ".join(k["eslesen"][:6]))
+    if r["not"]:
+        satir.append(r["not"])
+    _yaz(args, r, satir)
+    return 0
+
+
+def k_operasyon(args):
+    s = operasyon.baslat(args.dizin, args.ag, None)
+    satir = [f"operasyon: {s['ad']}"]
+    for a in s["ek"]["adimlar"]:
+        durum = a["durum"] if a.get("durum") == "tamam" else "hata"
+        satir.append(f"  {a['ad']:<6} {durum:<7} {a.get('bulgu', 0)} bulgu  {a['hedef']}"
+                     + (f"  — {bulgu.kisalt(a.get('neden') or '', 120)}" if a.get("neden") else ""))
+    sayim = s["ek"]["katman_sayilari"]
+    satir.append("katmanlar: " + ", ".join(f"{ad} {n}" for ad, n in sayim.items() if n) if any(sayim.values())
+                 else "açık bulgu yok")
+    satir.append(f"rapor: {s['rapor']}")
+    hatalar = [a for a in s["ek"]["adimlar"] if a["durum"] == "hata"]
+    _yaz(args, s, satir)
+    return 1 if hatalar else 0
 
 
 def k_yerel(args):
@@ -742,6 +782,24 @@ def _ayristirici():
                                    "ağınızda çalışır (çıkış noktası MAC'ine bağlı); başka ağda reddedilir.")
     a.add_argument("--sifirla", action="store_true", help="otomatik denetim onayını geri al ve çık")
     a.set_defaults(f=k_ev)
+
+    a = alt.add_parser("katalog", parents=[ortak], help="güvenlik tekniği kataloğu (arama, kategori)")
+    a.add_argument("arama", nargs="?")
+    a.add_argument("--kategori", choices=katalog.KATEGORILER)
+    a.set_defaults(f=k_katalog)
+
+    a = alt.add_parser("oneri", parents=[ortak], help="serbest metin isteği katalogdaki komutlara eşle")
+    a.add_argument("istek")
+    a.set_defaults(f=k_oneri)
+
+    a = alt.add_parser("operasyon", parents=[ortak], help="çok adımlı operasyon: yerel + USB + kod + istenirse ev ağı",
+                       description="Birden çok hedefi tek koşuda toplar ve en içten (veri) en dışa (modem) katmanlı "
+                                   "rapor yazar. Ağa dokunan tek adım --ag ile açılan ev ağıdır.")
+    oa = a.add_subparsers(dest="islem", required=True, metavar="islem")
+    x = oa.add_parser("baslat", parents=[ortak], help="operasyonu yürüt")
+    x.add_argument("--dizin", action="append", help="kod taranacak dizin (yinelenebilir)")
+    x.add_argument("--ag", action="store_true", help="ev ağını da ekle (guvenlik ev onayı ister)")
+    a.set_defaults(f=k_operasyon)
 
     a = alt.add_parser("usb", parents=[ortak], help="USB ile bağlı kendi telefon/tabletinin salt-okunur duruş denetimi",
                        description="USB ile bağlı kendi Android/iOS cihazının güvenlik duruşunu salt-okunur denetler "

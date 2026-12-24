@@ -30,3 +30,21 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## hackingtool (fikir) / idea
+
+`guvenlik/katalog.py` (technique catalog, deterministic intent matching, refusing out-of-scope requests before any
+network call) was inspired by <https://github.com/Z4nzu/hackingtool>. No code was copied; the matching is a plain
+keyword/stem matcher over a package-specific catalog. Upstream is MIT licensed:
+
+```text
+MIT License — Copyright (c) Z4nzu/hackingtool contributors
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction.
+```
+
+## Decepticon (fikir) / idea
+
+`guvenlik/operasyon.py` (engagement plan file, one operation gathering several targets, layer-by-layer report and
+inferred access chain) was inspired by <https://github.com/BitterSecurity/Decepticon>. No code was copied; only the
+workflow idea was adapted to this package's scope guard. Upstream is Apache-2.0 licensed.

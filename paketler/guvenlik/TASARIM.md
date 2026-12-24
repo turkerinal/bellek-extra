@@ -1,4 +1,4 @@
-# guvenlik — tasarım (0.7.0)
+# guvenlik — tasarım (0.8.0)
 
 Kendi uygulamalarımızın ve ev ağımızın güvenliğini tarayan, bulguları bellek'e görev olarak yazan ve
 düzeltmeyi kodlama ajanına yaptıran bellek-extra paketi. PentAGI'nin yeteneklerini (keşif → analiz →
@@ -156,6 +156,8 @@ paketler/guvenlik/
     karsilastir.py     eski bulgu düzeldi mi: `yeniden` ve genel raporun ortak kuralı
     kurulum.py         `kur`: komut, skill, kasa yolu
     denetim.py         kapsama defteri, kayıt doğrulayıcı, bağımsızlık, istem kurma, denetim raporu
+    katalog.py         güvenlik tekniği kataloğu; serbest istek eşleştirme (ağsız, deterministik)
+    operasyon.py       çok adımlı operasyon: plan, katmanlı toplu rapor, erişim zinciri
     kesif.py           deterministik keşif (diller, alt sistemler, yüzey ipuçları, riskli çağrılar)
     kum.py             bubblewrap kumu ve güvenli kanıt aktarma
     ayristicilar/      her dış aracın JSON/XML çıktısı → ortak bulgu
@@ -226,6 +228,11 @@ guvenlik ev [--sifirla]                   ev ağı tam otomatik: çıkış nokta
 guvenlik usb                              USB ile bağlı kendi telefon/tabletinin salt-okunur duruşu (adb/ideviceinfo):
                                           OS sürümü, güvenlik yaması, şifreleme, ADB-over-TCP, root, parola kilidi.
                                           Sömürmez, parola denemez; onay istemez (yerel gibi). Güven vermemiş cihaz zorlanmaz
+guvenlik katalog [arama] [--kategori ..]  güvenlik tekniği kataloğu; bu paketin yapabildiği işler ve komutları
+guvenlik oneri "<istek>"                  serbest isteği komutlara eşle (ağsız, deterministik; kapsam dışını reddeder)
+guvenlik operasyon baslat [--dizin D]... [--ag]
+                                          yerel + USB + kod (+ --ag ile ev) tek koşuda; 6 katmanlı operasyon-rapor.md
+                                          ve plan.json. --ag yoksa ağa dokunmaz
 guvenlik yerel                            lynis audit system --quick (root'suz kısım), ss -tulpn ile 0.0.0.0
                                           dinleyenler, güvenlik duvarı ve gelen varsayılanı; lynis'in dış sorguları kapalı
 guvenlik kosular [--son N]                geçmiş koşular
@@ -319,6 +326,23 @@ yalnız deterministik kısmı taşır. Skill gövdesi bu yüzden yalnız birkaç
 
 `--onay` kalktı. Eski `aktif` kapsam kayıtları aktif teste izin vermez, pasif ve keşif için geçerli kalır. Aktif test
 için `cihaz ekle ... --servis <url>`, sonra bir kez `yetki ver`. `ag tara` için ev cihazlarını kaydedin.
+
+## Katalog, niyet eşleştirme ve operasyon (0.8)
+
+İki açık kaynak projeden yalnız fikir alındı (kod kopyalanmadı; bildirimler `UCUNCU-TARAF.md`): hackingtool'un
+AI katmanı ve Decepticon'un kapsam→operasyon→katmanlı rapor akışı.
+
+- **Katalog** (`katalog.py`): bu paketin gerçekten yapabildiği işlerin tek listesi (id, kategori, etiketler,
+  komut, araç, onay). `guvenlik katalog [arama] [--kategori]` listeler; `guvenlik oneri "<istek>"` serbest metni
+  etiket aramasıyla en çok 5 girişe eşler. Deterministik ve ağsızdır; model çağırmaz. Kapsam dışı istekler
+  (DoS, kimlik avı, zararlı yazılım, parola kırma, hesap ele geçirme) ağa çıkmadan reddedilir. Katalog yalnız
+  paket içi komutları önerir; kapsam bekçisi dışında araç çalıştırma önerilmez.
+- **Operasyon** (`operasyon.py`): `guvenlik operasyon baslat [--dizin]... [--ag]` planı `plan.json`a yazar
+  (yerel, usb, verilen kod dizinleri, `--ag` ile ev). Her adım normal koşu üretir; operasyon bulguları tek
+  listede tekilleştirir, `bulgu.katman` benzeri kuralla altı katmana (veri, hesap, cihaz, servis, ağ, modem)
+  yerleştirir, erişim zincirini görülen katmanlardan çıkarır ve `operasyon-rapor.md` yazar (yalnız açık
+  bulgular, düzeltme/öneri yok, dış metin temizlenir). Bir adım hata verirse kalanlar sürer. `--ag` yoksa ağa
+  istek gitmez. Operasyon koşusu `yeniden` ile çalıştırılmaz (adımlar kendi koşularında yeniden çalıştırılır).
 
 ## Sonraki sürümler
 

@@ -21,6 +21,8 @@ ayrıntı koşu klasöründeki `rapor.md` ve `ham/` dosyalarındadır. Tam veri 
    - `guvenlik ag denetle [--cihaz <ad>]`: keşif, kayıtlı cihazlar, zayıf ayar, öncekine göre fark (parola denenmez)
    - `guvenlik ev`: ev ağı **tam otomatik** — cihazları kendi bulup kaydeder, tek blanket onayla modem/IoT/telefon dahil aktif test, katmanlı `ev-rapor.md` ("ağımı tara", "tam otomatik")
    - `guvenlik usb`: USB ile bağlı **kendi** telefon/tabletinin salt-okunur duruşu (adb/ideviceinfo; yoksa atlar; onay istemez)
+   - `guvenlik operasyon baslat [--dizin <d>]... [--ag]`: yerel + USB + kod (+ istersen ev ağı) tek koşuda, en içten (veri) en dışa (modem) katmanlı `operasyon-rapor.md`; `--ag` yoksa ağa dokunmaz
+   - `guvenlik oneri "<ne istiyorum>"` · `guvenlik katalog`: serbest isteği bu komutlara eşler (ağsız, determinist); kapsam dışı istek reddedilir
 4. `guvenlik bulgular [--ciddiyet orta+]` → `guvenlik goster <id>`; yanlış pozitifi `guvenlik isaretle <id> yanlis-pozitif|kabul --not ".."` ile ayır. Birleşik rapor `guvenlik rapor --genel`; isteğe bağlı `guvenlik bellege --esik yuksek` (açık bulgular bellek görevi olur).
 
 ## Kaynak öncelikli denetim (araç taramasının bulamadığı mantık açıkları)
@@ -55,12 +57,9 @@ Kullanıcı açıkça kod tabanını denetlemeyi, pentest ya da rapor isterse `d
 
 Paket klasöründeki `rehber/` altında (`guvenlik --help` çalışıyorsa paket yolu sarmalayıcıdadır):
 
-- `kod.md` — kod bulgularını önceliklendirme, yanlış pozitif, sır döndürme
-- `web.md` — OWASP Top 10 kontrol listesi, seviyeler
-- `ag.md` — ev ağı: modem, UPnP, WPS, varsayılan parola, IoT ayrı ağı, fark takibi
-- `yerel.md` — yerel makine sıkılaştırma
-- `bulgu-dogrulama.md` — bulguyu doğrulama, sömürmeden kanıt, ciddiyet ölçeği
-- `denetim.md` — tam denetim akışı, profiller, kaçınılacaklar
+- `kod.md` — kod bulgularını önceliklendirme, yanlış pozitif, sır döndürme · `web.md` — OWASP Top 10, seviyeler
+- `ag.md` — ev ağı: modem, UPnP, WPS, varsayılan parola, IoT ayrı ağı, fark takibi · `yerel.md` — sıkılaştırma
+- `bulgu-dogrulama.md` — bulguyu doğrulama, sömürmeden kanıt, ciddiyet ölçeği · `denetim.md` — tam denetim akışı
 - `saldiri-siniflari.md` — 9 çekirdek sınıf; alana özgü ekler `alan/` altında
 - `duzeltme.md` — düzeltme döngüsü
 

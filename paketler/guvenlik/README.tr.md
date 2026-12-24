@@ -75,6 +75,11 @@ içten (veri, hesap) en dışa (modem) doğru 6 katmanlı tek rapora **yalnız b
 bir düzeltme modeline verebilirsiniz). Ağdan görülemeyen katmanlar "temiz" değil
 "bakılamadı" işaretlenir.
 
+Tek komutla katalog ve operasyon: `guvenlik oneri "ne istiyorum"` serbest isteği bu paketin gerçekten yapabildiği
+komutlara eşler (ağsız, deterministik; kapsam dışı istekleri reddeder), `guvenlik operasyon baslat [--dizin ..]`
+yerel makineyi, USB cihazlarını ve istediğiniz kod dizinlerini (istenirse `--ag` ile ev ağını) tek koşuda toplar ve
+en içten (veri) en dışa (modem) katmanlı `operasyon-rapor.md` yazar.
+
 USB ile bağlı kendi telefon/tabletiniz (`guvenlik usb`): Android (adb) ve iOS (ideviceinfo) cihazının güvenlik
 duruşunu **salt okunur** denetler — OS sürümü, güvenlik yaması, şifreleme, kablosuz hata ayıklama, parola kilidi.
 Parola denemez, cihaza girmez, ayar değiştirmez; onay istemez (cihazı siz takıp güven verdiniz). Güven vermemiş cihaz
@@ -197,6 +202,9 @@ guvenlik ag denetle [--cihaz AD | --host IP] [--derin]
 guvenlik ag kesfet [--cidr ..] | tara [--cihaz AD | --host IP | --yerel] [--derin] | fark
 guvenlik ev [--sifirla]
 guvenlik usb
+guvenlik katalog [arama] [--kategori kesif|ag|web|kod|cihaz|rapor]
+guvenlik oneri "<istek>"
+guvenlik operasyon baslat [--dizin D]... [--ag]
 guvenlik yerel
 guvenlik kosular | bulgular | goster <id> | isaretle <id> <durum> | rapor [--kosu ..] [--genel]
 guvenlik duzelt <id> [--devret --ajan opencode|claude|agy]
