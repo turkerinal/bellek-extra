@@ -1,4 +1,4 @@
-# guvenlik — tasarım (0.9.0)
+# guvenlik — tasarım (0.10.0)
 
 Kendi uygulamalarımızın ve ev ağımızın güvenliğini tarayan, bulguları bellek'e görev olarak yazan ve
 düzeltmeyi kodlama ajanına yaptıran bellek-extra paketi. PentAGI'nin yeteneklerini (keşif → analiz →
@@ -160,6 +160,7 @@ paketler/guvenlik/
     operasyon.py       çok adımlı operasyon: plan, katmanlı toplu rapor, erişim zinciri
     veri.py            veri/hesap katmanı: ev klasörü kimlik, anahtar, geçmiş, izin denetimi
     varlik.py          uzak varlık adayları (ssh/git/hosts; ağsız, kapsama eklemez)
+    ikili.py           ELF korumaları, gömülü sır, APK/firmware denetimi (rizin/binwalk/jadx isteğe bağlı)
     kesif.py           deterministik keşif (diller, alt sistemler, yüzey ipuçları, riskli çağrılar)
     kum.py             bubblewrap kumu ve güvenli kanıt aktarma
     ayristicilar/      her dış aracın JSON/XML çıktısı → ortak bulgu
@@ -235,6 +236,7 @@ guvenlik oneri "<istek>"                  serbest isteği komutlara eşle (ağs�
 guvenlik operasyon baslat [--dizin D]... [--ag]
                                           yerel + USB + kod (+ --ag ile ev) tek koşuda; 6 katmanlı operasyon-rapor.md
                                           ve plan.json. --ag yoksa ağa dokunmaz
+guvenlik ikili <dosya> [--firmware]         ikili dosya/APK/firmware denetimi (ELF korumaları, gömülü sır)
 guvenlik veri                               veri/hesap katmanı: ev klasörü kimlik/anahtar/geçmiş/izin denetimi
 guvenlik varlik kesfet [--dizin D]...      uzak sunucu/alan adı adayları (ağsız; kapsama eklemez)
 guvenlik yerel                            lynis audit system --quick (root'suz kısım), ss -tulpn ile 0.0.0.0
@@ -361,6 +363,21 @@ AI katmanı ve Decepticon'un kapsam→operasyon→katmanlı rapor akışı.
   kuralları değişmez. Hedef gerektiren girişler `--hedef`, sqlmap `--parametre` ister.
 - **Operasyon:** Plan artık `veri` adımıyla başlar ve `--url` verilen kapsamdaki web hedeflerini (`web --seviye kesif`)
   ekler; böylece ev dışı sunucu/alan adı da aynı katmanlı rapora girer.
+
+## İkili dosya, APK ve firmware (0.10)
+
+EvrenLLM (erdem/hulya, deepseek-v4.1-flash high efor) ile yapılan tersine mühendislik araçları araştırmasının
+(ImHex, Ghidra, Binary Ninja, Rizin & Cutter, x64dbg, GDB+Pwndbg, Frida, JADX, Binwalk) sonucu: yalnız Linux'ta,
+resmi depoda, başsız ve salt okunur kullanılabilen araçlar gömüldü; ticari (Binary Ninja), Windows'a özgü (x64dbg),
+GUI ağırlıklı (ImHex, Cutter) ve enjeksiyon yapan (Frida) araçlar paket dışı bırakıldı.
+
+- **`ikili.py` + `guvenlik ikili <dosya> [--firmware]`:** dosya türü (ELF/PE/Mach-O/APK/firmware); yerleşik ELF
+  güvenlik özellikleri (PIE, NX, RELRO/BIND_NOW, canary, W+X, saf Python yapı ayrıştırma); ikili/APK içeriğinde
+  gömülü sır desenleri (değer yazılmaz) ve URL'ler; ELF/PE/Mach-O için `rizin` başlık + tehlikeli ithal; APK için
+  `jadx` (geçici dizin, iş sonu silinir) manifest ve kaynak taraması; firmware/`--firmware` için `binwalk` tarama
+  (çıkarma yok). GDB/Pwndbg statik checksec'i yerleşik ELF çözümüyle karşılandı; dış araç yoksa adım atlanır.
+- **Operasyon:** `--dosya` ile `ikili` adımı; bulgular katmana (`sir` → veri, yapılandırma → modem/cihaz) düşer.
+- Araştırma notları: `arac-arastirma` çalışma dizini (geçici); kalıcı özet bu bölümdedir.
 
 ## Sonraki sürümler
 

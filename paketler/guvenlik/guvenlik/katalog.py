@@ -35,6 +35,18 @@ KATALOG = (
         "komut": "guvenlik veri", "arac": "yerleşik + ssh-keygen", "onay": "hayır",
     },
     {
+        "id": "ikili", "ad": "İkili dosya, APK ve firmware denetimi", "kategori": "kod", "seviye": "yerel",
+        "etiketler": ("ikili", "binary", "elf", "pe", "mach-o", "apk", "android", "mobil", "firmware", "imaj",
+                      "tersine muhendislik", "tersine mühendislik", "reverse", "checksec", "pie", "nx", "relro",
+                      "canary", "gömülü anahtar", "gomulu anahtar", "gizli anahtar", "rizin", "binwalk", "jadx",
+                      "decompile", "decompiler", "ikili analiz"),
+        "ne": "Bir ikili/APK/firmware dosyasını salt okunur denetler: ELF korumaları (PIE, NX, RELRO, canary, RWX), "
+              "içerikte gömülü sır kalıpları (değer yazılmaz), APK manifest/kaynak (jadx varsa), firmware imzaları "
+              "(binwalk varsa).",
+        "komut": "guvenlik ikili <dosya> [--firmware]", "arac": "yerleşik + rizin/binwalk/jadx (isteğe bağlı)",
+        "onay": "hayır",
+    },
+    {
         "id": "varlik", "ad": "Uzak varlık keşfi", "kategori": "kesif", "seviye": "pasif",
         "etiketler": ("varlik", "varlık", "sunucu", "vps", "alan adi", "alan adı", "domain", "ssh config",
                       "known_hosts", "git remote", "asset", "envanter", "hedef bul", "hedef kesfi"),

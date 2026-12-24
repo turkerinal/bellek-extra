@@ -80,6 +80,10 @@ komutlara eşler (ağsız, deterministik; kapsam dışı istekleri reddeder), `g
 yerel makineyi, USB cihazlarını ve istediğiniz kod dizinlerini (istenirse `--ag` ile ev ağını) tek koşuda toplar ve
 en içten (veri) en dışa (modem) katmanlı `operasyon-rapor.md` yazar.
 
+İkili dosya, APK ve firmware (`guvenlik ikili <dosya> [--firmware]`): ELF güvenlik özellikleri (PIE, NX, RELRO,
+canary), içerikte gömülü sır kalıpları (değer yazılmaz), APK manifest ve kaynak taraması (`jadx` varsa), firmware
+imza taraması (`binwalk` varsa), tehlikeli ithal özeti (`rizin` varsa); salt okunur, ağsız.
+
 Veri ve hesap katmanı (`guvenlik veri`): ev klasörünüzde düz metin kimlik bilgisi dosyalarını, özel anahtar
 izinlerini/parolasızlığını, kabuk geçmişindeki sır kalıplarını ve ayar klasörü izinlerini salt okunur denetler; sır
 değerini yazmaz, ağa çıkmaz. `guvenlik varlik kesfet` ssh/git/hosts ayarlarındaki uzak sunucu/alan adı adaylarını

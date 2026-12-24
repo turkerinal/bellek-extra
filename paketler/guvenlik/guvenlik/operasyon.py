@@ -62,7 +62,8 @@ def katman(b: dict) -> str:
     return "cihaz"
 
 
-def plan(dizinler: list[str] | None, ag: bool, urls: list[str] | None = None) -> list[dict]:
+def plan(dizinler: list[str] | None, ag: bool, urls: list[str] | None = None,
+         dosyalar: list[str] | None = None) -> list[dict]:
     """Operasyon planı: sıra, ad, hedef. Yalnız kullanıcının verdiği hedefleri içerir."""
     p = [
         {"ad": "veri", "hedef": "veri ve hesaplar (bu makine)"},
@@ -71,6 +72,8 @@ def plan(dizinler: list[str] | None, ag: bool, urls: list[str] | None = None) ->
     ]
     for d in dizinler or []:
         p.append({"ad": "kod", "hedef": str(Path(d).expanduser().resolve())})
+    for d in dosyalar or []:
+        p.append({"ad": "ikili", "hedef": str(Path(d).expanduser().resolve())})
     for u in urls or []:
         p.append({"ad": "web", "hedef": str(u)})
     if ag:
@@ -98,21 +101,25 @@ def _varsayilan_calistir(ad: str, hedef: str) -> dict:
     if ad == "web":
         from . import web
         return web.tara(hedef, "kesif", None, ["web", hedef, "--seviye", "kesif"])
+    if ad == "ikili":
+        from . import ikili
+        return ikili.tara(hedef, False, ["ikili", hedef])
     raise ValueError(f"bilinmeyen adım: {ad}")
 
 
 def baslat(dizinler: list[str] | None = None, ag: bool = False, argv: list[str] | None = None,
-           calistir=None, urls: list[str] | None = None) -> dict:
+           calistir=None, urls: list[str] | None = None, dosyalar: list[str] | None = None) -> dict:
     """Operasyonu yürütür: planı yazar, her adımı çalıştırır, bulguları katmanlı rapora birleştirir.
 
     `calistir(ad, hedef)` testlerde sahte koşu bilgisi döndürmek için verilebilir.
     """
     calistir = calistir or _varsayilan_calistir
-    p = plan(dizinler, ag, urls)
+    p = plan(dizinler, ag, urls, dosyalar)
     adlar = [x["ad"] for x in p]
     hedef = "operasyon:" + "+".join(dict.fromkeys(adlar))
     komut = argv or ["operasyon", "baslat"] + [x for d in (dizinler or []) for x in ("--dizin", d)] + [
-        x for u in (urls or []) for x in ("--url", u)] + (["--ag"] if ag else [])
+        x for u in (urls or []) for x in ("--url", u)] + [x for f in (dosyalar or []) for x in ("--dosya", f)] + (
+        ["--ag"] if ag else [])
     kos = kosu.Kosu("operasyon", hedef, komut)
     ayar.json_yaz(kos.dizin / "plan.json", {"surum": SURUM, "baslangic": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                             "adimlar": p})

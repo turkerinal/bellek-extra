@@ -23,6 +23,7 @@ ayrıntı koşu klasöründeki `rapor.md` ve `ham/` dosyalarındadır. Tam veri 
    - `guvenlik usb`: USB ile bağlı **kendi** telefon/tabletinin salt-okunur duruşu (adb/ideviceinfo; yoksa atlar; onay istemez)
    - `guvenlik operasyon baslat [--dizin <d>]... [--ag]`: yerel + USB + kod (+ istersen ev ağı) tek koşuda, en içten (veri) en dışa (modem) katmanlı `operasyon-rapor.md`; `--ag` yoksa ağa dokunmaz
    - `guvenlik oneri "<ne istiyorum>" [--uygula --hedef ..]` · `guvenlik katalog`: serbest isteği bu komutlara eşler (ağsız, determinist); kapsam dışı istek reddedilir
+   - `guvenlik ikili <dosya> [--firmware]`: ELF korumaları (PIE/NX/RELRO/canary), ikili/APK/firmware'de gömülü sır; isteğe bağlı rizin/binwalk/jadx
    - `guvenlik veri`: ev klasöründe düz metin kimlik/anahtar/geçmiş sır denetimi (ağsız, onaysız) · `guvenlik varlik kesfet`: ssh/git/hosts'tan uzak hedef adayları (kapsama ekleme onaylı)
 4. `guvenlik bulgular [--ciddiyet orta+]` → `guvenlik goster <id>`; yanlış pozitifi `guvenlik isaretle <id> yanlis-pozitif|kabul --not ".."` ile ayır. Birleşik rapor `guvenlik rapor --genel`; isteğe bağlı `guvenlik bellege --esik yuksek` (açık bulgular bellek görevi olur).
 

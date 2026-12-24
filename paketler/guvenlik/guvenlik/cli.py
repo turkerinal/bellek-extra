@@ -10,7 +10,7 @@ import signal
 import sys
 import threading
 
-from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, ev, izin, kapsam, karsilastir, katalog,
+from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, ev, ikili, izin, kapsam, karsilastir, katalog,
                kod, kosu, kum, kurulum, onay, operasyon, rapor, sinir, temiz, usb, varlik, veri, web, yerel, yetki)
 
 AZAMI_SATIR = 20
@@ -369,6 +369,10 @@ def _oneri_uygula(k: dict, hedef: str | None, parametre: str | None) -> int:
         argv = ["veri"]
     elif kid == "varlik":
         argv = ["varlik", "kesfet"]
+    elif kid == "ikili":
+        if not hedef:
+            return _hata("hedef gerekli: ikili dosya ya da APK yolu verin", 2)
+        argv = ["ikili", hedef]
     elif kid == "rapor":
         argv = ["rapor", "--genel"]
     else:
@@ -401,6 +405,11 @@ def k_veri(args):
     return _kosu_ciktisi(args, veri.denetle(["veri"]))
 
 
+def k_ikili(args):
+    argv = ["ikili", args.dosya] + (["--firmware"] if args.firmware else [])
+    return _kosu_ciktisi(args, ikili.tara(args.dosya, args.firmware, argv))
+
+
 def k_varlik(args):
     v = varlik.kesfet(args.dizin)
     _yaz(args, v, varlik.satirlar(v))
@@ -408,7 +417,7 @@ def k_varlik(args):
 
 
 def k_operasyon(args):
-    s = operasyon.baslat(args.dizin, args.ag, None, urls=args.url)
+    s = operasyon.baslat(args.dizin, args.ag, None, urls=args.url, dosyalar=args.dosya)
     satir = [f"operasyon: {s['ad']}"]
     for a in s["ek"]["adimlar"]:
         durum = a["durum"] if a.get("durum") == "tamam" else "hata"
@@ -861,6 +870,7 @@ def _ayristirici():
     x = oa.add_parser("baslat", parents=[ortak], help="operasyonu yürüt")
     x.add_argument("--dizin", action="append", help="kod taranacak dizin (yinelenebilir)")
     x.add_argument("--url", action="append", help="uzak sunucu/web hedefi URL'si (kapsamda olmalı; kesif)")
+    x.add_argument("--dosya", action="append", help="denetlenecek ikili/APK/firmware dosyası (yinelenebilir)")
     x.add_argument("--ag", action="store_true", help="ev ağını da ekle (guvenlik ev onayı ister)")
     a.set_defaults(f=k_operasyon)
 
@@ -872,6 +882,14 @@ def _ayristirici():
 
     a = alt.add_parser("yerel", parents=[ortak], help="yerel makine denetimi")
     a.set_defaults(f=k_yerel)
+
+    a = alt.add_parser("ikili", parents=[ortak], help="ikili dosya/APK/firmware denetimi (ELF korumaları, gömülü sır)",
+                       description="Bir ikili dosyayı (ELF/PE/Mach-O), APK'yı ya da firmware imajını salt okunur denetler: "
+                                   "ELF güvenlik özellikleri (PIE, NX, RELRO, canary), gömülü sır kalıpları, APK manifest "
+                                   "ve kaynak taraması (jadx varsa), firmware imza taraması (binwalk varsa). Ağa çıkmaz.")
+    a.add_argument("dosya")
+    a.add_argument("--firmware", action="store_true", help="binwalk firmware taramasını zorla")
+    a.set_defaults(f=k_ikili)
 
     a = alt.add_parser("veri", parents=[ortak], help="veri ve hesap katmanı: ev klasörü kimlik/anahtar/geçmiş denetimi",
                        description="Bu makinedeki ev klasöründe düz metin kimlik bilgileri, özel anahtar izinleri, "

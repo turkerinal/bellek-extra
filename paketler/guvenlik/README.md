@@ -83,6 +83,10 @@ package can actually run (offline, deterministic; out-of-scope requests are refu
 home network with `--ag`) into one run and writes a 6-layer `operasyon-rapor.md` from the innermost (data) to the
 outermost (modem).
 
+Binary, APK and firmware (`guvenlik ikili <file> [--firmware]`): ELF hardening flags (PIE, NX, RELRO, canary),
+embedded secret patterns in the file (values never printed), APK manifest and source scan (with `jadx`), firmware
+signature scan (with `binwalk`), dangerous import summary (with `rizin`); read-only, no network.
+
 Data and account layer (`guvenlik veri`): read-only audit of plain-text credential files, private key permissions
 and passphrase-less keys, secret patterns in shell history and config directory permissions in your home directory;
 it never writes secret values and makes no network request. `guvenlik varlik kesfet` lists remote server/domain

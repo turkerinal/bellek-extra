@@ -311,6 +311,28 @@ guvenlik operasyon baslat [--dizin <dizin>]... [--ag]   # yerel + USB + kod (+ -
   (veri → hesap → cihaz → servis → ağ → modem, yalnız açık bulgular, erişim zinciri çıkarımı; düzeltme yok) ve
   `plan.json` (OPPLAN benzeri adım listesi). Yalnız kullanıcı isteyince; zamanlanmış görev yoktur.
 
+## 15. İkili dosya, APK ve firmware (`guvenlik ikili`)
+
+```sh
+guvenlik ikili <dosya> [--firmware]   # ELF/PE/Mach-O, APK ya da firmware imajı; salt okunur, ağsız, onaysız
+```
+
+- **Yerleşik (araçsız):** dosya türü; ELF için PIE, NX, RELRO/BIND_NOW, stack canary, W+X segment; ikili/APK içeriğinde
+  gömülü sır kalıpları (AWS, GitHub, Telegram, API anahtarı, özel anahtar, parola ataması, bağlantı dizesi) ve URL'ler.
+  **Sır değeri asla raporlanmaz** (tür ve eşleşme sayısı yazılır). APK'nın zip içeriği taranır.
+- **İsteğe bağlı resmi depo araçları** (yoksa adım atlanır, hata olmaz):
+  - `rizin`: ELF/PE/Mach-O başlığı (arch/bits) ve tehlikeli C ithalleri (`gets`, `strcpy`, `system`…) — bilgi verir,
+    tek başına açık değildir.
+  - `binwalk`: firmware imajında gömülü dosya sistemi/sıkıştırılmış veri imzaları; **yalnız tarama**, `-e` çıkarma yok.
+    ELF/APK/PE/Mach-O dışındaki dosyalarda ya da `--firmware` ile kendiliğinden çalışır.
+  - `jadx`: APK'yı geçici klasöre açar (iş bitince silinir); düz XML manifest varsa debuggable, cleartext,
+    allowBackup, dışa açık bileşenler; decompile edilmiş kaynak/XML'de gömülü sır taraması. JVM yoksa atlanır.
+- **Kapsam dışı araçlar:** Binary Ninja (ticari, resmi depoda yok), x64dbg (Windows'a özgü), ImHex/Cutter (GUI ağırlıklı;
+  istenirse kullanıcı kendi kurar, otomasyona girmez), Frida (çalışan sürece enjeksiyon; paketin salt okunur ilkesi
+  dışında, kalıcı ajansız kullanılmaz). Bunları `guvenlik` çalıştırmaz; raporlarda öneri olarak da geçmez.
+- Rapor yalnız bulguyu yazar (oneri alanı boş). Dosya ≥200 MB ise içerik taraması ilk 200 MB ile sınırlıdır ve adım
+  "atlandı" diye yazılır.
+
 ## 14. Veri/hesap katmanı, varlık keşfi ve `oneri --uygula`
 
 ```sh
@@ -319,7 +341,7 @@ guvenlik veri                      # ev klasörü: düz metin kimlik dosyaları,
 guvenlik varlik kesfet [--dizin D]...   # ssh known_hosts/config, git uzakları, /etc/hosts → uzak hedef ADEyleri
 guvenlik oneri "<istek>" --uygula [--hedef <url|dizin|cihaz>] [--parametre ad]
                                    # en iyi eşleşen katalog komutunu paket içi CLI ile çalıştırır
-guvenlik operasyon baslat [--dizin D]... [--url <url>]... [--ag]   # artık veri ve web adımları da var
+guvenlik operasyon baslat [--dizin D]... [--url <url>]... [--dosya F]... [--ag]   # veri, ikili, web adımları da var
 ```
 
 - `veri` sır değerini asla diske/rapora yazmaz; yalnız dosya, izin ve satır numarası verir. Bulgu kuralları `veri-`
@@ -330,6 +352,12 @@ guvenlik operasyon baslat [--dizin D]... [--url <url>]... [--ag]   # artık veri
   `--parametre`) gerekir. Ret gelen istekte çalıştırılmaz (çıkış 2).
 - `operasyon --url <url>` adımı `web --seviye kesif` çalıştırır; URL kapsamda değilse bekçi reddeder. VPS/alan adı
   için önce kapsama ekleyin (onaylı), cihaz ekleyip aktif test için ayrıca yetki verin.
+
+## 0.9'dan geçiş
+
+- Kayıtlar, komutlar ve yetkiler aynen geçerli. Yeni: `guvenlik ikili <dosya> [--firmware]`, isteğe bağlı araçlar
+  `rizin`, `binwalk`, `jadx`; `operasyon --dosya` adımı; katalogda `ikili` girişi.
+- Komutu ve skill'i yenileyin: `python3 -m guvenlik kur --uzerine`.
 
 ## 0.8'den geçiş
 

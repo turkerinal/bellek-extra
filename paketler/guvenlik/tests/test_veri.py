@@ -123,7 +123,7 @@ class VarlikKesfi(Temel):
         proje = ev / "proje"
         (proje / ".git").mkdir(parents=True)
         (proje / ".git" / "config").write_text(
-            '[remote "origin"]\n\turl = git@git.ornek.com:ben/proje.git\n'
+            '[remote "origin"]\n\turl = https://git.ornek.com/ben/proje.git\n'
             '[remote "x"]\n\turl = https://github.com/ben/x.git\n', encoding="utf-8")
         v = varlik.kesfet([str(proje)], ev=ev)
         adlar = {a["deger"] for a in v["adaylar"]}

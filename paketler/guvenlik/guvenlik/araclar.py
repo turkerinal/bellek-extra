@@ -25,6 +25,9 @@ ARACLAR = {
     "adb": (("adb",), "android-tools", "USB: kendi Android telefon/tabletinin salt-okunur duruş denetimi"),
     "ideviceinfo": (("ideviceinfo",), "libimobiledevice", "USB: kendi iPhone/iPad'inin salt-okunur duruş denetimi"),
     "bwrap": (("bwrap",), "bubblewrap", "denetim: hedef kodunu ağsız, salt okunur kumda çalıştırma"),
+    "rizin": (("rizin",), "rizin", "ikili: ELF/PE başlığı, ithaller ve dizgiler (JSON)"),
+    "binwalk": (("binwalk",), "binwalk", "ikili: firmware imajında salt okunur imza taraması"),
+    "jadx": (("jadx",), "jadx", "ikili: APK manifest ve decompile edilmiş kaynak taraması"),
 }
 
 # 0.5'te desteği kaldırılanlar. Eski koşuların bulguları okunur ama bu araçlarla yeniden bakılamaz.
@@ -38,6 +41,7 @@ GRUPLAR = (
     ("kendi web uygulamanız", {"testssl": 4, "nikto": 2, "gobuster": 9, "sqlmap": 33}),
     ("kendi web uygulamanız, gezerek denetim (Java yoksa 177 MB daha)", {"zaproxy": 267}),
     ("kaynak öncelikli denetimin kumu", {"bwrap": 1}),
+    ("ikili dosya, APK ve firmware (jadx için Java gerekir)", {"rizin": 27, "binwalk": 4, "jadx": 75}),
 )
 
 YASAK_KOMUTLAR = {"sudo", "doas", "pkexec", "su", "run0"}
