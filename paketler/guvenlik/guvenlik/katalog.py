@@ -171,6 +171,33 @@ KATALOG = (
         "arac": "zaproxy", "onay": "aktif için evet (riskli, süreli)",
     },
     {
+        "id": "deney", "ad": "Deterministik enjeksiyon oracle'ı", "kategori": "web", "seviye": "aktif",
+        "etiketler": ("deney", "oracle", "sqli", "sql enjeksiyon", "enjeksiyon", "zamanlama", "time based",
+                      "yansima", "yansıma", "batch probe", "kanit", "kanıt", "deterministik"),
+        "ne": "Kayıtlı cihazın bildirilmiş web servisinde sınırlı, deterministik GET denemeleriyle SQL enjeksiyonu, "
+              "zamanlama tabanlı enjeksiyon ya da yansıma arar; veri değiştirmez, kanıt yükü üretir.",
+        "komut": "guvenlik deney sqli|zamanlama|batch <url> --parametre <ad>  # önce yetki ver --tur web-enjeksiyon",
+        "arac": "yerleşik", "onay": "evet (servis + web-enjeksiyon yetkisi)",
+    },
+    {
+        "id": "yeniden-test", "ad": "Bulgu yeniden testi (negatif kontrollü)", "kategori": "rapor", "seviye": "yerel",
+        "etiketler": ("yeniden test", "retest", "dogrulama", "doğrulama", "duzeltme dogrula", "düzeltme doğrula",
+                      "kontrol", "negatif kontrol", "gecmis", "geçmiş", "verdict", "duzeltildi"),
+        "ne": "Bir bulgunun düzeltilip düzeltilmediğini orijinal kanıtı silmeden yeni kayıtla belgeler; 'duzeltildi' "
+              "için negatif kontrol ister ve istemezse 'belirsiz' kalır.",
+        "komut": "guvenlik yeniden-test degerlendir|kaydet|gecmis|rapor <bulgu-id>",
+        "arac": "yerleşik", "onay": "hayır",
+    },
+    {
+        "id": "gurultu", "ad": "Hedef gürültü profili ve bütçe", "kategori": "ag", "seviye": "yerel",
+        "etiketler": ("gurultu", "gürültü", "hiz", "hız", "profil", "sessiz", "dengeli", "agresif", "rate limit",
+                      "hiz siniri", "hız sınırı", "butce", "bütçe", "geri cekilme", "429", "backoff"),
+        "ne": "Tarama/deneme hızını sessiz/dengeli/agresif profille sınırlar; araç başına hız bayrağı, 429/503 geri "
+              "çekilme, süre ve bayt bütçesi yardımcıları sunar.",
+        "komut": "guvenlik gurultu [--profil sessiz|dengeli|agresif] [--arac <arac>]",
+        "arac": "yerleşik", "onay": "hayır",
+    },
+    {
         "id": "kod-sir", "ad": "Sır ve anahtar taraması", "kategori": "kod", "seviye": "kod",
         "etiketler": ("sir", "sır", "anahtar", "api key", "apikey", "token", "gizli", "sızıntı", "sizinti",
                       "secret", "gitleaks", "parola", "credential", "kimlik bilgisi"),

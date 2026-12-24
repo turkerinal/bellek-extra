@@ -152,7 +152,7 @@ class TestKapsamaKimligi(DenetimTemel):
 
     def test_istem_bloklari_var(self):
         for b in ("Avcı rolü", "Av yöntemi", "Aday kapısı", "Ciddiyet ölçeği", "Avcı sonuç sözleşmesi",
-                  "Aday doğrulayıcı", "Son doğrulayıcı", "Eleştirmen"):
+                  "Aday doğrulayıcı", "Son doğrulayıcı", "Eleştirmen", "Güvenilmeyen içerik"):
             self.assertTrue(denetim.blok_metni(f"denetim-istem.md#{b}"))
 
     def test_alan_eklerinin_bloklari(self):

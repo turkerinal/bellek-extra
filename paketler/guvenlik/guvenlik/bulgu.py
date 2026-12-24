@@ -8,6 +8,10 @@ from . import temiz
 CIDDIYETLER = ("bilgi", "dusuk", "orta", "yuksek", "kritik")
 TURLER = ("sir", "sast", "bagimlilik", "yapilandirma", "web", "ag", "yerel", "denetim")
 DURUMLAR = ("acik", "duzeltildi", "yanlis-pozitif", "kabul")
+# Kanıt gücü ve doğrulama (PentAGI/ARTEX bulgu şemasından uyarlanan isteğe bağlı alanlar).
+POE_SEVIYELERI = (0, 1, 2, 3, 4)
+DOGRULAMA = ("dogrulandi", "dogrulanmadi", "engellendi", "degerlendirilmedi", "yanlis-pozitif")
+KAYNAK_TURLERI = ("hedef_yaniti", "arac_ciktisi", "operator_girdisi", "ucuncu_taraf", "cikarim")
 
 # Maskelemeden önceki kesme sırrı ortadan bölüp tanınmaz yapabilir; asıl kısaltma maskelemeden sonradır.
 TEMIZ_AZAMI = 100_000
@@ -126,7 +130,9 @@ def parmak_izi(arac: str, kural: str, konum: str, hedef: str) -> str:
 
 
 def yeni(arac: str, tur: str, ciddiyet: str, baslik: str, konum: str, hedef: str, kural: str = "",
-         aciklama: str = "", kanit: str = "", oneri: str = "", kaynak=None, ham: str = "") -> dict:
+         aciklama: str = "", kanit: str = "", oneri: str = "", kaynak=None, ham: str = "",
+         poe: int | None = None, dogrulama: str | None = None, karsi_kanit: str = "",
+         guven_gerekcesi: str = "") -> dict:
     if tur not in TURLER:
         tur = "yapilandirma"
     if ciddiyet not in CIDDIYETLER:
@@ -140,6 +146,18 @@ def yeni(arac: str, tur: str, ciddiyet: str, baslik: str, konum: str, hedef: str
          "kaynak": [k for k in (kaynak or []) if k], "durum": "acik", "kural": kural or "", "hedef": hedef}
     if ham:
         b["ham"] = ham
+    if poe is not None:
+        if isinstance(poe, bool) or poe not in POE_SEVIYELERI:
+            raise ValueError(f"kanıt gücü (poe) 0-4 arası tam sayı olmalı: {poe!r}")
+        b["poe"] = int(poe)
+    if dogrulama is not None:
+        if dogrulama not in DOGRULAMA:
+            raise ValueError(f"bilinmeyen doğrulama durumu: {dogrulama!r} ({'|'.join(DOGRULAMA)})")
+        b["dogrulama"] = dogrulama
+    if karsi_kanit:
+        b["karsi_kanit"] = kisalt(_maskeli(karsi_kanit), 400)
+    if guven_gerekcesi:
+        b["guven_gerekcesi"] = kisalt(temiz.metin(guven_gerekcesi), 400)
     return b
 
 

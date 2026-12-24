@@ -121,5 +121,27 @@ class Tekillestir(Temel):
         self.assertEqual(len(bulgu.tekillestir([a, b])), 2)
 
 
+class KanitGucu(Temel):
+    def test_poe_ve_dogrulama_eklenir(self):
+        b = bulgu.yeni("elle", "web", "yuksek", "Baslik", "https://ornek.invalid/", "ornek.invalid",
+                       poe=3, dogrulama="dogrulandi", karsi_kanit="*karsi*", guven_gerekcesi="olculdu")
+        self.assertEqual(b["poe"], 3)
+        self.assertEqual(b["dogrulama"], "dogrulandi")
+        self.assertIn("karsi", b["karsi_kanit"])
+        self.assertEqual(b["guven_gerekcesi"], "olculdu")
+
+    def test_yanlis_poe_ve_dogrulama_reddedilir(self):
+        for poe in (-1, 5, "3", True, 1.5):
+            with self.subTest(poe=poe), self.assertRaises(ValueError):
+                bulgu.yeni("elle", "web", "yuksek", "B", "k", "h", poe=poe)
+        with self.assertRaises(ValueError):
+            bulgu.yeni("elle", "web", "yuksek", "B", "k", "h", dogrulama="uydurma")
+
+    def test_alanlar_istege_bagli(self):
+        b = bulgu.yeni("elle", "web", "dusuk", "B", "k", "h")
+        for alan in ("poe", "dogrulama", "karsi_kanit", "guven_gerekcesi"):
+            self.assertNotIn(alan, b)
+
+
 if __name__ == "__main__":
     unittest.main()

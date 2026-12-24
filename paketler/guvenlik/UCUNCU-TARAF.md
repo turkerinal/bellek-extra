@@ -48,3 +48,12 @@ documentation files (the "Software"), to deal in the Software without restrictio
 `guvenlik/operasyon.py` (engagement plan file, one operation gathering several targets, layer-by-layer report and
 inferred access chain) was inspired by <https://github.com/BitterSecurity/Decepticon>. No code was copied; only the
 workflow idea was adapted to this package's scope guard. Upstream is Apache-2.0 licensed.
+
+## ARTEX ve PentAGI (fikir) / idea
+
+`guvenlik/kural.py`, `guvenlik/veri_cerceve.py`, `guvenlik/deney.py`, `guvenlik/yeniden_test.py`,
+`guvenlik/gurultu.py`, the evidence roles/package in `kanit.py` and the `poe`/verification fields in `bulgu.py`
+were inspired by <https://github.com/Baarai/ARTEX> and <https://github.com/vxcontrol/pentagi>. No code was copied;
+the mechanisms were rewritten in Turkish for this package's stdlib-only, scope-guarded CLI (see
+`guvenlik-arastirma/rapor-artex.md` and `rapor-pentagi.md` outside the package). ARTEX is AGPL-3.0; PentAGI is
+MIT licensed with its own third-party notices.

@@ -26,6 +26,7 @@ ayrıntı koşu klasöründeki `rapor.md` ve `ham/` dosyalarındadır. Tam veri 
    - `guvenlik kanit topla --cihaz <ad>|--host <ip>|--usb <seri>` · `kanit liste|goster|dogrula`: açık hedefi dosyayla kanıtla (kamera karesi, VNC ekranı, FTP/SMB dosyası, açık HTTP sayfası, Android yama/APK); anonim, salt okunur
    - `guvenlik ikili <dosya> [--firmware]`: ELF korumaları (PIE/NX/RELRO/canary), ikili/APK/firmware'de gömülü sır; isteğe bağlı rizin/binwalk/jadx
    - `guvenlik veri`: ev klasöründe düz metin kimlik/anahtar/geçmiş sır denetimi (ağsız, onaysız) · `guvenlik varlik kesfet`: ssh/git/hosts'tan uzak hedef adayları (kapsama ekleme onaylı)
+   - `guvenlik deney sqli|zamanlama|batch <url> --parametre <ad>` (web-enjeksiyon yetkisi; GET, sınırlı) · `guvenlik yeniden-test degerlendir|kaydet|gecmis|rapor <bulgu-id>` (negatif kontrollü) · `guvenlik gurultu --profil sessiz|dengeli|agresif --arac <arac>` · `guvenlik kanit paketle|paket-dogrula`
    - `guvenlik parola <servis>` (süreli `parola-dene` yetkisi), `guvenlik komut dene|bilgi|calistir <servis> --kullanici .. --parola-ortam ..` (süreli `cihaz-komut`, ssh/telnet), `guvenlik onar plan|bilgi|uygula <servis> --amac sikilastir|openwrt|ev-sunucusu|sunucu` (yedekle-uygula-geri al); parola yalnız ortam değişkeni/0600 dosya
 4. `guvenlik bulgular [--ciddiyet orta+]` → `guvenlik goster <id>`; yanlış pozitifi `guvenlik isaretle <id> yanlis-pozitif|kabul --not ".."` ile ayır. Birleşik rapor `guvenlik rapor --genel`; isteğe bağlı `guvenlik bellege --esik yuksek` (açık bulgular bellek görevi olur).
 

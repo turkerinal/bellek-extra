@@ -430,6 +430,24 @@ hulya → onar) ayrı dallarda sırayla çalıştı; lider çekirdeği ve CLI'yi
 - **CLI (lider):** `guvenlik parola`, `guvenlik komut dene|bilgi|calistir`, `guvenlik onar plan|bilgi|uygula`;
   parola yalnız `--parola-ortam` ya da 0600 `--parola-dosya`; `tests/test_saldiri_cli.py`.
 
+## Oracle, kural motoru, yeniden test ve gürültü (0.13)
+
+ARTEX (baarai/artex) ve PentAGI (vxcontrol/pentagi) incelemesi (`guvenlik-arastirma/rapor-artex.md`,
+`rapor-pentagi.md`; lisanslar AGPL-3.0 — kod değil fikir/desen uyarlandı, bkz. `UCUNCU-TARAF.md`). Önce iki Evren
+hesabı araştırmayı sırayla yaptı; sonra üç hesap ayrı worktree'lerde modülleri yazdı, lider entegre etti.
+
+- **`kural.py` (turker):** `allow/deny/ask` kural motoru; argv önek kuralları yalnız tek basit komutta (`shlex`,
+  sarmalayıcı/boru/yönlendirme/ikame reddi); `YASAK_REGEX` allow ile ezilemez, `GUCLU_REGEX` `guclu=True` ister;
+  `komut._tehlikeli_mi` buna bağlandı.
+- **`veri_cerceve.py` (turker):** nonce'lu veri çerçevesi, sohbet token/bidi/ANSI temizliği, enjeksiyon kalıpları;
+  `komut.kanit_yuku` uyarıları; `rehber/denetim-istem.md#Güvenilmeyen içerik` tüm alt ajan istemlerinde.
+- **`deney.py` (turker):** deterministik SQLi/zamanlama/yansıma oracle'ları (yalnız GET, sınırlı istek, kanıt yükü).
+- **`yeniden_test.py` + `gurultu.py` (hulya):** negatif kontrollü yeniden test kaydı + rapor bölümü; gürültü
+  profilleri, araç hız bayrakları, token-bucket, 429/503 geri çekilme, süre/bayt bütçesi.
+- **Çekirdek (lider):** `kanit.py` rol/alıntı/istek alanları, `paketle`/`paket_dogrula` ZIP paketi (manifest, sha256,
+  CRC, zip-slip); `bulgu.py` `poe/dogrulama/karsi_kanit/guven_gerekcesi`; CLI `deney`, `yeniden-test`, `gurultu`,
+  `kanit paketle|paket-dogrula`; katalog girdileri; testler.
+
 ## Sonraki sürümler
 
 - `guvenlik pentagi`: kurulu bir PentAGI örneğine REST API ile akış başlatma, rapor alma, bulguları ortak

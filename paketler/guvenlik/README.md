@@ -44,6 +44,22 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
   candidate is challenged by a fresh agent that did not find it, coverage is tracked in a ledger, and target code
   runs only inside a `bwrap` sandbox (`guvenlik kum`).
 
+## Deterministic oracle, rule engine, retest and noise (0.13)
+
+```sh
+guvenlik deney sqli|zamanlama|batch <url> --parametre <ad>
+guvenlik yeniden-test degerlendir --tetiklendi evet|hayir --kontrol evet|hayir|yok
+guvenlik yeniden-test kaydet <bulgu-id> --sonuc yeniden-uretildi|duzeltildi|belirsiz
+guvenlik gurultu [--profil sessiz|dengeli|agresif] [--arac nmap|sqlmap|gobuster|...]
+guvenlik kanit paketle [<K-id>...] [--cikti paket.zip]  ·  guvenlik kanit paket-dogrula <paket.zip>
+```
+
+`deney` runs bounded deterministic GET probes for SQLi/timing/reflection; `yeniden-test` requires a negative control
+to say fixed; `gurultu` provides noise profiles, rate/budget helpers and tool flag templates; `kanit paketle` builds
+an offline-verifiable ZIP evidence package (roles, quotes, request metadata; sha256/CRC/zip-slip checks). Command
+filtering now uses the `kural` rule engine (argv prefix, regex, allow/deny/ask); instruction-like tool output is
+flagged as untrusted.
+
 ## Password attempts, device command and remediation (0.12)
 
 ```sh

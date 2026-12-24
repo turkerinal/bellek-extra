@@ -1473,7 +1473,8 @@ def istem_avci(dn: Denetim, ajan: str) -> Path:
     for b in bloklar:
         p += [f"<!-- blok: {b} -->", blok_metni(b)]
     p += ["## Hariç tutulan bloklar", ""] + ([f"- {h['blok']}: {h['neden']}" for h in haric] or ["- yok"])
-    p += ["", _istem_blok("Av yöntemi"), _istem_blok("Aday kapısı"), _istem_blok("Ciddiyet ölçeği"),
+    p += ["", _istem_blok("Güvenilmeyen içerik"), _istem_blok("Av yöntemi"), _istem_blok("Aday kapısı"),
+          _istem_blok("Ciddiyet ölçeği"),
           "## Dışlananlar", ""]
     tasinan = [dn.adaylar[f] for f in dn.onceki.get("ayni_kaynak_dogrulandi", []) if f in dn.adaylar]
     p += [f"- Taşınan (kaynağı aynı, yeniden avlama): `{a['parmak_izi']}` — {a['onerilen'].get('baslik')} — "
@@ -1512,6 +1513,7 @@ def istem_dogrulayici(dn: Denetim, fp: str, ajan: str) -> Path:
         raise DenetimHata(f"bağımsızlık: {ajan} bu adayı buldu")
     kontroller = [c for u in dn.defter if u["kapsama_id"] in a["birimler"] for c in u.get("kontroller", [])]
     p = [f"# Aday doğrulayıcı istemi — {ajan} · {fp}", "", _istem_blok("Aday doğrulayıcı"),
+         _istem_blok("Güvenilmeyen içerik"),
          "## Aday", "", "```json", json.dumps(a["onerilen"], ensure_ascii=False, indent=1), "```", "",
          "## Bağlı birim kontrolleri", "", "```json", json.dumps(kontroller, ensure_ascii=False, indent=1), "```", "",
          "## Mimari özeti", "", _mimari(dn), f"- Depo kökü: `{dn.hedef}`", ""]
@@ -1534,7 +1536,8 @@ def istem_son(dn: Denetim, fp: str, ajan: str) -> Path:
     if ajan in set(a["avcilar"]) | set(a["dogrulayicilar"]) | set(a["son_dogrulayicilar"]) | set(a["degistirenler"]):
         raise DenetimHata(f"bağımsızlık: {ajan} bu kayıtta görev aldı")
     kayit = {k: v for k, v in dn.kayitlar[fp].items() if k not in META}
-    p = [f"# Son doğrulayıcı istemi — {ajan} · {fp}", "", _istem_blok("Son doğrulayıcı"), "## Kayıt", "", "```json",
+    p = [f"# Son doğrulayıcı istemi — {ajan} · {fp}", "", _istem_blok("Son doğrulayıcı"),
+         _istem_blok("Güvenilmeyen içerik"), "## Kayıt", "", "```json",
          json.dumps(kayit, ensure_ascii=False, indent=1), "```", "", f"- Depo kökü: `{dn.hedef}`", "",
          _istem_blok("Ciddiyet ölçeği"), "## Kum ve kanıt", "", _kum_notu(dn, ajan), "## Kayıt şeması", "",
          "```text", SEMA, "```", ""]
@@ -1558,7 +1561,8 @@ def istem_elestirmen(dn: Denetim, ajan: str) -> Path:
          "## Adaylar", "", "```json", json.dumps(adaylar, ensure_ascii=False), "```", "",
          "## Önceki denetim boşlukları", "", "```json",
          json.dumps({k: v for k, v in dn.onceki.items() if k != "birimler"}, ensure_ascii=False, indent=1), "```", "",
-         "## Seçilebilir bloklar", ""] + [f"- {b}" for b in bloklar] + ["", _istem_blok("Eleştirmen")]
+         "## Seçilebilir bloklar", ""] + [f"- {b}" for b in bloklar] + ["", _istem_blok("Güvenilmeyen içerik"),
+                                                                            _istem_blok("Eleştirmen")]
     n = len(dn.ek.get("elestirmenler", [])) + 1
     return _yaz_istem(dn, f"elestirmen-{ajan}-{n}.md", "\n".join(p))
 

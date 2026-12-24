@@ -5,18 +5,24 @@ indeks: <veri>/kanit/kanitlar.json (en yeniden eskiye sıralanır).
 """
 
 import hashlib
+import json
 import os
 import re
 import secrets
 import shutil
 import time
+import zipfile
 from pathlib import Path
 
-from . import ayar, temiz
+from . import ayar, bulgu, temiz
 
 AZAMI_BOYUT = 25 * 1024 * 1024
 SURUM = 1
 HEDEF_AZAMI = 250
+ROLLER = ("proof", "baseline", "verification", "supporting")
+PAKET_SURUM = 1
+AZAMI_ALINTI = 10
+_URL_KIMLIK = re.compile(r"(://)[^/@\s]+@")
 
 _KONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _EXOK = object()
@@ -87,11 +93,65 @@ def _yaz_dosya(yol: Path, veri, sinir: int) -> tuple[str, int]:
     return h.hexdigest(), boyut
 
 
+def _rol_temizle(rol) -> str:
+    r = temiz.metin(rol, 30).lower() or "proof"
+    if r not in ROLLER:
+        raise KanitHata(f"bilinmeyen kanıt rolü: {r} ({'|'.join(ROLLER)})")
+    return r
+
+
+def _alintilari_temizle(alintilar) -> list[str]:
+    if alintilar is None:
+        return []
+    if isinstance(alintilar, str) or not isinstance(alintilar, (list, tuple)):
+        raise KanitHata("alıntılar liste olmalı")
+    temiz_liste = []
+    for a in alintilar:
+        t = temiz.metin(a, 300)
+        if t:
+            temiz_liste.append(t)
+        if len(temiz_liste) >= AZAMI_ALINTI:
+            break
+    return temiz_liste
+
+
+def _istek_temizle(istek):
+    if istek is None:
+        return None
+    if not isinstance(istek, dict):
+        raise KanitHata("istek alanı sözlük olmalı")
+    url = temiz.metin(istek.get("url"), 500)
+    url = _URL_KIMLIK.sub(r"\1", url)
+    url = bulgu.bilinen_sirlari_maskele(url)
+    sha = temiz.metin(istek.get("sha256"), 64).lower()
+    durum = istek.get("durum")
+    try:
+        durum = int(durum) if durum is not None else None
+    except (TypeError, ValueError):
+        durum = None
+    boyut = istek.get("boyut")
+    try:
+        boyut = max(0, int(boyut)) if boyut is not None else None
+    except (TypeError, ValueError):
+        boyut = None
+    return {
+        "yontem": temiz.metin(istek.get("yontem"), 12).upper(),
+        "url": url,
+        "durum": durum,
+        "boyut": boyut,
+        "sha256": sha,
+    }
+
+
 def kaydet(tur: str, hedef: str, aciklama: str, dosyalar, bulgu_id: str | None = None,
-           ozet: str = "", arac: str = "", kosu: str | None = None) -> dict:
+           ozet: str = "", arac: str = "", kosu: str | None = None, rol: str = "proof",
+           alintilar=None, istek: dict | None = None) -> dict:
     """Yeni kanıt kaydı oluşturur; dosyaları kopyalar, kanit.json ve indeksi günceller."""
     if not dosyalar:
         raise KanitHata("kanıt için en az bir dosya gerekli")
+    rol_temiz = _rol_temizle(rol)
+    alinti_liste = _alintilari_temizle(alintilar)
+    istek_temiz = _istek_temizle(istek)
     hazir = []
     adlar = set()
     for sira, oge in enumerate(dosyalar, 1):
@@ -156,6 +216,9 @@ def kaydet(tur: str, hedef: str, aciklama: str, dosyalar, bulgu_id: str | None =
                 "zaman": time.strftime("%Y-%m-%dT%H:%M:%S"),
                 "dosyalar": dosya_kayitlari,
                 "surum": SURUM,
+                "rol": rol_temiz,
+                "alintilar": alinti_liste,
+                "istek": istek_temiz,
             }
             ayar.json_yaz(dizin / "kanit.json", kayit)
             indeks.append(kayit)
@@ -254,6 +317,50 @@ def dogrula(kayit: dict) -> list[str]:
             continue
         if sha != str(d.get("sha256") or "").lower():
             sorunlar.append(f"sha256 uyuşmuyor: {ad}")
+    rol = kayit.get("rol", "proof")
+    if rol not in ROLLER:
+        sorunlar.append(f"bilinmeyen kanıt rolü: {rol}")
+    istek = kayit.get("istek")
+    if istek is not None:
+        if not isinstance(istek, dict):
+            sorunlar.append("istek alanı geçersiz")
+        else:
+            isha = str(istek.get("sha256") or "")
+            if isha and not re.fullmatch(r"[0-9a-f]{64}", isha):
+                sorunlar.append("istek sha256 biçimi geçersiz")
+    sorunlar.extend(alinti_dogrula(kayit))
+    return sorunlar
+
+
+def alinti_dogrula(kayit: dict) -> list[str]:
+    """Kanıt kaydındaki alıntıların ekli dosyalardan birebir geldiğini denetler (boşluk sadeleştirilir)."""
+    if not isinstance(kayit, dict):
+        return ["kanıt kaydı geçersiz"]
+    alintilar = kayit.get("alintilar") or []
+    if not isinstance(alintilar, list):
+        return ["alıntılar liste değil"]
+    if not alintilar:
+        return []
+    kok = kanit_dizini().resolve()
+    metinler = []
+    for d in kayit.get("dosyalar") or []:
+        if not isinstance(d, dict) or not d.get("dosya"):
+            continue
+        yol = (kok / str(d["dosya"])).resolve()
+        try:
+            yol.relative_to(kok)
+            veri = yol.read_bytes()
+        except (ValueError, OSError):
+            continue
+        if b"\x00" in veri[:4096]:
+            continue
+        metinler.append(re.sub(r"\s+", " ", veri.decode("utf-8", "replace")))
+    havuz = " \n ".join(metinler)
+    sorunlar = []
+    for a in alintilar:
+        normal = re.sub(r"\s+", " ", str(a or "")).strip()
+        if not normal or normal not in havuz:
+            sorunlar.append(f"alıntı dosyada bulunamadı: {temiz.metin(a, 60)}")
     return sorunlar
 
 
@@ -293,6 +400,156 @@ def rapor_bolumu(kanitlar: list[dict] | None = None) -> list[str]:
             satir_listesi.append(f"  - özet: {ozet}")
     satir_listesi.append("")
     return satir_listesi
+
+
+def _guvenli_zip_yol(ad: str) -> bool:
+    return bool(ad) and not ad.startswith("/") and "\\" not in ad and ".." not in ad.split("/")
+
+
+def paketle(kimlikler: list[str] | None = None, hedef=None) -> dict:
+    """Seçilen kanıt kayıtlarını tek ZIP paketine koyar; manifest dosya sha256/boyut alıntı ve istek bilgisini taşır.
+
+    Paket çevrimdışı doğrulanabilir (`paket_dogrula`); dosyalar depodan okunur, değiştirilmez.
+    """
+    if kimlikler:
+        kayitlar = []
+        for kid in kimlikler:
+            k = oku(kid)
+            if k is None:
+                raise KanitHata(f"kanıt bulunamadı: {kid}")
+            if k not in kayitlar:
+                kayitlar.append(k)
+    else:
+        try:
+            kayitlar = liste()
+        except KanitHata:
+            kayitlar = []
+    if not kayitlar:
+        raise KanitHata("paketlenecek kanıt yok")
+    for k in kayitlar:
+        sorun = dogrula(k)
+        if sorun:
+            raise KanitHata(f"{k.get('id')} doğrulanamadı: " + "; ".join(sorun[:3]))
+    kok = kanit_dizini()
+    paket_dizini = ayar.dizin_hazirla(kok / "paket")
+    if hedef is None:
+        with ayar.kilit(indeks_yolu()):
+            while True:
+                pid = "P-" + hashlib.sha256(secrets.token_bytes(32)).hexdigest()[:10]
+                yol = paket_dizini / f"{pid}.zip"
+                if not yol.exists():
+                    break
+    else:
+        yol = Path(hedef).expanduser()
+        ayar.dizin_hazirla(yol.parent)
+    manifest = {
+        "surum": PAKET_SURUM,
+        "zaman": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "kanitlar": [{k_: k.get(k_) for k_ in ("id", "tur", "hedef", "rol", "zaman", "surum", "dosyalar",
+                                               "alintilar", "istek", "bulgu_id", "ozet", "arac", "kosu")}
+                     for k in kayitlar],
+    }
+    gecici = yol.with_name(yol.name + ".gecici")
+    try:
+        with open(os.open(gecici, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600),
+                  "wb") as ham, zipfile.ZipFile(ham, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))
+            for k in kayitlar:
+                kid = k["id"]
+                z.writestr(f"kanit/{kid}/kanit.json", json.dumps(k, ensure_ascii=False, indent=1))
+                for d in k["dosyalar"]:
+                    z.write(kok / d["dosya"], f"kanit/{kid}/{d['ad']}")
+        os.replace(gecici, yol)
+    except OSError as e:
+        try:
+            gecici.unlink()
+        except OSError:
+            pass
+        raise KanitHata(f"paket yazılamadı: {temiz.metin(e, 200)}") from e
+    except zipfile.BadZipFile as e:
+        try:
+            gecici.unlink()
+        except OSError:
+            pass
+        raise KanitHata(f"paket yazılamadı: {temiz.metin(e, 200)}") from e
+    return {"yol": str(yol), "sha256": _sha256_dosya(yol), "boyut": yol.stat().st_size,
+            "kanitlar": [k["id"] for k in kayitlar], "surum": PAKET_SURUM}
+
+
+def paket_dogrula(yol) -> dict:
+    """ZIP kanıt paketini açmadan doğrular: manifest, dosya varlığı, boyut, sha256 ve arşiv CRC."""
+    p = Path(str(yol)).expanduser()
+    if not p.is_file():
+        raise KanitHata(f"paket bulunamadı: {temiz.metin(yol, 200)}")
+    sorunlar: list[str] = []
+    kanit_sayisi = 0
+    dosya_sayisi = 0
+    try:
+        zip_sha = _sha256_dosya(p)
+        with zipfile.ZipFile(p, "r") as z:
+            adlar = z.namelist()
+            if len(adlar) != len(set(adlar)):
+                sorunlar.append("arşivde yinelenen dosya adı var")
+            for ad in adlar:
+                if not _guvenli_zip_yol(ad):
+                    sorunlar.append(f"güvensiz arşiv yolu: {temiz.metin(ad, 120)}")
+            bozuk = z.testzip()
+            if bozuk is not None:
+                sorunlar.append(f"bozuk arşiv girdisi: {temiz.metin(bozuk, 120)}")
+            try:
+                manifest = json.loads(z.read("manifest.json").decode("utf-8"))
+            except KeyError:
+                manifest = None
+                sorunlar.append("manifest.json yok")
+            except (ValueError, UnicodeDecodeError) as e:
+                manifest = None
+                sorunlar.append(f"manifest.json bozuk: {temiz.metin(e, 120)}")
+            if isinstance(manifest, dict):
+                if manifest.get("surum") != PAKET_SURUM:
+                    sorunlar.append(f"desteklenmeyen paket sürümü: {manifest.get('surum')}")
+                liste_ = manifest.get("kanitlar")
+                if not isinstance(liste_, list) or not liste_:
+                    sorunlar.append("manifestte kanıt yok")
+                    liste_ = []
+                for k in liste_:
+                    if not isinstance(k, dict) or not k.get("id"):
+                        sorunlar.append("manifestte geçersiz kanıt kaydı")
+                        continue
+                    kanit_sayisi += 1
+                    kid = str(k["id"])
+                    if not re.fullmatch(r"K-[0-9a-f]{10}", kid):
+                        sorunlar.append(f"geçersiz kanıt kimliği: {temiz.metin(kid, 40)}")
+                    kj = f"kanit/{kid}/kanit.json"
+                    if kj not in adlar:
+                        sorunlar.append(f"kanıt kaydı eksik: {kid}")
+                    for d in k.get("dosyalar") or []:
+                        if not isinstance(d, dict) or not d.get("ad"):
+                            sorunlar.append(f"{kid}: geçersiz dosya girdisi")
+                            continue
+                        dosya_sayisi += 1
+                        uye = f"kanit/{kid}/{d['ad']}"
+                        ad = temiz.metin(d.get("ad"), 60)
+                        if uye not in adlar:
+                            sorunlar.append(f"dosya eksik: {kid}/{ad}")
+                            continue
+                        try:
+                            veri = z.read(uye)
+                        except (OSError, zipfile.BadZipFile) as e:
+                            sorunlar.append(f"dosya okunamadı: {kid}/{ad} ({temiz.metin(e, 80)})")
+                            continue
+                        if len(veri) != d.get("boyut"):
+                            sorunlar.append(f"boyut uyuşmuyor: {kid}/{ad}")
+                        if hashlib.sha256(veri).hexdigest() != str(d.get("sha256") or "").lower():
+                            sorunlar.append(f"sha256 uyuşmuyor: {kid}/{ad}")
+            elif manifest is not None:
+                sorunlar.append("manifest.json sözlük değil")
+    except zipfile.BadZipFile as e:
+        sorunlar.append(f"bozuk arşiv: {temiz.metin(e, 120)}")
+        zip_sha = _sha256_dosya(p)
+    except OSError as e:
+        raise KanitHata(f"paket okunamadı: {temiz.metin(e, 200)}") from e
+    return {"gecerli": not sorunlar, "sorunlar": sorunlar, "kanitlar": kanit_sayisi,
+            "dosyalar": dosya_sayisi, "sha256": zip_sha, "yol": str(p)}
 
 
 def satirlar(kanitlar: list[dict] | None = None, en_cok: int = 10) -> list[str]:

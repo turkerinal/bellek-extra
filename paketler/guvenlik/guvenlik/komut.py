@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from . import araclar, bekci, izin, temiz
+from . import araclar, bekci, izin, kural, temiz, veri_cerceve
 
 CIKTI_AZAMI = 1_000_000
 TELNET_AZAMI = 256 * 1024
@@ -38,46 +38,15 @@ def _semayi_bul(norm: str, port: int) -> str:
 # Güvenlik filtresi
 # ---------------------------------------------------------------------------
 
-_RM_KOK = re.compile(r"\brm\s+(?:(?:-[rfRF]+|--recursive|--force)\s+)+/\*?(?:\s|$|[;&|])")
-_MKFS = re.compile(r"\bmkfs(?:\.[a-z0-9]+)?\b")
-_DD = re.compile(r"\bdd\b[^\n]*\bof=/dev/")
-_FORK_BOMB = re.compile(r":\s*\(\s*\)\s*\{")
-_PASSWD = re.compile(r"(?<![\w-])passwd(?![\w-])")
-_BORU_KABUK = re.compile(
-    r"\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:/\S*/)?(?:sh|bash)\b")
-_GUCLU = (
-    (re.compile(r"(?:^|[;&|]\s*)(?:sudo\s+)?(?:reboot|shutdown|poweroff|halt)\b"),
-     "yeniden başlatma/kapatma yalnız guclu=True ile yapılabilir"),
-    (re.compile(r"\bsysupgrade\b|\bmtd\s+write\b"),
-     "firmware yazımı (sysupgrade/mtd write) yalnız guclu=True ile yapılabilir"),
-    (re.compile(r"\biptables\b[^\n]*\s-F(?:\s|$)|\bnft\s+flush\s+ruleset\b"),
-     "güvenlik duvarı temizliği yalnız guclu=True ile yapılabilir"),
-    (re.compile(r"<<-?\s*['\"]?[A-Za-z_\\]"),
-     "çok satırlı heredoc yalnız guclu=True ile yapılabilir"),
-)
-
-
 def _tehlikeli_mi(komut: str, guclu: bool) -> str | None:
-    """Komut tehlikeli mi? Reddedilecekse nedenini, değilse None döner."""
+    """Komut tehlikeli mi? Reddedilecekse nedenini, değilse None döner.
+
+    Karar `kural` motorundan gelir: her zaman yasak dizilimler, guclu=True isteyen dizilimler
+    ve argv önek / regex / dize kuralları. `passwd` ve boruyla kabuk çalıştırma her zaman yasaktır.
+    """
     if not isinstance(komut, str) or not komut.strip():
         return "boş komut"
-    if _RM_KOK.search(komut):
-        return "kök dizini silme (rm -rf /) yasak"
-    if _MKFS.search(komut):
-        return "dosya sistemi oluşturma (mkfs) yasak"
-    if _DD.search(komut):
-        return "aygıta doğrudan yazma (dd of=/dev/...) yasak"
-    if _FORK_BOMB.search(komut):
-        return "fork bombası (:(){...) yasak"
-    if _PASSWD.search(komut):
-        return "passwd etkileşimli parola değişimi yasak"
-    if _BORU_KABUK.search(komut):
-        return "curl/wget çıktısını kabuğa boruyla çalıştırma yasak"
-    if not guclu:
-        for desen, neden in _GUCLU:
-            if desen.search(komut):
-                return neden
-    return None
+    return kural.komut_tehlikeli_mi(komut, guclu=guclu)
 
 
 # ---------------------------------------------------------------------------
@@ -305,13 +274,17 @@ def kanit_yuku(servis: str, komut: str, sonuc: dict) -> dict:
         kisalt += "\n… (kısaltıldı)"
     tarih = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     kod = sonuc.get("kod", "")
+    uyarilar = veri_cerceve.guvenli_satirlar(kisalt)
     metin = (
         f"tarih: {tarih}\n"
         f"komut: {temiz.metin(komut, 500)}\n"
         f"çıkış kodu: {kod}\n"
-        f"stdout:\n{kisalt}\n"
+        + (("uyarı (hedef çıktısında talimat benzeri metin; uygulanmaz):\n" + "\n".join(uyarilar) + "\n")
+           if uyarilar else "")
+        + f"stdout:\n{kisalt}\n"
     )
-    ozet = temiz.metin(f"çıkış kodu {kod}; stdout {len(stdout)} bayt", 200)
+    ozet = temiz.metin(f"çıkış kodu {kod}; stdout {len(stdout)} bayt"
+                       + (f"; {len(uyarilar)} enjeksiyon kalıbı" if uyarilar else ""), 200)
     aciklama = temiz.metin(f"Cihazda komut çalıştırıldı: {komut}", 200)
     return {
         "tur": "cihaz-komut",

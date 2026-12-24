@@ -42,6 +42,21 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
   denetimi yürütür: alt ajanlar kodu okur, her adayı onu bulmayan taze bir ajan çürütmeye çalışır, kapsama bir
   defterde izlenir ve hedef kodu yalnız `bwrap` kumunda (`guvenlik kum`) çalışır.
 
+## Deterministik oracle, kural motoru, yeniden test ve gürültü (0.13)
+
+```sh
+guvenlik deney sqli|zamanlama|batch <url> --parametre <ad>
+guvenlik yeniden-test degerlendir --tetiklendi evet|hayir --kontrol evet|hayir|yok
+guvenlik yeniden-test kaydet <bulgu-id> --sonuc yeniden-uretildi|duzeltildi|belirsiz
+guvenlik gurultu [--profil sessiz|dengeli|agresif] [--arac nmap|sqlmap|gobuster|...]
+guvenlik kanit paketle [<K-id>...] [--cikti paket.zip]  ·  guvenlik kanit paket-dogrula <paket.zip>
+```
+
+`deney` kayıtlı serviste sınırlı GET istekleriyle SQLi/zamanlama/yansıma arar; `yeniden-test` 'düzeltildi' için
+negatif kontrol ister; `gurultu` profille hız sınırı ve araç bayrakları verir; `kanit paketle` çevrimdışı
+doğrulanabilir ZIP kanıt paketi üretir (rol, alıntı, istek bilgisi; sha256/CRC/zip-slip denetimi). Komut filtresi
+artık `kural` motoru (argv önek, regex, allow/deny/ask); araç çıktısındaki talimat benzeri metin uyarı olur.
+
 ## Parola denemesi, cihaz komutu ve onarım (0.12)
 
 ```sh

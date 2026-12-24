@@ -11,9 +11,9 @@ import sys
 import threading
 from pathlib import Path
 
-from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, ev, ikili, izin, kanit, kanit_toplama, kapsam,
-               karsilastir, katalog, kod, komut as komut_mod, kosu, kum, kurulum, onar, onay, operasyon, rapor,
-               saldiri_parola, sinir, temiz, usb, varlik, veri, web, yerel, yetki)
+from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, deney, ev, gurultu, ikili, izin, kanit,
+               kanit_toplama, kapsam, karsilastir, katalog, kod, komut as komut_mod, kosu, kum, kurulum, onar, onay,
+               operasyon, rapor, saldiri_parola, sinir, temiz, usb, varlik, veri, web, yeniden_test, yerel, yetki)
 
 AZAMI_SATIR = 20
 
@@ -571,6 +571,24 @@ def k_kanit(args):
         satir = satir or [f"{len(kayitlar)} kanıt doğrulandı: dosya ve sha256 eşleşiyor"]
         _yaz(args, {"sayi": len(kayitlar), "sorunlu": sorunlu}, satir)
         return 1 if sorunlu else 0
+    if i == "paketle":
+        try:
+            r = kanit.paketle(args.id or None, args.cikti)
+        except kanit.KanitHata as e:
+            return _hata(str(e))
+        _yaz(args, r, [f"paket: {r['yol']}", f"kanıt: {len(r['kanitlar'])}  boyut: {r['boyut']} bayt",
+                       f"sha256: {r['sha256']}"])
+        return 0
+    if i == "paket-dogrula":
+        try:
+            r = kanit.paket_dogrula(args.paket)
+        except kanit.KanitHata as e:
+            return _hata(str(e))
+        satir = (["paket geçerli"] if r["gecerli"] else ["paket geçersiz"]) + [
+            f"kanıt: {r['kanitlar']}  dosya: {r['dosyalar']}  sha256: {r['sha256'][:16]}…"]
+        satir += ["sorun: " + bulgu.kisalt(x, 160) for x in r["sorunlar"][:6]]
+        _yaz(args, r, satir)
+        return 0 if r["gecerli"] else 1
     if i == "topla":
         if args.usb:
             kayitlar = kanit_toplama.usb_kanitlari(args.usb)
@@ -601,6 +619,103 @@ def _kanit_acik_mi(ip, port):
         return bekci.tcp_yokla(ip, int(port), "kesif", zaman=0.5) == "acik"
     except Exception:
         return False
+
+
+def k_deney(args):
+    try:
+        if args.islem == "sqli":
+            s = deney.sqli_dene(args.url, args.parametre, zaman_asimi=args.zaman_asimi, en_cok=args.en_cok)
+        elif args.islem == "zamanlama":
+            s = deney.zamanlama_dene(args.url, args.parametre, gecikme=args.gecikme, zaman_asimi=args.zaman_asimi,
+                                     en_cok=args.en_cok)
+        else:
+            s = deney.batch_probe(args.url, args.parametre, zaman_asimi=args.zaman_asimi)
+    except kapsam.KapsamHata as e:
+        return _hata(f"kapsam bekçisi: {e}", 2)
+    except deney.DeneyHata as e:
+        return _hata(str(e), 2)
+    if s.get("kanit"):
+        try:
+            yuk = s["kanit"]
+            k = kanit.kaydet(yuk["tur"], yuk["hedef"], yuk["aciklama"], yuk.get("dosyalar") or [],
+                             ozet=yuk.get("ozet") or "", arac=yuk.get("arac") or "")
+            s["kanit_id"] = k["id"]
+        except Exception:
+            s["kanit_id"] = None
+    satir = [f"deney: {args.islem} · {s.get('url', args.url)} · parametre {args.parametre} · "
+             f"denenen {s.get('denenen', 0)} · sonuç: {s.get('sonuc', '-')}"]
+    if s.get("not"):
+        satir.append("not: " + bulgu.kisalt(s["not"], 200))
+    if s.get("bulgu"):
+        satir.append("bulgu: " + bulgu.kisalt(s["bulgu"].get("baslik") or "", 160))
+    if s.get("kanit_id"):
+        satir.append("kanıt: " + s["kanit_id"])
+    if s.get("sonuclar"):
+        for x in s["sonuclar"][:8]:
+            satir.append(f"  {x.get('deger')!r}: durum {x.get('durum')} boyut {x.get('boyut')} "
+                         f"yansıdı={'evet' if x.get('yansidi') else 'hayır'}")
+    _yaz(args, s, satir)
+    if args.islem == "batch":
+        return 0
+    return 0 if s.get("sonuc") == "kanitlandi" else 1
+
+
+def _evet_hayir(deger: str) -> bool:
+    return str(deger).strip().lower() in ("evet", "true", "1", "yes", "e")
+
+
+def k_yeniden_test(args):
+    i = args.islem
+    try:
+        if i == "degerlendir":
+            kontrol = None if args.kontrol == "yok" else _evet_hayir(args.kontrol)
+            r = yeniden_test.degerlendir(_evet_hayir(args.tetiklendi), kontrol)
+            _yaz(args, r, [f"sonuç: {r['sonuc']} — {r['neden']}"])
+            return 0
+        if i == "kaydet":
+            if args.sonuc:
+                sonuc = args.sonuc
+            elif args.tetiklendi and args.kontrol:
+                kontrol = None if args.kontrol == "yok" else _evet_hayir(args.kontrol)
+                sonuc = yeniden_test.degerlendir(_evet_hayir(args.tetiklendi), kontrol)["sonuc"]
+            else:
+                return _hata("--sonuc verin ya da --tetiklendi ve --kontrol birlikte verin", 2)
+            dosyalar = None
+            if args.dosya:
+                yol = Path(args.dosya).expanduser()
+                if not yol.is_file():
+                    return _hata(f"kanıt dosyası yok: {yol}", 2)
+                dosyalar = [(yol.name, yol.read_bytes(), "text/plain")]
+            kayit = yeniden_test.kaydet(args.bulgu_id, sonuc, ozet=args.ozet, kanit_dosyalari=dosyalar,
+                                        hedef=args.hedef or "", arac="elle")
+            _yaz(args, kayit, yeniden_test.satirlar(kayit))
+            return 0
+        if i == "gecmis":
+            g = yeniden_test.gecmis(args.bulgu_id)
+            _yaz(args, g, [f"{k.get('zaman')} · {k.get('sonuc')} — {bulgu.kisalt(k.get('ozet') or '', 140)}"
+                           for k in g] or ["yeniden test kaydı yok"])
+            return 0
+        if i == "rapor":
+            _yaz(args, {"bulgu_id": args.bulgu_id, "gecmis": yeniden_test.gecmis(args.bulgu_id)},
+                 yeniden_test.rapor_bolumu(args.bulgu_id))
+            return 0
+    except (ValueError, yeniden_test.YenidenTestHata, kanit.KanitHata) as e:
+        return _hata(str(e), 2)
+    return _hata(f"bilinmeyen işlem: {i}", 2)
+
+
+def k_gurultu(args):
+    try:
+        p = gurultu.profil_al(args.profil)
+    except ValueError as e:
+        return _hata(str(e), 2)
+    bayraklar = gurultu.arac_bayraklari(args.arac, p) if args.arac else []
+    satir = [f"gürültü profili: {p['ad']} · rps {p['rps']} · burst {p['burst']} · eşzamanlı {p['eszamanli']} · "
+             f"jitter {p['jitter']} · önbellek {p['onbellek_sn']} sn · geri çekilme {p['geri_cekilme_sn']} sn"]
+    if args.arac:
+        satir.append(f"{args.arac} bayrakları: " + (" ".join(bayraklar) if bayraklar else "(tanınmıyor)"))
+    _yaz(args, {"profil": p, "arac": args.arac, "bayraklar": bayraklar}, satir)
+    return 0
 
 
 def k_varlik(args):
@@ -1101,12 +1216,61 @@ def _ayristirici():
     x.add_argument("id")
     x = ka.add_parser("dogrula", parents=[ortak], help="kanıt dosyalarının sha256/boyutunu doğrula")
     x.add_argument("id", nargs="?")
+    x = ka.add_parser("paketle", parents=[ortak], help="kanıtları çevrimdışı doğrulanabilir ZIP paketine koy")
+    x.add_argument("id", nargs="*", help="kanıt kimlikleri (yoksa bütün kanıtlar)")
+    x.add_argument("--cikti", help="paket dosyası yolu (varsayılan: kanıt depo/paket/P-xxxxxxxxxx.zip)")
+    x = ka.add_parser("paket-dogrula", parents=[ortak], help="kanıt paketini açmadan doğrula (manifest, sha256, CRC)")
+    x.add_argument("paket")
     x = ka.add_parser("topla", parents=[ortak], help="hedeften anonim kanıt topla (kamera/VNC/FTP/SMB/HTTP/Android)")
     x.add_argument("--host", help="IP adresi")
     x.add_argument("--cihaz", help="kayıtlı cihaz adı ya da numarası")
     x.add_argument("--port", type=int, action="append", default=[], help="port (yinelenebilir; yoksa açık portlar yoklanır)")
     x.add_argument("--usb", help="USB ile bağlı Android cihazın seri numarası")
     a.set_defaults(f=k_kanit)
+
+    a = alt.add_parser("deney", parents=[ortak], help="deterministik web enjeksiyon oracle'ları (web-enjeksiyon yetkisi)",
+                       description="Kayıtlı cihazın bildirilmiş web servisinde sınırlı, deterministik GET denemeleriyle "
+                                   "SQLi / zamanlama / yansıma arar; veri değiştirmez, bulguyu kanıtla belgeler.")
+    da = a.add_subparsers(dest="islem", required=True, metavar="islem")
+    for isim, yardim in (("sqli", "SQL enjeksiyonu oracle'ı"), ("zamanlama", "zamanlama tabanlı oracle"),
+                         ("batch", "yansıma / yük taraması")):
+        x = da.add_parser(isim, parents=[ortak], help=yardim)
+        x.add_argument("url")
+        x.add_argument("--parametre", required=True)
+        x.add_argument("--zaman-asimi", type=float, default=5.0)
+        if isim in ("sqli", "zamanlama"):
+            x.add_argument("--en-cok", type=int, default=deney.SINIR_DENEME if isim == "sqli" else deney.SINIR_ZAMANLAMA)
+        if isim == "zamanlama":
+            x.add_argument("--gecikme", type=float, default=1.0)
+    a.set_defaults(f=k_deney)
+
+    a = alt.add_parser("yeniden-test", parents=[ortak], help="bulguyu negatif kontrollü yeniden test et ve kaydet",
+                       description="Bir bulgunun düzeltilip düzeltilmediğini orijinal kanıtı silmeden yeni kayıtla belgeler. "
+                                   "'duzeltildi' için negatif kontrol zorunludur.")
+    ya = a.add_subparsers(dest="islem", required=True, metavar="islem")
+    x = ya.add_parser("degerlendir", parents=[ortak], help="tetikleyici ve kontrol sonucundan karar çıkar")
+    x.add_argument("--tetiklendi", required=True, choices=("evet", "hayir"))
+    x.add_argument("--kontrol", required=True, choices=("evet", "hayir", "yok"))
+    x = ya.add_parser("kaydet", parents=[ortak], help="yeniden test kaydı yaz (isteğe bağlı kanıt dosyasıyla)")
+    x.add_argument("bulgu_id")
+    x.add_argument("--sonuc", choices=yeniden_test.SONUCLAR)
+    x.add_argument("--tetiklendi", choices=("evet", "hayir"))
+    x.add_argument("--kontrol", choices=("evet", "hayir", "yok"))
+    x.add_argument("--ozet", default="")
+    x.add_argument("--hedef", default="")
+    x.add_argument("--dosya", help="kanıt olarak eklenecek metin dosyası")
+    x = ya.add_parser("gecmis", parents=[ortak], help="bir bulgunun yeniden test geçmişi")
+    x.add_argument("bulgu_id")
+    x = ya.add_parser("rapor", parents=[ortak], help="yeniden test Markdown bölümü")
+    x.add_argument("bulgu_id")
+    a.set_defaults(f=k_yeniden_test)
+
+    a = alt.add_parser("gurultu", parents=[ortak], help="hedef gürültü profili ve araç hız bayrakları",
+                       description="Tarama hızını profille sınırlar (sessiz/dengeli/agresif); istenirse araç için "
+                                   "önerilen hız bayraklarını gösterir.")
+    a.add_argument("--profil", choices=tuple(gurultu.PROFILLER))
+    a.add_argument("--arac", help="araç adı (ör. nmap, sqlmap, gobuster, ffuf, nuclei)")
+    a.set_defaults(f=k_gurultu)
 
     a = alt.add_parser("katalog", parents=[ortak], help="güvenlik tekniği kataloğu (arama, kategori)")
     a.add_argument("arama", nargs="?")

@@ -343,6 +343,43 @@ guvenlik kanit dogrula [<id>]                # dosya/boyut/sha256 bütünlük de
   bulgu üretmez, yalnız erişimi belgeler. Kanıt dosyası bir daha kanıt üretmez; `kanit goster` ile bütünlüğü doğrulanır.
 - Rapor yalnız bulguyu ve kanıtı yazar; düzeltme/öneri yoktur.
 
+## 18. Deterministik oracle, kural motoru, yeniden test ve gürültü profili (0.13)
+
+0.13 ARTEX/PentAGI incelemesinden gelen hafif, stdlib parçaları ekler; yığın (Docker/Postgres/graf) yoktur.
+
+```sh
+guvenlik deney sqli|zamanlama|batch <url> --parametre <ad>                     # web-enjeksiyon yetkisi; GET, sınırlı
+guvenlik yeniden-test degerlendir --tetiklendi evet|hayir --kontrol evet|hayir|yok
+guvenlik yeniden-test kaydet <bulgu-id> --sonuc yeniden-uretildi|duzeltildi|belirsiz [--ozet ..] [--dosya ..]
+guvenlik yeniden-test gecmis|rapor <bulgu-id>
+guvenlik gurultu [--profil sessiz|dengeli|agresif] [--arac nmap|sqlmap|gobuster|ffuf|nuclei|httpx|katana|nikto|dalfox]
+guvenlik kanit paketle [<K-id>...] [--cikti paket.zip]  ·  guvenlik kanit paket-dogrula <paket.zip>
+```
+
+- **`deney.py`:** `sqli_dene`, `zamanlama_dene`, `batch_probe` — `izin.aktif_dogrula(url, "web-enjeksiyon")` kapısı;
+  yalnız GET, yönlendirme yok, `SINIR_DENEME`/`SINIR_ZAMANLAMA`/`SINIR_TOPLU` sınırları, temel yanıt kararsızsa
+  `belirsiz`; `kanitlandi` olunca kanıt yükü (`web-enjeksiyon`, `arac=yerlesik-oracle`) döner.
+- **`kural.py`:** `degerlendir(komut, kurallar, guclu, varsayilan)` → `allow/deny/ask`; her zaman yasak dizilimler
+  (`YASAK_REGEX`: rm -rf /, mkfs, dd of=/dev, fork bomb, passwd, curl|sh, DROP/TRUNCATE, FLUSHALL, fabrika ayarı,
+  komut ikamesi) allow kuralıyla ezilemez; `GUCLU_REGEX` (reboot, sysupgrade/mtd, iptables -F, heredoc, systemctl
+  stop, rm -rf kök dışı, chmod -R 777, >/etc, userdel) `guclu=True` ister; `komut_coz` tek basit komut+`shlex`,
+  sarmalayıcı (`sudo/env/xargs/bash -c`) ve boru/yönlendirme/ikame reddi; `argv` önek kuralları yalnız tek basit
+  komutta. `komut._tehlikeli_mi` artık bu motoru kullanır.
+- **`veri_cerceve.py`:** güvenilmeyen araç/hedef çıktısı için nonce'lu `[[GUVENLIK_VERI ...]]` çerçevesi, sohbet
+  token'ı/bidi/etiket/ANSI temizliği, talimat enjeksiyonu kalıpları (`enjeksiyon_bul`); komut kanıtına (`komut.
+  kanit_yuku`) uyarı satırları eklenir; `rehber/denetim-istem.md` **Güvenilmeyen içerik** bloğu avcı/doğrulayıcı/
+  eleştirmen istemlerine girer.
+- **`yeniden_test.py`:** `degerlendir(tetiklendi, kontrol)`: `fixed`/`duzeltildi` için negatif kontrol (`kontrol`)
+  zorunlu; `duzeltildi` yalnız tetikleyici yoksa ve kontrol hâlâ çalışıyorsa; kayıt `<veri>/yeniden-test/<bulgu>.json`
+  (0600, geçmiş listesi, `kanit_id` opsiyonel), `rapor_bolumu` Markdown bölümü.
+- **`gurultu.py`:** `PROFILLER` (sessiz/dengeli/agresif), `profil_al` (`GUVENLIK_GURULTU`), `arac_bayraklari` (araç
+  hız bayrakları), `HizSiniri` (token-bucket), `geri_cekil` (429/503'te üstel geri çekilme), `Butce` (süre/bayt).
+- **`kanit.py`:** kayıt artık `rol` (`proof/baseline/verification/supporting`), `alintilar` (dosyada birebir
+  geçmeli; `alinti_dogrula`), `istek` (yöntem/url/sır maskeli/durum/boyut/sha256); `paketle`/`paket_dogrula`
+  çevrimdışı ZIP kanıt paketi (manifest, kanıt.json, dosyalar, CRC, sha256; zip-slip reddi).
+- **`bulgu.py`:** isteğe bağlı `poe` (0-4), `dogrulama` (`dogrulandi/dogrulanmadi/engellendi/degerlendirilmedi/
+  yanlis-pozitif`), `karsi_kanit`, `guven_gerekcesi`.
+
 ## 17. Parola denemesi, cihaz komutu ve onarım (`guvenlik parola|komut|onar`)
 
 Kapsam sınırını genişletmeden zayıf parolayı sınamak, cihazda komut çalıştırmak ve eski/güvensiz cihazı güvenli hale
@@ -415,6 +452,13 @@ guvenlik operasyon baslat [--dizin D]... [--url <url>]... [--dosya F]... [--ag] 
   `--parametre`) gerekir. Ret gelen istekte çalıştırılmaz (çıkış 2).
 - `operasyon --url <url>` adımı `web --seviye kesif` çalıştırır; URL kapsamda değilse bekçi reddeder. VPS/alan adı
   için önce kapsama ekleyin (onaylı), cihaz ekleyip aktif test için ayrıca yetki verin.
+
+## 0.12'den geçiş
+
+- Kayıtlar, komutlar, yetkiler aynen geçerli. Yeni: `guvenlik deney`, `guvenlik yeniden-test`, `guvenlik gurultu`,
+  `guvenlik kanit paketle|paket-dogrula`; `kanit` kaydında `rol/alintilar/istek`, bulguda `poe/dogrulama`.
+  Yeni modüller `kural.py` ve `veri_cerceve.py`; `komut._tehlikeli_mi` kural motorunu kullanır.
+- Komutu ve skill'i yenileyin: `python3 -m guvenlik kur --uzerine`.
 
 ## 0.11'den geçiş
 
