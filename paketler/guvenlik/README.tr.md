@@ -80,6 +80,12 @@ komutlara eşler (ağsız, deterministik; kapsam dışı istekleri reddeder), `g
 yerel makineyi, USB cihazlarını ve istediğiniz kod dizinlerini (istenirse `--ag` ile ev ağını) tek koşuda toplar ve
 en içten (veri) en dışa (modem) katmanlı `operasyon-rapor.md` yazar.
 
+Kanıt toplama (`guvenlik kanit topla --cihaz <ad>|--host <ip>|--usb <seri>`): açık bulunan bir hedefin gerçekten
+erişilebilir olduğunu dosyayla gösterir — anonim kamera karesi, VNC ekran görüntüsü, FTP/SMB dosya örneği, açık HTTP
+sayfası, USB Android'de yama metni/ekran görüntüsü ve şüpheli APK envanteri. `guvenlik ev` ve `guvenlik usb` kanıtı
+kendiliğinden toplar ve rapora **Kanıtlar** bölümü ekler. `kanit liste|goster|dogrula` kayıtları gösterir ve sha256
+doğrular.
+
 İkili dosya, APK ve firmware (`guvenlik ikili <dosya> [--firmware]`): ELF güvenlik özellikleri (PIE, NX, RELRO,
 canary), içerikte gömülü sır kalıpları (değer yazılmaz), APK manifest ve kaynak taraması (`jadx` varsa), firmware
 imza taraması (`binwalk` varsa), tehlikeli ithal özeti (`rizin` varsa); salt okunur, ağsız.

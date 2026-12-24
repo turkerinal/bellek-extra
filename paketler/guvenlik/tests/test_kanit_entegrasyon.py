@@ -21,55 +21,66 @@ def calistir(argv):
     return kod, out.getvalue(), err.getvalue()
 
 
-def _sahte_cihaz_modulu():
-    mod = types.ModuleType("guvenlik.kanit_cihaz")
+class _SahteCihaz:
+    """kanit_cihaz fonksiyonlarının sahtesi; sınıf öznitelikleri patchelenirken düz fonksiyon olarak alınır."""
+
+    @staticmethod
 
     def vnc_kaniti(ip, port, seviye="kesif", zaman_asimi=5.0):
         return [{"tur": "ekran-goruntusu", "hedef": f"{ip}:{port}", "aciklama": f"{ip}:{port} anonim VNC",
                  "ozet": "ekran", "arac": "rfb",
                  "dosyalar": [("ekran.png", b"\x89PNG\r\n\x1a\nfake", "image/png")]}]
 
+    @staticmethod
     def ftp_anon_kaniti(ip, port=21, seviye="kesif", zaman_asimi=5.0):
         return [{"tur": "dosya-erisimi", "hedef": f"{ip}:{port}", "aciklama": "anonim ftp",
                  "ozet": "liste", "arac": "ftp",
                  "dosyalar": [("liste.txt", b"a.txt\n", "text/plain")]}]
 
+    @staticmethod
     def smb_anon_kaniti(ip, port=445, seviye="kesif"):
         return []
 
+    @staticmethod
     def http_acik_kaniti(url, seviye="kesif", zaman_asimi=5.0):
         return [{"tur": "servis-erisimi", "hedef": url, "aciklama": "açık sayfa", "ozet": "200",
                  "arac": "yerlesik",
                  "dosyalar": [("sayfa.txt", b"HTTP 200", "text/plain")]}]
 
+    @staticmethod
     def telefon_yama_kaniti(serial, adb_fn=None, screencap=True):
         return [{"tur": "telefon-yama", "hedef": f"android:{serial}", "aciklama": "yama 2021-01-01",
                  "ozet": "eski", "arac": "adb",
                  "dosyalar": [("getprop.txt", b"ro.build.version.security_patch=2021-01-01", "text/plain")]}]
 
+    @staticmethod
     def kurulu_apk_kaniti(serial, adb_fn=None):
         return []
 
-    mod.vnc_kaniti = vnc_kaniti
-    mod.ftp_anon_kaniti = ftp_anon_kaniti
-    mod.smb_anon_kaniti = smb_anon_kaniti
-    mod.http_acik_kaniti = http_acik_kaniti
-    mod.telefon_yama_kaniti = telefon_yama_kaniti
-    mod.kurulu_apk_kaniti = kurulu_apk_kaniti
-    return mod
+
+def _sahte_cihaz_yamasi():
+    """Gerçek kanit_cihaz modülünü sahte fonksiyonlarla yamalar; contextmanager döner."""
+    from contextlib import ExitStack
+    from guvenlik import kanit_cihaz
+    yigin = ExitStack()
+    for ad in ("vnc_kaniti", "ftp_anon_kaniti", "smb_anon_kaniti", "http_acik_kaniti",
+               "telefon_yama_kaniti", "kurulu_apk_kaniti"):
+        yigin.enter_context(mock.patch.object(kanit_cihaz, ad, getattr(_SahteCihaz, ad)))
+    return yigin
 
 
 class Toplama(Temel):
     def test_cihaz_kanitlari_portlara_gore(self):
-        sahte = _sahte_cihaz_modulu()
-        with mock.patch.dict(sys.modules, {"guvenlik.kanit_cihaz": sahte}):
-            from guvenlik import kanit_kamera
-            with mock.patch.object(kanit_kamera, "kamera_kanitlari", return_value=[
+        from contextlib import ExitStack
+        from guvenlik import kanit_kamera
+        with ExitStack() as y:
+            y.enter_context(_sahte_cihaz_yamasi())
+            y.enter_context(mock.patch.object(kanit_kamera, "kamera_kanitlari", return_value=[
                 {"tur": "kamera-kare", "hedef": "192.168.1.50:8080", "aciklama": "kamera karesi",
                  "ozet": "snapshot", "arac": "yerlesik",
-                 "dosyalar": [("kamera-192.168.1.50-8080.jpg", b"\xff\xd8\xff\xd9", "image/jpeg")]}]):
-                kayitlar = kanit_toplama.cihaz_kanitlari("192.168.1.50", [8080, 21, 5900, 445], "kesif",
-                                                        kosu="kosu-1")
+                 "dosyalar": [("kamera-192.168.1.50-8080.jpg", b"\xff\xd8\xff\xd9", "image/jpeg")]}]))
+            kayitlar = kanit_toplama.cihaz_kanitlari("192.168.1.50", [8080, 21, 5900, 445], "kesif",
+                                                    kosu="kosu-1")
         turler = {k["tur"] for k in kayitlar}
         self.assertIn("kamera-kare", turler)
         self.assertIn("ekran-goruntusu", turler)
@@ -83,18 +94,18 @@ class Toplama(Temel):
             kosu="kosu-1")), 1)
 
     def test_usb_kanitlari(self):
-        sahte = _sahte_cihaz_modulu()
-        with mock.patch.dict(sys.modules, {"guvenlik.kanit_cihaz": sahte}):
+        with _sahte_cihaz_yamasi():
             kayitlar = kanit_toplama.usb_kanitlari("SERI1", kosu="usb-kosu")
         self.assertEqual([k["tur"] for k in kayitlar], ["telefon-yama"])
 
     def test_ev_kanitlari(self):
-        sahte = _sahte_cihaz_modulu()
-        with mock.patch.dict(sys.modules, {"guvenlik.kanit_cihaz": sahte}):
-            from guvenlik import kanit_kamera
-            with mock.patch.object(kanit_kamera, "kamera_kanitlari", return_value=[]):
-                kayitlar = kanit_toplama.ev_kanitlari(
-                    {"ek": {"acik_port": {"192.168.1.50": [5900]}}}, kosu="ev-1")
+        from contextlib import ExitStack
+        from guvenlik import kanit_kamera
+        with ExitStack() as y:
+            y.enter_context(_sahte_cihaz_yamasi())
+            y.enter_context(mock.patch.object(kanit_kamera, "kamera_kanitlari", return_value=[]))
+            kayitlar = kanit_toplama.ev_kanitlari(
+                {"ek": {"acik_port": {"192.168.1.50": [5900]}}}, kosu="ev-1")
         self.assertEqual(len(kayitlar), 1)
         self.assertEqual(kayitlar[0]["tur"], "ekran-goruntusu")
         self.assertEqual(kayitlar[0]["kosu"], "ev-1")

@@ -1,4 +1,4 @@
-# guvenlik — tasarım (0.10.0)
+# guvenlik — tasarım (0.11.0)
 
 Kendi uygulamalarımızın ve ev ağımızın güvenliğini tarayan, bulguları bellek'e görev olarak yazan ve
 düzeltmeyi kodlama ajanına yaptıran bellek-extra paketi. PentAGI'nin yeteneklerini (keşif → analiz →
@@ -161,6 +161,10 @@ paketler/guvenlik/
     veri.py            veri/hesap katmanı: ev klasörü kimlik, anahtar, geçmiş, izin denetimi
     varlik.py          uzak varlık adayları (ssh/git/hosts; ağsız, kapsama eklemez)
     ikili.py           ELF korumaları, gömülü sır, APK/firmware denetimi (rizin/binwalk/jadx isteğe bağlı)
+    kanit.py           kanıt deposu: kayıt, dosya, sha256, doğrulama, rapor bölümü
+    kanit_kamera.py    anonim kamera snapshot/MJPEG ve RTSP tek kare kanıtı
+    kanit_cihaz.py     VNC ekran görüntüsü, FTP/SMB dosya, açık HTTP, Android yama/APK kanıtı
+    kanit_toplama.py   cihaz/usb/ev kanıt toplama yönlendirmesi
     kesif.py           deterministik keşif (diller, alt sistemler, yüzey ipuçları, riskli çağrılar)
     kum.py             bubblewrap kumu ve güvenli kanıt aktarma
     ayristicilar/      her dış aracın JSON/XML çıktısı → ortak bulgu
@@ -236,6 +240,8 @@ guvenlik oneri "<istek>"                  serbest isteği komutlara eşle (ağs�
 guvenlik operasyon baslat [--dizin D]... [--ag]
                                           yerel + USB + kod (+ --ag ile ev) tek koşuda; 6 katmanlı operasyon-rapor.md
                                           ve plan.json. --ag yoksa ağa dokunmaz
+guvenlik kanit topla --cihaz <ad>|--host <ip>|--usb <seri>
+                                            anonim kanıt topla; liste|goster|dogrula
 guvenlik ikili <dosya> [--firmware]         ikili dosya/APK/firmware denetimi (ELF korumaları, gömülü sır)
 guvenlik veri                               veri/hesap katmanı: ev klasörü kimlik/anahtar/geçmiş/izin denetimi
 guvenlik varlik kesfet [--dizin D]...      uzak sunucu/alan adı adayları (ağsız; kapsama eklemez)
@@ -378,6 +384,29 @@ GUI ağırlıklı (ImHex, Cutter) ve enjeksiyon yapan (Frida) araçlar paket dı
   (çıkarma yok). GDB/Pwndbg statik checksec'i yerleşik ELF çözümüyle karşılandı; dış araç yoksa adım atlanır.
 - **Operasyon:** `--dosya` ile `ikili` adımı; bulgular katmana (`sir` → veri, yapılandırma → modem/cihaz) düşer.
 - Araştırma notları: `arac-arastirma` çalışma dizini (geçici); kalıcı özet bu bölümdedir.
+
+## Kanıt toplama (0.11)
+
+Kullanıcı isteği: "bulgu değil, kanıt" — açık bulunan bir hedefin gerçekten erişilebilir olduğu dosyayla gösterilir.
+Üç Evren hesabı (turker → çekirdek, erdem → kamera, hulya → cihaz/Android) ayrı worktree dallarında paralel çalıştı;
+lider kod birleştirdi, entegrasyonu yaptı ve test etti.
+
+- **`kanit.py` (turker):** kanıt deposu `<veri>/kanit/<K-xxxxxxxxxx>/`; kayıtlar `kanit.json` + `kanitlar.json`
+  indeksi; dosya adı güvenliği, 25 MB sınırı, 0600 dosya/0700 klasör, sha256+boyut doğrulama, `rapor_bolumu` (Kanıtlar)
+  ve kısa CLI satırları; kayıt `kosu` alanıyla koşuya bağlanır.
+- **`kanit_kamera.py` (erdem):** anonim HTTP snapshot/MJPEG yolları, RTSP DESCRIBE 200 + ffmpeg tek kare; gerçek
+  JPEG/PNG imza doğrulaması; HTML/JSON reddi; tüm istekler `bekci` kapısından.
+- **`kanit_cihaz.py` (hulya):** RFB anonim el sıkışma + Raw framebuffer → saf stdlib PNG (≤1920×1200); anonim FTP
+  listesi + küçük dosya; `smbclient -N` paylaşım/dosya örneği; açık HTTP sayfa özeti; Android `getprop` yama metni +
+  `screencap` PNG, şüpheli APK envanteri (erişilebilirlik/cihaz yöneticisi/mağaza dışı) + APK sha256/dosya.
+  Kapsam dışı hedefte `KapsamHata` yutulmaz.
+- **`kanit_toplama.py`:** port→kanıt yönlendirmesi; `cihaz_kanitlari`, `usb_kanitlari`, `ev_kanitlari`; bozuk yük
+  toplamayı durdurmaz.
+- **Entegrasyon (lider):** `guvenlik kanit liste|goster|dogrula|topla`; `ev` sonrası açık portlardan otomatik kanıt
+  ve `ev-rapor.md`de Kanıtlar bölümü; `usb` yetkili Android'de kanıt; `operasyon --url` açık sayfa kanıtı; koşu
+  raporlarına Kanıtlar; katalogda `kanit`.
+- **Sınır:** yalnız anonim/salt okunur erişim; parola denemez, veri değiştirmez, hedefte kod çalıştırmaz. Kanıt
+  dosyaları hassas olabilir ve veri dizininde (0600) kalır; rapora yol, sha256 ve özet yazılır.
 
 ## Sonraki sürümler
 

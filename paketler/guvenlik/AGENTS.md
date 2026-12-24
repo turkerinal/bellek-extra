@@ -311,6 +311,38 @@ guvenlik operasyon baslat [--dizin <dizin>]... [--ag]   # yerel + USB + kod (+ -
   (veri → hesap → cihaz → servis → ağ → modem, yalnız açık bulgular, erişim zinciri çıkarımı; düzeltme yok) ve
   `plan.json` (OPPLAN benzeri adım listesi). Yalnız kullanıcı isteyince; zamanlanmış görev yoktur.
 
+## 16. Kanıt toplama (`guvenlik kanit`)
+
+Bulunan bir hedefin gerçekten erişilebilir olduğunu **dosyayla** kanıtlar. Yalnız **anonim** (kimlik doğrulamasız)
+ve salt okunur erişim dener; parola denemez, veri değiştirmez, hedefte kod çalıştırmaz. Ağ hedefi kapsamda ya da
+kayıtlı cihaz olmalıdır; USB Android için cihazın bu bilgisayara güvenmiş olması gerekir (bölüm 12).
+
+```sh
+guvenlik kanit topla --cihaz <ad>            # kayıtlı cihazın açık portlarından (yoksa bilinen portlar yoklanır)
+guvenlik kanit topla --host <ip> --port 5900 # IP + port(lar)
+guvenlik kanit topla --usb <seri>            # USB Android: yama metni, ekran görüntüsü, şüpheli APK envanteri
+guvenlik kanit liste [--tur T] [--kosu K] [--bulgu G]   # kanıt kayıtları (K-xxxxxxxxxx)
+guvenlik kanit goster <id>                   # dosya yolları, sha256, depo doğrulaması
+guvenlik kanit dogrula [<id>]                # dosya/boyut/sha256 bütünlük denetimi (bozuksa çıkış 1)
+```
+
+- **Ne kanıtlar:** açık kamera/stream portunda anonim snapshot ya da RTSP tek kare (`kamera-kare`, JPEG/PNG);
+  anonim VNC'de ekran görüntüsü (PNG; VNC auth gerekliyse kanıt yok); anonim FTP/SMB'de dosya listesi ve küçük bir
+  örnek (`dosya-erisimi`); açık HTTP sayfasında sayfa özeti (`servis-erisimi`); USB Android'de `getprop` yama metni +
+  `screencap` ekran görüntüsü (`telefon-yama`) ve erişilebilirlik hizmeti/cihaz yöneticisi/mağaza dışı yükleyici
+  ölçütleriyle şüpheli uygulamalar, varsa APK sha256'sı ve dosyası (`apk-kurulu`). Bulgu yoksa APK kanıtı üretilmez.
+- **Nerede toplanır:** `guvenlik ev` tarama sonrası açık portlardan kendiliğinden kanıt toplar ve `ev-rapor.md`ye
+  **Kanıtlar** bölümü ekler; `guvenlik usb` yetkili Android'de yama/APK kanıtı ekler; `guvenlik operasyon --url`
+  açık sayfa kanıtı ekler; `guvenlik kanit topla` elle tek hedef için çalışır.
+- **Depo:** `~/.local/share/guvenlik/kanit/<K-id>/` (dosyalar 0600, klasörler 0700; `kanit.json` ve `kanitlar.json`
+  indeksi). Kanıt dosyaları kişisel veri içerebilir (kamera karesi, ekran görüntüsü): depoyu paylaşmayın, yalnız
+  kendi cihazınızda saklayın.
+- **Sınırlar:** VNC'de yalnız Raw kodlama ve ≤1920×1200 kare; daha büyükte yalnız metin kanıtı. SMB'de `smbclient`,
+  RTSP'de `ffmpeg`, Android'de `adb` gerekir (yoksa o adım atlanır). Kamera/VNC/FTP/SMB'de parola korumalı erişim
+  kanıt sayılmaz; bulunan şeyin "parolasız erişilebilir" olduğu gösterilir. Kanıt toplama tarama değildir:
+  bulgu üretmez, yalnız erişimi belgeler. Kanıt dosyası bir daha kanıt üretmez; `kanit goster` ile bütünlüğü doğrulanır.
+- Rapor yalnız bulguyu ve kanıtı yazar; düzeltme/öneri yoktur.
+
 ## 15. İkili dosya, APK ve firmware (`guvenlik ikili`)
 
 ```sh
@@ -352,6 +384,14 @@ guvenlik operasyon baslat [--dizin D]... [--url <url>]... [--dosya F]... [--ag] 
   `--parametre`) gerekir. Ret gelen istekte çalıştırılmaz (çıkış 2).
 - `operasyon --url <url>` adımı `web --seviye kesif` çalıştırır; URL kapsamda değilse bekçi reddeder. VPS/alan adı
   için önce kapsama ekleyin (onaylı), cihaz ekleyip aktif test için ayrıca yetki verin.
+
+## 0.10'dan geçiş
+
+- Kayıtlar, komutlar ve yetkiler aynen geçerli. Yeni: `guvenlik kanit topla|liste|goster|dogrula`, `kanit_toplama`
+  (ev/usb/operasyon kanıt adımları), koşu ve operasyon raporlarında **Kanıtlar** bölümü. İsteğe bağlı araçlar: `ffmpeg`,
+  `smbclient`, `adb` (zaten listeleniyor). Yeni yetenek saldırı yüzeyi eklediği için yayın ve kurulumdan önce kullanıcıya
+  sorulur.
+- Komutu ve skill'i yenileyin: `python3 -m guvenlik kur --uzerine`.
 
 ## 0.9'dan geçiş
 

@@ -83,6 +83,11 @@ package can actually run (offline, deterministic; out-of-scope requests are refu
 home network with `--ag`) into one run and writes a 6-layer `operasyon-rapor.md` from the innermost (data) to the
 outermost (modem).
 
+Evidence capture (`guvenlik kanit topla --cihaz <ad>|--host <ip>|--usb <seri>`): proves a found target is truly
+reachable with a file — anonymous camera frame, VNC screenshot, FTP/SMB file listing/sample, open HTTP page, USB
+Android patch text/screenshot and suspicious APK inventory. `guvenlik ev` and `guvenlik usb` capture evidence
+automatically and add an Evidence section to the report. `kanit liste|goster|dogrula` shows and hash-verifies records.
+
 Binary, APK and firmware (`guvenlik ikili <file> [--firmware]`): ELF hardening flags (PIE, NX, RELRO, canary),
 embedded secret patterns in the file (values never printed), APK manifest and source scan (with `jadx`), firmware
 signature scan (with `binwalk`), dangerous import summary (with `rizin`); read-only, no network.
