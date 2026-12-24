@@ -13,7 +13,7 @@ cihaza girilmez), tarama çıktısı veri sayılır. Yalnız elle akışın kap�
 başına yetki) bu komutta kullanıcının açık isteğiyle kaldırılmıştır.
 """
 
-from . import ag, ayar, bulgu, cihaz, izin, kapsam, kosu, onay, sinir, web, yetki
+from . import ag, ayar, bulgu, cihaz, izin, kanit, kanit_toplama, kapsam, kosu, onay, sinir, web, yetki
 
 # Web portu -> şema; aktif test bu portlarda çalışır.
 WEB_PORTLARI = ag.WEB_PORTLARI
@@ -132,7 +132,7 @@ def denetle(sifirla: bool = False) -> dict:
     katmanlı rapor hepsinin bulgularını birleştirip ag veri klasörüne `ev-rapor.md` yazar.
     """
     s = {"gecit": [], "onay_istendi": False, "kapsam_cidr": None, "eklenen": [], "kayitsiz": [],
-         "kesif": None, "kesif_notu": "", "tara": None, "tara_notu": "", "aktif": [], "rapor": None,
+         "kesif": None, "kesif_notu": "", "tara": None, "tara_notu": "", "aktif": [], "kanit": [], "rapor": None,
          "sifirlandi": None}
     if sifirla:  # yalnız onayı geri al ve çık; tarama ya da yeni onay yok. Yeniden açmak: guvenlik ev
         s["sifirlandi"] = yetki.oto_geri_al()
@@ -168,7 +168,13 @@ def denetle(sifirla: bool = False) -> dict:
     if s["tara"]:
         for ip, port, sema in _web_hedefleri(s["tara"]):
             s["aktif"].append(_aktif_dene(ip, port, sema))
-    # 5) katmanlı rapor
+    # 5) kanıt: açık portlardan anonim kare/ekran/dosya örnekleri (hata kanıtı durdurmaz)
+    if s["tara"]:
+        try:
+            s["kanit"] = [k["id"] for k in kanit_toplama.ev_kanitlari(s["tara"], "kesif", 2.5, s["tara"]["ad"])]
+        except Exception:
+            s["kanit"] = []
+    # 6) katmanlı rapor
     s["rapor"] = str(_rapor_yaz(s))
     return s
 
@@ -302,6 +308,10 @@ def rapor_md(s: dict) -> str:
         satir.append("")
     # Erişim zinciri (görülenden çıkarım; cihaza girilmez)
     satir += _erisim_zinciri(gruplar, ip_sinif)
+    if s.get("kanit"):
+        kayitlar = [k for k in (kanit.oku(i) for i in s["kanit"]) if k]
+        if kayitlar:
+            satir += kanit.rapor_bolumu(kayitlar)
     # Açıkta kalan notlar
     satir += _notlar(s, ip_sinif)
     return "\n".join(satir).rstrip() + "\n"

@@ -10,8 +10,9 @@ import signal
 import sys
 import threading
 
-from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, ev, ikili, izin, kapsam, karsilastir, katalog,
-               kod, kosu, kum, kurulum, onay, operasyon, rapor, sinir, temiz, usb, varlik, veri, web, yerel, yetki)
+from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, ev, ikili, izin, kanit, kanit_toplama, kapsam,
+               karsilastir, katalog, kod, kosu, kum, kurulum, onay, operasyon, rapor, sinir, temiz, usb, varlik, veri,
+               web, yerel, yetki)
 
 AZAMI_SATIR = 20
 
@@ -369,6 +370,8 @@ def _oneri_uygula(k: dict, hedef: str | None, parametre: str | None) -> int:
         argv = ["veri"]
     elif kid == "varlik":
         argv = ["varlik", "kesfet"]
+    elif kid == "kanit":
+        argv = ["kanit", "liste"]
     elif kid == "ikili":
         if not hedef:
             return _hata("hedef gerekli: ikili dosya ya da APK yolu verin", 2)
@@ -408,6 +411,80 @@ def k_veri(args):
 def k_ikili(args):
     argv = ["ikili", args.dosya] + (["--firmware"] if args.firmware else [])
     return _kosu_ciktisi(args, ikili.tara(args.dosya, args.firmware, argv))
+
+
+def k_kanit(args):
+    i = args.islem
+    if i == "liste":
+        try:
+            kayitlar = kanit.liste(args.tur, args.bulgu, args.kosu)
+        except kanit.KanitHata as e:
+            return _hata(str(e))
+        _yaz(args, kayitlar, kanit.satirlar(kayitlar))
+        return 0
+    if i == "goster":
+        k = kanit.oku(args.id)
+        if k is None:
+            return _hata(f"kanıt bulunamadı: {args.id}")
+        kok = kanit.kanit_dizini()
+        satir = [kanit.ozet_metni(k), f"zaman: {k.get('zaman')}  araç: {k.get('arac') or '-'}"
+                 + (f"  bulgu: {k['bulgu_id']}" if k.get("bulgu_id") else "")]
+        if k.get("ozet"):
+            satir.append(f"özet: {bulgu.kisalt(k['ozet'], 300)}")
+        for d in k.get("dosyalar") or []:
+            satir.append(f"  dosya: {kok / d['dosya']}  ({d.get('boyut')} bayt, {d.get('mime')}, sha256 "
+                         f"{str(d.get('sha256'))[:12]}…)")
+        sorun = kanit.dogrula(k)
+        if sorun:
+            satir.append("doğrulama sorunu: " + "; ".join(sorun[:4]))
+        _yaz(args, {**k, "sorunlar": sorun}, satir)
+        return 0
+    if i == "dogrula":
+        try:
+            kayitlar = [kanit.oku(args.id)] if args.id else kanit.liste()
+        except kanit.KanitHata as e:
+            return _hata(str(e))
+        if args.id and kayitlar[0] is None:
+            return _hata(f"kanıt bulunamadı: {args.id}")
+        sorunlu, satir = [], []
+        for k in kayitlar:
+            s = kanit.dogrula(k)
+            if s:
+                sorunlu.append({"id": k.get("id"), "sorunlar": s})
+                satir.append(f"{k.get('id')}: " + "; ".join(s[:3]))
+        satir = satir or [f"{len(kayitlar)} kanıt doğrulandı: dosya ve sha256 eşleşiyor"]
+        _yaz(args, {"sayi": len(kayitlar), "sorunlu": sorunlu}, satir)
+        return 1 if sorunlu else 0
+    if i == "topla":
+        if args.usb:
+            kayitlar = kanit_toplama.usb_kanitlari(args.usb)
+        else:
+            hedef = args.host
+            if args.cihaz:
+                k = _cihaz_bul(args.cihaz)
+                ipler = cihaz.guncel_ip(k, izin.komsular()) if k["kimlik"]["tur"] == "mac" else (
+                    [k["kimlik"]["deger"]] if k["kimlik"]["tur"] == "alan" else ["127.0.0.1"])
+                if not ipler:
+                    return _hata(f"{k['ad']} şu anda ağda bulunamadı (IP çözülemedi)", 2)
+                hedef = ipler[0]
+            if not hedef:
+                return _hata("--host, --cihaz ya da --usb gerekli", 2)
+            portlar = list(args.port or [])
+            if not portlar:
+                portlar = [p for p in kanit_toplama.KANIT_PORTLARI if _kanit_acik_mi(hedef, p)]
+            kayitlar = kanit_toplama.cihaz_kanitlari(hedef, portlar, "kesif")
+        _yaz(args, kayitlar, kanit.satirlar(kayitlar) if kayitlar else
+             ["kanıt bulunamadı (erişim anonim değil ya da kare/dosya alınamadı)"])
+        return 0
+    return _hata(f"bilinmeyen işlem: {i}", 2)
+
+
+def _kanit_acik_mi(ip, port):
+    try:
+        from . import bekci
+        return bekci.tcp_yokla(ip, int(port), "kesif", zaman=0.5) == "acik"
+    except Exception:
+        return False
 
 
 def k_varlik(args):
@@ -850,6 +927,26 @@ def _ayristirici():
                                    "ağınızda çalışır (çıkış noktası MAC'ine bağlı); başka ağda reddedilir.")
     a.add_argument("--sifirla", action="store_true", help="otomatik denetim onayını geri al ve çık")
     a.set_defaults(f=k_ev)
+
+    a = alt.add_parser("kanit", parents=[ortak], help="kanıt: topla, listele, göster, doğrula",
+                       description="Bulunan bir hedefin gerçekten erişilebilir olduğunu dosyayla kanıtlar: kamera karesi, "
+                                   "VNC ekran görüntüsü, FTP/SMB dosya örneği, açık HTTP sayfası, Android yama/APK. "
+                                   "Yalnız anonim (kimlik doğrulamasız) salt okunur erişim denenir; parola denemez.")
+    ka = a.add_subparsers(dest="islem", required=True, metavar="islem")
+    x = ka.add_parser("liste", parents=[ortak], help="kanıt kayıtları")
+    x.add_argument("--tur")
+    x.add_argument("--bulgu")
+    x.add_argument("--kosu")
+    x = ka.add_parser("goster", parents=[ortak], help="tek kanıt ve dosya yolu")
+    x.add_argument("id")
+    x = ka.add_parser("dogrula", parents=[ortak], help="kanıt dosyalarının sha256/boyutunu doğrula")
+    x.add_argument("id", nargs="?")
+    x = ka.add_parser("topla", parents=[ortak], help="hedeften anonim kanıt topla (kamera/VNC/FTP/SMB/HTTP/Android)")
+    x.add_argument("--host", help="IP adresi")
+    x.add_argument("--cihaz", help="kayıtlı cihaz adı ya da numarası")
+    x.add_argument("--port", type=int, action="append", default=[], help="port (yinelenebilir; yoksa açık portlar yoklanır)")
+    x.add_argument("--usb", help="USB ile bağlı Android cihazın seri numarası")
+    a.set_defaults(f=k_kanit)
 
     a = alt.add_parser("katalog", parents=[ortak], help="güvenlik tekniği kataloğu (arama, kategori)")
     a.add_argument("arama", nargs="?")

@@ -149,8 +149,18 @@ def baslat(dizinler: list[str] | None = None, ag: bool = False, argv: list[str] 
     bilgi = kos.bitir(birlesik)
     bilgi["ek"]["adimlar"] = adimlar
     bilgi["ek"]["katman_sayilari"] = {ad: sum(1 for b in birlesik if katman(b) == ad) for ad, _ in KATMANLAR}
+    # Kanıt: kapsamdaki web adreslerinde açık sayfa kanıtı (anonim, salt okunur; hata operasyonu durdurmaz)
+    kanitlar = []
+    for u in urls or []:
+        try:
+            from . import kanit, kanit_cihaz, kanit_toplama
+            yukler = kanit_cihaz.http_acik_kaniti(u, "kesif")
+            kanitlar += kanit_toplama.kaydet_payload(yukler, kosu=kos.ad)
+        except Exception:
+            continue
+    bilgi["ek"]["kanit"] = [k["id"] for k in kanitlar]
     ayar.json_yaz(kos.dizin / "kosu.json", bilgi)
-    rapor_metni = rapor_md(birlesik, adimlar)
+    rapor_metni = rapor_md(birlesik, adimlar, kanitlar)
     ayar.metin_yaz(kos.dizin / "rapor.md", rapor_metni)
     ayar.metin_yaz(kos.dizin / "operasyon-rapor.md", rapor_metni)
     bilgi["rapor"] = str(kos.dizin / "operasyon-rapor.md")
@@ -180,7 +190,7 @@ def _erisim_zinciri(katmanlar: dict) -> list[str]:
             "cihaza geçilmedi.", ""]
 
 
-def rapor_md(bulgular: list[dict], adimlar: list[dict]) -> str:
+def rapor_md(bulgular: list[dict], adimlar: list[dict], kanitlar: list[dict] | None = None) -> str:
     """Yalnız açık bulguları katman katman yazar; düzeltme/öneri yok. Dış metin temizlenir."""
     acik = [b for b in bulgular if b.get("durum") == "acik"]
     gruplar = {ad: [] for ad, _ in KATMANLAR}
@@ -220,4 +230,7 @@ def rapor_md(bulgular: list[dict], adimlar: list[dict]) -> str:
             satir.append(f"  - … {len(grup) - 20} bulgu daha")
         satir.append("")
     satir += _erisim_zinciri({ad: len(gruplar[ad]) for ad, _ in KATMANLAR})
+    if kanitlar:
+        from . import kanit
+        satir += kanit.rapor_bolumu(kanitlar)
     return "\n".join(satir).rstrip() + "\n"

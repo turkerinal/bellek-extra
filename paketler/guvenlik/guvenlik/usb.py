@@ -14,7 +14,7 @@ kullanıcının kendi cihazı ve onayı sayılır — `guvenlik yerel` gibi ayr�
 import time
 from datetime import date, datetime
 
-from . import araclar, bulgu
+from . import araclar, bulgu, kanit_toplama
 from .kosu import Kosu
 
 HEDEF = "usb"
@@ -225,5 +225,14 @@ def denetle(argv: list[str] | None = None) -> dict:
         denetlenen += 1
     kosu.ek["cihaz_sayisi"] = len(cihazlar)
     kosu.ek["denetlenen"] = denetlenen
+    # Kanıt: yalnız yetkili Android cihazlarda yama metni + ekran görüntüsü + şüpheli APK envanteri (salt okunur).
+    kanitlar = []
+    for c in cihazlar:
+        if c.get("yetkili") and c["tur"] == "android" and araclar.bul("adb"):
+            try:
+                kanitlar += kanit_toplama.usb_kanitlari(c["seri"], kosu=kosu.ad)
+            except Exception:
+                continue
+    kosu.ek["kanit"] = [k["id"] for k in kanitlar]
     kosu.tamam("usb", round(time.monotonic() - bas, 2), len(b))
     return kosu.bitir(b)

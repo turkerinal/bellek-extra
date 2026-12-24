@@ -1,6 +1,6 @@
 """rapor.md, birleşik rapor ve kısa özet satırları."""
 
-from . import bulgu
+from . import bulgu, kanit
 from .temiz import md, md_kod, metin
 
 ETIKET = {"kritik": "KRİTİK", "yuksek": "YÜKSEK", "orta": "ORTA", "dusuk": "DÜŞÜK", "bilgi": "BİLGİ"}
@@ -142,6 +142,9 @@ def rapor_md(bilgi: dict, liste: list[dict]) -> str:
         satir += ["## Kapalı bulgular", ""]
         for b in kapali:
             satir += _bulgu_md(b, "###")
+    kanitlar = kanit.kosu_kanitlari(bilgi.get("ad")) if bilgi.get("tur") != "operasyon" else []
+    if kanitlar:
+        satir += kanit.rapor_bolumu(kanitlar)
     satir += ["## Teknik bilgi", "", *_teknik(bilgi, "###")]
     return "\n".join(satir).rstrip() + "\n"
 

@@ -88,7 +88,7 @@ def _yaz_dosya(yol: Path, veri, sinir: int) -> tuple[str, int]:
 
 
 def kaydet(tur: str, hedef: str, aciklama: str, dosyalar, bulgu_id: str | None = None,
-           ozet: str = "", arac: str = "") -> dict:
+           ozet: str = "", arac: str = "", kosu: str | None = None) -> dict:
     """Yeni kanıt kaydı oluşturur; dosyaları kopyalar, kanit.json ve indeksi günceller."""
     if not dosyalar:
         raise KanitHata("kanıt için en az bir dosya gerekli")
@@ -152,6 +152,7 @@ def kaydet(tur: str, hedef: str, aciklama: str, dosyalar, bulgu_id: str | None =
                 "ozet": temiz.metin(ozet, 500),
                 "arac": temiz.metin(arac, 100),
                 "bulgu_id": bulgu_temiz,
+                "kosu": temiz.metin(kosu, 160) if kosu else "",
                 "zaman": time.strftime("%Y-%m-%dT%H:%M:%S"),
                 "dosyalar": dosya_kayitlari,
                 "surum": SURUM,
@@ -170,7 +171,7 @@ def kaydet(tur: str, hedef: str, aciklama: str, dosyalar, bulgu_id: str | None =
     return kayit
 
 
-def liste(tur: str | None = None, bulgu_id: str | None = None) -> list[dict]:
+def liste(tur: str | None = None, bulgu_id: str | None = None, kosu: str | None = None) -> list[dict]:
     """İndeksteki kayıtlar; en yeniden eskiye sıralı, ölçüt verilirse süzülür."""
     kayitlar = _indeks_oku(zorunlu=True)
     sirali = [k for _, k in sorted(enumerate(kayitlar),
@@ -179,7 +180,16 @@ def liste(tur: str | None = None, bulgu_id: str | None = None) -> list[dict]:
         sirali = [k for k in sirali if k.get("tur") == tur]
     if bulgu_id is not None:
         sirali = [k for k in sirali if k.get("bulgu_id") == bulgu_id]
+    if kosu is not None:
+        sirali = [k for k in sirali if k.get("kosu") == kosu]
     return sirali
+
+
+def kosu_kanitlari(kosu: str) -> list[dict]:
+    """Bir koşuya bağlı kanıtlar; indeks yoksa boş."""
+    if not kosu or not indeks_yolu().exists():
+        return []
+    return liste(kosu=kosu)
 
 
 def oku(kimlik: str) -> dict | None:

@@ -35,6 +35,18 @@ KATALOG = (
         "komut": "guvenlik veri", "arac": "yerleşik + ssh-keygen", "onay": "hayır",
     },
     {
+        "id": "kanit", "ad": "Kanıt toplama (kare, ekran, dosya)", "kategori": "rapor", "seviye": "kesif",
+        "etiketler": ("kanit", "kanıt", "kanitla", "kanıtla", "kamera", "kare", "fotoğraf", "fotograf", "ekran",
+                      "ekran goruntusu", "ekran görüntüsü", "vnc", "smb", "ftp", "snapshot", "firmware", "apk",
+                      "şüpheli uygulama", "supheli uygulama", "dogrula", "doğrula", "erişim", "erisim",
+                      "gorev", "göster", "stream", "rtsp"),
+        "ne": "Açık bulunan bir hedefin gerçekten erişilebilir olduğunu dosyayla kanıtlar: kamera karesi, VNC ekran "
+              "görüntüsü, FTP/SMB dosya listesi/örneği, açık HTTP sayfası, USB Android cihazda yama metni + ekran "
+              "görüntüsü + şüpheli APK envanteri/sha256. Yalnız anonim, salt okunur erişim; parola denemez.",
+        "komut": "guvenlik kanit topla --cihaz <ad> | --host <ip> | --usb <seri>  ·  guvenlik kanit liste|goster|dogrula",
+        "arac": "yerleşik + ffmpeg/smbclient/adb (isteğe bağlı)", "onay": "hayır (ağ hedefi kapsamda olmalı)",
+    },
+    {
         "id": "ikili", "ad": "İkili dosya, APK ve firmware denetimi", "kategori": "kod", "seviye": "yerel",
         "etiketler": ("ikili", "binary", "elf", "pe", "mach-o", "apk", "android", "mobil", "firmware", "imaj",
                       "tersine muhendislik", "tersine mühendislik", "reverse", "checksec", "pie", "nx", "relro",
