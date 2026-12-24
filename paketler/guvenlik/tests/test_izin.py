@@ -91,9 +91,11 @@ class Karar(Temel):
                         izin.aktif_dogrula("https://ornek.com/")
 
     def test_onay_metinleri_en_uzun_girdiyle_sigar(self):
-        k = cihaz.hazirla("a" * 60, "sunucu", "yerel", ["http://127.0.0.1:65535/" + "x" * 177])
+        k = cihaz.hazirla("a" * 60, "sunucu", "yerel", ["http://127.0.0.1:65535/" + "x" * 177,
+                                                       "ssh://127.0.0.1:22/"])
         for t in yetki.TURLER:
-            metin = yetki.onay_metni(k, yetki.hazirla(k, k["servisler"][0], t))[1]
+            servis = k["servisler"][1] if t == "cihaz-komut" else k["servisler"][0]
+            metin = yetki.onay_metni(k, yetki.hazirla(k, servis, t))[1]
             self.assertLessEqual(len(metin), 600)
             self.assertIn(yetki.TURLER[t], metin)
 

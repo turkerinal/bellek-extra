@@ -9,10 +9,11 @@ import os
 import signal
 import sys
 import threading
+from pathlib import Path
 
 from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, ev, ikili, izin, kanit, kanit_toplama, kapsam,
-               karsilastir, katalog, kod, kosu, kum, kurulum, onay, operasyon, rapor, sinir, temiz, usb, varlik, veri,
-               web, yerel, yetki)
+               karsilastir, katalog, kod, komut as komut_mod, kosu, kum, kurulum, onar, onay, operasyon, rapor,
+               saldiri_parola, sinir, temiz, usb, varlik, veri, web, yerel, yetki)
 
 AZAMI_SATIR = 20
 
@@ -411,6 +412,121 @@ def k_veri(args):
 def k_ikili(args):
     argv = ["ikili", args.dosya] + (["--firmware"] if args.firmware else [])
     return _kosu_ciktisi(args, ikili.tara(args.dosya, args.firmware, argv))
+
+
+def _parola_al(args) -> str:
+    """Parola yalnız ortam değişkeninden ya da 0600 dosyadan okunur; komut satırına yazılmaz."""
+    if getattr(args, "parola_ortam", None):
+        p = os.environ.get(args.parola_ortam)
+        if not p:
+            raise ValueError(f"parola ortam değişkeni boş ya da tanımsız: {args.parola_ortam}")
+        return p
+    if getattr(args, "parola_dosya", None):
+        yol = Path(args.parola_dosya).expanduser()
+        try:
+            st = yol.stat()
+        except OSError:
+            raise ValueError(f"parola dosyası okunamadı: {yol}") from None
+        if st.st_mode & 0o077:
+            raise ValueError("parola dosyasının izni 0600 olmalı (chmod 600)")
+        return yol.read_text(encoding="utf-8").rstrip("\n")
+    raise ValueError("parola gerekli: --parola-ortam AD ya da --parola-dosya YOL (0600)")
+
+
+def k_parola(args):
+    s = saldiri_parola.dene(args.servis, gecikme=args.gecikme, en_cok=args.en_cok, zaman_asimi=args.zaman_asimi)
+    satir = [f"servis: {s['servis']} ({s['host']}:{s['port']})  denenen: {s['denenen']}  durum: {s['dur_durumu']}"]
+    if s["bulundu"]:
+        k = None
+        if s.get("kanit"):
+            try:
+                from . import kanit as k_mod
+                k = k_mod.kaydet(s["kanit"]["tur"], s["kanit"]["hedef"], s["kanit"]["aciklama"],
+                                 s["kanit"].get("dosyalar") or [], ozet=s["kanit"].get("ozet") or "",
+                                 arac=s["kanit"].get("arac") or "")
+            except Exception:
+                k = None
+        satir.append(f"BULUNDU: kullanıcı={s['kullanici']} (varsayılan/boş parola; parola değeri rapora yazılmadı)")
+        satir.append(f"kanıt: {k['id']}" if k else "kanıt: yazılamadı")
+    elif s.get("aciklama"):
+        satir.append(f"not: {bulgu.kisalt(s['aciklama'], 200)}")
+    _yaz(args, s, satir)
+    return 0 if not s["bulundu"] else 0
+
+
+def k_komut(args):
+    i = args.islem
+    try:
+        parola = _parola_al(args)
+    except ValueError as e:
+        return _hata(str(e), 2)
+    if i == "dene":
+        r = komut_mod.dene_baglanti(args.servis, args.kullanici, parola)
+        _yaz(args, r, [f"bağlantı: {'tamam' if r.get('ok') else 'olmadı'} ({r.get('sema')})"
+                       + (f"  — {r.get('hata')}" if r.get("hata") else "")])
+        return 0 if r.get("ok") else 1
+    with komut_mod.Oturum(args.servis, args.kullanici, parola) as o:
+        if i == "bilgi":
+            bilgiler = komut_mod.profiller_bilgi(o)
+            _yaz(args, {"bilgi": bilgiler},
+                 [f"{temiz.metin(a, 60)}: {bulgu.kisalt(temiz.metin(b, 200), 200)}" for a, b in bilgiler])
+            return 0
+        buyruk = " ".join(args.buyruk or [])
+        if not buyruk:
+            return _hata("komut gerekli: guvenlik komut calistir <servis> ... -- '<komut>'", 2)
+        sonuc = o.calistir(buyruk, guclu=args.guclu)
+    try:
+        yuk = komut_mod.kanit_yuku(args.servis, buyruk, sonuc)
+        kanit.kaydet(yuk["tur"], yuk["hedef"], yuk["aciklama"], yuk.get("dosyalar") or [],
+                     ozet=yuk.get("ozet") or "", arac=yuk.get("arac") or "")
+    except Exception:
+        pass
+    satir = [f"çıkış kodu: {sonuc['kod']}  süre: {sonuc['sure']} sn"]
+    satir += (sonuc["stdout"].splitlines() or [""])[:AZAMI_SATIR - 3]
+    if sonuc.get("stderr"):
+        satir.append("stderr: " + bulgu.kisalt(sonuc["stderr"], 200))
+    _yaz(args, sonuc, satir)
+    return 0 if sonuc["kod"] == 0 else 1
+
+
+def k_onar(args):
+    i = args.islem
+    if i == "plan":
+        p = onar.plan_uret(args.servis, args.amac)
+        satir = [f"plan: {p['servis']} · {p['amac']} — {p['baslik']}", f"adım: {len(p['adimlar'])}"]
+        for a in p["adimlar"]:
+            et = "elle/güçlü" if a.get("elle_onay") or a.get("guclu") else ""
+            satir.append(f"  {a['no']:>2}. {bulgu.kisalt(a['aciklama'], 70)}  {a['komut']}"
+                         + (f"  [{et}]" if et else ""))
+        if p.get("riskler"):
+            satir.append("riskler: " + "; ".join(bulgu.kisalt(x, 120) for x in p["riskler"][:4]))
+        _yaz(args, p, satir)
+        return 0
+    try:
+        parola = _parola_al(args)
+    except ValueError as e:
+        return _hata(str(e), 2)
+    if i == "bilgi":
+        with onar.oturum_ac(args.servis, args.kullanici, parola) as o:
+            b = onar.bilgi_topla(o)
+        _yaz(args, b, [f"özet: {bulgu.kisalt(b.get('ozet') or '', 300)}"])
+        return 0
+    if i == "uygula":
+        with onar.oturum_ac(args.servis, args.kullanici, parola) as o:
+            p = onar.plan_uret(args.servis, args.amac)
+            sonuc = onar.uygula(o, p, guclu=args.guclu, kuru=args.kuru)
+            try:
+                yuk = onar.kanit_yuku(args.servis, p, sonuc)
+                kanit.kaydet(yuk["tur"], yuk["hedef"], yuk["aciklama"], yuk.get("dosyalar") or [],
+                             ozet=yuk.get("ozet") or "", arac=yuk.get("arac") or "")
+            except Exception:
+                pass
+        satir = [f"{a['no']:>2}. {a['durum']:<8} {bulgu.kisalt(a.get('komut') or '', 70)}" for a in sonuc["adimlar"]]
+        if sonuc.get("geri_al"):
+            satir.append(f"geri al komutu: {len(sonuc['geri_al'])}")
+        _yaz(args, {"plan": p, "sonuc": sonuc}, satir)
+        return 0 if not sonuc.get("durur") else 1
+    return _hata(f"bilinmeyen işlem: {i}", 2)
 
 
 def k_kanit(args):
@@ -927,6 +1043,50 @@ def _ayristirici():
                                    "ağınızda çalışır (çıkış noktası MAC'ine bağlı); başka ağda reddedilir.")
     a.add_argument("--sifirla", action="store_true", help="otomatik denetim onayını geri al ve çık")
     a.set_defaults(f=k_ev)
+
+    a = alt.add_parser("parola", parents=[ortak], help="zayıf/varsayılan parola denemesi (parola-dene yetkisi ister)",
+                       description="Kayıtlı bir cihaz servisinde sınırlı, yavaş varsayılan parola çiftlerini dener; "
+                                   "başarıyı maskeli kanıtla gösterir. Parola değeri rapora yazılmaz.")
+    a.add_argument("servis", help="kayıtlı servis (ör. ssh://cihaz:22/ ya da http://cihaz:80/)")
+    a.add_argument("--en-cok", type=int, default=20)
+    a.add_argument("--gecikme", type=float, default=1.0)
+    a.add_argument("--zaman-asimi", type=float, default=5.0)
+    a.set_defaults(f=k_parola)
+
+    a = alt.add_parser("komut", parents=[ortak], help="kayıtlı cihazda kimlik doğrulamalı komut (cihaz-komut yetkisi)",
+                       description="SSH/Telnet ile cihaza bağlanıp komut çalıştırır. Parola yalnız ortam değişkeninden "
+                                   "ya da 0600 dosyadan okunur. Tehlikeli komutlar --guclu ister.")
+    ka = a.add_subparsers(dest="islem", required=True, metavar="islem")
+    for isim, yardim in (("dene", "bağlantıyı dene"), ("bilgi", "sistem bilgisi topla"),
+                         ("calistir", "komut çalıştır")):
+        x = ka.add_parser(isim, parents=[ortak], help=yardim)
+        x.add_argument("servis")
+        x.add_argument("--kullanici", required=True)
+        x.add_argument("--parola-ortam", help="parolayı taşıyan ortam değişkeni adı")
+        x.add_argument("--parola-dosya", help="parolayı taşıyan 0600 dosya")
+        if isim == "calistir":
+            x.add_argument("--guclu", action="store_true", help="tehlikeli komutlara izin ver")
+            x.add_argument("buyruk", nargs="*", help="-- <komut>")
+    a.set_defaults(f=k_komut)
+
+    a = alt.add_parser("onar", parents=[ortak], help="onarım ve yeni amaç planı (sikilastir, openwrt, ev-sunucusu, sunucu)",
+                       description="Eski/güvensiz cihazı güvenli hale getirme ya da yeni amaçla kullanma planı; "
+                                   "yedekle-uygula-geri al düzeni. Uygulama cihaz-komut yetkisi ister.")
+    oa = a.add_subparsers(dest="islem", required=True, metavar="islem")
+    x = oa.add_parser("plan", parents=[ortak], help="plan üret (cihaza bağlanmaz)")
+    x.add_argument("servis")
+    x.add_argument("--amac", required=True, choices=onar.AMACLAR)
+    for isim, yardim in (("bilgi", "cihazdan bilgi topla"), ("uygula", "planı uygula (kuru ya da güçlü)")):
+        x = oa.add_parser(isim, parents=[ortak], help=yardim)
+        x.add_argument("servis")
+        x.add_argument("--kullanici", required=True)
+        x.add_argument("--parola-ortam")
+        x.add_argument("--parola-dosya")
+        if isim == "uygula":
+            x.add_argument("--amac", required=True, choices=onar.AMACLAR)
+            x.add_argument("--guclu", action="store_true")
+            x.add_argument("--kuru", action="store_true")
+    a.set_defaults(f=k_onar)
 
     a = alt.add_parser("kanit", parents=[ortak], help="kanıt: topla, listele, göster, doğrula",
                        description="Bulunan bir hedefin gerçekten erişilebilir olduğunu dosyayla kanıtlar: kamera karesi, "

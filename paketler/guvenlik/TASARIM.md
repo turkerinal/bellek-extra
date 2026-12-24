@@ -408,6 +408,28 @@ lider kod birleştirdi, entegrasyonu yaptı ve test etti.
 - **Sınır:** yalnız anonim/salt okunur erişim; parola denemez, veri değiştirmez, hedefte kod çalıştırmaz. Kanıt
   dosyaları hassas olabilir ve veri dizininde (0600) kalır; rapora yol, sha256 ve özet yazılır.
 
+## Saldırı, komut ve onarım (0.12)
+
+Kullanıcı geri bildirimi: anonim salt-okunur kanıt zayıf parolayı / cihazda kod çalıştırmayı göstermiyor; paket
+eski cihazları güvenli hale getirip yeni amaçla kullanabilmeli. Üç Evren hesabı (turker → parola, erdem → komut,
+hulya → onar) ayrı dallarda sırayla çalıştı; lider çekirdeği ve CLI'yi birleştirdi.
+
+- **Çekirdek:** `cihaz.py` web dışı servis şemalarını (ssh/ftp/telnet/smb/rtsp/vnc/rdp) her sınıfa açar, web
+  http/https kapalı kalır; `servis_cihazi` ve `_hedef_host`. `yetki.py` `parola-dene` ve `cihaz-komut` süreli
+  türlerini (tüm sınıflar, tür başına servis şemaları, 5–240 dk) ekler. `izin.servis_hedefi(servis, tur)` kayıt +
+  yetki + süre + genel adres denetimini tek kapıda toplar.
+- **`saldiri_parola.py` (turker):** sabit `DENEMELER` listesiyle HTTP (Basic/form), SSH (`sshpass -e`, `SSHPASS`),
+  FTP, Telnet, RTSP, SMB denemeleri; kilitleme/ağ hatası/iptal/`en_cok` sınırları; başarıda maskeli kanıt yükü
+  (parola değeri asla metne/kanıta girmez).
+- **`komut.py` (erdem):** `Oturum` (SSH `sshpass` + `SSHPASS`; kalıcı Telnet soketi), `calistir` (temiz çıktı,
+  1 MB sınırı), `_tehlikeli_mi` filtresi (`guclu=True` ile bazıları, `passwd`/boru-çalıştırma her zaman yasak),
+  `profiller_bilgi`, `kanit_yuku`, `dene_baglanti`.
+- **`onar.py` (hulya):** `plan_uret` (`sikilastir`, `openwrt`, `ev-sunucusu`, `sunucu`, `ozet`; determinist, her
+  adımda `geri_al`), `bilgi_topla`, `uygula` (kuru/atlandı/hata/sinyal, tehlikeli komut reddi), `geri_al` (ters sıra),
+  `kanit_yuku`; OpenWrt `sysupgrade` firmware yolu+sha256 gelmeden `elle_onay`.
+- **CLI (lider):** `guvenlik parola`, `guvenlik komut dene|bilgi|calistir`, `guvenlik onar plan|bilgi|uygula`;
+  parola yalnız `--parola-ortam` ya da 0600 `--parola-dosya`; `tests/test_saldiri_cli.py`.
+
 ## Sonraki sürümler
 
 - `guvenlik pentagi`: kurulu bir PentAGI örneğine REST API ile akış başlatma, rapor alma, bulguları ortak

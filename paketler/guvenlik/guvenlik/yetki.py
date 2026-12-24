@@ -24,8 +24,28 @@ TURLER = {
                       "Denemeler servisin kayıtlarında saldırı gibi görünür.",
     "riskli": "Gerçek saldırı istekleri gönderir (ZAP aktif tarama). Servisi yavaşlatabilir ya da düşürebilir; form "
               "göndererek kayıt ekleyebilir, değiştirebilir, silebilir.",
+    "parola-dene": "Zayıf/varsayılan kullanıcı adı-parola çiftlerini dener (HTTP, SSH, FTP, Telnet, SMB, RTSP). "
+                   "Yanlış denemelerde hesap kilitlenebilir; denemeler yavaş ve sınırlıdır, kilitlemede durur.",
+    "cihaz-komut": "Hedef cihazda kimlik doğrulamalı kabuk komutu çalıştırır (SSH/Telnet): ayar değiştirir, paket "
+                   "kurabilir; yanlış komut cihazı bozabilir ya da erişimi kesebilir.",
 }
 IZINLI_SINIFLAR = ("bilgisayar", "sunucu")
+TUM_SINIFLAR = ("bilgisayar", "sunucu", "telefon", "modem", "iot", "diger")
+# Tür başına izinli cihaz sınıfları; listede olmayanlar yalnız bilgisayar/sunucu için.
+TUR_SINIFLARI = {
+    "parola-dene": TUM_SINIFLAR,
+    "cihaz-komut": TUM_SINIFLAR,
+}
+# Tür başına izinli servis şemaları (cihaz kaydındaki servisin şeması).
+TUR_SEMALARI = {
+    "parola-dene": ("http", "https", "ssh", "ftp", "telnet", "smb", "rtsp"),
+    "cihaz-komut": ("ssh", "telnet"),
+    "web-tarama": ("http", "https"),
+    "web-enjeksiyon": ("http", "https"),
+    "riskli": ("http", "https"),
+}
+# Her zaman süreli (varsayılan 60, en çok 240 dk) türler.
+SURELI_TURLER = ("riskli", "parola-dene", "cihaz-komut")
 SURE_EN_AZ = 5
 SURE_EN_COK = 90 * 24 * 60
 RISKLI_EN_COK = 240
@@ -56,8 +76,8 @@ def _duz_metin(deger) -> bool:
 
 def _sure_denetle(tur: str, sure_dk) -> int | None:
     if sure_dk is None:
-        return RISKLI_VARSAYILAN if tur == "riskli" else None
-    en_cok = RISKLI_EN_COK if tur == "riskli" else SURE_EN_COK
+        return RISKLI_VARSAYILAN if tur in SURELI_TURLER else None
+    en_cok = RISKLI_EN_COK if tur in SURELI_TURLER else SURE_EN_COK
     if type(sure_dk) is not int or not SURE_EN_AZ <= sure_dk <= en_cok:
         raise YetkiHata(f"{tur} yetkisinin süresi {SURE_EN_AZ} ile {en_cok} dakika arasında tam sayı olmalı")
     return sure_dk
@@ -106,15 +126,21 @@ def hazirla(cihaz_kaydi: dict, servis: str, tur: str, sure_dk: int | None = None
     if not isinstance(cihaz_kaydi, dict) or not all(_duz_metin(cihaz_kaydi.get(a)) for a in ("id", "ad", "sinif")):
         raise YetkiHata("cihaz kaydı geçersiz")
     ad, sinif = cihaz_kaydi["ad"], cihaz_kaydi["sinif"]
-    if sinif not in IZINLI_SINIFLAR:
-        raise YetkiHata(f"{ad} cihazının sınıfı {sinif}: saldırgan test yalnız kendi bilgisayar ve sunucularınızda "
-                        "yapılabilir; modem, telefon ve akıllı ev cihazları bozulabilir.")
     if not isinstance(tur, str) or tur not in TURLER:
         raise YetkiHata(f"bilinmeyen test türü: {tur!r} ({'|'.join(TURLER)})")
+    izinli = TUR_SINIFLARI.get(tur, IZINLI_SINIFLAR)
+    if sinif not in izinli:
+        raise YetkiHata(f"{ad} cihazının sınıfı {sinif}: bu test türü yalnız {', '.join(izinli)} sınıflarında "
+                        "yapılabilir; modem, telefon ve akıllı ev cihazları bozulabilir.")
     servisler = cihaz_kaydi.get("servisler")
     if not _duz_metin(servis) or not isinstance(servisler, (list, tuple)) or servis not in servisler:
         raise YetkiHata(f"{servis!r} {ad} cihazının kayıtlı servisleri arasında yok; adres kayıttakiyle birebir "
                         "aynı olmalı.")
+    sema = servis.split("://", 1)[0].lower() if "://" in servis else ""
+    gecerli = TUR_SEMALARI.get(tur)
+    if gecerli and sema not in gecerli:
+        raise YetkiHata(f"{tur} yetkisi {servis} için verilemez: bu tür yalnız {', '.join(gecerli)} servislerinde "
+                        "çalışır.")
     return _Hazir(cihaz=cihaz_kaydi["id"], servis=servis, tur=tur, verildi=None, bitis=None,
                   sure_dk=_sure_denetle(tur, sure_dk))
 
@@ -244,11 +270,11 @@ def _gecerli(kayit: dict, simdi: datetime) -> bool:
     if verildi is None or verildi > simdi or "bitis" not in kayit:
         return False
     if kayit["bitis"] is None:
-        return kayit["tur"] != "riskli"
+        return kayit["tur"] not in SURELI_TURLER
     bitis = _an(kayit["bitis"])
     if bitis is None or bitis <= simdi:
         return False
-    return kayit["tur"] != "riskli" or bitis - verildi <= timedelta(minutes=RISKLI_EN_COK)
+    return kayit["tur"] not in SURELI_TURLER or bitis - verildi <= timedelta(minutes=RISKLI_EN_COK)
 
 
 def kalan_sn(cid: str, servis: str, tur: str) -> float | None:

@@ -343,6 +343,37 @@ guvenlik kanit dogrula [<id>]                # dosya/boyut/sha256 bütünlük de
   bulgu üretmez, yalnız erişimi belgeler. Kanıt dosyası bir daha kanıt üretmez; `kanit goster` ile bütünlüğü doğrulanır.
 - Rapor yalnız bulguyu ve kanıtı yazar; düzeltme/öneri yoktur.
 
+## 17. Parola denemesi, cihaz komutu ve onarım (`guvenlik parola|komut|onar`)
+
+Kapsam sınırını genişletmeden zayıf parolayı sınamak, cihazda komut çalıştırmak ve eski/güvensiz cihazı güvenli hale
+getirmek ya da yeni amaçla kullanmak (ör. eski Android → ev sunucusu, eski modem → OpenWrt). Komutlar **yalnız
+kullanıcının kendi kayıtlı cihazlarında** ve yeni **süreli** yetkilerle (5–240 dk, varsayılan 60) çalışır.
+
+```sh
+guvenlik yetki ver <cihaz> --tur parola-dene --servis <servis> [--sure 60]   # tüm cihaz sınıfları; süreli
+guvenlik parola <servis> [--en-cok 20] [--gecikme 1] [--zaman-asimi 5]      # sabit kısa DENEMELER listesi
+guvenlik yetki ver <cihaz> --tur cihaz-komut --servis <ssh|telnet> [--sure 60]
+guvenlik komut dene|bilgi|calistir <servis> --kullanici <ad> --parola-ortam AD | --parola-dosya YOL (0600)
+guvenlik onar plan <servis> --amac sikilastir|openwrt|ev-sunucusu|sunucu|ozet     # cihaza bağlanmaz
+guvenlik onar bilgi|uygula <servis> --kullanici <ad> --parola-ortam AD [--kuru] [--guclu]
+```
+
+- **Web dışı servisler:** ssh, ftp, telnet, smb, rtsp, vnc, rdp **her sınıfta** (modem, telefon, IoT dahil) cihaza
+  servis olarak bildirilebilir; web http/https servisleri bu sınıflarda kapalı kalır. Yetki türü yine servis + tür
+  birebir eşleşmesiyle verilir.
+- **Parola denemesi (`parola-dene`):** yalnız kısa sabit liste (`DENEMELER`), dış kelime listesi/kırma yok; yavaş
+  (`--gecikme`), `--en-cok` sınırlı; kilitleme sezgisinde (429 / "too many" / "locked"), ardışık 3 ağ hatasında ya da
+  iptalde durur. Parola değeri rapora/kanıta/argv'ye yazılmaz; başarı maskeli kanıt kaydı olur.
+- **Cihaz komutu (`cihaz-komut`):** yalnız ssh/telnet; parola `--parola-ortam` ya da 0600 `--parola-dosya` ile,
+  `sshpass` için `SSHPASS` ortam değişkeniyle. Varsayılan tehlikeli komutlar (`rm -rf /`, `mkfs`, `dd of=/dev/…`,
+  fork bomb, `passwd`, `curl|sh`, reboot/shutdown/sysupgrade/mtd write/kural temizleme, heredoc) reddedilir;
+  yalnız `--guclu` ile geçer.
+- **Onarım (`onar`):** planlar deterministiktir; uygulama her adımda `geri_al` komutunu taşır (yedekle-uygula-geri al),
+  `--kuru` hiçbir komut çalıştırmaz, `guclu`/`elle_onay` adımları `--guclu` yokken atlanır. OpenWrt firmware
+  (`sysupgrade`/`mtd`) adımı firmware yolu + sha256 verilene kadar `elle_onay` ister; onarım kanıtı `onarim` türüyle
+  saklanır.
+- **Yayın:** yeni saldırı yüzeyi eklediği için yayın ve kurulumdan önce kullanıcıya sorulur.
+
 ## 15. İkili dosya, APK ve firmware (`guvenlik ikili`)
 
 ```sh
@@ -384,6 +415,14 @@ guvenlik operasyon baslat [--dizin D]... [--url <url>]... [--dosya F]... [--ag] 
   `--parametre`) gerekir. Ret gelen istekte çalıştırılmaz (çıkış 2).
 - `operasyon --url <url>` adımı `web --seviye kesif` çalıştırır; URL kapsamda değilse bekçi reddeder. VPS/alan adı
   için önce kapsama ekleyin (onaylı), cihaz ekleyip aktif test için ayrıca yetki verin.
+
+## 0.11'den geçiş
+
+- Kayıtlar, komutlar ve yetkiler aynen geçerli. Yeni: `guvenlik parola`, `guvenlik komut dene|bilgi|calistir`,
+  `guvenlik onar plan|bilgi|uygula`; süreli `parola-dene` ve `cihaz-komut` yetkileri (tüm sınıflar, ssh/ftp/telnet/
+  smb/rtsp/vnc/rdp servisleri her sınıfta); katalogda `parola`, `komut`, `onar`. İsteğe bağlı araçlar: `sshpass`,
+  `smbclient` (SMB), `adb` (Android).
+- Komutu ve skill'i yenileyin: `python3 -m guvenlik kur --uzerine`.
 
 ## 0.10'dan geçiş
 

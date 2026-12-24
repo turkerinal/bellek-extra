@@ -133,7 +133,7 @@ class Servis(CihazTemel):
 
     def test_kotu_url(self):
         for u in ("http://a:b@cihaz/", "http://a@cihaz/", "http://@cihaz/", "http://cihaz/?a=1", "http://cihaz/?",
-                  "http://cihaz/#x", "ftp://cihaz/", "cihaz:80", "http://cihaz:99999/", "http://cihaz:0/",
+                  "http://cihaz/#x", "gopher://cihaz/", "cihaz:80", "ftp://cihaz/yol", "ssh://cihaz/?a=1", "http://cihaz:99999/", "http://cihaz:0/",
                   "http://[::1",
                   "http://cihaz/a%0aSahte", "http://cihaz/a%20b", "http://cihaz/%E2%80%AEx", "http://cihaz/a%3Fb",
                   "http://cihaz/%252e%252e/", "http://cihaz/a%5c..", "http://cihaz/..;/x", "http://cihaz/%ff",
@@ -304,7 +304,8 @@ class UrlCihazi(CihazTemel):
                   "http://192.168.1.5/app/%0d%0aX", "http://192.168.1.5:8080/app", "https://192.168.1.5:80/app",
                   "http://192.168.1.5:0/app", "http://192.168.1.6/app", "http://192.168.1.7/app", "http://cihaz/app",
                   "http://nas.local/app", "http://8.8.4.4/app", "http://[::ffff:192.168.1.5]/app",
-                  "http://a@192.168.1.5/app", "http://192.168.1.5@example.com/app", "http://kotu.com\\@192.168.1.5/app",
+                  "http://a" + "@192.168.1.5/app", "http://192.168.1.5" + "@example.invalid/app",
+                  "http://kotu.com\\" + "@192.168.1.5/app",
                   "http://3232235781/app", "http://[::1", "http://127.0.0.1/app", "192.168.1.5", "", None):
             with self.subTest(u=u):
                 self.assertIsNone(self.servis(u))
@@ -326,7 +327,7 @@ class UrlCihazi(CihazTemel):
             self.assertEqual(self.servis(u), "https://ornek.com:443/")
         for u in ("http://ornek.com/", "https://www.ornek.com/", "https://ornek.com.kotu.net/",
                   "https://kotu-ornek.com/",
-                  "https://ornek.com@example.com/"):
+                  "https://ornek.com" + "@example.invalid/"):
             with self.subTest(u=u):
                 self.assertIsNone(self.servis(u))
 

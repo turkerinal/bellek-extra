@@ -47,6 +47,36 @@ KATALOG = (
         "arac": "yerleşik + ffmpeg/smbclient/adb (isteğe bağlı)", "onay": "hayır (ağ hedefi kapsamda olmalı)",
     },
     {
+        "id": "parola", "ad": "Zayıf/varsayılan parola denemesi", "kategori": "ag", "seviye": "aktif",
+        "etiketler": ("parola", "parola dene", "zayif parola", "zayıf parola", "varsayilan parola", "varsayılan parola",
+                      "default password", "admin admin", "root root", "brute", "deneme", "giris", "giriş"),
+        "ne": "Kayıtlı cihazın bildirilmiş servisinde sabit kısa varsayılan kullanıcı adı-parola çiftlerini yavaş ve "
+              "sınırlı dener (HTTP, SSH, FTP, Telnet, SMB, RTSP); kilitlemede ya da ağ hatasında durur, başarıyı "
+              "maskeli kanıtla gösterir; parola değerini rapora yazmaz.",
+        "komut": "guvenlik parola <servis>  # önce yetki ver <cihaz> --tur parola-dene --servis <servis>",
+        "arac": "yerleşik + sshpass/smbclient (isteğe bağlı)", "onay": "evet (servis + süreli parola-dene yetkisi)",
+    },
+    {
+        "id": "komut", "ad": "Cihazda komut çalıştırma", "kategori": "cihaz", "seviye": "aktif",
+        "etiketler": ("komut", "komut calistir", "komut çalıştır", "ssh", "telnet", "kabuk", "shell", "cihaza gir",
+                      "cihaz komutu", "oturum", "sikilastir", "sıkılaştır"),
+        "ne": "Kayıtlı cihaza kimlik doğrulamalı SSH/Telnet oturumuyla komut çalıştırır; tehlikeli komutlar güçlü "
+              "yetki ister. Parola yalnız ortam değişkeninden ya da 0600 dosyadan okunur, çıktı kanıt olarak saklanır.",
+        "komut": "guvenlik komut dene|bilgi|calistir <servis> --kullanici <ad> --parola-ortam AD  # cihaz-komut yetkisi",
+        "arac": "sshpass (SSH) + yerleşik (Telnet)", "onay": "evet (servis + süreli cihaz-komut yetkisi)",
+    },
+    {
+        "id": "onar", "ad": "Onarım ve yeni amaç planı", "kategori": "cihaz", "seviye": "karışık",
+        "etiketler": ("onar", "onarim", "onarım", "sikilastir", "sıkılaştır", "openwrt", "firmware", "eski modem",
+                      "ev sunucusu", "ev-sunucusu", "yeniden kullan", "donustur", "dönüştür", "eski telefon",
+                      "eski android", "geri al", "rollback", "plan"),
+        "ne": "Eski/güvensiz cihazı güvenli hale getirme ya da yeni amaçla kullanma planı üretir (sikilastir, openwrt, "
+              "ev-sunucusu, sunucu, ozet); yedekle-uygula-geri al düzeniyle çalışır, firmware/sysupgrade adımı "
+              "dosya+sha256 verilene kadar elle onay ister.",
+        "komut": "guvenlik onar plan|bilgi|uygula <servis> --amac sikilastir|openwrt|ev-sunucusu|sunucu|ozet",
+        "arac": "cihaz-komut oturumu + adb (isteğe bağlı)", "onay": "uygulama evet (cihaz-komut yetkisi; güçlü adım elle)",
+    },
+    {
         "id": "ikili", "ad": "İkili dosya, APK ve firmware denetimi", "kategori": "kod", "seviye": "yerel",
         "etiketler": ("ikili", "binary", "elf", "pe", "mach-o", "apk", "android", "mobil", "firmware", "imaj",
                       "tersine muhendislik", "tersine mühendislik", "reverse", "checksec", "pie", "nx", "relro",

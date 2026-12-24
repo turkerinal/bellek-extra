@@ -25,6 +25,10 @@ except ImportError:
 
 SINIFLAR = ("bilgisayar", "sunucu", "telefon", "modem", "iot", "diger")
 SERVISLI_SINIFLAR = ("bilgisayar", "sunucu")
+# Web dışı servis şemaları: her sınıftaki cihaza bildirilebilir (parola deneme, kabuk, kanıt). Varsayılan portlar.
+SERVIS_PORTLARI = {"http": 80, "https": 443, "ssh": 22, "ftp": 21, "telnet": 23, "smb": 445, "rtsp": 554,
+                   "vnc": 5900, "rdp": 3389}
+WEB_SEMALARI = ("http", "https")
 AZAMI_AD, AZAMI_NOT, AZAMI_SERVIS, AZAMI_URL = 60, 200, 20, 200
 CIHAZ_HOST = "cihaz"  # mac cihazının servisinde IP'nin yerini tutar
 
@@ -125,7 +129,59 @@ def _url_coz(url) -> dict:
     return c
 
 
+def _servis_web_disi(url, kimlik: dict) -> str:
+    """ssh/ftp/telnet/smb/rtsp/vnc/rdp adresini cihaz kaydına uygun biçime getirir (yol yalnız `/`)."""
+    if not isinstance(url, str) or "://" not in url:
+        raise CihazHata("servis bir URL olmalı (ör. ssh://cihaz:22/)")
+    if "@" in url.split("://", 1)[1].split("/", 1)[0]:
+        raise CihazHata("servis adresinde kullanıcı adı ya da parola olamaz")
+    try:
+        p = urlsplit(url)
+        port = p.port if p.port is not None else SERVIS_PORTLARI[p.scheme.lower()]
+    except (ValueError, KeyError) as h:
+        raise CihazHata(f"geçersiz servis: {url!r}") from None
+    sema = p.scheme.lower()
+    if sema not in SERVIS_PORTLARI or sema in WEB_SEMALARI:
+        raise CihazHata(f"desteklenmeyen servis şeması: {sema!r} ({'|'.join(sorted(SERVIS_PORTLARI))})")
+    if not (1 <= int(port) <= 65535):
+        raise CihazHata(f"geçersiz port: {port}")
+    if p.query or p.fragment:
+        raise CihazHata("servis adresinde sorgu (?) ya da parça (#) olamaz")
+    host = (p.hostname or "").lower().rstrip(".")
+    if not host or _gizli_karakter(host):
+        raise CihazHata(f"geçersiz servis adı: {host!r}")
+    ip = _ip(host)
+    if ip is None:
+        kapsam._ad_denetle(host)
+    yol = p.path or "/"
+    if _gizli_karakter(yol) or "\\" in yol or ".." in yol:
+        raise CihazHata("servis adresinde görünmez ya da belirsiz yol olamaz")
+    if yol not in ("/", ""):
+        raise CihazHata("servis adresinde yol verilemez (yalnız / ya da boş)")
+    if kimlik["tur"] == "yerel":
+        c = {"tur": "ip", "ip": ip, "host": host} if ip is not None else {"tur": "host", "host": host}
+        if not kapsam.loopback_mi(c):
+            raise CihazHata(f"bu makinenin servisi localhost ya da 127.0.0.1 üzerinde olmalı: {host}")
+        host = "127.0.0.1" if host in ("localhost", "127.0.0.1", "::1") else host
+    elif kimlik["tur"] == "alan":
+        if host != kimlik["deger"]:
+            raise CihazHata(f"servisin adresi {kimlik['deger']} olmalı: {host}")
+    else:
+        if host != CIHAZ_HOST and (ip is None or kapsam.loopback_mi({"tur": "ip", "ip": ip})
+                                   or not kapsam.ozel_mi({"tur": "ip", "ip": ip})):
+            raise CihazHata(f"ev ağı cihazının servisi {sema}://{CIHAZ_HOST}:port/ ya da cihazın ev ağı IP'siyle "
+                            f"verilmeli: {host}")
+        host = CIHAZ_HOST
+    servis = f"{sema}://{f'[{host}]' if ':' in host else host}:{port}/"
+    if len(servis) > AZAMI_URL:
+        raise CihazHata(f"servis URL'si en çok {AZAMI_URL} karakter olabilir")
+    return servis
+
+
 def _servis(url, kimlik: dict) -> str:
+    sema = url.split("://", 1)[0].lower() if isinstance(url, str) and "://" in url else ""
+    if sema and sema not in WEB_SEMALARI:
+        return _servis_web_disi(url, kimlik)
     c = _url_coz(url)
     if "?" in url or "#" in url or re.search(r"[ ?#]", c["yol"]):
         raise CihazHata("servis URL'sinde sorgu (?), parça (#) ya da boşluk olamaz; yalnız adres ve yol verin")
@@ -166,7 +222,11 @@ def _kur(ad, sinif, kimlik, servisler, notu, eklendi: str, oto: bool = False) ->
     if not isinstance(servisler, (list, tuple)):
         raise CihazHata("servisler liste olmalı")
     if servisler and sinif not in SERVISLI_SINIFLAR:
-        raise CihazHata(f"{sinif} sınıfındaki cihaza servis bildirilemez: bu cihazlar saldırgan teste kapalıdır")
+        for sira, sv in enumerate(servisler):
+            if not isinstance(sv, str) or not sv.split("://", 1)[0].lower() in SERVIS_PORTLARI or \
+                    sv.split("://", 1)[0].lower() in WEB_SEMALARI:
+                raise CihazHata(f"{sinif} sınıfındaki cihaza yalnız web dışı servis bildirilebilir (ssh, ftp, "
+                                "telnet, smb, rtsp, vnc, rdp); web servisi bu cihazlarda saldırgan teste kapalıdır")
     if len(servisler) > AZAMI_SERVIS:
         raise CihazHata(f"en çok {AZAMI_SERVIS} servis bildirilebilir")
     cid = "C-" + hashlib.sha256(f"{k['tur']}|{k['deger']}".encode("utf-8")).hexdigest()[:8]
@@ -386,6 +446,83 @@ def _ayni_host(tur: str, servis_host: str, host: str) -> bool:
         return True  # mac kaydı coz(), alan kaydı kimlik adı ile zaten eşleşti
     es = ("localhost", "127.0.0.1", "::1")
     return servis_host == host or (servis_host in es and host in es)
+
+
+def _hedef_host(kayit: dict, url: str, komsular) -> tuple[str, int] | None:
+    """Kayıtlı cihazın servis adresini çözümler: (bağlanılacak host, port) ya da None."""
+    sema = url.split("://", 1)[0].lower() if isinstance(url, str) and "://" in url else ""
+    if sema in WEB_SEMALARI:
+        try:
+            c = kapsam.hedef_coz(url)
+        except (kapsam.KapsamHata, ValueError):
+            return None
+        k_ = kayit["kimlik"]
+        if k_["tur"] == "yerel":
+            return ("127.0.0.1" if c.get("ip") is not None and kapsam.loopback_mi(c) else c.get("host")), c.get("port", 0)
+        if k_["tur"] == "alan":
+            return c["host"], c.get("port", 0)
+        return None
+    try:
+        p = urlsplit(url)
+        host = (p.hostname or "").lower().rstrip(".")
+        port = p.port if p.port is not None else SERVIS_PORTLARI.get(sema, 0)
+    except ValueError:
+        return None
+    k_ = kayit["kimlik"]
+    if k_["tur"] == "yerel":
+        return "127.0.0.1" if host in ("localhost", "127.0.0.1", "::1") else host, port
+    if k_["tur"] == "alan":
+        return k_["deger"], port
+    ip = _ip(host)
+    if ip is not None and kapsam.ozel_mi({"tur": "ip", "ip": ip}) and not kapsam.loopback_mi({"tur": "ip", "ip": ip}):
+        return str(ip), port
+    return None
+
+
+def servis_cihazi(servis: str, komsular) -> tuple[dict, str, str, int] | None:
+    """Verilen servis adresi kayıtlı bir cihazın bildirilmiş servisi mi?
+
+    Dönüş: (cihaz kaydı, kayıttaki servis, bağlanılacak host, port) ya da None. Web dışı şemalar dahil.
+    """
+    sema = servis.split("://", 1)[0].lower() if isinstance(servis, str) and "://" in servis else ""
+    if sema in WEB_SEMALARI:
+        bulunan = url_cihazi(servis, komsular)
+        if bulunan is None:
+            return None
+        kayit, svc = bulunan
+        h = _hedef_host(kayit, svc, komsular)
+        if h is None:
+            c = kapsam.hedef_coz(servis)
+            ip = c.get("ip")
+            if ip is not None:
+                h = (str(ip), c["port"])
+            else:
+                # MAC için güncel IP
+                ipler = guncel_ip(kayit, komsular)
+                if not ipler:
+                    return None
+                h = (ipler[0], c["port"])
+        return kayit, svc, h[0], h[1]
+    for kayit in oku():
+        try:
+            norm = _servis(servis, kayit["kimlik"])
+        except CihazHata:
+            continue
+        if norm not in kayit["servisler"]:
+            continue
+        h = _hedef_host(kayit, norm, komsular)
+        if h is None and kayit["kimlik"]["tur"] == "mac":
+            try:
+                p = urlsplit(norm)
+                port = p.port if p.port is not None else SERVIS_PORTLARI.get(p.scheme.lower(), 0)
+            except ValueError:
+                port = 0
+            ipler = guncel_ip(kayit, komsular)
+            if ipler and port:
+                h = (ipler[0], port)
+        if h is not None:
+            return kayit, norm, h[0], h[1]
+    return None
 
 
 def url_cihazi(url: str, komsular) -> tuple[dict, str] | None:

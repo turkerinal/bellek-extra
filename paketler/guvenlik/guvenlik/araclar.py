@@ -22,6 +22,9 @@ ARACLAR = {
     "sqlmap": (("sqlmap",), "sqlmap", "web (aktif): SQL enjeksiyonu kanıtı"),
     "gobuster": (("gobuster",), "gobuster", "web (aktif): dizin keşfi"),
     "lynis": (("lynis",), "lynis", "yerel: sistem sıkılaştırma denetimi"),
+    "sshpass": (("sshpass",), "sshpass", "cihaz: parola ile SSH bağlantısı (SSHPASS ortam değişkeniyle)"),
+    "smbclient": (("smbclient",), "smbclient", "cihaz: SMB paylaşım listesi/dosya örneği ve parola denemesi"),
+    "ffmpeg": (("ffmpeg",), "ffmpeg", "kamera: RTSP akışından tek kare kanıt"),
     "adb": (("adb",), "android-tools", "USB: kendi Android telefon/tabletinin salt-okunur duruş denetimi"),
     "ideviceinfo": (("ideviceinfo",), "libimobiledevice", "USB: kendi iPhone/iPad'inin salt-okunur duruş denetimi"),
     "bwrap": (("bwrap",), "bubblewrap", "denetim: hedef kodunu ağsız, salt okunur kumda çalıştırma"),
@@ -37,6 +40,8 @@ KALDIRILAN = frozenset(("trivy", "semgrep", "syft", "nuclei", "httpx"))
 GRUPLAR = (
     ("ev ağı ve bu makine", {"nmap": 27, "lynis": 2}),
     ("USB ile bağlı kendi telefon/tabletiniz", {"adb": 15, "ideviceinfo": 3}),
+    ("cihazda komut oturumu ve parola denemesi", {"sshpass": 1, "smbclient": 32}),
+    ("kamera akışından kanıt karesi", {"ffmpeg": 120}),
     ("kod", {"gitleaks": 16, "osv-scanner": 60, "bandit": 1}),
     ("kendi web uygulamanız", {"testssl": 4, "nikto": 2, "gobuster": 9, "sqlmap": 33}),
     ("kendi web uygulamanız, gezerek denetim (Java yoksa 177 MB daha)", {"zaproxy": 267}),

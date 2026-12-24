@@ -42,6 +42,22 @@ Bir yığın kurmaz. Düşünen ajan sizin kendi CLI'ınız (OpenCode, Claude Co
   denetimi yürütür: alt ajanlar kodu okur, her adayı onu bulmayan taze bir ajan çürütmeye çalışır, kapsama bir
   defterde izlenir ve hedef kodu yalnız `bwrap` kumunda (`guvenlik kum`) çalışır.
 
+## Parola denemesi, cihaz komutu ve onarım (0.12)
+
+```sh
+guvenlik yetki ver <cihaz> --tur parola-dene --servis ssh://cihaz:22/ --sure 60
+guvenlik parola ssh://cihaz:22/ --en-cok 20 --gecikme 1
+guvenlik yetki ver <cihaz> --tur cihaz-komut --servis ssh://cihaz:22/ --sure 60
+guvenlik komut dene|bilgi|calistir ssh://cihaz:22/ --kullanici root --parola-ortam GUV_PAROLA
+guvenlik onar plan ssh://cihaz:22/ --amac sikilastir|openwrt|ev-sunucusu|sunucu|ozet
+guvenlik onar uygula ssh://cihaz:22/ --kullanici root --parola-ortam GUV_PAROLA --amac sikilastir [--kuru] [--guclu]
+```
+
+`parola-dene` yalnız kısa sabit varsayılan liste dener, kilitlemede/ağ hatasında durur, parolayı rapora yazmaz.
+`cihaz-komut` SSH/Telnet ile komut çalıştırır (tehlikeli komutlar `--guclu` ister). `onar` yedekle-uygula-geri al
+planları üretir (eski Android → ev sunucusu, eski modem → OpenWrt; firmware adımı elle onaylı). Parola yalnız ortam
+değişkeni ya da 0600 dosyadan okunur. Web dışı servisler her cihaz sınıfında kaydedilebilir; web hala modem/IoT'de kapalı.
+
 ## Hızlı başlangıç
 
 ```sh

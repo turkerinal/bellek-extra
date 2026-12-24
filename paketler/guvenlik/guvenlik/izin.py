@@ -194,6 +194,51 @@ def aktif_dogrula(url: str, tur: str | None = None) -> list[str]:
     return turler
 
 
+def servis_hedefi(servis: str, tur: str) -> tuple[dict, str, str, int]:
+    """Verilen servis için `tur` yetkisi var mı? (kayıt, kayıtlı servis, bağlanılacak host, port) döner.
+
+    `tur`: `parola-dene` ya da `cihaz-komut` (ya da `web-tarama`/`web-enjeksiyon`/`riskli`). Kayıt ya da yetki
+    yoksa KapsamHata. Kapsam dışına bağlantı kurulmasını engeller.
+    """
+    if tur not in yetki.TURLER:
+        raise kapsam.KapsamHata(f"bilinmeyen yetki türü: {tur}")
+    try:
+        bulunan = cihaz.servis_cihazi(servis, _komsular())
+    except cihaz.CihazHata as e:
+        raise kapsam.KapsamHata(str(e)) from None
+    if bulunan is None:
+        raise kapsam.KapsamHata(f"{servis} kayıtlı bir cihazın bildirilmiş servisi değil. Önce cihazı ve servisi "
+                                "kaydedin: guvenlik cihaz ekle <ad> --sinif ... --servis <servis>")
+    kayit, norm, host, port = bulunan
+    if kayit["kimlik"]["tur"] == "alan" and not _genel_adres_mi(kayit["kimlik"]["deger"]):
+        raise kapsam.KapsamHata(f"{kayit['kimlik']['deger']} çözülemedi ya da özel ağ adresine çözülüyor")
+    if kayit["kimlik"]["tur"] == "mac" and not host:
+        raise kapsam.KapsamHata(f"{kayit['ad']} şu anda ağda bulunamadı (IP çözülemedi)")
+    try:
+        gecerli = yetki.var_mi(kayit["id"], norm, tur)
+        kalan = yetki.kalan_sn(kayit["id"], norm, tur) if gecerli else None
+    except yetki.YetkiHata as e:
+        raise kapsam.KapsamHata(str(e)) from None
+    if not gecerli:
+        raise kapsam.KapsamHata(f"{norm} için {tur} yetkisi yok ya da süresi doldu. Bir kez kullanıcı onayıyla: "
+                                f"guvenlik yetki ver {kayit['id']} --tur {tur} --servis {servis}")
+    if kalan is not None and kalan <= 0:
+        raise kapsam.KapsamHata(f"{tur} yetkisinin süresi doldu")
+    return kayit, norm, host, port
+
+
+def servis_kalan_sn(servis: str, tur: str) -> float | None:
+    """Servis üzerinde `tur` yetkisinin kalan süresi (süresizse None)."""
+    bulunan = cihaz.servis_cihazi(servis, _komsular())
+    if bulunan is None:
+        return 0.0
+    kayit, norm, _host, _port = bulunan
+    try:
+        return yetki.kalan_sn(kayit["id"], norm, tur)
+    except yetki.YetkiHata as e:
+        raise kapsam.KapsamHata(str(e)) from None
+
+
 def gecit_macleri() -> set:
     """Ağın çıkış noktalarının (modem/yönlendirici) şu anki MAC'leri; bilinmiyorsa boş küme."""
     tablo = _komsular()  # _onbellek["gecit"]'i de tazeler

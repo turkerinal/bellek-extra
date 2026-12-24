@@ -44,6 +44,23 @@ the tools, a **scope guard**, one shared finding format, expert playbooks and a 
   candidate is challenged by a fresh agent that did not find it, coverage is tracked in a ledger, and target code
   runs only inside a `bwrap` sandbox (`guvenlik kum`).
 
+## Password attempts, device command and remediation (0.12)
+
+```sh
+guvenlik yetki ver <device> --tur parola-dene --servis ssh://cihaz:22/ --sure 60
+guvenlik parola ssh://cihaz:22/ --en-cok 20 --gecikme 1
+guvenlik yetki ver <device> --tur cihaz-komut --servis ssh://cihaz:22/ --sure 60
+guvenlik komut dene|bilgi|calistir ssh://cihaz:22/ --kullanici root --parola-ortam GUV_PAROLA
+guvenlik onar plan ssh://cihaz:22/ --amac sikilastir|openwrt|ev-sunucusu|sunucu|ozet
+guvenlik onar uygula ssh://cihaz:22/ --kullanici root --parola-ortam GUV_PAROLA --amac sikilastir [--kuru] [--guclu]
+```
+
+`parola-dene` tries only a fixed short default list, slows down, stops on lockout/network errors and never writes the
+password to reports. `cihaz-komut` runs commands over SSH/Telnet (dangerous commands need `--guclu`). `onar` builds
+backup-apply-rollback plans (old Android → home server, old modem → OpenWrt; firmware step requires manual approval).
+Passwords come only from an env var or a 0600 file. Non-web services can be registered on every device class; web stays
+closed on modems/IoT.
+
 ## Quick start
 
 ```sh
