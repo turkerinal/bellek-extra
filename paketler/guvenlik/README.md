@@ -83,6 +83,12 @@ package can actually run (offline, deterministic; out-of-scope requests are refu
 home network with `--ag`) into one run and writes a 6-layer `operasyon-rapor.md` from the innermost (data) to the
 outermost (modem).
 
+Data and account layer (`guvenlik veri`): read-only audit of plain-text credential files, private key permissions
+and passphrase-less keys, secret patterns in shell history and config directory permissions in your home directory;
+it never writes secret values and makes no network request. `guvenlik varlik kesfet` lists remote server/domain
+candidates from ssh/git/hosts settings (adding to scope still needs approval). `guvenlik oneri "…" --uygula --hedef …`
+runs the matched command with the same scope/approval rules.
+
 Your own USB-connected phone/tablet (`guvenlik usb`): read-only posture audit of Android (adb) and iOS (ideviceinfo)
 devices — OS version, security patch, encryption, wireless debugging, screen lock. It tries no password, does not enter
 the device, changes no setting; it needs no approval (you plugged the device in and trusted it). An untrusted device is

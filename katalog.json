@@ -132,11 +132,11 @@
   },
   {
    "ad": "guvenlik",
-   "surum": "0.8.0",
+   "surum": "0.9.0",
    "yol": "paketler/guvenlik",
    "ozet": {
-    "tr": "Kendi uygulamalarınızın kodunu ve web yüzeyini, kayıtlı ev ağı cihazlarınızı ve bu makineyi siz isteyince güvenlik açısından tarar; kaynak koduna dayalı ajan denetimi yürütür; bulguları düzeltme döngüsüne ve bellek görevlerine bağlar. 0.8 ile katalog ve niyet eşleştirme (guvenlik oneri/katalog) ve çok adımlı operasyon (guvenlik operasyon) eklendi; kapsam dışı istekler ağa çıkmadan reddedilir.",
-    "en": "Scans the code and web surface of your own applications, your registered home network devices and this machine when you ask, runs a source-first agent security audit, and ties findings to a fix loop and to bellek tasks. Version 0.8 adds a technique catalog with deterministic intent matching (guvenlik oneri/katalog) and multi-step operations (guvenlik operasyon) whose out-of-scope requests are refused before any network call."
+    "tr": "Kendi uygulamalarınızın kodunu ve web yüzeyini, kayıtlı ev ağı cihazlarınızı ve bu makineyi siz isteyince güvenlik açısından tarar; kaynak koduna dayalı ajan denetimi yürütür; bulguları düzeltme döngüsüne ve bellek görevlerine bağlar. 0.8 ile katalog ve niyet eşleştirme (guvenlik oneri/katalog) ve çok adımlı operasyon (guvenlik operasyon) eklendi; kapsam dışı istekler ağa çıkmadan reddedilir. 0.9 ile veri/hesap katmanı denetimi (`guvenlik veri`), yerel ayarlardan uzak varlık keşfi (`guvenlik varlik kesfet`) ve `oneri --uygula` eklendi; operasyon veri ve web adımlarını da kapsar.",
+    "en": "Scans the code and web surface of your own applications, your registered home network devices and this machine when you ask, runs a source-first agent security audit, and ties findings to a fix loop and to bellek tasks. Version 0.8 adds a technique catalog with deterministic intent matching (guvenlik oneri/katalog) and multi-step operations (guvenlik operasyon) whose out-of-scope requests are refused before any network call. Version 0.9 adds a data/account layer audit (guvenlik veri), remote asset discovery from local settings (guvenlik varlik kesfet) and oneri --uygula; operations now include data and web steps."
    },
    "aciklama": {
     "tr": "Ayrı bir yığın kurmaz: düşünen ajan kullanıcının kendi CLI'ıdır; paket ona kapsam bekçisi, ortak bulgu biçimi, rehberler ve araç takımını verir. Kod (gitleaks, osv-scanner, bandit), web (yerleşik başlık/çerez/CORS/TLS denetimi ile testssl, ZAP, nikto, sqlmap, gobuster), ev ağı (keşif, port/servis, envanter farkı, yönetim paneli) ve yerel makine (lynis, dinleyen servisler, güvenlik duvarı) taranır. Kapsam listesinde ya da kayıtlı cihazlarda olmayan hedefe istek gitmez. 0.3 ile cihazlar IP yerine kimlikleriyle (MAC, bu makine, kendi alan adınız) kaydedilir ve port taraması yalnız onlara yapılır. Saldırgan testler, kayıtlı bir bilgisayar ya da sunucunun bildirilmiş servisi için test türü başına bir kez verilen yetkiyle çalışır; yetki geri alınana kadar geçerlidir, servisi çökertebilecek tür sürelidir, modem ve IoT kapalıdır. Yeni ağ hedefini, cihazı ve yetkiyi sahibi bellek onayıyla kabul eder; ajan onaylayamaz. Tarama yalnız istenince çalışır; yineleme, hız ve süre sınırları vardır. Kurulum tek komuttur (python3 -m guvenlik kur). 0.4 ile ag denetle kayıtlı cihazların portlarını, zayıf ayarlarını, yönetim panellerini ve varsayılan parola riskini parola denemeden denetleyip öncekine göre farkı gösterir. 0.6 ile guvenlik ev ev ağını tam otomatik denetler: cihazları kendi bulup listeye ekler, hepsini salt okunur tarar, bir kez verilen onayla (ev ağının çıkış noktası MAC'ine bağlanır; başka ağda düşer) modem, kamera, IoT ve telefon dahil bütün cihazlarda aktif test yapar ve bulguları en içten (veri) en dışa (modem) doğru katman katman raporlar (rapor yalnız bulguyu yazar, düzeltme önerisi içermez). 0.7 ile guvenlik usb, USB ile bağlı kendi telefon/tabletinizin (Android/iOS) güvenlik duruşunu salt okunur denetler: OS sürümü, güvenlik yaması, şifreleme, kablosuz hata ayıklama ve parola kilidi; parola denemez, cihaza girmez, ayar değiştirmez. Paket sudo çalıştırmaz, yalnız standart Python kütüphanesi kullanır, eksik araçları atlar. Bulgular tek biçimde saklanır, düzelenler yeniden taramada işaretlenir, bütün hedeflerin son koşuları tek raporda birleşir (rapor --genel) ve eşik üstü olanlar bellek görevi olarak yazılabilir. Bir skill ve onun tek satırlık açıklaması dışında oturum bağlamına yük bindirmez. 0.2 ile Cloudflare security-audit-skill'inden (MIT) uyarlanan kaynak öncelikli denetim eklendi: alt ajanlar kodu okur, her adayı onu bulmayan taze bir ajan doğrular, kapsama defteri ve eleştirmen geçişleri boşlukları gösterir, rapor eksikse bunu söyler; hedef kodu yalnız ağsız ve salt okunur bwrap kumunda (guvenlik kum) çalışır. 0.8 ile hackingtool ve Decepticon'dan esinlenen katalog (`guvenlik katalog`, `guvenlik oneri`) serbest isteği paketin yapabildiği komutlara ağsız eşler; kapsam dışı istekler ağa çıkmadan reddedilir. `guvenlik operasyon baslat` yerel makineyi, USB cihazlarını, verilen kod dizinlerini ve istenirse (`--ag`) ev ağını tek koşuda toplar; bulguları en içten (veri) en dışa (modem) altı katmana ve erişim zincirine bağlayan `operasyon-rapor.md` yazar (yalnız açık bulgular).",
@@ -148,6 +148,7 @@
     "acik port",
     "acik port tarama",
     "attack chain",
+    "buyuk veri",
     "code audit",
     "dependency vulnerability",
     "ev agi guvenligi",
@@ -161,6 +162,7 @@
     "guvenlik onerisi",
     "guvenlik operasyonu",
     "guvenlik taramasi",
+    "hesap katmani",
     "home network security",
     "katalog",
     "kaynak kod denetimi",
@@ -169,6 +171,7 @@
     "kum ortami",
     "leaked secret",
     "niyet eslestirme",
+    "oneri uygula",
     "operasyon",
     "operasyon raporu",
     "pentest",
@@ -179,9 +182,12 @@
     "security scan",
     "sir tarama",
     "sizma testi",
+    "ssh anahtar izni",
     "teknik katalog",
     "telefon guvenligi",
     "usb cihaz guvenligi",
+    "varlik kesfi",
+    "veri katmani",
     "vulnerability",
     "vulnerability scan",
     "zafiyet"
@@ -193,7 +199,8 @@
     "Optional: lynis (local machine)",
     "Optional: android-tools (adb), libimobiledevice (ideviceinfo) for USB-connected own phone/tablet posture",
     "Optional: bubblewrap (bwrap) for the audit sandbox; a CLI that can spawn sub-agents for a full audit",
-    "bellek vault (needed to approve network targets, devices and grants; also the optional task bridge)"
+    "bellek vault (needed to approve network targets, devices and grants; also the optional task bridge)",
+    "Optional: ssh-keygen (OpenSSH) for passphrase-less private key detection"
    ],
    "kurulum": "AGENTS.md"
   },

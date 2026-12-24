@@ -1,4 +1,4 @@
-# guvenlik — tasarım (0.8.0)
+# guvenlik — tasarım (0.9.0)
 
 Kendi uygulamalarımızın ve ev ağımızın güvenliğini tarayan, bulguları bellek'e görev olarak yazan ve
 düzeltmeyi kodlama ajanına yaptıran bellek-extra paketi. PentAGI'nin yeteneklerini (keşif → analiz →
@@ -158,6 +158,8 @@ paketler/guvenlik/
     denetim.py         kapsama defteri, kayıt doğrulayıcı, bağımsızlık, istem kurma, denetim raporu
     katalog.py         güvenlik tekniği kataloğu; serbest istek eşleştirme (ağsız, deterministik)
     operasyon.py       çok adımlı operasyon: plan, katmanlı toplu rapor, erişim zinciri
+    veri.py            veri/hesap katmanı: ev klasörü kimlik, anahtar, geçmiş, izin denetimi
+    varlik.py          uzak varlık adayları (ssh/git/hosts; ağsız, kapsama eklemez)
     kesif.py           deterministik keşif (diller, alt sistemler, yüzey ipuçları, riskli çağrılar)
     kum.py             bubblewrap kumu ve güvenli kanıt aktarma
     ayristicilar/      her dış aracın JSON/XML çıktısı → ortak bulgu
@@ -233,6 +235,8 @@ guvenlik oneri "<istek>"                  serbest isteği komutlara eşle (ağs�
 guvenlik operasyon baslat [--dizin D]... [--ag]
                                           yerel + USB + kod (+ --ag ile ev) tek koşuda; 6 katmanlı operasyon-rapor.md
                                           ve plan.json. --ag yoksa ağa dokunmaz
+guvenlik veri                               veri/hesap katmanı: ev klasörü kimlik/anahtar/geçmiş/izin denetimi
+guvenlik varlik kesfet [--dizin D]...      uzak sunucu/alan adı adayları (ağsız; kapsama eklemez)
 guvenlik yerel                            lynis audit system --quick (root'suz kısım), ss -tulpn ile 0.0.0.0
                                           dinleyenler, güvenlik duvarı ve gelen varsayılanı; lynis'in dış sorguları kapalı
 guvenlik kosular [--son N]                geçmiş koşular
@@ -343,6 +347,20 @@ AI katmanı ve Decepticon'un kapsam→operasyon→katmanlı rapor akışı.
   yerleştirir, erişim zincirini görülen katmanlardan çıkarır ve `operasyon-rapor.md` yazar (yalnız açık
   bulgular, düzeltme/öneri yok, dış metin temizlenir). Bir adım hata verirse kalanlar sürer. `--ag` yoksa ağa
   istek gitmez. Operasyon koşusu `yeniden` ile çalıştırılmaz (adımlar kendi koşularında yeniden çalıştırılır).
+
+## Veri/hesap katmanı, varlık keşfi, `oneri --uygula` (0.9)
+
+- **`veri.py`:** Ev klasöründe salt okunur denetim: `.ssh` izinleri, özel anahtar izni ve parolasızlığı
+  (`ssh-keygen -y -P ""`), `authorized_keys` dünya yazılabilirliği, düz metin kimlik dosyaları (`.git-credentials`,
+  `.netrc`, `.aws/credentials`, `.pypirc`, `.npmrc`, `gh/hosts.yml`, Docker `config.json`), kabuk geçmişinde sır
+  kalıbı, `.config/bellek` ve `.config/guvenlik` izinleri. Sır değeri hiçbir zaman yazılmaz. Ağa çıkmaz, onay istemez.
+- **`varlik.py`:** Yerel ayarlardan (ssh known_hosts/config, git uzak adresleri, `/etc/hosts`) uzak hedef adayları
+  çıkarır; özel adlar ve genel SaaS adları elenir. Ağa istek atmaz, kapsama eklemez (ekleme onaylıdır). Amaç VPS /
+  alan adı gibi hedefleri kullanıcıya sormadan *görünür* kılmak; ekleme yine sahibin onayındadır.
+- **`oneri --uygula`:** En iyi katalog eşleşmesini paket içi CLI ile çalıştırır; kapsam bekçisi, seviye ve onay
+  kuralları değişmez. Hedef gerektiren girişler `--hedef`, sqlmap `--parametre` ister.
+- **Operasyon:** Plan artık `veri` adımıyla başlar ve `--url` verilen kapsamdaki web hedeflerini (`web --seviye kesif`)
+  ekler; böylece ev dışı sunucu/alan adı da aynı katmanlı rapora girer.
 
 ## Sonraki sürümler
 

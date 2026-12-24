@@ -11,7 +11,7 @@ import sys
 import threading
 
 from . import (SURUM, ag, araclar, bellek_koprusu, bulgu, cihaz, denetim, ev, izin, kapsam, karsilastir, katalog,
-               kod, kosu, kum, kurulum, onay, operasyon, rapor, sinir, temiz, usb, web, yerel, yetki)
+               kod, kosu, kum, kurulum, onay, operasyon, rapor, sinir, temiz, usb, varlik, veri, web, yerel, yetki)
 
 AZAMI_SATIR = 20
 
@@ -331,6 +331,51 @@ def k_katalog(args):
     return 0
 
 
+def _oneri_uygula(k: dict, hedef: str | None, parametre: str | None) -> int:
+    """Eşleşen katalog komutunu paket içi CLI ile çalıştırır; her komutun kapsam/onay kuralı aynen işler."""
+    kid = k["id"]
+    if kid == "operasyon":
+        argv = ["operasyon", "baslat"]
+    elif kid == "ag-kesfet":
+        argv = ["ag", "kesfet"]
+    elif kid in ("ag-tara", "ag-zayif"):
+        if not hedef:
+            return _hata("hedef gerekli: cihaz adı verin (guvenlik cihaz liste)", 2)
+        argv = ["ag", "tara", "--cihaz", hedef] if kid == "ag-tara" else ["ag", "denetle", "--cihaz", hedef]
+    elif kid == "ev":
+        argv = ["ev"]
+    elif kid.startswith("web-"):
+        if not hedef:
+            return _hata("hedef gerekli: guvenlik oneri \"…\" --uygula <url>", 2)
+        if kid in ("web-yerlesik",):
+            argv = ["web", hedef, "--seviye", "pasif"]
+        elif kid in ("web-testssl", "web-zap"):
+            argv = ["web", hedef, "--seviye", "kesif"]
+        elif kid == "web-sqlmap":
+            if not parametre:
+                return _hata("sqlmap için --parametre <ad> gerekli", 2)
+            argv = ["web", hedef, "--seviye", "aktif", "--parametre", parametre]
+        else:
+            argv = ["web", hedef, "--seviye", "aktif"]
+    elif kid.startswith("kod-") or kid == "denetim":
+        if not hedef:
+            return _hata("hedef gerekli: dizin yolu verin", 2)
+        argv = ["kod", hedef] if kid.startswith("kod-") else ["denetim", "baslat", hedef]
+    elif kid == "yerel":
+        argv = ["yerel"]
+    elif kid == "usb":
+        argv = ["usb"]
+    elif kid == "veri":
+        argv = ["veri"]
+    elif kid == "varlik":
+        argv = ["varlik", "kesfet"]
+    elif kid == "rapor":
+        argv = ["rapor", "--genel"]
+    else:
+        return _hata(f"{kid} için --uygula desteklenmiyor; komutu elle çalıştırın: {k['komut']}", 2)
+    return ana(argv)
+
+
 def k_oneri(args):
     r = katalog.oneri(args.istek)
     if r["ret"]:
@@ -345,11 +390,25 @@ def k_oneri(args):
     if r["not"]:
         satir.append(r["not"])
     _yaz(args, r, satir)
+    if args.uygula:
+        if not r["oneriler"]:
+            return _hata("eşleşen komut yok; --uygula çalıştırılmadı", 2)
+        return _oneri_uygula(r["oneriler"][0], args.hedef, args.parametre)
+    return 0
+
+
+def k_veri(args):
+    return _kosu_ciktisi(args, veri.denetle(["veri"]))
+
+
+def k_varlik(args):
+    v = varlik.kesfet(args.dizin)
+    _yaz(args, v, varlik.satirlar(v))
     return 0
 
 
 def k_operasyon(args):
-    s = operasyon.baslat(args.dizin, args.ag, None)
+    s = operasyon.baslat(args.dizin, args.ag, None, urls=args.url)
     satir = [f"operasyon: {s['ad']}"]
     for a in s["ek"]["adimlar"]:
         durum = a["durum"] if a.get("durum") == "tamam" else "hata"
@@ -790,6 +849,9 @@ def _ayristirici():
 
     a = alt.add_parser("oneri", parents=[ortak], help="serbest metin isteği katalogdaki komutlara eşle")
     a.add_argument("istek")
+    a.add_argument("--uygula", action="store_true", help="en iyi eşleşen komutu çalıştır (kapsam/onay kuralları işler)")
+    a.add_argument("--hedef", help="--uygula için URL, dizin ya da cihaz adı")
+    a.add_argument("--parametre", help="sqlmap için parametre adı")
     a.set_defaults(f=k_oneri)
 
     a = alt.add_parser("operasyon", parents=[ortak], help="çok adımlı operasyon: yerel + USB + kod + istenirse ev ağı",
@@ -798,6 +860,7 @@ def _ayristirici():
     oa = a.add_subparsers(dest="islem", required=True, metavar="islem")
     x = oa.add_parser("baslat", parents=[ortak], help="operasyonu yürüt")
     x.add_argument("--dizin", action="append", help="kod taranacak dizin (yinelenebilir)")
+    x.add_argument("--url", action="append", help="uzak sunucu/web hedefi URL'si (kapsamda olmalı; kesif)")
     x.add_argument("--ag", action="store_true", help="ev ağını da ekle (guvenlik ev onayı ister)")
     a.set_defaults(f=k_operasyon)
 
@@ -809,6 +872,18 @@ def _ayristirici():
 
     a = alt.add_parser("yerel", parents=[ortak], help="yerel makine denetimi")
     a.set_defaults(f=k_yerel)
+
+    a = alt.add_parser("veri", parents=[ortak], help="veri ve hesap katmanı: ev klasörü kimlik/anahtar/geçmiş denetimi",
+                       description="Bu makinedeki ev klasöründe düz metin kimlik bilgileri, özel anahtar izinleri, "
+                                   "geçmiş dosyalarında sır kalıpları ve ayar klasörü izinlerini salt okunur denetler. "
+                                   "Ağa çıkmaz, sır değerini yazmaz, onay istemez.")
+    a.set_defaults(f=k_veri)
+
+    a = alt.add_parser("varlik", parents=[ortak], help="uzak varlık adaylarını yerel ayarlardan keşfet (ağa çıkmaz)")
+    va = a.add_subparsers(dest="islem", required=True, metavar="islem")
+    x = va.add_parser("kesfet", parents=[ortak], help="ssh/git/hosts ayarlarındaki uzak hedef adaylarını listele")
+    x.add_argument("--dizin", action="append", help="git uzak adresleri taranacak dizin (yinelenebilir)")
+    a.set_defaults(f=k_varlik)
 
     a = alt.add_parser("kosular", parents=[ortak], help="geçmiş koşular")
     a.add_argument("--son", type=int, default=10)

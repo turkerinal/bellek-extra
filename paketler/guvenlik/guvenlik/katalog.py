@@ -19,9 +19,28 @@ KATALOG = (
         "id": "operasyon", "ad": "Katmanlı tam operasyon", "kategori": "rapor", "seviye": "karışık",
         "etiketler": ("operasyon", "hepsi", "tum", "tüm", "katman", "zincir", "kill chain", "vps", "sunucu",
                       "otomatik", "baştan sona", "bastan sona", "veri", "hesap", "cihaz", "internet", "engagement"),
-        "ne": "Bu makine, USB cihazları, verilen kod dizinleri ve istenirse ev ağını tek operasyonda toplar; "
-              "bulguları veri→hesap→cihaz→servis→ağ→modem katmanlarına ve erişim zincirine bağlar.",
-        "komut": "guvenlik operasyon baslat [--dizin <dizin>]... [--ag]", "arac": None, "onay": "kısmen",
+        "ne": "Bu makine, veri/hesap katmanı, USB cihazları, verilen kod dizinleri, kapsamdaki uzak URL'ler ve "
+              "istenirse ev ağını tek operasyonda toplar; bulguları veri→hesap→cihaz→servis→ağ→modem katmanlarına "
+              "ve erişim zincirine bağlar.",
+        "komut": "guvenlik operasyon baslat [--dizin <dizin>]... [--url <url>]... [--ag]",
+        "arac": None, "onay": "kısmen",
+    },
+    {
+        "id": "veri", "ad": "Veri ve hesap katmanı denetimi", "kategori": "cihaz", "seviye": "yerel",
+        "etiketler": ("veri", "hesap", "parola", "anahtar", "ssh", "id_rsa", "authorized_keys", "known_hosts",
+                      "git-credentials", "netrc", "aws credentials", "geçmiş", "gecmis", "history", "yedek",
+                      "yedekler", "dosya izni", "izin", "gizli anahtar", "credential"),
+        "ne": "Ev klasöründe düz metin kimlik bilgisi dosyalarını, özel anahtar izinlerini/parolasızlığını, kabuk "
+              "geçmişindeki sır kalıplarını ve ayar klasörü izinlerini salt okunur denetler; sır değerini yazmaz.",
+        "komut": "guvenlik veri", "arac": "yerleşik + ssh-keygen", "onay": "hayır",
+    },
+    {
+        "id": "varlik", "ad": "Uzak varlık keşfi", "kategori": "kesif", "seviye": "pasif",
+        "etiketler": ("varlik", "varlık", "sunucu", "vps", "alan adi", "alan adı", "domain", "ssh config",
+                      "known_hosts", "git remote", "asset", "envanter", "hedef bul", "hedef kesfi"),
+        "ne": "Bu makinenin ssh/git/hosts ayarlarında geçen uzak sunucu ve alan adı adaylarını listeler (ağa istek "
+              "atmaz, kapsama eklemez); kapsama ekleme onay ister.",
+        "komut": "guvenlik varlik kesfet [--dizin <dizin>]...", "arac": "yerleşik", "onay": "hayır (ekleme onaylı)",
     },
     {
         "id": "ag-kesfet", "ad": "Ağ keşfi", "kategori": "kesif", "seviye": "kesif",

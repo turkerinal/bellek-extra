@@ -35,6 +35,10 @@ _CIHAZ_KURALLARI = {"usb-android-eski-surum", "usb-android-eski-yama", "usb-andr
 def katman(b: dict) -> str:
     """Bulgunun katmanı: veri, hesap, cihaz, servis, ag, modem."""
     kural = (b.get("kural") or "").split("|")[0]
+    if kural.startswith("veri-"):
+        return "veri"
+    if kural.startswith("hesap-"):
+        return "hesap"
     if kural in _MODEM:
         return "modem"
     if kural in _AG:
@@ -58,14 +62,17 @@ def katman(b: dict) -> str:
     return "cihaz"
 
 
-def plan(dizinler: list[str] | None, ag: bool) -> list[dict]:
+def plan(dizinler: list[str] | None, ag: bool, urls: list[str] | None = None) -> list[dict]:
     """Operasyon planı: sıra, ad, hedef. Yalnız kullanıcının verdiği hedefleri içerir."""
     p = [
+        {"ad": "veri", "hedef": "veri ve hesaplar (bu makine)"},
         {"ad": "yerel", "hedef": "bu makine"},
         {"ad": "usb", "hedef": "USB ile bağlı cihazlar"},
     ]
     for d in dizinler or []:
         p.append({"ad": "kod", "hedef": str(Path(d).expanduser().resolve())})
+    for u in urls or []:
+        p.append({"ad": "web", "hedef": str(u)})
     if ag:
         p.append({"ad": "ev", "hedef": "ev ağı"})
     return p
@@ -85,21 +92,27 @@ def _varsayilan_calistir(ad: str, hedef: str) -> dict:
     if ad == "ev":
         from . import ev
         return ev.denetle()
+    if ad == "veri":
+        from . import veri
+        return veri.denetle(["veri"])
+    if ad == "web":
+        from . import web
+        return web.tara(hedef, "kesif", None, ["web", hedef, "--seviye", "kesif"])
     raise ValueError(f"bilinmeyen adım: {ad}")
 
 
 def baslat(dizinler: list[str] | None = None, ag: bool = False, argv: list[str] | None = None,
-           calistir=None) -> dict:
+           calistir=None, urls: list[str] | None = None) -> dict:
     """Operasyonu yürütür: planı yazar, her adımı çalıştırır, bulguları katmanlı rapora birleştirir.
 
     `calistir(ad, hedef)` testlerde sahte koşu bilgisi döndürmek için verilebilir.
     """
     calistir = calistir or _varsayilan_calistir
-    p = plan(dizinler, ag)
+    p = plan(dizinler, ag, urls)
     adlar = [x["ad"] for x in p]
     hedef = "operasyon:" + "+".join(dict.fromkeys(adlar))
-    komut = argv or ["operasyon", "baslat"] + [x for d in (dizinler or []) for x in ("--dizin", d)] + (
-        ["--ag"] if ag else [])
+    komut = argv or ["operasyon", "baslat"] + [x for d in (dizinler or []) for x in ("--dizin", d)] + [
+        x for u in (urls or []) for x in ("--url", u)] + (["--ag"] if ag else [])
     kos = kosu.Kosu("operasyon", hedef, komut)
     ayar.json_yaz(kos.dizin / "plan.json", {"surum": SURUM, "baslangic": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                             "adimlar": p})

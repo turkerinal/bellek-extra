@@ -24,6 +24,8 @@ def _bulgu(arac, tur, kural, baslik, ciddiyet="orta", konum="x"):
 class Katmanlama(Temel):
     def test_katmanlar(self):
         self.assertEqual(operasyon.katman(_bulgu("gitleaks", "sir", "generic-api-key", "sır")), "veri")
+        self.assertEqual(operasyon.katman(_bulgu("yerlesik", "yapilandirma", "veri-ssh-dizin-izni", "izin")), "veri")
+        self.assertEqual(operasyon.katman(_bulgu("yerlesik", "sir", "hesap-gecmis-sir", "sır")), "hesap")
         self.assertEqual(operasyon.katman(_bulgu("bandit", "sast", "B602", "shell")), "hesap")
         self.assertEqual(operasyon.katman(_bulgu("yerlesik", "yapilandirma", "usb-android-adb-tcp", "tcp")), "hesap")
         self.assertEqual(operasyon.katman(_bulgu("yerlesik", "yapilandirma", "usb-android-eski-yama", "yama")), "cihaz")
@@ -35,10 +37,11 @@ class Katmanlama(Temel):
 
     def test_plan_yalniz_verilen_hedefler(self):
         p = operasyon.plan(["/tmp/a", "b"], False)
-        self.assertEqual([x["ad"] for x in p], ["yerel", "usb", "kod", "kod"])
-        self.assertEqual(Path(p[2]["hedef"]).name, "a")
-        p = operasyon.plan(None, True)
+        self.assertEqual([x["ad"] for x in p], ["veri", "yerel", "usb", "kod", "kod"])
+        self.assertEqual(Path(p[3]["hedef"]).name, "a")
+        p = operasyon.plan(None, True, ["https://ornek.example/"])
         self.assertIn("ev", [x["ad"] for x in p])
+        self.assertIn("web", [x["ad"] for x in p])
 
     def test_rapor_dosyalari_ve_katmanlar(self):
         kok = self.ev
@@ -57,8 +60,9 @@ class Katmanlama(Temel):
         self.assertIn("anahtar", metin)
         self.assertTrue((Path(a1["dizin"]) / "plan.json").is_file())
         plan = json.loads((Path(a1["dizin"]) / "plan.json").read_text(encoding="utf-8"))
-        self.assertEqual([x["ad"] for x in plan["adimlar"]], ["yerel", "usb", "kod"])
+        self.assertEqual([x["ad"] for x in plan["adimlar"]], ["veri", "yerel", "usb", "kod"])
         self.assertEqual(a1["ek"]["katman_sayilari"]["veri"], 1)
+        self.assertEqual(a1["ek"]["katman_sayilari"]["servis"], 1)
 
     def test_adim_hatasi_operasyonu_durdurmaz(self):
         def sahte(ad, hedef):

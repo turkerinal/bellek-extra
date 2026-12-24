@@ -311,6 +311,32 @@ guvenlik operasyon baslat [--dizin <dizin>]... [--ag]   # yerel + USB + kod (+ -
   (veri → hesap → cihaz → servis → ağ → modem, yalnız açık bulgular, erişim zinciri çıkarımı; düzeltme yok) ve
   `plan.json` (OPPLAN benzeri adım listesi). Yalnız kullanıcı isteyince; zamanlanmış görev yoktur.
 
+## 14. Veri/hesap katmanı, varlık keşfi ve `oneri --uygula`
+
+```sh
+guvenlik veri                      # ev klasörü: düz metin kimlik dosyaları, özel anahtar izni/parolasızlığı,
+                                   # kabuk geçmişinde sır kalıbı, ayar klasörü izni (salt okunur, ağsız, onaysız)
+guvenlik varlik kesfet [--dizin D]...   # ssh known_hosts/config, git uzakları, /etc/hosts → uzak hedef ADEyleri
+guvenlik oneri "<istek>" --uygula [--hedef <url|dizin|cihaz>] [--parametre ad]
+                                   # en iyi eşleşen katalog komutunu paket içi CLI ile çalıştırır
+guvenlik operasyon baslat [--dizin D]... [--url <url>]... [--ag]   # artık veri ve web adımları da var
+```
+
+- `veri` sır değerini asla diske/rapora yazmaz; yalnız dosya, izin ve satır numarası verir. Bulgu kuralları `veri-`
+  (veri katmanı) ve `hesap-` (hesap katmanı) önekiyle operasyon raporunda doğru katmana düşer.
+- `varlik kesfet` ağa istek atmaz ve kapsama **eklemez**; adayları kullanıcıya göster. Kapsama ekleme yine onay ister
+  (`kapsam ekle --genel` sahiplik beyanıyla). Adaylardan biri kullanıcınınsa kapsama ekleyip `web`/`operasyon --url` ile tara.
+- `oneri --uygula` kapsam bekçisini, seviye/onay kurallarını atlamaz; hedef gerektirenlerde `--hedef` (sqlmap için
+  `--parametre`) gerekir. Ret gelen istekte çalıştırılmaz (çıkış 2).
+- `operasyon --url <url>` adımı `web --seviye kesif` çalıştırır; URL kapsamda değilse bekçi reddeder. VPS/alan adı
+  için önce kapsama ekleyin (onaylı), cihaz ekleyip aktif test için ayrıca yetki verin.
+
+## 0.8'den geçiş
+
+- Kayıtlar, komutlar ve yetkiler aynen geçerli. Yeni: `veri`, `varlik kesfet`, `oneri --uygula`, `operasyon --url`
+  ve operasyonun her çalıştırmada eklediği `veri` adımı.
+- Komutu ve skill'i yenileyin: `python3 -m guvenlik kur --uzerine`.
+
 ## 0.7'den geçiş
 
 - Kayıtlar, komutlar ve yetkiler aynen geçerli. Yeni: `guvenlik katalog`, `guvenlik oneri`, `guvenlik operasyon`.

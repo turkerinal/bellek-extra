@@ -80,6 +80,12 @@ komutlara eşler (ağsız, deterministik; kapsam dışı istekleri reddeder), `g
 yerel makineyi, USB cihazlarını ve istediğiniz kod dizinlerini (istenirse `--ag` ile ev ağını) tek koşuda toplar ve
 en içten (veri) en dışa (modem) katmanlı `operasyon-rapor.md` yazar.
 
+Veri ve hesap katmanı (`guvenlik veri`): ev klasörünüzde düz metin kimlik bilgisi dosyalarını, özel anahtar
+izinlerini/parolasızlığını, kabuk geçmişindeki sır kalıplarını ve ayar klasörü izinlerini salt okunur denetler; sır
+değerini yazmaz, ağa çıkmaz. `guvenlik varlik kesfet` ssh/git/hosts ayarlarındaki uzak sunucu/alan adı adaylarını
+listeler (kapsama ekleme onay ister). `guvenlik oneri "…" --uygula --hedef …` eşleşen komutu kapsam/onay
+kurallarıyla çalıştırır.
+
 USB ile bağlı kendi telefon/tabletiniz (`guvenlik usb`): Android (adb) ve iOS (ideviceinfo) cihazının güvenlik
 duruşunu **salt okunur** denetler — OS sürümü, güvenlik yaması, şifreleme, kablosuz hata ayıklama, parola kilidi.
 Parola denemez, cihaza girmez, ayar değiştirmez; onay istemez (cihazı siz takıp güven verdiniz). Güven vermemiş cihaz
