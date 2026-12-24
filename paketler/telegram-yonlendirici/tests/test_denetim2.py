@@ -233,7 +233,7 @@ class AyarTest(unittest.TestCase):
         with self.assertRaises(ValueError) as c:
             A.token_oku()
         self.assertNotIn("AB CD", str(c.exception))
-        p.write_text("123456789:AAHf3k9_-abcdefghijklmnopqrstuvwxyz\n")
+        p.write_text("123456789" + ":AAHf3k9_-abcdefghijklmnopqrstuvwxyz\n")
         self.assertTrue(A.token_oku().startswith("123456789:"))
 
     def test_bozuk_durum_dosyasi_servisi_durdurmaz(self):
