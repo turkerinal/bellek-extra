@@ -372,7 +372,7 @@ AI katmanı ve Decepticon'un kapsam→operasyon→katmanlı rapor akışı.
 
 ## İkili dosya, APK ve firmware (0.10)
 
-EvrenLLM (erdem/hulya, deepseek-v4.1-flash high efor) ile yapılan tersine mühendislik araçları araştırmasının
+EvrenLLM (hesap B ve C, deepseek-v4.1-flash high efor) ile yapılan tersine mühendislik araçları araştırmasının
 (ImHex, Ghidra, Binary Ninja, Rizin & Cutter, x64dbg, GDB+Pwndbg, Frida, JADX, Binwalk) sonucu: yalnız Linux'ta,
 resmi depoda, başsız ve salt okunur kullanılabilen araçlar gömüldü; ticari (Binary Ninja), Windows'a özgü (x64dbg),
 GUI ağırlıklı (ImHex, Cutter) ve enjeksiyon yapan (Frida) araçlar paket dışı bırakıldı.
@@ -388,15 +388,15 @@ GUI ağırlıklı (ImHex, Cutter) ve enjeksiyon yapan (Frida) araçlar paket dı
 ## Kanıt toplama (0.11)
 
 Kullanıcı isteği: "bulgu değil, kanıt" — açık bulunan bir hedefin gerçekten erişilebilir olduğu dosyayla gösterilir.
-Üç Evren hesabı (turker → çekirdek, erdem → kamera, hulya → cihaz/Android) ayrı worktree dallarında paralel çalıştı;
+Üç Evren hesabı (hesap A → çekirdek, hesap B → kamera, hesap C → cihaz/Android) ayrı worktree dallarında paralel çalıştı;
 lider kod birleştirdi, entegrasyonu yaptı ve test etti.
 
-- **`kanit.py` (turker):** kanıt deposu `<veri>/kanit/<K-xxxxxxxxxx>/`; kayıtlar `kanit.json` + `kanitlar.json`
+- **`kanit.py` (hesap A):** kanıt deposu `<veri>/kanit/<K-xxxxxxxxxx>/`; kayıtlar `kanit.json` + `kanitlar.json`
   indeksi; dosya adı güvenliği, 25 MB sınırı, 0600 dosya/0700 klasör, sha256+boyut doğrulama, `rapor_bolumu` (Kanıtlar)
   ve kısa CLI satırları; kayıt `kosu` alanıyla koşuya bağlanır.
-- **`kanit_kamera.py` (erdem):** anonim HTTP snapshot/MJPEG yolları, RTSP DESCRIBE 200 + ffmpeg tek kare; gerçek
+- **`kanit_kamera.py` (hesap B):** anonim HTTP snapshot/MJPEG yolları, RTSP DESCRIBE 200 + ffmpeg tek kare; gerçek
   JPEG/PNG imza doğrulaması; HTML/JSON reddi; tüm istekler `bekci` kapısından.
-- **`kanit_cihaz.py` (hulya):** RFB anonim el sıkışma + Raw framebuffer → saf stdlib PNG (≤1920×1200); anonim FTP
+- **`kanit_cihaz.py` (hesap C):** RFB anonim el sıkışma + Raw framebuffer → saf stdlib PNG (≤1920×1200); anonim FTP
   listesi + küçük dosya; `smbclient -N` paylaşım/dosya örneği; açık HTTP sayfa özeti; Android `getprop` yama metni +
   `screencap` PNG, şüpheli APK envanteri (erişilebilirlik/cihaz yöneticisi/mağaza dışı) + APK sha256/dosya.
   Kapsam dışı hedefte `KapsamHata` yutulmaz.
@@ -411,20 +411,20 @@ lider kod birleştirdi, entegrasyonu yaptı ve test etti.
 ## Saldırı, komut ve onarım (0.12)
 
 Kullanıcı geri bildirimi: anonim salt-okunur kanıt zayıf parolayı / cihazda kod çalıştırmayı göstermiyor; paket
-eski cihazları güvenli hale getirip yeni amaçla kullanabilmeli. Üç Evren hesabı (turker → parola, erdem → komut,
-hulya → onar) ayrı dallarda sırayla çalıştı; lider çekirdeği ve CLI'yi birleştirdi.
+eski cihazları güvenli hale getirip yeni amaçla kullanabilmeli. Üç Evren hesabı (hesap A → parola, hesap B → komut,
+hesap C → onar) ayrı dallarda sırayla çalıştı; lider çekirdeği ve CLI'yi birleştirdi.
 
 - **Çekirdek:** `cihaz.py` web dışı servis şemalarını (ssh/ftp/telnet/smb/rtsp/vnc/rdp) her sınıfa açar, web
   http/https kapalı kalır; `servis_cihazi` ve `_hedef_host`. `yetki.py` `parola-dene` ve `cihaz-komut` süreli
   türlerini (tüm sınıflar, tür başına servis şemaları, 5–240 dk) ekler. `izin.servis_hedefi(servis, tur)` kayıt +
   yetki + süre + genel adres denetimini tek kapıda toplar.
-- **`saldiri_parola.py` (turker):** sabit `DENEMELER` listesiyle HTTP (Basic/form), SSH (`sshpass -e`, `SSHPASS`),
+- **`saldiri_parola.py` (hesap A):** sabit `DENEMELER` listesiyle HTTP (Basic/form), SSH (`sshpass -e`, `SSHPASS`),
   FTP, Telnet, RTSP, SMB denemeleri; kilitleme/ağ hatası/iptal/`en_cok` sınırları; başarıda maskeli kanıt yükü
   (parola değeri asla metne/kanıta girmez).
-- **`komut.py` (erdem):** `Oturum` (SSH `sshpass` + `SSHPASS`; kalıcı Telnet soketi), `calistir` (temiz çıktı,
+- **`komut.py` (hesap B):** `Oturum` (SSH `sshpass` + `SSHPASS`; kalıcı Telnet soketi), `calistir` (temiz çıktı,
   1 MB sınırı), `_tehlikeli_mi` filtresi (`guclu=True` ile bazıları, `passwd`/boru-çalıştırma her zaman yasak),
   `profiller_bilgi`, `kanit_yuku`, `dene_baglanti`.
-- **`onar.py` (hulya):** `plan_uret` (`sikilastir`, `openwrt`, `ev-sunucusu`, `sunucu`, `ozet`; determinist, her
+- **`onar.py` (hesap C):** `plan_uret` (`sikilastir`, `openwrt`, `ev-sunucusu`, `sunucu`, `ozet`; determinist, her
   adımda `geri_al`), `bilgi_topla`, `uygula` (kuru/atlandı/hata/sinyal, tehlikeli komut reddi), `geri_al` (ters sıra),
   `kanit_yuku`; OpenWrt `sysupgrade` firmware yolu+sha256 gelmeden `elle_onay`.
 - **CLI (lider):** `guvenlik parola`, `guvenlik komut dene|bilgi|calistir`, `guvenlik onar plan|bilgi|uygula`;
@@ -436,13 +436,13 @@ ARTEX (baarai/artex) ve PentAGI (vxcontrol/pentagi) incelemesi (`guvenlik-arasti
 `rapor-pentagi.md`; lisanslar AGPL-3.0 — kod değil fikir/desen uyarlandı, bkz. `UCUNCU-TARAF.md`). Önce iki Evren
 hesabı araştırmayı sırayla yaptı; sonra üç hesap ayrı worktree'lerde modülleri yazdı, lider entegre etti.
 
-- **`kural.py` (turker):** `allow/deny/ask` kural motoru; argv önek kuralları yalnız tek basit komutta (`shlex`,
+- **`kural.py` (hesap A):** `allow/deny/ask` kural motoru; argv önek kuralları yalnız tek basit komutta (`shlex`,
   sarmalayıcı/boru/yönlendirme/ikame reddi); `YASAK_REGEX` allow ile ezilemez, `GUCLU_REGEX` `guclu=True` ister;
   `komut._tehlikeli_mi` buna bağlandı.
-- **`veri_cerceve.py` (turker):** nonce'lu veri çerçevesi, sohbet token/bidi/ANSI temizliği, enjeksiyon kalıpları;
+- **`veri_cerceve.py` (hesap A):** nonce'lu veri çerçevesi, sohbet token/bidi/ANSI temizliği, enjeksiyon kalıpları;
   `komut.kanit_yuku` uyarıları; `rehber/denetim-istem.md#Güvenilmeyen içerik` tüm alt ajan istemlerinde.
-- **`deney.py` (turker):** deterministik SQLi/zamanlama/yansıma oracle'ları (yalnız GET, sınırlı istek, kanıt yükü).
-- **`yeniden_test.py` + `gurultu.py` (hulya):** negatif kontrollü yeniden test kaydı + rapor bölümü; gürültü
+- **`deney.py` (hesap A):** deterministik SQLi/zamanlama/yansıma oracle'ları (yalnız GET, sınırlı istek, kanıt yükü).
+- **`yeniden_test.py` + `gurultu.py` (hesap C):** negatif kontrollü yeniden test kaydı + rapor bölümü; gürültü
   profilleri, araç hız bayrakları, token-bucket, 429/503 geri çekilme, süre/bayt bütçesi.
 - **Çekirdek (lider):** `kanit.py` rol/alıntı/istek alanları, `paketle`/`paket_dogrula` ZIP paketi (manifest, sha256,
   CRC, zip-slip); `bulgu.py` `poe/dogrulama/karsi_kanit/guven_gerekcesi`; CLI `deney`, `yeniden-test`, `gurultu`,
