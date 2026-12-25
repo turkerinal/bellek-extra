@@ -1423,6 +1423,10 @@ class Tarayici:
         (onayda insana gösterilir, onay bunlara bağlıdır). Parola/kart/kod alanının değeri okunmaz. Listeye sığmayan
         alan sayısıyla ve özetiyle yazılır: gösterilmese de değişirse onay düşer (100'den sonraki yazı alanı okunmaz)."""
         cikti = []
+        for d in belge.bul(lambda x: x.oz.get("contenteditable", "false").lower() != "false"):
+            if d.metin():
+                cikti.append({"ad": temizle(d.oz.get("aria-label") or "düzenlenebilir metin", AD_TAVANI, satir=False),
+                              "deger": temizle(d.metin(), 2000)})
         alanlar = [o for o in (self._tum or self._ogeler).values() if o["rol"] in (*self._METIN_ROL, "slider")]
         for o in alanlar[:100]:
             oz = {k: str(self._calis("get", "attr", "@" + o["ref"], k).get("value") or "")
@@ -1436,15 +1440,11 @@ class Tarayici:
                 v = ""
             if v:
                 cikti.append({"ad": o["ad"], "deger": temizle(v, 2000)})
-        for d in belge.bul(lambda x: x.oz.get("contenteditable", "false").lower() != "false"):
-            if d.metin():
-                cikti.append({"ad": temizle(d.oz.get("aria-label") or "düzenlenebilir metin", AD_TAVANI, satir=False),
-                              "deger": temizle(d.metin(), 2000)})
-        cikti += self._ek_alanlar
-        fazla = cikti[60:]
+        ek = self._ek_alanlar
+        cikti, fazla = cikti[:40] + ek[:30], cikti[40:] + ek[30:]
         if fazla or len(alanlar) > 100:
             iz = hashlib.sha256(json.dumps(fazla, ensure_ascii=False).encode("utf-8", "surrogatepass")).hexdigest()[:12]
-            cikti[60:] = [{"ad": "UYARI", "deger": f"{len(fazla) + max(0, len(alanlar) - 100)} alan daha var, burada gösterilmedi (özet {iz})"}]
+            cikti.append({"ad": "UYARI", "deger": f"{len(fazla) + max(0, len(alanlar) - 100)} alan daha var, burada gösterilmedi (özet {iz})"})
         return cikti
 
     @staticmethod
