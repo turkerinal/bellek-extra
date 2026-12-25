@@ -23,13 +23,13 @@ class AdresKurallari(unittest.TestCase):
 
     def test_hileli_adres_reddedilir(self):
         for ham in ["", "ornek.com", "ftp://ornek.com/", "file:///etc/passwd", "javascript:alert(1)", "data:text/html,x",
-                    "https://ornek.com@kotu.com/", "https://ornek.com:pw@kotu.com/", "https://ornek.com\\@kotu.com/",
+                    "https://ornek.com@example.com/", "https://ornek.com:pw@example.com/", "https://ornek.com\\@example.com/",
                     "https:\\\\kotu.com", "https://kotu.com\\.ornek.com/", "https://ornek.com%2ekotu.com/", "https:///kotu.com",
                     "https://127.0.0.1/", "https://2130706433/", "https://0x7f.1/", "https://127.1/", "https://[::1]/",
                     "https://ornek.com:0/", "https://ornek.com:99999/", "https://ornek.com:80:80/", "https://ornek.com:8a/",
                     "https://localhost/", "https://yazici/", "https://nas.local/", "https://a.internal/", "https://or nek.com/",
                     "https://ornek.com/a\nb", "https://ornek.com/\u202egnp", "https://faß.de/", "https://a..com/", "https://-a.com/",
-                    "https://ornek.com/" + "a" * 5000, "https://①②⑦.0.0.1/", "https://ornek。com@kotu.com"]:
+                    "https://ornek.com/" + "a" * 5000, "https://①②⑦.0.0.1/", "https://ornek。com@example.com"]:
             with self.subTest(ham[:60]), self.assertRaises(ag.AdresHatasi):
                 ag.url_ayir(ham)
 
@@ -134,7 +134,7 @@ class VekilTesti(unittest.TestCase):
         v, port = self.vekil()
         for istek in (b"CONNECT kotu.com:443 HTTP/1.1\r\n\r\n", b"GET http://kotu.com/gizli?cerez=1 HTTP/1.1\r\n\r\n",
                       b"CONNECT ornek.com:22 HTTP/1.1\r\n\r\n", b"CONNECT 127.0.0.1:443 HTTP/1.1\r\n\r\n",
-                      b"GET http://ornek.com@kotu.com/ HTTP/1.1\r\n\r\n", b"GET https://ornek.com/ HTTP/1.1\r\n\r\n",
+                      b"GET http://ornek.com@example.com/ HTTP/1.1\r\n\r\n", b"GET https://ornek.com/ HTTP/1.1\r\n\r\n",
                       b"CONNECT [::1]:443 HTTP/1.1\r\n\r\n"):
             self.assertIn(b" 403 ", self.iste(port, istek).split(b"\r\n")[0], istek)
         self.assertEqual((self.sunucu.gelen, self.cozulen), ([], []))

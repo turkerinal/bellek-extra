@@ -2,7 +2,7 @@
 
 Üç katman:
 1. `SiteListesi` / `url_ayir`: adres kuralları. Yalnız http(s); tam alan adı ya da onun alt alanı; IP adresi, tek
-   parçalı ad, kullanıcı bilgisi (`iyi.com@kotu.com`), ters eğik çizgi ve belirsiz IDN harfleri reddedilir.
+   parçalı ad, kullanıcı bilgisi (`iyi.com@example.com`), ters eğik çizgi ve belirsiz IDN harfleri reddedilir.
 2. `Vekil`: tarayıcının tek çıkışı. Her bağlantıda alan adını listeyle karşılaştırır, DNS'i KENDİSİ çözer, dönen
    adreslerin HEPSİ açık internet adresi değilse reddeder ve denetlediği IP'ye bağlanır. Tarayıcı ikinci bir DNS sorgusu
    yapmadığı için DNS yeniden bağlama (rebinding) penceresi yoktur. TLS çözülmez: yol ve içerik görülmez.

@@ -144,7 +144,7 @@ class SahteCli(unittest.TestCase):
     def test_liste_disi_ve_ozel_ag_cli_ye_hic_gitmez(self):
         self.yaz({})
         with self.S(["iyi.com"]) as t:
-            for u in ("https://kotu.com/", "https://iyi.com@kotu.com/", "file:///etc/passwd", "https://ic.iyi.com/",
+            for u in ("https://kotu.com/", "https://iyi.com@example.com/", "file:///etc/passwd", "https://ic.iyi.com/",
                       "http://127.0.0.1/", "https://iyi.com:22/"):
                 with self.assertRaises(T.SiteIzinYok):
                     t.ac(u)
@@ -529,7 +529,7 @@ class Temizlik(unittest.TestCase):
     def test_site_dogrula(self):
         self.assertEqual(T.site_dogrula(" Ornek.COM. "), "ornek.com")
         self.assertEqual(T.site_dogrula("ornek.com:8443"), "ornek.com:8443")
-        for ad in ("com", "com.tr", "github.io", "https://ornek.com", "*.ornek.com", "10.0.0.1", "", "a@b.com"):
+        for ad in ("com", "com.tr", "github.io", "https://ornek.com", "*.ornek.com", "10.0.0.1", "", "a@example.com"):
             with self.subTest(ad), self.assertRaises(T.SiteIzinYok):
                 T.site_dogrula(ad)
 
