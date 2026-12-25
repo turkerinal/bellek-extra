@@ -7,11 +7,13 @@
    adreslerin HEPSİ açık internet adresi değilse reddeder ve denetlediği IP'ye bağlanır. Tarayıcı ikinci bir DNS sorgusu
    yapmadığı için DNS yeniden bağlama (rebinding) penceresi yoktur. TLS çözülmez: yol ve içerik görülmez.
 3. Kafes (`kafes_main`): tarayıcı ve sürücüsü Linux'ta yeni bir ağ + süreç ad alanında çalışır; içeride yalnız `lo`
-   vardır ve orada yalnız vekilin soketi dinler. QUIC, WebRTC, DNS ön yüklemesi ya da bir tarayıcı hatası da dışarı
+   vardır ve orada yalnız vekilin soketi dinler; ağ alanının ayırmadığı sistem soketleri (`/run`: DNS, veriyolu) de
+   gizlenir. QUIC, WebRTC, DNS ön yüklemesi ya da bir tarayıcı hatası da dışarı
    çıkamaz: sınırı tarayıcı ayarı değil çekirdek koyar. Kafesi açan süreç ölürse içerideki her süreç de ölür.
 
 Kapsam dışı: listedeki bir sitenin kendisi kötüyse (ya da liste dışına kendi sunucusundan aktarıyorsa) vekil bunu göremez.
-Bu dosya kafesin içinde betik olarak da çalışır; bu yüzden bellek modüllerini içe aktarmaz.
+Bu dosya kafesin içinde betik olarak da çalışır; bu yüzden bellek modüllerini içe aktarmaz. Kafese diskteki dosya değil,
+yüklenmiş kaynağın kendisi verilir (`_KAYNAK`).
 """
 
 from __future__ import annotations
@@ -26,14 +28,19 @@ import select
 import shutil
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
 from urllib.parse import parse_qsl, quote, unquote, urljoin, urlsplit  # noqa: F401 — tarayici.py de kullanır
 
+# Kafes sürecinin çalıştıracağı kaynak. Motor özetini doğruladığı baytları `__kaynak__` ile verir; diskten ikinci kez
+# okunsaydı doğrulamadan sonra değişen dosya çalışırdı.
+_KAYNAK = b"" if __name__ == "__main__" else globals().get("__kaynak__") or open(__file__, "rb").read()  # noqa: SIM115
 URL_TAVANI = 4096
 _ETIKET = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\Z")
 # IDNA2003 (Python) ile tarayıcıların UTS-46'sı bu harflerde ayrılır: aynı yazı iki ayrı siteye gidebilir.
@@ -147,6 +154,37 @@ def ip_acik(ham: str) -> bool:
                                  or ip.is_private or ip.is_unspecified)
 
 
+def yerel_aglar(kok: str = "/proc/net") -> list:
+    """Bu makinenin doğrudan bağlı olduğu genel adresli ağlar (Linux). Ev ağındaki cihazların IPv6 adresi genel
+    aralıktadır; yalnız adrese bakılsa internet sanılırdı. Çok geniş yollar (tünelin bütün interneti) ağ sayılmaz."""
+    aglar = []
+    try:
+        with open(f"{kok}/ipv6_route", encoding="ascii") as f:
+            for p in map(str.split, f):
+                if int(p[1], 16) >= 48 and not int(p[4], 16):
+                    aglar.append(ipaddress.IPv6Network((int(p[0], 16), int(p[1], 16)), strict=False))
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        with open(f"{kok}/route", encoding="ascii") as f:
+            for p in list(map(str.split, f))[1:]:
+                hedef, maske = (int.from_bytes(bytes.fromhex(p[i]), sys.byteorder) for i in (1, 7))
+                if maske.bit_count() >= 16 and not int(p[2], 16):
+                    aglar.append(ipaddress.IPv4Network((hedef, maske.bit_count()), strict=False))
+    except (OSError, ValueError, IndexError):
+        pass
+    return aglar
+
+
+def ip_disari(ham: str) -> bool:
+    """`ip_acik` ve bu makinenin kendi ağında değil."""
+    if not ip_acik(ham):
+        return False
+    ip = ipaddress.ip_address(ham)
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return not any(ip in a for a in yerel_aglar() if a.version == ip.version)
+
+
 def dns_coz(host: str, port: int) -> list[tuple[str, int]]:
     """Sistem DNS'i. Dönen adresler `Vekil` tarafından denetlenir; bu işlev karar vermez."""
     bulunan = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -199,6 +237,14 @@ class SiteListesi:
         return all(oteki.izinli(ad, p) for ad, kapilar in self._kayit.items() for p in kapilar)
 
 
+class _BozukIstek(Exception):
+    pass
+
+
+# Bağlantının kendisine ait başlıklar: ne siteye ne tarayıcıya geçer.
+_BAGLANTI_BASLIK = ("proxy-", "connection:", "keep-alive:", "upgrade:", "te:", "http2-settings:")
+
+
 class Vekil:
     """Tarayıcının tek çıkışı: CONNECT ve düz http isteklerini süzen, IP sabitleyen yerel vekil.
 
@@ -206,7 +252,7 @@ class Vekil:
     verilirse (kafes yoksa) her istek `Proxy-Authorization` taşımalıdır. Yalnız alan ADI kaydedilir, yol kaydedilmez."""
 
     def __init__(self, liste: SiteListesi, *, coz=dns_coz, kimlik: tuple[str, str] | None = None,
-                 bayt_tavani: int = 256 * 1024 * 1024, denetle=ip_acik):
+                 bayt_tavani: int = 256 * 1024 * 1024, denetle=ip_disari):
         self.liste, self._coz, self._denetle = liste, coz, denetle
         self._kimlik = ("Basic " + base64.b64encode(":".join(kimlik).encode()).decode()) if kimlik else None
         self._tavan, self.bayt, self.asildi = bayt_tavani, 0, False
@@ -311,7 +357,7 @@ class Vekil:
                               if x.lower().startswith("proxy-authorization:")), "")
                 if not hmac.compare_digest(gelen, self._kimlik):
                     return self._yanit(s, 407, "kimlik gerekli", "Proxy-Authenticate: Basic realm=\"bellek\"\r\n")
-            host = hedef[:253]
+            host, boy = hedef[:253], 0
             try:
                 if yontem == "CONNECT":
                     host, _, kapi = hedef.rpartition(":")
@@ -324,7 +370,10 @@ class Vekil:
                         raise AdresHatasi("şema")
                     port = u.port or 80
                     yol = (u.path or "/") + (f"?{u.query}" if u.query else "")
+                    boy = self._govde_boyu(satirlar[1:])
                 ust = self._baglan(host, port)
+            except _BozukIstek:
+                return self._yanit(s, 400, "istek anlasilmadi")
             except (AdresHatasi, ValueError) as e:
                 self._engelle(host, str(e))
                 return self._yanit(s, 403, "bellek: bu adres izinli listede degil")
@@ -339,12 +388,12 @@ class Vekil:
                 if govde:
                     ust.sendall(govde)
             else:
-                atla = ("proxy-", "connection:", "keep-alive:")
-                basliklar = [x for x in satirlar[1:] if not x.lower().startswith(atla)]
-                ws = any(x.lower().startswith("upgrade:") for x in basliklar)
-                basliklar.append("Connection: Upgrade" if ws else "Connection: close")
-                ust.sendall((f"{yontem} {yol} {surum}\r\n" + "\r\n".join(basliklar) + "\r\n\r\n").encode("latin-1")
-                            + govde)
+                # Tarayıcı düz http'de vekil bağlantısını BAŞKA siteler için de yeniden kullanır. Bağlantı bu tek istekle
+                # sınırlanır, yoksa sonraki istek süzgeçten geçmeden bu siteye giderdi.
+                basliklar = [x for x in satirlar[1:] if not x.lower().startswith((*_BAGLANTI_BASLIK, "host:"))]
+                ust.sendall((f"{yontem} {yol} HTTP/1.1\r\nHost: {u.netloc}\r\n" + "".join(x + "\r\n" for x in basliklar)
+                             + "Connection: close\r\n\r\n").encode("latin-1") + govde[:boy])
+                return self._tek_istek(s, ust, boy - len(govde))
             self._aktar(s, ust)
         except (OSError, ValueError, UnicodeError):
             pass
@@ -367,6 +416,71 @@ class Vekil:
         s.sendall(f"HTTP/1.1 {kod} bellek\r\n{ek}Content-Type: text/plain\r\nContent-Length: {len(b)}\r\n"
                   "Connection: close\r\n\r\n".encode() + b)
 
+    @staticmethod
+    def _govde_boyu(basliklar: list[str]) -> int:
+        """İstek gövdesinin boyu. Tarayıcı HTTP/1.1'de her zaman tek `Content-Length` yazar; belirsiz olan reddedilir."""
+        alan = [(ad.strip().lower(), v.strip()) for ad, _, v in (x.partition(":") for x in basliklar)]
+        boy = [v for ad, v in alan if ad == "content-length"]
+        if any(ad == "transfer-encoding" for ad, _ in alan) or len(boy) > 1 or not all(re.fullmatch(r"[0-9]{1,15}", v) for v in boy):
+            raise _BozukIstek
+        return int(boy[0]) if boy else 0
+
+    def _say(self, s: socket.socket, n: int, *, yanit: bool) -> bool:
+        """Aktarılan baytı ve yanıt bekleyen isteği işler; veri sınırı aşıldıysa her şeyi kapatır ve False döner."""
+        with self._kilit:
+            if yanit:
+                self._bekleyen.pop(id(s), None)
+            else:
+                self._bekleyen[id(s)] = time.monotonic()
+            self.bayt += n
+            self.asildi = self.asildi or self.bayt > self._tavan
+        if self.asildi:
+            self.kapat()
+        return not self.asildi
+
+    def _tek_istek(self, s: socket.socket, ust: socket.socket, kalan: int) -> None:
+        """Düz http: gövdenin kalanını ve tek yanıtı aktarır. İstemcinin sonraki baytları gönderilmez; yanıt başlığı
+        "Connection: close" olur ki tarayıcı bağlantıyı yeniden kullanmasın."""
+        bas: bytes | None = b""  # yanıt başlığı bitince None
+        oku = [ust, s]
+        s.settimeout(60)
+        ust.settimeout(60)
+        while True:
+            okunur, _, _ = select.select(oku, [], [], 120)
+            if not okunur or self._kapali:
+                return
+            if s in okunur:
+                veri = s.recv(65536)
+                if not veri:
+                    return
+                if kalan > 0:
+                    ust.sendall(veri[:kalan])
+                    kalan -= len(veri)
+                    if not self._say(s, len(veri), yanit=False):
+                        return
+                else:
+                    oku = [ust]
+            if ust not in okunur:
+                continue
+            veri = ust.recv(65536)
+            if not veri or not self._say(s, len(veri), yanit=True):
+                return
+            if bas is not None:
+                bas += veri
+                veri = b""
+                while bas is not None and b"\r\n\r\n" in bas:
+                    baslik, _, sonra = bas.partition(b"\r\n\r\n")
+                    satir = baslik.split(b"\r\n")
+                    if re.match(rb"HTTP/1\.[01] 1\d\d\b", satir[0]):  # ara yanıt; asıl yanıt arkadan gelir
+                        veri, bas = veri + baslik + b"\r\n\r\n", sonra
+                        continue
+                    kalanlar = [x for x in satir if not x.lower().startswith(tuple(b.encode() for b in _BAGLANTI_BASLIK))]
+                    veri, bas = veri + b"\r\n".join([*kalanlar, b"Connection: close", b"", sonra]), None
+                if bas is not None and len(bas) > 262144:
+                    return
+            if veri:
+                s.sendall(veri)
+
     def _aktar(self, s: socket.socket, ust: socket.socket) -> None:
         acik = {s: ust, ust: s}
         while acik:
@@ -386,16 +500,7 @@ class Vekil:
                     continue
                 acik[k].settimeout(60)
                 acik[k].sendall(veri)
-                with self._kilit:
-                    if k is s:
-                        self._bekleyen[id(s)] = time.monotonic()
-                    else:
-                        self._bekleyen.pop(id(s), None)
-                    self.bayt += len(veri)
-                    if self.bayt > self._tavan:
-                        self.asildi = True
-                if self.asildi:
-                    self.kapat()
+                if not self._say(s, len(veri), yanit=k is ust):
                     return
 
     def kapat(self) -> None:
@@ -467,15 +572,53 @@ def surecleri_oldur(kok: str, bekle: float = 5.0) -> bool:
         time.sleep(0.05)
 
 
-def _lo_ac() -> None:
-    """Yeni ağ ad alanında yalnız geri döngü arayüzünü açar, sonra ayrıcalıkları çocuklara geçmeyecek biçimde bırakır."""
+# Program ve kitaplık barındırabilen `/run` klasörleri (NixOS, kapsayıcılar); gizlenirse tarayıcı açılmaz.
+_RUN_KALIR = frozenset({"current-system", "booted-system", "wrappers", "opengl-driver", "opengl-driver-32", "host", "media"})
+
+
+def _soketleri_gizle(libc, kok: str, ekran: str) -> None:
+    """Yol adlı Unix soketleri ağ alanına bağlı değildir: `/run` altındaki resolved ve avahi kafesten DNS sorgusu
+    çıkarır, oturum veriyolu dışarıda süreç başlatır. Klasörler boş tmpfs, soketler /dev/null ile örtülür. Görünür
+    pencerede yalnız ekran soketi kalır."""
+    korunan = [x for x in (kok, ekran) if x]
+
+    def ort(kaynak: bytes, yol: str, tur: bytes, bayrak: int) -> None:
+        if libc.mount(kaynak, os.fsencode(yol), tur, bayrak, None) != 0 and os.access(yol, os.R_OK | os.X_OK if tur else os.W_OK):
+            raise OSError(f"{yol} gizlenemedi")
+
+    def gizle(dizin: str) -> None:
+        with os.scandir(dizin) as d:
+            icerik = list(d)
+        for e in icerik:
+            if e.is_symlink() or e.path in korunan or dizin == "/run" and e.name in _RUN_KALIR:
+                continue
+            if e.is_dir(follow_symlinks=False):
+                if any(x.startswith(e.path + "/") for x in korunan):
+                    gizle(e.path)
+                else:
+                    ort(b"tmpfs", e.path, b"tmpfs", 1 | 2 | 4 | 8)        # salt okunur, nosuid, nodev, noexec
+            elif stat.S_ISSOCK(e.stat(follow_symlinks=False).st_mode):
+                ort(b"/dev/null", e.path, b"", 4096)                      # MS_BIND
+
+    for d in dict.fromkeys(os.path.realpath(x) for x in ("/run", "/var/run", os.path.dirname(ekran)) if x):
+        if os.path.isdir(d):
+            gizle(d)
+
+
+def _kapat_disari(kok: str) -> None:
+    """Yeni ad alanlarında yalnız geri döngü arayüzünü açar, sistem soketlerini gizler, sonra ayrıcalıkları çocuklara
+    geçmeyecek biçimde bırakır. Biri olmazsa kafes açılmaz."""
     import ctypes
     import fcntl
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.mount.argtypes = [ctypes.c_char_p] * 3 + [ctypes.c_ulong, ctypes.c_char_p]
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         istek = struct.pack("16sh22x", b"lo", 0)
         bayrak = struct.unpack("16sh22x", fcntl.ioctl(s, 0x8913, istek))[1]  # SIOCGIFFLAGS
         fcntl.ioctl(s, 0x8914, struct.pack("16sh22x", b"lo", bayrak | 1))    # SIOCSIFFLAGS, IFF_UP
-    if ctypes.CDLL(None, use_errno=True).prctl(47, 4, 0, 0, 0) != 0:         # PR_CAP_AMBIENT_CLEAR_ALL
+    ekran = os.environ.get("WAYLAND_DISPLAY", "")
+    _soketleri_gizle(libc, kok, os.path.realpath(ekran) if os.path.isabs(ekran) else "")
+    if libc.prctl(47, 4, 0, 0, 0) != 0:                                      # PR_CAP_AMBIENT_CLEAR_ALL
         raise OSError("ayrıcalık bırakılamadı")
 
 
@@ -488,7 +631,7 @@ def kafes_main(argv: list[str]) -> int:
     hat = socket.socket(fileno=fd)
     os.umask(0o077)
     if ayrik:
-        _lo_ac()
+        _kapat_disari(kok)
     dinleyici = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     dinleyici.bind(("127.0.0.1", 0))
     dinleyici.listen(128)
@@ -594,7 +737,7 @@ class Kafes:
             ortam = {**ortam, "BELLEK_VEKIL_KIMLIK": ":".join(kimlik)}
         self.kok, self.ayrik = kok, ayrik
         self._hat, oteki = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
-        komut = [sys.executable, "-I", "-S", os.path.abspath(__file__), "kafes", str(oteki.fileno()), kok, str(omur),
+        komut = [sys.executable, "-I", "-S", "-", "kafes", str(oteki.fileno()), kok, str(omur),
                  "1" if ayrik else "0"]
         if ayrik:
             ayir = shutil.which("unshare", path="/usr/bin:/bin")
@@ -604,9 +747,12 @@ class Kafes:
                 raise KafesHatasi("unshare bulunamadı")
             komut = [ayir, *_AYRIL, *komut]
         try:
-            self._p = subprocess.Popen(komut, env={**ortam, ISARET_ORTAM: kok}, pass_fds=(oteki.fileno(),),
-                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                       start_new_session=True, cwd=kok)
+            with tempfile.TemporaryFile(dir=kok) as kaynak:
+                kaynak.write(_KAYNAK)
+                kaynak.seek(0)
+                self._p = subprocess.Popen(komut, env={**ortam, ISARET_ORTAM: kok}, pass_fds=(oteki.fileno(),),
+                                           stdin=kaynak, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                           start_new_session=True, cwd=kok)
         except OSError as e:
             self._hat.close()
             raise KafesHatasi(f"kafes açılamadı: {type(e).__name__}") from None

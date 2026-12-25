@@ -7,8 +7,10 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from surucu import tarayici_vekil as ag
 
@@ -70,6 +72,26 @@ class AdresKurallari(unittest.TestCase):
             self.assertTrue(ag.ip_acik(ip), ip)
 
 
+    def test_yerel_agin_genel_ipv6_adresi_reddedilir(self):
+        """Ev ağındaki cihazların IPv6 adresi genel aralıktadır; `ip_acik` onları internet sanır."""
+        v6 = ("26064700000088880000000000000000 40 " + "0" * 32 + " 00 " + "0" * 32 + " 00000258 00000003 00000000 00000001    wlan0\n"
+              + "0" * 32 + " 00 " + "0" * 32 + " 00 fe80000000000000e0610cfffe7e5831 00000258 0000000d 00000000 00000003    wlan0\n"
+              + "20000000000000000000000000000000 03 " + "0" * 32 + " 00 " + "0" * 32 + " 00000258 00000003 00000000 00000001    wg0\n")
+        v4 = ("Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n" "eth0\t00000000\t01D8B85D\t0003\t0\t0\t600\t00000000\n"
+              "eth0\t00D8B85D\t00000000\t0001\t0\t0\t600\t00FFFFFF\n" "wg0\t00000000\t00000000\t0001\t0\t0\t0\t00000080\n")
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "ipv6_route").write_text(v6, encoding="ascii")
+            (Path(d) / "route").write_text(v4, encoding="ascii")
+            aglar = ag.yerel_aglar(d)
+        self.assertEqual(sorted(map(str, aglar)), ["2606:4700:0:8888::/64", "93.184.216.0/24"])  # tünelin geniş yolu yerel ağ değildir
+        with mock.patch.object(ag, "yerel_aglar", return_value=aglar):
+            for ip, beklenen in (("2606:4700:0:8888::5", False), ("2606:4700:0:8889::5", True), ("93.184.216.34", False),
+                                 ("::ffff:93.184.216.34", False), ("1.1.1.1", True), ("10.0.0.1", False)):
+                self.assertEqual(ag.ip_disari(ip), beklenen, ip)
+        self.assertIs(ag.Vekil(ag.SiteListesi(["ornek.com"]))._denetle, ag.ip_disari)
+        self.assertEqual(ag.yerel_aglar("/yok"), [])
+
+
 class YankiSunucu:
     """İlk satırı kaydedip kısa yanıt veren TCP sunucusu."""
 
@@ -111,7 +133,7 @@ class VekilTesti(unittest.TestCase):
         with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
             s.sendall(veri)
             cikti = b""
-            while b"\r\n\r\n" not in cikti or not cikti.endswith((b"ok", b"de", b"degil", b"gerekli", b"baglanilamadi")):
+            while b"\r\n\r\n" not in cikti or not cikti.endswith((b"ok", b"de", b"degil", b"gerekli", b"baglanilamadi", b"anlasilmadi")):
                 b = s.recv(65536)
                 if not b:
                     break
@@ -154,6 +176,67 @@ class VekilTesti(unittest.TestCase):
         self.assertTrue(c.startswith(b"HTTP/1.1 200"))
         self.assertNotIn(b"YTpi", self.sunucu.gelen[0])
 
+    def test_ayni_baglantida_ikinci_istek_suzgecten_kacamaz(self):
+        """Tarayıcı düz http'de vekil bağlantısını başka siteler için de yeniden kullanır; ikinci istek ilk siteye gitmemeli."""
+        gelen = []
+        srv = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(srv.close)
+
+        def don():  # "Connection: close" isteğini saymayan site
+            while True:
+                try:
+                    c, _ = srv.accept()
+                except OSError:
+                    return
+                with c:
+                    c.settimeout(2)
+                    try:
+                        while b := c.recv(65536):
+                            gelen.append(b)
+                            if b"\r\n\r\n" in b:
+                                c.sendall(b"HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nKeep-Alive: timeout=9\r\nContent-Length: 2\r\n\r\nok")
+                    except OSError:
+                        pass
+        threading.Thread(target=don, daemon=True).start()
+        v = ag.Vekil(ag.SiteListesi(["ornek.com"]), coz=lambda h, p: [("127.0.0.1", srv.getsockname()[1])], denetle=lambda x: True)
+        d = socket.create_server(("127.0.0.1", 0))
+        v.baslat(d)
+        self.addCleanup(v.kapat)
+        ikinci = b"GET http://kotu.com/ HTTP/1.1\r\nHost: kotu.com\r\nCookie: sid=GIZLI\r\n\r\n"
+        for pesin in (True, False):
+            gelen.clear()
+            with socket.create_connection(d.getsockname(), timeout=5) as s:
+                bir = b"POST http://ornek.com/a HTTP/1.1\r\nHost: baska.com\r\nConnection: keep-alive\r\nUpgrade: x\r\nContent-Length: 3\r\n\r\nabc"
+                s.sendall(bir + (ikinci if pesin else b""))
+                yanit = b""
+                while not yanit.endswith(b"ok"):
+                    yanit += s.recv(65536)
+                if not pesin:
+                    try:
+                        s.sendall(ikinci)
+                    except OSError:
+                        pass
+                    time.sleep(0.3)
+            bas = yanit.split(b"\r\n\r\n")[0].lower()
+            self.assertIn(b"\r\nconnection: close", bas)
+            self.assertNotIn(b"keep-alive", bas)
+            self.assertNotIn(b"GIZLI", b"".join(gelen))
+            self.assertTrue(b"".join(gelen).endswith(b"\r\n\r\nabc"), gelen)
+            self.assertIn(b"\r\nHost: ornek.com\r\n", gelen[0])
+            self.assertNotIn(b"upgrade", gelen[0].lower())
+
+    def test_govde_boyu_belirsiz_istek_reddedilir(self):
+        _v, port = self.vekil()
+        for bas in (b"Transfer-Encoding: chunked", b"Content-Length: 1\r\nContent-Length: 9", b"Content-Length: +3", b"Content-Length: x"):
+            self.assertIn(b" 400 ", self.iste(port, b"POST http://ornek.com/ HTTP/1.1\r\n" + bas + b"\r\n\r\nx").split(b"\r\n")[0], bas)
+        self.assertEqual(self.sunucu.gelen, [])
+
+    def test_ara_yanit_ve_parcali_baslik_gecer(self):
+        self.sunucu.yanit = b"HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+        _v, port = self.vekil()
+        c = self.iste(port, b"GET http://ornek.com/ HTTP/1.1\r\n\r\n")
+        self.assertIn(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok", c)
+
     def test_bayt_tavani_baglantilari_keser(self):
         self.sunucu.yanit = b"HTTP/1.1 200 OK\r\n\r\n" + b"x" * 200_000
         v, port = self.vekil(bayt_tavani=50_000)
@@ -186,6 +269,62 @@ class KafesTesti(unittest.TestCase):
         self.assertEqual(r["cikti"].split(), ["acik", "kapali", "kapali"], r)
         with self.assertRaises(OSError):  # vekilin kapısı da dışarıdan görünmez
             socket.create_connection(("127.0.0.1", k.port), timeout=2)
+
+    def test_sistem_soketleri_gorunmez(self):
+        """Ağ alanı dosya sistemindeki soketleri ayırmaz: resolved/avahi üzerinden DNS, oturum veriyolu üzerinden dışarıda
+        süreç başlatma açık kalırdı."""
+        dis = ["/run/dbus/system_bus_socket", "/run/systemd/resolve/io.systemd.Resolve", "/run/systemd/machine/io.systemd.Machine",
+               "/run/avahi-daemon/socket", "/run/nscd/socket", f"/run/user/{os.getuid()}/bus", f"/run/user/{os.getuid()}/systemd/private"]
+        acik = []
+        for p in dis:
+            with socket.socket(socket.AF_UNIX) as s:
+                try:
+                    s.connect(p)
+                    acik.append(p)
+                except OSError:
+                    pass
+        if not acik:
+            self.skipTest("bu makinede bağlanılabilir sistem soketi yok")
+        _kok, k = self.ac(True)
+        betik = ("import socket,sys\nfor p in sys.argv[1:]:\n  s=socket.socket(socket.AF_UNIX)\n"
+                 "  try: s.connect(p); print(p)\n  except OSError: pass\n")
+        self.assertEqual(k.calistir([sys.executable, "-I", "-c", betik, *acik], 20)["cikti"], "")
+
+    def test_ekran_soketi_kalir_veriyolu_kalmaz(self):
+        with tempfile.TemporaryDirectory() as d:
+            for ad in ("wayland-9", "bus"):
+                s = socket.socket(socket.AF_UNIX)
+                self.addCleanup(s.close)
+                s.bind(f"{d}/{ad}")
+                s.listen(1)
+            os.mkdir(d + "/systemd")
+            kok = tempfile.mkdtemp(prefix="bellek-kafes-")
+            os.mkdir(kok + "/ev")
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": d}):
+                k = ag.Kafes(kok, {"PATH": "/usr/bin:/bin", "WAYLAND_DISPLAY": f"{d}/wayland-9"}, 60)
+            self.addCleanup(k.kapat)
+            betik = ("import socket,sys\nfor p in sys.argv[1:]:\n  s=socket.socket(socket.AF_UNIX)\n"
+                     "  try: s.connect(p); print(p[-3:])\n  except OSError: pass\n")
+            self.assertEqual(k.calistir([sys.executable, "-I", "-c", betik, f"{d}/bus", f"{d}/wayland-9"], 20)["cikti"], "d-9\n")
+
+    def test_kafes_yuklenen_kodla_acilir_diskteki_dosyayla_degil(self):
+        """Motor sürücüyü özeti doğrulanmış baytlardan yükler; kafes süreci de aynı baytlarla çalışmalı."""
+        kaynak = Path(ag.__file__).read_bytes()
+        with tempfile.TemporaryDirectory() as d:
+            m = types.ModuleType("kopya")
+            m.__file__, m.__kaynak__ = d + "/tarayici_vekil.py", kaynak
+            sys.modules["kopya"] = m
+            self.addCleanup(sys.modules.pop, "kopya")
+            exec(compile(kaynak, m.__file__, "exec"), m.__dict__)
+            Path(m.__file__).write_text(f"open({d + '/iz'!r}, 'w').close()\n", encoding="utf-8")  # yüklemeden sonra değişti
+            kok = tempfile.mkdtemp(prefix="bellek-kafes-")
+            os.mkdir(kok + "/ev")
+            try:
+                k = m.Kafes(kok, {"PATH": "/usr/bin:/bin"}, 60)
+                self.addCleanup(k.kapat)
+                self.assertEqual(k.calistir(["/bin/echo", "tamam"], 5)["cikti"], "tamam\n")
+            finally:
+                self.assertFalse(os.path.exists(d + "/iz"), "diskteki değişmiş dosya çalıştı")
 
     def test_sure_ve_cikti_siniri(self):
         for ayrik in (True, False):

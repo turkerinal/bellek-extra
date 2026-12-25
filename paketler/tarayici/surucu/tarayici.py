@@ -601,7 +601,7 @@ class Tarayici:
     SAYFA_SN = 30.0
     # Yalnız testler alt sınıfta değiştirir (yerel sahte site). Kurucu, CLI, ayar dosyası ve ortam buraya ulaşamaz.
     _coz = staticmethod(ag.dns_coz)
-    _ip_denetle = staticmethod(ag.ip_acik)
+    _ip_denetle = staticmethod(ag.ip_disari)
     _MOTOR: str | None = None
     _AYRIK = True
 
