@@ -1,0 +1,7 @@
+{
+  "tur": "web",
+  "arayuz": 1,
+  "dizin": "surucu",
+  "modul": "tarayici",
+  "dosyalar": ["tarayici_vekil.py", "tarayici.py"]
+}

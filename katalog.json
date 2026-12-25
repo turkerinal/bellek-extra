@@ -315,6 +315,35 @@
     "Python >= 3.10"
    ],
    "kurulum": "AGENTS.md"
+  },
+  {
+   "ad": "tarayici",
+   "surum": "0.1.0",
+   "yol": "paketler/tarayici",
+   "ozet": {
+    "tr": "bellek web görevlerinin tarayıcısı: yalnız yazdığınız sitelerde gezer, isterseniz sizin açtığınız oturumla çalışır.",
+    "en": "The browser for bellek web tasks: visits only the sites you name and can use a session you opened yourself."
+   },
+   "aciklama": {
+    "tr": "Kurulu agent-browser'ı ayrı bir Firefox ya da Chromium profilinde çalıştırır. Tarayıcı ayrı bir ağ alanındadır; tek çıkışı izinli sitelere açılan yerel süzgeçtir. Oturumlar bu bilgisayarda durur, girişi siz yaparsınız. Yetki ve onay kuralları bellek motorundadır. Motor sürücüyü onayınızla korunan bir yere kopyalar; paket güncellenince çalışan sürücü yeni onaya kadar değişmez.",
+    "en": "Runs the installed agent-browser with a separate Firefox or Chromium profile. The browser has its own network namespace; its only exit is a local filter for the allowed sites. Sessions stay on this computer and you sign in yourself. Permission and approval rules live in the bellek engine. The engine copies the driver to a protected place after your approval; a package update does not change the running driver until you approve it again."
+   },
+   "anahtarlar": [
+    "tarayici",
+    "web tarayici",
+    "tarayici surucusu",
+    "web gorevi",
+    "browser driver",
+    "web task"
+   ],
+   "gerekenler": [
+    "bellek with `web surucu` (after 0.134.0)",
+    "Linux",
+    "agent-browser",
+    "Firefox (sessions) or Chromium",
+    "Claude Code or OpenCode"
+   ],
+   "kurulum": "AGENTS.md"
   }
  ]
 }
