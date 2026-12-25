@@ -28,7 +28,7 @@ from . import test_tarayici as tt
 
 BEKLENEN_DOSYALAR = [
     "hatalar.py", "adres.py", "kafes.py", "vekil.py",
-    "html_dom.py", "siniflandirma.py", "oturum.py", "tarayici.py",
+    "html_dom.py", "siniflandirma.py", "oturum.py", "canli.py", "tarayici.py",
 ]
 
 
@@ -69,7 +69,12 @@ class Sozlesme(unittest.TestCase):
         kafes_mod = sys.modules[f"{m.__package__}.kafes"]
         self.assertEqual(kafes_mod.__kaynak__, (paket_kok / "surucu" / "kafes.py").read_bytes())
         self.assertEqual(kafes_mod._KAYNAK, kafes_mod.__kaynak__)
+        canli_mod = sys.modules[f"{m.__package__}.canli"]
+        self.assertEqual(canli_mod.__kaynak__, (paket_kok / "surucu" / "canli.py").read_bytes())
+        self.assertEqual(canli_mod._KAYNAK, canli_mod.__kaynak__)
         t = m.Tarayici(["iyi.test"])
+        for ad in ("canli_baslat", "canli_durdur", "canli_kare"):
+            self.assertTrue(callable(getattr(t, ad, None)), ad)
         self.assertEqual(t._denetle("https://IYI.TEST/yol"), "https://iyi.test/yol")
         t._url = "https://iyi.test/"
         t._ogeler = {"e1": {"ref": "e1", "rol": "button", "ad": "Satın al", "hedef": ""}}

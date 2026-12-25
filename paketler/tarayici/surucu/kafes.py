@@ -150,8 +150,55 @@ def kafes_main(argv: list[str]) -> int:
         os.environ["AGENT_BROWSER_PROXY"] = (f"http://{os.environ.pop('BELLEK_VEKIL_KIMLIK')}"
                                              f"@127.0.0.1:{dinleyici.getsockname()[1]}")
     dinleyici.close()
-    son, kapat_komutu = time.monotonic() + omur, None
+    son, kapat_komutu, pompa = time.monotonic() + omur, None, None
     tampon = b""
+
+    def fd_kapat(fdler: list[int]) -> None:
+        for f in fdler:
+            try:
+                os.close(f)
+            except OSError:
+                pass
+
+    def pompa_durdur() -> None:
+        nonlocal pompa
+        if pompa is None:
+            return
+        if pompa.poll() is None:
+            try:
+                os.killpg(pompa.pid, signal.SIGKILL)
+            except OSError:
+                try:
+                    pompa.kill()
+                except OSError:
+                    pass
+            try:
+                pompa.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        pompa = None
+
+    def pompa_baslat(ak: dict, fdler: list[int]) -> bool:
+        nonlocal pompa
+        try:
+            if not ayrik or len(fdler) != 2:
+                return False
+            port = int(ak.get("port") or 0)
+            fps = max(1, min(5, int(ak.get("fps") or 5)))
+            if not 1 <= port <= 65535:
+                return False
+            pompa_durdur()
+            yaz_fd, kaynak_fd = fdler
+            pompa = subprocess.Popen(
+                [sys.executable, "-I", "-S", "-", "pompa", str(yaz_fd), str(port), str(fps)],
+                pass_fds=(yaz_fd,), stdin=kaynak_fd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True, cwd=os.path.join(kok, "ev"),
+            )
+            return True
+        except (OSError, ValueError, TypeError):
+            return False
+        finally:
+            fd_kapat(fdler)
 
     def koptu() -> bool:
         """Komut sürerken ana süreç gitti mi? (Beklenmeyen veri de kopma sayılır: protokol sıralıdır.)"""
@@ -196,24 +243,51 @@ def kafes_main(argv: list[str]) -> int:
 
     try:
         while True:
+            if pompa is not None and pompa.poll() is not None:
+                pompa = None
             kalan = son - time.monotonic()
             if kalan <= 0 or not select.select([hat], [], [], kalan)[0]:
                 break
-            veri = hat.recv(1 << 20)
+            veri, ancdata, _, _ = hat.recvmsg(1 << 20, socket.CMSG_SPACE(struct.calcsize("2i")))
+            gelen_fdler: list[int] = []
+            for c_lvl, c_tip, c_veri in ancdata:
+                if c_lvl == socket.SOL_SOCKET and c_tip == socket.SCM_RIGHTS:
+                    adet = len(c_veri) // struct.calcsize("i")
+                    gelen_fdler.extend(struct.unpack(f"{adet}i", c_veri[:adet * struct.calcsize("i")]))
             if not veri:
+                fd_kapat(gelen_fdler)
                 break
             tampon += veri
             while b"\n" in tampon:
                 satir, tampon = tampon.split(b"\n", 1)
                 istek = json.loads(satir)
                 if "kapat" in istek:
+                    fd_kapat(gelen_fdler)
+                    gelen_fdler = []
                     kapat_komutu = istek["kapat"]
                     hat.sendall(b"{}\n")
                     continue
+                if "akis" in istek:
+                    ak = istek["akis"]
+                    if isinstance(ak, dict):
+                        ok = pompa_baslat(ak, gelen_fdler)
+                        gelen_fdler = []
+                        hat.sendall(json.dumps({"ok": ok}).encode() + b"\n")
+                    else:
+                        fd_kapat(gelen_fdler)
+                        gelen_fdler = []
+                        pompa_durdur()
+                        hat.sendall(b'{"ok":true}\n')
+                    continue
+                fd_kapat(gelen_fdler)
+                gelen_fdler = []
                 hat.sendall(json.dumps(calistir(istek)).encode() + b"\n")
+            if gelen_fdler:
+                fd_kapat(gelen_fdler)
     except (OSError, ValueError, KeyError):
         pass
     finally:
+        pompa_durdur()
         try:
             if kapat_komutu:
                 subprocess.run(kapat_komutu, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -305,6 +379,48 @@ class Kafes:
 
     def kapat_komutu(self, argv: list[str]) -> None:
         self._gonder({"kapat": argv}, 10)
+
+    def akis_baslat(self, port: int, kaynak: bytes, *, fps: int = 5) -> socket.socket:
+        """Kafes içinde sabit pompa sürecini arka planda başlatır; kareler ayrı socketpair'den akar."""
+        if not self.ayrik:
+            raise KafesHatasi("kafessiz kipte canlı akış açılmaz")
+        port_i, fps_i = int(port), max(1, min(5, int(fps)))
+        if not 1 <= port_i <= 65535:
+            raise KafesHatasi("geçersiz akış kapısı")
+        oku, yaz = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            with tempfile.TemporaryFile(dir=self.kok) as kf:
+                kf.write(kaynak)
+                kf.seek(0)
+                self._hat.settimeout(10)
+                satir = json.dumps({"akis": {"port": port_i, "fps": fps_i}}).encode() + b"\n"
+                self._hat.sendmsg([satir], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                                             struct.pack("2i", yaz.fileno(), kf.fileno()))])
+        except OSError:
+            oku.close()
+            raise KafesHatasi("akış başlatma isteği gönderilemedi") from None
+        finally:
+            yaz.close()
+        try:
+            parcalar = []
+            while True:
+                b = self._hat.recv(1 << 20)
+                if not b:
+                    raise KafesHatasi("tarayıcı süreci kapandı")
+                parcalar.append(b)
+                if b.endswith(b"\n"):
+                    yanit = json.loads(b"".join(parcalar))
+                    break
+        except (OSError, ValueError):
+            oku.close()
+            raise KafesHatasi("akış yanıtı alınamadı") from None
+        if not isinstance(yanit, dict) or not yanit.get("ok"):
+            oku.close()
+            raise KafesHatasi("akış pompası başlatılamadı")
+        return oku
+
+    def akis_durdur(self) -> None:
+        self._gonder({"akis": None}, 10)
 
     def _bitir(self, sure: float = 25) -> None:
         try:

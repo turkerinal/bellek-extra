@@ -60,8 +60,9 @@ class ModullerTesti(unittest.TestCase):
                 self.assertLess(konum[hedef], konum[ad],
                                 f"{ad}.py -> {hedef}.py yükleme sırasına aykırı ({konum[hedef]} >= {konum[ad]})")
 
-        # Kafes hiçbir sürücü modülünü import edemez (kafes içinde `-I -S` ile tek başına çalışır).
+        # Kafes ve canlı akış pompası hiçbir sürücü modülünü import edemez (`-I -S` ile tek başına çalışırlar).
         self.assertEqual(graf["kafes"], set(), f"kafes.py kardeş modül import edemez: {graf['kafes']}")
+        self.assertEqual(graf["canli"], set(), f"canli.py kardeş modül import edemez: {graf['canli']}")
 
         # DFS ile ek döngü denetimi (topolojik sıraya ek bağımsız doğrulama).
         durum: dict[str, int] = {}
@@ -78,11 +79,12 @@ class ModullerTesti(unittest.TestCase):
             if durum.get(ad, 0) == 0:
                 gez(ad)
 
-    def test_kafes_tek_basina_I_ile_calisir(self):
-        kaynak = (SURUCU_DIZIN / "kafes.py").read_bytes()
-        r = subprocess.run([sys.executable, "-I", "-S", "-"], input=kaynak, capture_output=True, timeout=15)
-        self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
-        self.assertEqual(r.stderr, b"")
+    def test_kafes_ve_canli_tek_basina_I_ile_calisir(self):
+        for ad in ("kafes.py", "canli.py"):
+            kaynak = (SURUCU_DIZIN / ad).read_bytes()
+            r = subprocess.run([sys.executable, "-I", "-S", "-"], input=kaynak, capture_output=True, timeout=15)
+            self.assertEqual(r.returncode, 0, f"{ad}: {r.stderr.decode('utf-8', 'replace')}")
+            self.assertEqual(r.stderr, b"", ad)
 
     def test_onayli_baytlardan_sira_ile_yukleme_ve_gec_import(self):
         """`web_surucu` ile aynı yükleme modeli: boş `__path__`, yalnız onaylı baytlar, topolojik sıra."""
@@ -103,7 +105,9 @@ class ModullerTesti(unittest.TestCase):
 
         m = sys.modules[f"{ad}.{tanim['modul']}"]
         k = sys.modules[f"{ad}.kafes"]
+        c = sys.modules[f"{ad}.canli"]
         self.assertEqual(k._KAYNAK, veri["kafes.py"])
+        self.assertEqual(c._KAYNAK, veri["canli.py"])
         self.assertEqual(m.site_dogrula(" Ornek.COM. "), "ornek.com")
         self.assertTrue(m.finans_sitesi("akbank.com"))
         t = m.Tarayici(["ornek.com"])

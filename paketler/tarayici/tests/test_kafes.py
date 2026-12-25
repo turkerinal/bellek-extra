@@ -139,5 +139,18 @@ class KafesTesti(unittest.TestCase):
             self._bitti(kok)
 
 
+    def test_akis_komut_hattini_bloke_etmez_ve_kafesle_olur(self):
+        """Ayrı socketpair'de pompa çalışırken komut hattı sıralı çalışmayı sürdürür; kafes kapanınca pompa ölür."""
+        kok, k = self.ac(True)
+        from surucu import canli
+        oku = k.akis_baslat(65432, canli._KAYNAK, fps=5)
+        self.addCleanup(oku.close)
+        self.assertEqual(k.calistir(["/bin/echo", "komut-tamam"], 5)["cikti"], "komut-tamam\n")
+        k.akis_durdur()
+        self.assertEqual(k.calistir(["/bin/echo", "sonra-tamam"], 5)["cikti"], "sonra-tamam\n")
+        k.kapat()
+        self._bitti(kok)
+
+
 if __name__ == "__main__":
     unittest.main()

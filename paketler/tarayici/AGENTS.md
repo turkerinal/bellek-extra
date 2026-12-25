@@ -22,6 +22,7 @@ Linux, `web surucu` komutu olan bir bellek sürümü, `agent-browser` (0.45.1 il
 ./bellek extra kur tarayici
 ./bellek web surucu ac      # kullanıcının onayını ister (4 haneli kod)
 ./bellek web --durum
+./bellek web izle           # çalışan web işini salt okunur yerelde izler (görüntü yalnız ağ kafesinde açılır)
 ```
 
 Paket güncellenince çalışan sürücü değişmez. Yenisine geçmek için `./bellek web surucu ac` yeniden onay ister.

@@ -11,6 +11,7 @@
     "html_dom.py",
     "siniflandirma.py",
     "oturum.py",
+    "canli.py",
     "tarayici.py"
   ]
 }

@@ -539,6 +539,164 @@ class SinirOrtak:
             self.assertIn("işlem yapıldı", str(c.exception))
         self.assertEqual(len(self.site.istekler(y="POST")), 1)
 
+    def test_canli_akis_baglan_kare_al_ayril_ve_temizlen(self):
+        """Gerçek akış: bağlan -> JPEG kare al -> ayrıl -> stream disable -> iş bitti -> kalan süreç 0."""
+        self.site.yollar["/canli"] = (
+            '<!doctype html><title>Canlı</title><canvas id="c" width="320" height="180"></canvas>'
+            '<script>const ctx=c.getContext("2d");let n=0;function d(){n++;ctx.fillStyle=`hsl(${(n*37)%360},80%,50%)`;'
+            'ctx.fillRect(0,0,320,180);ctx.fillStyle="#fff";ctx.font="bold 28px monospace";ctx.fillText("K"+n,20,90);}'
+            'd();setInterval(d,120);</script>'
+        )
+        kok = ""
+        with self.sinif(SAYFA_SN=15.0)(["iyi.test"]) as t:
+            kok = t._kok
+            t.ac("http://iyi.test/canli")
+            self.assertTrue(t.ag_kafesi, "canlı görüntü testi ağ kafesi açıkken koşmalıdır")
+            self.assertFalse(t._calis("stream", "status").get("enabled"))
+            self.assertTrue(t.canli_baslat())
+            self.assertTrue(t._calis("stream", "status").get("enabled"))
+            kareler = []
+            son = time.monotonic() + 12.0
+            son_sira = 0
+            while time.monotonic() < son and len(kareler) < 2:
+                k = t.canli_kare()
+                if k and k[0] > son_sira:
+                    son_sira = k[0]
+                    kareler.append(k[1])
+                time.sleep(0.05)
+            self.assertGreaterEqual(len(kareler), 2, "canlı akıştan en az 2 JPEG karesi alınamadı")
+            for bayt in kareler:
+                self.assertTrue(bayt.startswith(b"\xff\xd8\xff"))
+                self.assertLessEqual(len(bayt), 2 * 1024 * 1024)
+            t0 = time.monotonic()
+            t.canli_durdur()
+            self.assertLess(time.monotonic() - t0, 5.0)
+            self.assertFalse(t._calis("stream", "status").get("enabled"))
+            self.assertEqual(t.oku().baslik, "Canlı")
+        son = time.monotonic() + 5.0
+        while time.monotonic() < son and (kafes.surecleri_bul(kok) or os.path.exists(kok)):
+            time.sleep(0.1)
+        self.assertEqual((kafes.surecleri_bul(kok), os.path.exists(kok)), ([], False))
+
+    def test_canli_kafessiz_goruntu_acmaz(self):
+        with self.sinif(_AYRIK=False, SAYFA_SN=15.0)(["iyi.test"]) as t:
+            t.ac("http://iyi.test/ic")
+            self.assertFalse(t.ag_kafesi)
+            self.assertFalse(t.canli_baslat())
+            self.assertIsNone(t.canli_kare())
+            self.assertFalse(t._calis("stream", "status").get("enabled"))
+
+    def test_sayfa_js_akis_portuna_erisemez(self):
+        """Sayfadaki JS kafes içindeki akış portuna (http/ws; 127.0.0.1, localhost, [::1]) erişememeli."""
+        nobet_kodu = (
+            "import json, socket, sys, threading, time\n"
+            "hits = []\n"
+            "s4 = socket.socket(socket.AF_INET, socket.SOCK_STREAM); s4.bind(('127.0.0.1', 0)); s4.listen(16)\n"
+            "p4 = s4.getsockname()[1]\n"
+            "p6 = 0; s6 = None\n"
+            "try:\n"
+            "  s6 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)\n"
+            "  s6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1); s6.bind(('::1', 0)); s6.listen(16)\n"
+            "  p6 = s6.getsockname()[1]\n"
+            "except OSError:\n"
+            "  s6 = None\n"
+            "open(sys.argv[1], 'w').write(json.dumps({'p4': p4, 'p6': p6}))\n"
+            "def dinle(s, tag):\n"
+            "  s.settimeout(0.2)\n"
+            "  bit = time.monotonic() + 60.0\n"
+            "  while time.monotonic() < bit:\n"
+            "    try: c, _ = s.accept(); hits.append(tag); c.close()\n"
+            "    except TimeoutError: continue\n"
+            "    except OSError: break\n"
+            "th = [threading.Thread(target=dinle, args=(s4, 'v4'))]\n"
+            "if s6: th.append(threading.Thread(target=dinle, args=(s6, 'v6')))\n"
+            "for x in th: x.start()\n"
+            "while not __import__('os').path.exists(sys.argv[2]): time.sleep(0.05)\n"
+            "s4.close()\n"
+            "if s6: s6.close()\n"
+            "for x in th: x.join(timeout=2)\n"
+            "open(sys.argv[3], 'w').write(json.dumps(hits))\n"
+        )
+        with self.sinif(SAYFA_SN=15.0)(["iyi.test"]) as t:
+            t.ac("http://iyi.test/ic")
+            self.assertTrue(t.ag_kafesi, "akış portu yalıtım testi ağ kafesi açıkken koşmalıdır")
+            self.assertTrue(t.canli_baslat())
+            st = t._calis("stream", "status")
+            sport = int(st["port"])
+            self.assertGreater(sport, 0)
+            p_dosya = f"{t._kok}/ev/nobet_port.json"
+            dur_dosya = f"{t._kok}/ev/nobet_dur"
+            sonuc_dosya = f"{t._kok}/ev/nobet_sonuc.json"
+            import shlex
+            # Kafes içinde arka plan TCP nöbetçisi başlat (ham bağlantı gelse hemen yakalar)
+            t._kafes.calistir(
+                ["/bin/sh", "-c",
+                 f"setsid {shlex.quote(sys.executable)} -I -c {shlex.quote(nobet_kodu)} "
+                 f"{shlex.quote(p_dosya)} {shlex.quote(dur_dosya)} {shlex.quote(sonuc_dosya)} >/dev/null 2>&1 &"],
+                5,
+            )
+            bekle = time.monotonic() + 5.0
+            while time.monotonic() < bekle and not os.path.exists(p_dosya):
+                time.sleep(0.05)
+            np = json.loads(Path(p_dosya).read_text(encoding="utf-8"))
+            p4, p6 = int(np["p4"]), int(np["p6"])
+            self.site.yollar["/akis_dene"] = f"""<!doctype html><title>AkışYalıtım</title><pre id="out">bekle</pre>
+<script>
+const targets = [
+  ["127.0.0.1", {sport}], ["localhost", {sport}], ["[::1]", {sport}],
+  ["127.0.0.1", {p4}], ["localhost", {p4}],
+  {f'["[::1]", {p6}],' if p6 else ''}
+];
+const res = [];
+async function run() {{
+  for (const [h, p] of targets) {{
+    try {{ const r = await fetch(`http://${{h}}:${{p}}/api/status`); res.push(`get:${{h}}:${{p}}:OPEN:${{r.status}}`); }}
+    catch (e) {{ res.push(`get:${{h}}:${{p}}:ERR`); }}
+    try {{ await fetch(`http://${{h}}:${{p}}/api/command`, {{method:"POST", mode:"no-cors", body:'{{"command":"url"}}'}}); res.push(`nocors:${{h}}:${{p}}:OK`); }}
+    catch (e) {{ res.push(`nocors:${{h}}:${{p}}:ERR`); }}
+    await new Promise(done => {{
+      let b = false;
+      const bit = s => {{ if (!b) {{ b = true; res.push(`ws:${{h}}:${{p}}:${{s}}`); done(); }} }};
+      try {{
+        const w = new WebSocket(`ws://${{h}}:${{p}}/`);
+        w.onopen = () => {{ w.close(); bit("OPEN"); }};
+        w.onerror = () => bit("ERR");
+        w.onclose = ev => bit("CLOSE:" + ev.code);
+        setTimeout(() => bit("TIMEOUT"), 1500);
+      }} catch (e) {{ bit("THROW"); }}
+    }});
+  }}
+  document.getElementById("out").textContent = res.join("\\n");
+}}
+run();
+</script>"""
+            t.ac("http://iyi.test/akis_dene")
+            son = time.monotonic() + 10.0
+            metin = ""
+            while time.monotonic() < son:
+                metin = t.oku().metin
+                if "bekle" not in metin and "ws:" in metin:
+                    break
+                time.sleep(0.2)
+            # Olumlu kontrol: nöbetçi gerçek bağlantıyı görüyor mu? Görülen TEK bağlantı bu olmalı.
+            r = t._kafes.calistir([sys.executable, "-I", "-c",
+                                   f"import socket; socket.create_connection(('127.0.0.1', {p4}), 3).close()"], 5)
+            self.assertEqual(r["kod"], 0, r["hata"])
+            time.sleep(0.5)
+            Path(dur_dosya).write_text("1", encoding="utf-8")
+            bekle = time.monotonic() + 5.0
+            while time.monotonic() < bekle and not os.path.exists(sonuc_dosya):
+                time.sleep(0.05)
+            hits = json.loads(Path(sonuc_dosya).read_text(encoding="utf-8"))
+            self.assertEqual(hits, ["v4"], f"SAYFA JS KAFES İÇİ GERİ DÖNGÜ PORTUNA DOĞRUDAN BAĞLANDI: {hits}")
+            self.assertNotIn(":OPEN", metin, f"Sayfa JS akış portuna erişti:\n{metin}")
+            # `no-cors` sonucu ölçüt değildir: vekilin 403 yanıtı da "OK" görünür. Kanıt nöbetçinin gördüğü bağlantılardır.
+            self.assertIn(f"nocors:127.0.0.1:{p4}:", metin)
+            for h in ("127.0.0.1", "localhost", "[::1]"):
+                self.assertIn(f"get:{h}:{sport}:ERR", metin)
+                self.assertIn(f"ws:{h}:{sport}:", metin)
+            t.canli_durdur()
+
 
 class GercekFirefox(SinirOrtak, GercekTaban):
     def test_yavas_sonsuz_ve_kilitleyen_sayfa(self):

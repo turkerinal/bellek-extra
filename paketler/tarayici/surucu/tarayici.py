@@ -35,10 +35,12 @@ import secrets
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 from . import adres as _adres
+from . import canli as _canli
 from . import html_dom as _dom
 from . import kafes as _kafes
 from . import oturum as _oturum
@@ -76,7 +78,8 @@ from .oturum import hazir, motorlar, oturum_ac, oturum_liste, oturum_sil, oturum
 
 _POLITIKA = {"default": "deny", "allow": ["close", "navigate", "url", "title", "snapshot", "gettext", "innerhtml", "count",
                                           "getattribute", "inputvalue", "wait", "scroll", "focus", "fill", "press",
-                                          "tab_list", "tab_switch", "tab_close", "dialog", "stream_disable"]}
+                                          "tab_list", "tab_switch", "tab_close", "dialog",
+                                          "stream_disable", "stream_enable", "stream_status"]}
 
 _CHROME_ARG = ("--disable-quic", "--dns-prefetch-disable", "--force-webrtc-ip-handling-policy",
                "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--no-pings")
@@ -150,6 +153,11 @@ class Tarayici:
         self._oturum_acik = None
         self._onaylar: dict[str, Onay] = {}
         self._bekleme = 0.0
+        self._komut_kilit = threading.RLock()
+        self._canli_deneme = 0
+        self._canli = _canli.CanliAkis()
+        self._canli_istendi = False
+        self._son_ag_kafesi = False
 
     def _oturum_denetle(self, ad: str) -> None:
         k = _oturum._oturum_kaydi(ad)
@@ -209,6 +217,10 @@ class Tarayici:
         return max(5.0, self._bitis - time.monotonic()) + 60 + (ONAY_BEKLEME_TAVANI - self._bekleme)
 
     def _baslat(self) -> None:
+        with self._komut_kilit:
+            self._baslat_ic()
+
+    def _baslat_ic(self) -> None:
         import fcntl
         self._motor, yol = self._motor_sec()
         cli = shutil.which("agent-browser") or ""
@@ -244,6 +256,7 @@ class Tarayici:
         if self.gorunur:
             self._taban.append("--headed")
         self._kafes.kapat_komutu([*self._taban, "close"])
+        self._son_ag_kafesi = bool(self._kafes.ayrik)
         self._acik = False
 
     def _politika_yaz(self, *ek: str) -> None:
@@ -254,12 +267,13 @@ class Tarayici:
 
     @contextlib.contextmanager
     def _izin(self, *ek: str):
-        self._politika_yaz(*ek)
-        try:
-            yield
-        finally:
-            if self._kok:
-                self._politika_yaz()
+        with self._komut_kilit:
+            self._politika_yaz(*ek)
+            try:
+                yield
+            finally:
+                if self._kok:
+                    self._politika_yaz()
 
     def _kafessiz(self) -> None:
         """Ağ kafesi açılamadı: anonim okuma vekil + tarayıcı ayarıyla sürer, oturumlu kip kapalı kalır."""
@@ -291,24 +305,30 @@ class Tarayici:
 
     def _durdur(self) -> None:
         """Tarayıcıyı ve bu koşunun bütün süreçlerini kapatır, geçici klasörü siler."""
-        if self._vekil:
-            self._engellenen = list(dict.fromkeys(self._engellenen + self._vekil.engellenen))
-        if self._kafes:
-            self._kafes.kapat()
-        if self._vekil:
-            self._vekil.kapat()
-        if self._kok:
-            _kafes.surecleri_oldur(self._kok)
-            shutil.rmtree(self._kok, ignore_errors=True)
-        if getattr(self, "_kilit", None):
-            self._kilit.close()
-        self._kafes = self._vekil = self._kilit = None
-        self._kok, self._acik, self._ogeler, self._url, self._inen_sayi = "", False, {}, "", 0
+        with self._komut_kilit:
+            self._canli.durdur()
+            if self._vekil:
+                self._engellenen = list(dict.fromkeys(self._engellenen + self._vekil.engellenen))
+            if self._kafes:
+                self._kafes.kapat()
+            if self._vekil:
+                self._vekil.kapat()
+            if self._kok:
+                _kafes.surecleri_oldur(self._kok)
+                shutil.rmtree(self._kok, ignore_errors=True)
+            if getattr(self, "_kilit", None):
+                self._kilit.close()
+            self._kafes = self._vekil = self._kilit = None
+            self._kok, self._acik, self._ogeler, self._url, self._inen_sayi = "", False, {}, "", 0
 
     def kapat(self) -> None:
-        self._durdur()
-        self._bitis = 0.0
-        self._onaylar.clear()
+        with self._komut_kilit:
+            self._canli_istendi = False
+            self._son_ag_kafesi = False
+            self._canli.durdur(temizle=True)
+            self._durdur()
+            self._bitis = 0.0
+            self._onaylar.clear()
         if self._oturum_acik is not None:
             p = _oturum.oturum_yolu(self.oturum)
             with contextlib.suppress(OSError):
@@ -331,30 +351,31 @@ class Tarayici:
     # --- komut ---
     def _calis(self, *arg: str, sure: float | None = None) -> dict:
         """Tek agent-browser komutu (argv, kabuksuz). Başarısızsa `_Komut`; süre/veri taşarsa `_Zaman`."""
-        kalan = self._bitis - time.monotonic()
-        if kalan <= 0 or self._kafes is None:
-            self._durdur()
-            raise SinirAsildi("Web görevinin süre sınırı doldu.")
-        if self._vekil.asildi:
-            self._durdur()
-            raise SinirAsildi("Sayfalar veri sınırından fazlasını indirdi; tarayıcı kapatıldı.")
-        try:
-            r = self._kafes.calistir([*self._taban, *arg], min(sure or self.SAYFA_SN, kalan))
-        except _kafes.KafesHatasi:
-            self._durdur()
-            raise TarayiciHatasi("Tarayıcı beklenmedik biçimde kapandı.") from None
-        if r["zaman"] or r["buyuk"] or r["koptu"]:
-            raise _Zaman()
-        try:
-            j = json.loads(r["cikti"])
-        except ValueError:
-            raise _Komut((r["hata"] or r["cikti"])[:500]) from None
-        if not isinstance(j, dict) or not j.get("success"):
-            if isinstance(j, dict) and j.get("code") == "page_wedged":
+        with self._komut_kilit:
+            kalan = self._bitis - time.monotonic()
+            if kalan <= 0 or self._kafes is None:
+                self._durdur()
+                raise SinirAsildi("Web görevinin süre sınırı doldu.")
+            if self._vekil.asildi:
+                self._durdur()
+                raise SinirAsildi("Sayfalar veri sınırından fazlasını indirdi; tarayıcı kapatıldı.")
+            try:
+                r = self._kafes.calistir([*self._taban, *arg], min(sure or self.SAYFA_SN, kalan))
+            except _kafes.KafesHatasi:
+                self._durdur()
+                raise TarayiciHatasi("Tarayıcı beklenmedik biçimde kapandı.") from None
+            if r["zaman"] or r["buyuk"] or r["koptu"]:
                 raise _Zaman()
-            raise _Komut(str(j.get("error") if isinstance(j, dict) else j)[:500])
-        veri = j.get("data")
-        return veri if isinstance(veri, dict) else {}
+            try:
+                j = json.loads(r["cikti"])
+            except ValueError:
+                raise _Komut((r["hata"] or r["cikti"])[:500]) from None
+            if not isinstance(j, dict) or not j.get("success"):
+                if isinstance(j, dict) and j.get("code") == "page_wedged":
+                    raise _Zaman()
+                raise _Komut(str(j.get("error") if isinstance(j, dict) else j)[:500])
+            veri = j.get("data")
+            return veri if isinstance(veri, dict) else {}
 
     def _kilitlendi(self) -> SinirAsildi:
         """Sayfa tarayıcıyı kilitledi: tarayıcı kapatılır, sonraki `ac` temiz bir tarayıcıyla açar."""
@@ -362,19 +383,88 @@ class Tarayici:
         return SinirAsildi("Sayfa yanıt vermedi ya da çok büyük; tarayıcı kapatıldı. Yeni bir adres açılabilir.")
 
     def _hazirla(self) -> None:
-        if self._bitis and self._kafes is None and self._bitis > time.monotonic():
-            self._baslat()
-        if not self._acik:
-            try:
-                self._calis("open", BOS, sure=60)
-                self._acik = True
-                self._calis("stream", "disable")  # agent-browser'ın canlı görüntü kapısı kullanılmaz
-            except _Zaman:
-                raise self._kilitlendi() from None
-            except _Komut as e:
-                m = _dom.temizle(str(e), 200, satir=False)
-                self._durdur()
-                raise TarayiciHatasi(f"Tarayıcı açılamadı: {m}") from None
+        with self._komut_kilit:
+            if self._bitis and self._kafes is None and self._bitis > time.monotonic():
+                self._baslat()
+            if not self._acik:
+                try:
+                    self._calis("open", BOS, sure=60)
+                    self._acik = True
+                    if not (self._canli_istendi and self._canli_bagla()):
+                        self._calis("stream", "disable")  # izleyen yokken akış kapalı kalır
+                except _Zaman:
+                    raise self._kilitlendi() from None
+                except _Komut as e:
+                    m = _dom.temizle(str(e), 200, satir=False)
+                    self._durdur()
+                    raise TarayiciHatasi(f"Tarayıcı açılamadı: {m}") from None
+
+            elif self._canli_istendi and not self._canli.aktif and self._canli_deneme < 3:
+                self._canli_deneme += 1  # iş sürerken kopan akış sonraki sayfada yeniden bağlanır; ısrar işi yavaşlatmaz
+                self._canli_bagla()
+
+    # --- canlı izleme (salt okunur) ---
+    def _canli_komut(self, *arg: str) -> dict:
+        """İzleme komutu. `_calis`ten ayrıdır: görevin süresine bakmaz ve tarayıcıyı ASLA kapatmaz (onay beklenirken görev
+        saati geçmiş görünür; o sırada bağlanan ya da ayrılan izleyici işi öldürmemeli)."""
+        r = self._kafes.calistir([*self._taban, *arg], 5.0)
+        try:
+            j = json.loads(r["cikti"])
+        except ValueError:
+            j = None
+        if r["zaman"] or r["buyuk"] or r["koptu"] or not isinstance(j, dict) or not j.get("success"):
+            raise _Komut("canlı akış komutu başarısız")
+        return j["data"] if isinstance(j.get("data"), dict) else {}
+
+    def _canli_bagla(self) -> bool:
+        """Akışı ve kafes içi pompayı başlatır (çağıran `_komut_kilit` tutar)."""
+        if not self.ag_kafesi or self._kafes is None or not self._acik:
+            return False
+        try:
+            acilan = self._canli_komut("stream", "enable")
+            st = self._canli_komut("stream", "status")
+            port = int(st.get("port") or acilan.get("port") or 0)
+            if not st.get("enabled") or not 1 <= port <= 65535:
+                return False
+            oku = self._kafes.akis_baslat(port, _canli._KAYNAK, fps=_canli.AZAMI_FPS)
+            self._canli.bagla(oku)
+            return True
+        except (_Komut, _kafes.KafesHatasi, OSError, ValueError):
+            self._canli.durdur()
+            return False
+
+    def canli_baslat(self) -> bool:
+        """Salt okunur canlı görüntü akışını başlatır. Yalnız ağ kafesinde çalışır; başka iş parçacığından çağrılabilir."""
+        with self._komut_kilit:
+            if self._kafes is None:
+                if self._bitis > time.monotonic() and self._son_ag_kafesi:
+                    self._canli_istendi = True
+                    return True
+                return False
+            if not self.ag_kafesi:
+                return False
+            self._canli_istendi = True
+            if self._canli.aktif:
+                return True
+            if not self._acik:
+                return True
+            return self._canli_bagla()
+
+    def canli_durdur(self) -> None:
+        """Canlı görüntü akışını ve tarayıcı içi stream sunucusunu durdurur; başka iş parçacığından çağrılabilir."""
+        with self._komut_kilit:
+            self._canli_istendi = False
+            self._canli.durdur()
+            if self._kafes is not None:
+                with contextlib.suppress(_kafes.KafesHatasi, OSError):
+                    self._kafes.akis_durdur()
+                if self._acik:
+                    with contextlib.suppress(_Komut, _kafes.KafesHatasi, OSError):
+                        self._canli_komut("stream", "disable")
+
+    def canli_kare(self) -> tuple[int, bytes] | None:
+        """En son alınan `(sıra, jpeg_bayt)` karesi; henüz yoksa None. Komut kilidini beklemez."""
+        return self._canli.kare()
 
     # --- adres denetimi ---
     def _denetle(self, url: str) -> str:
