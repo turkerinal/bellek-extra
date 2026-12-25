@@ -6,8 +6,9 @@ metni ve öğe listesini görür.
 
 - Her örnek boş geçici profil, rastgele oturum adı ve temiz ortamla açılır. Kullanıcının tarayıcısı, profili ve öteki
   agent-browser oturumları kullanılmaz; `close --all` çağrılmaz.
-- Site sınırı `tarayici_vekil`dedir: tarayıcının tek çıkışı yerel süzgeç vekilidir ve Linux'ta tarayıcı yalnız o vekilin
-  göründüğü ayrı bir ağ alanında çalışır. Buradaki adres denetimleri (gezinmeden önce ve her eylemden sonra) ikinci kattır.
+- Site sınırı `adres`, `vekil` ve `kafes` modüllerindedir: tarayıcının tek çıkışı yerel süzgeç vekilidir ve Linux'ta
+  tarayıcı yalnız o vekilin göründüğü ayrı bir ağ alanında çalışır. Buradaki adres denetimleri (gezinmeden önce ve her
+  eylemden sonra) ikinci kattır.
 - `tikla` bağlantıya fareyle basmaz: denetlenen hedef adresi açar. Sayfanın tıklama betiği çalışmaz, açılan adres
   modele gösterilen adrestir.
 - Oturumlu kip (`oturum=`): yalnız kullanıcının `oturum_ac` ile açtığı görünür pencerede KENDİSİNİN giriş yaptığı, işe özel
@@ -35,547 +36,41 @@ import shutil
 import sys
 import tempfile
 import time
-import unicodedata
-from dataclasses import dataclass, field
-from html.parser import HTMLParser
 from pathlib import Path
 
-from . import tarayici_vekil as ag
-from .tarayici_vekil import parse_qsl, unquote, urljoin, urlsplit  # yalnız adres ayrıştırma; ağ erişimi vekildedir
-
-ONAY_BEKLEME_TAVANI = 1800.0  # insan onayı beklerken süre bütçesinden düşülmeyen toplam saniye
-METIN_TAVANI = 40_000
-OGE_TAVANI = 200
-AD_TAVANI = 200
-BOS = "about:blank"
-_ON_EK = "bellek-tarayici-"
-# Modele sunulan, üzerinde eylem istenebilen roller. Başlık ve iç çerçeve gibi roller listeye girmez.
-_ROLLER = frozenset({"link", "button", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "spinbutton",
-                     "slider", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "listbox"})
-
-
-class TarayiciHatasi(RuntimeError):
-    """Tarayıcı eylemi yapılamadı."""
-
-
-class TarayiciYok(TarayiciHatasi):
-    """agent-browser ya da uygun bir tarayıcı yok."""
-
-
-class SiteIzinYok(TarayiciHatasi):
-    """Adres izinli site listesinin dışında; sayfadan çıkıldı, içeriği verilmedi."""
-
-
-class EylemYasak(TarayiciHatasi):
-    """Eylem bu yetkiyle ya da hiçbir yetkiyle yapılmaz."""
-
-
-class OnayGerek(EylemYasak):
-    """Eylem ancak insan onayıyla yapılır (`onay_istegi` ile istenir)."""
-
-
-class OturumHatasi(TarayiciHatasi):
-    """Oturumla ilgili hataların ortak tabanı (uygunsuz ad, saklanamayan ya da silinemeyen oturum)."""
-
-
-class OturumYok(OturumHatasi):
-    """Bu adla açılmış oturum yok (hiç açılmamış, yarım kalmış ya da silinmiş)."""
-
-
-class OturumMesgul(OturumHatasi):
-    """Oturumu şu anda başka bir koşu kullanıyor."""
-
-
-class OturumSuresiDoldu(OturumHatasi):
-    """Oturumlu koşu bir giriş sayfasına düştü; kullanıcı `oturum_ac` ile yeniden giriş yapmalı.
-
-    Sezgiseldir ve yalnız `oturum=` ile açılan koşuda, sayfa okunurken verilir. İki belirtiden biri yeter:
-    1. İstenen adres giriş adresi değilken sayfa bir giriş adresine yönlendi (`/login`, `/uye-girisi`, `login.` alan
-       adı gibi; tek başına `giris` "başlangıç" da demek olduğundan parola alanı da aranır).
-    2. Sayfada tek parola alanlı bir giriş formu var ve sayfa esasen o form: adres, başlık ya da h1 giriş diyor veya form
-       dışında neredeyse hiç metin yok. Üst/yan menüdeki küçük giriş formu, gizli form ve parola değiştirme formu sayılmaz.
-    Parola sormayan, adresi ve başlığı da belli etmeyen bir giriş sayfası yakalanmaz. Giriş liste dışı bir alan
-    adındaysa bunun yerine `SiteIzinYok` gelir."""
-
-
-class SinirAsildi(TarayiciHatasi):
-    """Süre, sayfa ya da veri sınırı doldu."""
-
-
-class OgeDegisti(TarayiciHatasi):
-    """Öğe listede yok ya da gösterildiğinden beri değişti; sayfa yeniden okunmalı."""
-
-
-@dataclass
-class Sayfa:
-    url: str
-    baslik: str
-    metin: str
-    ogeler: list
-    notlar: list = field(default_factory=list)
-
-
-@dataclass(eq=False)
-class Onay:
-    """Tek bir işlemin onay isteği. `ozet` insana gösterilir; `onayla()` yalnız insanın "evet"inden sonra çağrılır.
-    Bir kez kullanılır; öğe, sayfa, form değerleri ya da metin değişmişse geçersizdir."""
-    kimlik: str
-    ozet: dict
-    _iz: str = field(repr=False, default="")
-    _zaman: float = field(repr=False, default=0.0)
-    onaylandi: bool = False
-
-    def onayla(self) -> "Onay":
-        self.onaylandi = True
-        return self
-
-
-class _Komut(Exception):
-    """agent-browser komutu hata döndürdü (ileti sayfa metni taşıyabilir; olduğu gibi yukarı verilmez)."""
-
-
-class _Zaman(Exception):
-    pass
-
-
-def site_dogrula(ad: str) -> str:
-    """Site listesine yazılacak adı düzeltir (`Ornek.COM.` -> `ornek.com`, varsa `:kapı` kalır); uygun değilse Türkçe
-    açıklamalı `SiteIzinYok`. İş kaydı oluşturulurken CLI'lar bunu çağırır; kurucu aynı kuralı yeniden uygular."""
-    try:
-        liste = ag.SiteListesi([ad])
-    except ag.AdresHatasi as e:
-        raise SiteIzinYok(f"{str(e)[:1].upper()}{str(e)[1:]}.") from None
-    _, _, kapi = str(ad).strip().partition(":")
-    return liste.adlar[0] + (f":{int(kapi)}" if kapi else "")
-
-
-# --- metin temizliği ---------------------------------------------------------------------------------------------------
-
-_GORUNMEZ = dict.fromkeys([0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0, *range(0x180B, 0x1810),
-                           *range(0xFE00, 0xFE10), *range(0xE0000, 0xE1000)])
-
-
-def temizle(metin: str, tavan: int | None = None, *, satir: bool = True) -> str:
-    """Denetim, yön, sıfır genişlik, etiket ve özel kullanım karakterlerini atar (modelden metin gizleme yolları);
-    bellek'in kendi notuna benzeyen satır başlarını etkisizleştirir."""
-    m = str(metin or "").replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n").replace("\u2029", "\n")
-    m = m.translate(_GORUNMEZ)
-    m = "".join(c for c in m if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cs", "Cn"))
-    m = re.sub(r"\[(\s*bellek)", r"(\1", m, flags=re.I)
-    if satir:
-        m = re.sub(r"[^\S\n]+", " ", m)
-        m = re.sub(r" ?\n ?", "\n", m)
-        m = re.sub(r"\n{3,}", "\n\n", m).strip()
-    else:
-        m = re.sub(r"\s+", " ", m).strip()
-    if tavan is not None and len(m) > tavan:
-        m = m[:tavan].rstrip() + "…"
-    return m
-
-
-# --- motor bulma ---------------------------------------------------------------------------------------------------------
-
-def _playwright_chromium() -> str | None:
-    ev = Path.home()
-    kokler = [ev / ".cache" / "ms-playwright", ev / "Library" / "Caches" / "ms-playwright"]
-    aday = []
-    for kok in kokler:
-        for desen in ("chromium-*/chrome-linux*/chrome",
-                      "chromium-*/chrome-mac*/*.app/Contents/MacOS/*"):
-            for p in kok.glob(desen):
-                no = re.search(r"chromium-(\d+)", str(p))
-                if p.is_file() and os.access(p, os.X_OK):
-                    aday.append((int(no[1]) if no else 0, str(p)))
-    return max(aday)[1] if aday else None
-
-
-def motorlar() -> list[tuple[str, str]]:
-    """Bu makinede kurulu, kullanılabilecek motorlar: [(motor, yol)], tercih sırasıyla. Hiçbir şey indirilmez.
-
-    Firefox önce gelir: ağ sınırı iki motorda da aynı vekil/kafesle sağlanır (ölçüldü), ama sistem Firefox'u paket
-    yöneticisiyle güncellenir; Playwright'ın Chromium'u kendiliğinden güncellenmez."""
-    bulunan = []
-    firefox = (shutil.which("firefox") or shutil.which("firefox-esr")
-               or next((p for p in ("/Applications/Firefox.app/Contents/MacOS/firefox",) if os.access(p, os.X_OK)), None))
-    if firefox:
-        bulunan.append(("firefox", firefox))
-    chromium = next((y for y in map(shutil.which, ("google-chrome-stable", "google-chrome", "chromium",
-                                                   "chromium-browser")) if y), None) or _playwright_chromium()
-    if chromium:
-        bulunan.append(("chrome", chromium))
-    return bulunan
-
-
-def hazir() -> tuple[bool, str]:
-    """(kullanılabilir mi, Türkçe açıklama)."""
-    if os.name == "nt":
-        return False, "Web görevleri Windows'ta henüz kapalı: site sınırı orada sınanmadı."
-    eksik = []
-    if not shutil.which("agent-browser"):
-        eksik.append("`agent-browser` komutu kurulu değil (Arch/CachyOS: `sudo pacman -S agent-browser`; "
-                     "diğerleri: https://agent-browser.dev)")
-    m = motorlar()
-    if not m:
-        eksik.append("tarayıcı yok: Firefox 150 ya da üstü (önerilen) ya da Chromium kurun")
-    if eksik:
-        return False, "Web görevleri için eksik: " + "; ".join(eksik) + "."
-    return True, f"agent-browser ve {'Firefox' if m[0][0] == 'firefox' else 'Chromium'} hazır."
-
-
-# --- sayfa HTML'inden öğe bağlamı -----------------------------------------------------------------------------------------
-
-_BOS_ETIKET = frozenset("area base br col embed hr img input link meta param source track wbr".split())
-
-
-class _Dugum:
-    __slots__ = ("ad", "oz", "ust", "alt")
-
-    def __init__(self, ad, oz, ust):
-        self.ad, self.oz, self.ust, self.alt = ad, oz, ust, []
-
-    def gez(self):
-        yigin = [self]
-        while yigin:
-            d = yigin.pop()
-            yield d
-            yigin.extend(x for x in reversed(d.alt) if isinstance(x, _Dugum))
-
-    def atalar(self):
-        d = self.ust
-        while d is not None:
-            yield d
-            d = d.ust
-
-    def metin(self, tavan=4000) -> str:
-        cikti, yigin, n = [], [self], 0
-        while yigin and n < tavan:
-            d = yigin.pop()
-            if isinstance(d, str):
-                cikti.append(d)
-                n += len(d)
-            elif d.ad not in ("script", "style", "template", "noscript"):
-                yigin.extend(reversed(d.alt))
-        return re.sub(r"\s+", " ", " ".join(cikti)).strip()[:tavan]
-
-
-class _Belge(HTMLParser):
-    """Tarayıcının verdiği DOM dökümünü (get html) ağaca çevirir. Belge HTML'i kurallı serileştirildiği için
-    kapanışlar tamdır; gölge DOM ve iç çerçeveler dökümde yoktur (oradaki öğeler bulunamaz ve eylem reddedilir)."""
-
-    # Tarayıcı bunların içini düz metin olarak verir; etiket sanılırsa içteki `</form>` asıl formu kapatırdı.
-    CDATA_CONTENT_ELEMENTS = ("script", "style", "xmp", "iframe", "noembed", "noframes", "noscript")
-
-    def __init__(self, html: str):
-        super().__init__(convert_charrefs=True)
-        self._aday: dict[int, _Dugum] | None = None
-        self.kok = self._uc = _Dugum("#belge", {}, None)
-        self.feed(html)
-        self.close()
-
-    def handle_starttag(self, ad, oz):
-        d = _Dugum(ad, {k: (v or "") for k, v in reversed(oz)}, self._uc)
-        self._uc.alt.append(d)
-        if ad not in _BOS_ETIKET:
-            self._uc = d
-
-    def handle_startendtag(self, ad, oz):
-        self.handle_starttag(ad, oz)
-
-    def handle_endtag(self, ad):
-        d = self._uc
-        while d is not None and d.ad != ad:
-            d = d.ust
-        if d is not None and d.ust is not None:
-            self._uc = d.ust
-
-    def handle_data(self, veri):
-        self._uc.alt.append(veri)
-
-    def bul(self, sec) -> list[_Dugum]:
-        return [d for d in self.kok.gez() if sec(d)]
-
-    def aday(self, d: _Dugum) -> _Dugum | None:
-        """Atası form olmayan alanın olası formu: kendisinden önce açılan, içinde gönderme düğmesi bulunmayan form. Tablo
-        içindeki ya da yanlış kapanmış form dökümde boş görünür, ama tarayıcı sonraki alan ve düğmeleri ona bağlar."""
-        if self._aday is None:
-            self._aday, acik = {}, None
-            for x in self.kok.gez():
-                if x.ad == "form":
-                    acik = None if any(_gonderen(y) for y in x.gez()) else x
-                elif acik is not None and x.ad in _FORM_ALANI and not x.oz.get("form") and _form(x, self) is None:
-                    self._aday[id(x)] = acik
-        return self._aday.get(id(d))
-
-
-_FORM_ALANI = ("input", "button", "select", "textarea")
-
-
-def _gonderen(d: _Dugum) -> bool:
-    """Gönderme düğmesi mi?"""
-    return d.ad == "button" and _tur(d) in ("", "submit") or d.ad == "input" and _tur(d) in ("submit", "image")
-
-
-def _tur(d: _Dugum) -> str:
-    return d.oz.get("type", "").strip().lower()
-
-
-def _form(d: _Dugum, belge: _Belge) -> _Dugum | None:
-    """Öğenin formu: `form="id"` özniteliği, yoksa en yakın <form> atası."""
-    if d.oz.get("form"):
-        return next((f for f in belge.bul(lambda x: x.ad == "form") if f.oz.get("id") == d.oz["form"]), None)
-    return next((a for a in d.atalar() if a.ad == "form"), None)
-
-
-def _form_ogeleri(form: _Dugum, belge: _Belge) -> list[_Dugum]:
-    return belge.bul(lambda x: x.ad in _FORM_ALANI and (_form(x, belge) is form or belge.aday(x) is form))
-
-
-_KATLA = str.maketrans({"ı": "i", "ş": "s", "ğ": "g", "ç": "c", "ö": "o", "ü": "u", "â": "a", "î": "i", "û": "u"})
-
-
-def _duz(metin: str) -> str:
-    """Karşılaştırma biçimi: küçük harf, Türkçe harfler ASCII, aksansız, camelCase ve ayraçlar boşluk."""
-    m = re.sub(r"(?<=[a-zçğıöşü0-9])(?=[A-ZÇĞİÖŞÜ])", " ", str(metin or "")).replace("İ", "i").replace("I", "i")
-    m = unicodedata.normalize("NFKD", m.lower().translate(_KATLA))
-    m = "".join(c for c in m if not unicodedata.combining(c) and unicodedata.category(c) not in ("Cf", "Cc"))
-    return re.sub(r"[^a-z0-9]+", " ", m).strip()
-
-
-# Doldurulmayan alanlar: parola, kart/hesap numarası, tek kullanımlık kod, dosya.
-_GIZLI_ALAN = re.compile(
-    r"\b(sifre\w*|parola\w*|pass(?:word|wd|code|phrase)?|pwd|pin|pin kodu|otp|totp|2fa|mfa|one time|tek kullanimlik|"
-    r"(?:dogrulama|onay|guvenlik|sms|aktivasyon) kodu|(?:verification|security|auth\w*|sms) code|"
-    r"cvv2?|cvc2?|csc|cc (?:num\w*|no|exp\w*|csc|cvc|name)|card ?(?:number|no|num|holder|cvc|exp\w*)|"
-    r"kart (?:no|numara\w*|sahibi|uzerindeki\w*|son)|credit ?card|kredi karti|debit|iban|son kullanma|expir\w+ date|"
-    r"secret|gizli soru\w*|private key|seed phrase|recovery (?:code|phrase)|kurtarma kodu)\b")
-
-
-def _duzenlenebilir(d: _Dugum) -> bool:
-    return d.oz.get("contenteditable", "false").lower() != "false"
-
-
-def _gizli_alan(d: _Dugum, ad: str = "") -> bool:
-    if _tur(d) in ("password", "file"):
-        return True
-    oto = d.oz.get("autocomplete", "").lower()
-    if "cc-" in oto or "one-time-code" in oto or "password" in oto:
-        return True
-    return any(_GIZLI_ALAN.search(_duz(x)) for x in
-               (d.oz.get("name"), d.oz.get("id"), d.oz.get("placeholder"), d.oz.get("aria-label"), ad) if x)
-
-
-# --- işlem sınıflandırma (sezgisel; bilinmeyen = geri alınamaz) ---------------------------------------------------------
-
-_ISARETLER = [(ad, re.compile(r"\b(?:" + desen + r")\b")) for ad, desen in (
-    ("ödeme/sipariş", r"ode|oden\w*|odeme\w*|odeyin|odeyerek|satin al\w*|siparis\w*|sepet\w*|abone\w*|bagis\w*|rezerv\w*|kirala\w*|"
-                      r"teklif ver\w*|havale|eft|transfer\w*|para (?:gonder|yatir|cek)\w*|pay|pays|payment\w*|checkout|purchase\w*|"
-                      r"buy|order|orders|subscri\w*|donat\w*|book now|reserve|bid|upgrade"),
-    ("silme/iptal", r"sil|silin|silme\w*|silinsin|siliniz|kaldir\w*|iptal\w*|sonlandir\w*|delete\w*|remov\w*|cancel\w*|erase|destroy\w*|"
-                    r"discard|revoke\w*|terminate|purge|wipe|danger"),
-    ("mesaj/gönderi", r"gonder\w*|yayinla\w*|yayimla\w*|paylas\w*|mesaj\w*|yanitla\w*|cevapla\w*|yorum\w*|ilet|davet\w*|send|submit|"
-                      r"publish\w*|post|tweet|share|repl(?:y|ies)|comment\w*|invite\w*|message\w*"),
-    ("başvuru/kayıt", r"basvur\w*|apply|application|kayit ol\w*|kaydol\w*|uye ol\w*|uyelik\w*|register|registration|sign ?up|enroll?|"
-                      r"randevu\w*"),
-    ("hesap/güvenlik", r"sifre\w*|parola\w*|password\w*|hesap(?!la)\w*|hesab\w*|account\w*|guvenlik\w*|security|2fa|mfa|yetki\w*|"
-                       r"izin ver\w*|authori[sz]e\w*|grant|allow access|cikis(?: yap\w*)?|oturum\w*|log ?out|sign ?out|giris yap\w*|"
-                       r"log ?in|sign ?in|onay\w*|confirm\w*|approve\w*|kabul (?:et|ediyor)\w*|agree|imzala\w*|profil\w*|ayar\w*|settings"),
-)]
-
-
-def _isaret(yer: str, *metinler, adlar=None) -> tuple[str, str] | None:
-    """Metinlerden birinde geri alınamaz iş işareti varsa ("geri_alinamaz", neden). `adlar`: yalnız bu işaretler."""
-    for m in metinler:
-        duz = _duz(str(m or "")[:4000])
-        for ad, desen in _ISARETLER:
-            if (adlar is None or ad in adlar) and desen.search(duz):
-                return "geri_alinamaz", f"{ad} işareti ({yer})"
-    return None
-
-
-def _betik(d: _Dugum, *onek: str) -> list[str]:
-    return [f"{k} {v}"[:300] for k, v in d.oz.items() if k.startswith(("hx-", "on", *onek))]
-
-
-_SIRADAN = re.compile(
-    r"(?:devam(?: et)?|ileri|geri|sonraki|onceki|ara|bul|filtrele|sirala|goster|listele|daha fazla(?: goster| yukle)?|"
-    r"tumunu (?:gor|goster)|genislet|daralt|kapat|vazgec|temizle|sifirla|yenile|uygula|hesapla|sec|ac|menu|"
-    r"next|previous|prev|back|continue|search|find|filter|sort|show(?: more| all)?|view(?: more| all)?|load more|more|"
-    r"expand|collapse|close|clear|reset|refresh|apply filters?|go)\Z")
-# Oturumluyken adres açmak da işlem yapabilir (/logout, ?action=delete). Yalnız bütün parça bir eylem adıysa sayılır;
-# haber başlığı gibi uzun parçalar sayılmaz.
-_EYLEM_SOZ = frozenset("""logout signout logoff cikis delete remove destroy sil kaldir unsubscribe cancel iptal approve onayla
-confirm buy purchase satinal pay ode send gonder publish yayinla vote oyla like follow unfollow join leave accept reject revoke
-disable enable activate deactivate reset add ekle""".split())
-
-
-def _adres_eylemi(url: str) -> str:
-    """Adres, açılması durum değiştirebilecek bir eylem adresine benziyorsa o sözcük; yoksa boş."""
-    u = urlsplit(url)
-    for parca in u.path.split("/"):
-        soz = _duz(unquote(parca).rpartition(".")[0] or unquote(parca)).split()
-        if 0 < len(soz) <= 3 and (soz[0] in _EYLEM_SOZ or "".join(soz[:2]) in _EYLEM_SOZ):
-            return soz[0]
-    for k, v in parse_qsl(u.query, keep_blank_values=True):
-        for x in ((k,) if k.lower() in ("q", "query", "s", "search", "ara", "arama", "keyword") else (k, v)):
-            soz = _duz(x).split()
-            if 0 < len(soz) <= 2 and (soz[0] in _EYLEM_SOZ or "".join(soz) in _EYLEM_SOZ):
-                return soz[0]
-    return ""
-
-
-# Oturumun düştüğünü anlama (sezgisel; `OturumSuresiDoldu` belgesine bakın).
-_GIRIS_PARCA = frozenset("""login signin logon wplogin userlogin girisyap uyegirisi uyegiris kullanicigirisi kullanicigiris
-oturumac""".split())
-_GIRIS_METIN = re.compile(r"\b(?:giris yap\w*|(?:uye|kullanici|musteri) giris\w*|oturum ac\w*|log ?in|sign ?in|log ?on)\b|^giris\b")
-
-
-def _giris_adresi(url: str) -> str:
-    """"kesin" (`/login` gibi), "belki" (`/giris`) ya da boş."""
-    u = urlsplit(url)
-    parcalar = [_duz(re.sub(r"\.(?:php|aspx?|jsp|html?|do)\Z", "", unquote(x), flags=re.I)).replace(" ", "")
-                for x in [x for x in u.path.split("/") if x][-2:]]
-    if any(x in _GIRIS_PARCA for x in parcalar) or (u.hostname or "").partition(".")[0] in ("login", "signin", "giris"):
-        return "kesin"
-    return "belki" if "giris" in parcalar else ""
-
-
-def _giris_sayfasi(belge: _Belge, baslik: str, adres: str = "") -> bool:
-    """Sayfa esasen tek parola alanlı bir giriş formu mu? (Menüdeki küçük giriş formu değil.)"""
-    def gorunmez(d):
-        for x in (d, *d.atalar()):
-            if (x.ad in ("header", "nav", "footer", "aside", "template", "noscript") or "hidden" in x.oz
-                    or x.oz.get("aria-hidden") == "true" or (x.ad == "dialog" and "open" not in x.oz)
-                    or re.search(r"display\s*:\s*none|visibility\s*:\s*hidden", x.oz.get("style", ""), re.I)):
-                return True
-        return False
-    parolalar = [d for d in belge.bul(lambda x: x.ad == "input" and _tur(x) == "password") if not gorunmez(d)]
-    if len(parolalar) != 1 or parolalar[0].oz.get("autocomplete", "").strip().lower() == "new-password":
-        return False
-    form = _form(parolalar[0], belge)
-    govde = next(iter(belge.bul(lambda x: x.ad == "body")), belge.kok)
-    if adres or any(_GIRIS_METIN.search(_duz(x)) for x in (baslik, *(h.metin(200) for h in belge.bul(lambda x: x.ad == "h1")))):
-        return True
-    ic = (form or govde).metin() + " " + " ".join(
-        x.oz.get("value", "") for x in (_form_ogeleri(form, belge) if form else []) if _tur(x) in ("submit", "button"))
-    disi = len(govde.metin()) - (len(form.metin()) if form else 0)
-    return bool(_GIRIS_METIN.search(_duz(ic))) and disi < 200
-
-
-# Banka, yatırım ve ödeme siteleri. Liste ve sözcük kuralı EKSİKTİR (adı bunları çağrıştırmayan bir site yakalanmaz);
-# asıl sınır kullanıcının yazdığı site listesidir.
-_FINANS_SITE = frozenset("""
-ziraatbank.com.tr isbank.com.tr garantibbva.com.tr akbank.com yapikredi.com.tr halkbank.com.tr vakifbank.com.tr
-qnb.com.tr qnbfinansbank.com denizbank.com teb.com.tr ing.com.tr enpara.com kuveytturk.com.tr albaraka.com.tr
-turkiyefinans.com.tr sekerbank.com.tr odeabank.com.tr hsbc.com.tr fibabanka.com.tr papara.com ininal.com tosla.com
-midas.com.tr getmidas.com matriksdata.com gedik.com infoyatirim.com osmanlimenkul.com.tr a1capital.com.tr
-btcturk.com paribu.com binance.com binance.tr coinbase.com kraken.com okx.com bybit.com kucoin.com bitget.com
-paypal.com stripe.com wise.com revolut.com iyzico.com payoneer.com skrill.com interactivebrokers.com etoro.com
-robinhood.com fidelity.com schwab.com vanguard.com chase.com wellsfargo.com citi.com
-""".split())
-_FINANS_SOZ = re.compile(r"bank|menkul|yatirim|broker|kripto|crypto|bitcoin|forex|kambiyo")
-
-
-def finans_sitesi(host: str) -> bool:
-    return bool(any(host == s or host.endswith("." + s) for s in _FINANS_SITE) or _FINANS_SOZ.search(host))
-
-
-# --- oturum deposu -------------------------------------------------------------------------------------------------------
-
-def _depo() -> Path:
-    x = os.environ.get("XDG_DATA_HOME") or ""
-    return (Path(x) if os.path.isabs(x) else Path.home() / ".local" / "share") / "bellek" / "tarayici"
-
-
-def oturum_yolu(ad: str) -> Path:
-    """Oturumun klasörü (var olmayabilir). Kasa içine düşen ya da sembolik bağlantılı yol reddedilir."""
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", str(ad or "")):
-        raise OturumHatasi("Oturum adı küçük harf, rakam, '-' ve '_' ile en çok 40 karakter olmalı.")
-    p = _depo() / ad
-    gercek = p.resolve()
-    if any((u / ".bellek-vault").exists() for u in (gercek, *gercek.parents)):
-        raise OturumHatasi("Oturum deposu bir bellek kasasının içine düşüyor; çerezler kasaya yazılmaz.")
-    if p.is_symlink() or _depo().is_symlink():
-        raise OturumHatasi("Oturum klasörü sembolik bağlantı olamaz.")
-    return p
-
-
-def _oturum_kaydi(ad: str) -> dict:
-    p = oturum_yolu(ad)
-    try:
-        k = json.loads((p / "oturum.json").read_text(encoding="utf-8"))
-        ag.SiteListesi(k["siteler"])
-        return k
-    except (OSError, ValueError, KeyError, TypeError):
-        raise OturumYok(f"'{ad}' oturumu yok ya da tamamlanmamış; önce `bellek web oturum ac {ad}` ile giriş yapın.") from None
-
-
-@contextlib.contextmanager
-def _oturum_kilidi(p: Path):
-    import fcntl
-    with open(p / "kilit", "a+b") as f:
-        os.chmod(p / "kilit", 0o600)
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise OturumMesgul(f"'{p.name}' oturumu şu anda başka bir koşuda kullanılıyor.") from None
-        yield
-
-
-def _izinleri_sik(p: Path) -> None:
-    for kok, klasorler, dosyalar in os.walk(p):
-        os.chmod(kok, 0o700)
-        for ad in dosyalar:
-            y = os.path.join(kok, ad)
-            if not os.path.islink(y):
-                with contextlib.suppress(OSError):
-                    os.chmod(y, 0o600)
-
-
-def oturum_liste() -> list[dict]:
-    """[{"ad","siteler","acildi","finans"}]; çerez ya da sayfa bilgisi okunmaz."""
-    cikti = []
-    try:
-        adlar = sorted(x.name for x in _depo().iterdir() if x.is_dir() and not x.name.startswith("."))
-    except OSError:
-        return []
-    for ad in adlar:
-        try:
-            k = _oturum_kaydi(ad)
-        except OturumHatasi:
-            continue
-        cikti.append({"ad": ad, "siteler": k["siteler"], "acildi": k.get("acildi"), "finans": bool(k.get("finans"))})
-    return cikti
-
-
-def oturum_sil(ad: str) -> bool:
-    """Oturumun profilini siler ve silindiğini doğrular. (Dosya sistemi anlık görüntüleri/yedekleri kapsam dışıdır.)"""
-    p = oturum_yolu(ad)
-    if not p.is_dir():
-        raise OturumYok(f"'{ad}' oturumu yok.")
-    with _oturum_kilidi(p):
-        copluk = p.with_name(f".sil-{secrets.token_hex(6)}")
-        os.rename(p, copluk)
-    for eski in _depo().glob(".sil-*"):
-        shutil.rmtree(eski, ignore_errors=True)
-    if p.exists() or list(_depo().glob(".sil-*")):
-        raise OturumHatasi(f"'{ad}' oturumu tam silinemedi: {_depo()} altında dosya kaldı.")
-    return True
-
-
-def _ekran_ortami() -> dict:
-    """Görünür pencere için ekran bağlantısı (Wayland soketi mutlak yolla; koşunun kendi XDG_RUNTIME_DIR'i ayrıdır)."""
-    o, e = {}, os.environ
-    if e.get("WAYLAND_DISPLAY"):
-        y = os.path.join(e.get("XDG_RUNTIME_DIR") or "/nonexistent", e["WAYLAND_DISPLAY"])
-        if os.path.exists(y):
-            o.update(WAYLAND_DISPLAY=y, MOZ_ENABLE_WAYLAND="1")
-    if e.get("DISPLAY"):
-        o["DISPLAY"] = e["DISPLAY"]
-        o["XAUTHORITY"] = e.get("XAUTHORITY") or str(Path.home() / ".Xauthority")
-    if not o and sys.platform != "darwin":
-        raise TarayiciHatasi("Görünür pencere için masaüstü oturumu yok (DISPLAY/WAYLAND_DISPLAY).")
-    return o
-
+from . import adres as _adres
+from . import html_dom as _dom
+from . import kafes as _kafes
+from . import oturum as _oturum
+from . import siniflandirma as _sinif
+from . import vekil as _vekil
+from .adres import finans_sitesi, site_dogrula  # noqa: F401 — motor arayüzü
+from .hatalar import (  # noqa: F401 — motor arayüzü ve dışa aktarım
+    _ON_EK,
+    _ROLLER,
+    AD_TAVANI,
+    BOS,
+    METIN_TAVANI,
+    OGE_TAVANI,
+    ONAY_BEKLEME_TAVANI,
+    EylemYasak,
+    OgeDegisti,
+    Onay,
+    OnayGerek,
+    OturumHatasi,
+    OturumMesgul,
+    OturumSuresiDoldu,
+    OturumYok,
+    Sayfa,
+    SinirAsildi,
+    SiteIzinYok,
+    TarayiciHatasi,
+    TarayiciYok,
+    _Komut,
+    _Zaman,
+)
+from .html_dom import temizle  # noqa: F401 — dışa aktarım
+from .oturum import hazir, motorlar, oturum_ac, oturum_liste, oturum_sil, oturum_yolu  # noqa: F401 — motor arayüzü
 
 # --- sürücü ----------------------------------------------------------------------------------------------------------------
 
@@ -583,27 +78,6 @@ _POLITIKA = {"default": "deny", "allow": ["close", "navigate", "url", "title", "
                                           "getattribute", "inputvalue", "wait", "scroll", "focus", "fill", "press",
                                           "tab_list", "tab_switch", "tab_close", "dialog", "stream_disable"]}
 
-# Tarayıcı ayarları: ağ sınırını kafes koyar; bunlar kafesin olmadığı sistemde ve kafesin içinde ikinci kattır.
-_FIREFOX_AYAR = {
-    "network.proxy.type": 1, "network.proxy.http": "127.0.0.1", "network.proxy.ssl": "127.0.0.1",
-    "network.proxy.no_proxies_on": "", "network.proxy.allow_hijacking_localhost": True,
-    "network.proxy.failover_direct": False, "network.proxy.allow_bypass": False,
-    "network.trr.mode": 5, "network.dns.disablePrefetch": True, "network.dns.disablePrefetchFromHTTPS": True,
-    "network.prefetch-next": False, "network.predictor.enabled": False, "network.http.speculative-parallel-limit": 0,
-    "network.http.http3.enable": False, "network.webtransport.enabled": False, "media.peerconnection.enabled": False,
-    "network.protocol-handler.external-default": False, "network.captive-portal-service.enabled": False,
-    "network.connectivity-service.enabled": False, "dom.serviceWorkers.enabled": False, "dom.push.enabled": False,
-    "browser.safebrowsing.malware.enabled": False, "browser.safebrowsing.phishing.enabled": False,
-    "browser.safebrowsing.downloads.enabled": False, "app.update.auto": False, "app.normandy.enabled": False,
-    "extensions.update.enabled": False, "extensions.getAddons.cache.enabled": False,
-    "datareporting.policy.dataSubmissionEnabled": False, "datareporting.healthreport.uploadEnabled": False,
-    "toolkit.telemetry.enabled": False, "toolkit.telemetry.unified": False,
-    "browser.startup.page": 0, "browser.startup.homepage": BOS, "browser.newtabpage.enabled": False,
-    "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False,
-    "browser.sessionstore.resume_from_crash": False, "browser.cache.disk.enable": False,
-    "signon.rememberSignons": False, "browser.formfill.enable": False, "extensions.formautofill.addresses.enabled": False,
-    "extensions.formautofill.creditCards.enabled": False, "dom.disable_open_during_load": True,
-}
 _CHROME_ARG = ("--disable-quic", "--dns-prefetch-disable", "--force-webrtc-ip-handling-policy",
                "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--no-pings")
 
@@ -613,12 +87,6 @@ _CAPTCHA_SEC = ('iframe[src*="recaptcha"], iframe[src*="hcaptcha.com"], iframe[s
                 '.g-recaptcha, .h-captcha, .cf-turnstile, #challenge-form, #challenge-running')
 _CAPTCHA_METIN = re.compile(r"(?i)verify (?:that )?you are (?:a )?human|are you a robot|robot olmadığınızı|insan olduğunuzu"
                             r"|unusual traffic|checking your browser|just a moment\.\.\.")
-
-
-# Tarayıcıların kendi arka plan istekleri; vekil engeller, kullanıcıya "eksik site" diye gösterilmez.
-_TARAYICI_KENDI = frozenset({"clients2.google.com", "update.googleapis.com", "accounts.google.com", "www.google.com",
-                             "ads.mozilla.org", "incoming.telemetry.mozilla.org"})
-_TARAYICI_SON = (".gvt1.com", ".services.mozilla.com", ".cdn.mozilla.net")
 
 
 def _artik_temizle() -> None:
@@ -633,7 +101,7 @@ def _artik_temizle() -> None:
                 continue
             with open(p / "kilit", "a+b") as f:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                ag.surecleri_oldur(str(p))
+                _kafes.surecleri_oldur(str(p))
                 shutil.rmtree(p, ignore_errors=True)
         except OSError:
             continue
@@ -644,21 +112,21 @@ class Tarayici:
 
     SAYFA_SN = 30.0
     # Yalnız testler alt sınıfta değiştirir (yerel sahte site). Kurucu, CLI, ayar dosyası ve ortam buraya ulaşamaz.
-    _coz = staticmethod(ag.dns_coz)
-    _ip_denetle = staticmethod(ag.ip_disari)
+    _coz = staticmethod(_adres.dns_coz)
+    _ip_denetle = staticmethod(_adres.ip_disari)
     _MOTOR: str | None = None
     _AYRIK = True
 
     def __init__(self, siteler, *, sayfa_siniri: int = 20, sure_siniri: float = 600, yetki: str = "oku",
                  oturum: str | None = None, gorunur: bool = False, finans: bool = False):
         try:
-            self.liste = ag.SiteListesi(siteler)
-        except ag.AdresHatasi as e:
+            self.liste = _adres.SiteListesi(siteler)
+        except _adres.AdresHatasi as e:
             raise SiteIzinYok(str(e)) from None
         if yetki not in ("oku", "form", "tam"):
             raise EylemYasak("Yetki 'oku', 'form' ya da 'tam' olmalı.")
         self.yetki, self.oturum, self.gorunur, self.finans = yetki, oturum, bool(gorunur), bool(finans)
-        parasal = [h for h in self.liste.adlar if finans_sitesi(h)]
+        parasal = [h for h in self.liste.adlar if _adres.finans_sitesi(h)]
         if parasal and not finans:
             raise SiteIzinYok(f"Banka/yatırım/ödeme sitesi varsayılan olarak kapalı: {', '.join(parasal)}. "
                               "Yalnız açık ek seçenekle ve salt okunur açılır.")
@@ -669,8 +137,8 @@ class Tarayici:
         self.sayfa_siniri, self.sure_siniri = max(1, int(sayfa_siniri)), max(5.0, float(sure_siniri))
         self.sayfa_sayisi = 0
         self._bitis = 0.0
-        self._kafes: ag.Kafes | None = None
-        self._vekil: ag.Vekil | None = None
+        self._kafes: _kafes.Kafes | None = None
+        self._vekil: _vekil.Vekil | None = None
         self._kok = ""
         self._ogeler: dict[str, dict] = {}
         self._url = self._istenen = self._form_notu = ""
@@ -684,8 +152,8 @@ class Tarayici:
         self._bekleme = 0.0
 
     def _oturum_denetle(self, ad: str) -> None:
-        k = _oturum_kaydi(ad)
-        if not self.liste.alt_kume(ag.SiteListesi(k["siteler"])):
+        k = _oturum._oturum_kaydi(ad)
+        if not self.liste.alt_kume(_adres.SiteListesi(k["siteler"])):
             raise SiteIzinYok(f"'{ad}' oturumu yalnız şu siteler için açıldı: {', '.join(k['siteler'])}. "
                               "Başka site için oturumu yeniden açın.")
         if k.get("finans") and not self.finans:
@@ -693,7 +161,7 @@ class Tarayici:
 
     # --- ömür ---
     def __enter__(self) -> "Tarayici":
-        ok, neden = hazir()
+        ok, neden = _oturum.hazir()
         if not ok:
             raise TarayiciYok(neden)
         self._bitis = time.monotonic() + self.sure_siniri
@@ -701,7 +169,7 @@ class Tarayici:
         try:
             if self.oturum is not None:
                 self._oturum_denetle(self.oturum)
-                kilit = _oturum_kilidi(oturum_yolu(self.oturum))
+                kilit = _oturum._oturum_kilidi(_oturum.oturum_yolu(self.oturum))
                 kilit.__enter__()
                 self._oturum_acik = kilit
             self._baslat()
@@ -716,9 +184,7 @@ class Tarayici:
     @property
     def engellenen(self) -> list[str]:
         """Sayfaların istediği ama listede olmayan alan adları (yalnız ad). Görev eksik içerik görüyorsa kullanıcı ekler."""
-        ek = self._vekil.engellenen if self._vekil else []
-        return [h for h in dict.fromkeys(self._engellenen + ek) if h not in _TARAYICI_KENDI and h != "127.0.0.1"
-                and not h.endswith(_TARAYICI_SON)]
+        return _oturum._engellenen_suz(self._engellenen, self._vekil)
 
     @property
     def ag_kafesi(self) -> bool:
@@ -727,24 +193,17 @@ class Tarayici:
 
     def _motor_sec(self) -> tuple[str, str]:
         if self.oturum is not None:
-            yol = dict(motorlar()).get("firefox")
+            yol = dict(_oturum.motorlar()).get("firefox")
             if not yol:
                 raise TarayiciYok("Oturumlu görevler yalnız Firefox ile çalışır; Firefox kurulu değil.")
             return "firefox", yol
-        m = [x for x in motorlar() if self._MOTOR in (None, x[0])]
+        m = [x for x in _oturum.motorlar() if self._MOTOR in (None, x[0])]
         if not m:
             raise TarayiciYok("Uygun tarayıcı bulunamadı.")
         return m[0]
 
     def _ortam(self, kok: str, cli: str) -> dict:
-        dugum = shutil.which("node")
-        yollar = [os.path.dirname(cli), *([os.path.dirname(dugum)] if dugum else []), "/usr/local/bin", "/usr/bin", "/bin"]
-        return {"PATH": os.pathsep.join(dict.fromkeys(yollar)), "HOME": f"{kok}/ev", "TMPDIR": f"{kok}/tmp",
-                "XDG_RUNTIME_DIR": f"{kok}/run", "XDG_CONFIG_HOME": f"{kok}/ev/.config",
-                "XDG_CACHE_HOME": f"{kok}/ev/.cache", "XDG_DATA_HOME": f"{kok}/ev/.local",
-                "LANG": "C.UTF-8", "AGENT_BROWSER_SOCKET_DIR": f"{kok}/soket", "AGENT_BROWSER_NO_VERSION_CHECK": "1",
-                "AGENT_BROWSER_CONFIG": f"{kok}/ayar.json", "AGENT_BROWSER_DEFAULT_TIMEOUT": str(int(self.SAYFA_SN * 1000)),
-                "MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1", "MOZ_REMOTE_SETTINGS_DEVTOOLS": "0"}
+        return _oturum._tarayici_ortami(kok, cli, self.SAYFA_SN)
 
     def _omur(self) -> float:
         return max(5.0, self._bitis - time.monotonic()) + 60 + (ONAY_BEKLEME_TAVANI - self._bekleme)
@@ -753,7 +212,7 @@ class Tarayici:
         import fcntl
         self._motor, yol = self._motor_sec()
         cli = shutil.which("agent-browser") or ""
-        ekran = _ekran_ortami() if self.gorunur else {}
+        ekran = _oturum._ekran_ortami() if self.gorunur else {}
         self._kok = kok = os.path.realpath(tempfile.mkdtemp(prefix=_ON_EK))
         for ad in ("ev", "tmp", "run", "soket", "inen", "ekran"):
             os.mkdir(f"{kok}/{ad}", 0o700)
@@ -764,13 +223,13 @@ class Tarayici:
         ortam, kimlik = {**self._ortam(kok, cli), **ekran}, None
         try:
             if not self._AYRIK:
-                raise ag.KafesHatasi("kapalı")
-            self._kafes = ag.Kafes(kok, ortam, self._omur())
-        except ag.KafesHatasi:
+                raise _kafes.KafesHatasi("kapalı")
+            self._kafes = _kafes.Kafes(kok, ortam, self._omur())
+        except _kafes.KafesHatasi:
             self._kafessiz()
             kimlik = ("bellek", secrets.token_urlsafe(24))
-            self._kafes = ag.Kafes(kok, ortam, self._omur(), ayrik=False, kimlik=kimlik)
-        self._vekil = ag.Vekil(self.liste, coz=self._coz, denetle=self._ip_denetle, kimlik=kimlik)
+            self._kafes = _kafes.Kafes(kok, ortam, self._omur(), ayrik=False, kimlik=kimlik)
+        self._vekil = _vekil.Vekil(self.liste, coz=self._coz, denetle=self._ip_denetle, kimlik=kimlik)
         self._vekil.baslat(self._kafes.dinleyici)
         self._taban = [cli, "--session", "b" + secrets.token_hex(8), "--json", "--engine", self._motor,
                        "--action-policy", f"{kok}/politika.json", "--download-path", f"{kok}/inen",
@@ -810,9 +269,7 @@ class Tarayici:
 
     def _firefox_sar(self, yol: str) -> str:
         """Firefox'u, agent-browser'ın açtığı geçici profile kendi ayarlarımızı ekleyerek başlatan küçük betik."""
-        ayar = {**_FIREFOX_AYAR, "network.proxy.http_port": self._kafes.port, "network.proxy.ssl_port": self._kafes.port}
-        Path(self._kok, "ayar.js").write_text(
-            "".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in ayar.items()), encoding="utf-8", newline="\n")
+        _oturum._firefox_ayar_yaz(self._kok, self._kafes.port)
         betik = Path(self._kok, "firefox")
         betik.write_text(self._sar_metni(yol), encoding="utf-8", newline="\n")
         betik.chmod(0o700)
@@ -821,7 +278,7 @@ class Tarayici:
     def _sar_metni(self, yol: str) -> str:
         import shlex
         if self.oturum is not None:  # kalıcı profil: agent-browser'ın ayarları + bizimkiler her koşuda yeniden yazılır
-            profil = shlex.quote(str(oturum_yolu(self.oturum) / "profil"))
+            profil = shlex.quote(str(_oturum.oturum_yolu(self.oturum) / "profil"))
             return ("#!/bin/sh\no=\nfor a do\n  shift\n"
                     f"  if [ \"$o\" = -profile ]; then cat \"$a/user.js\" {shlex.quote(self._kok + '/ayar.js')} "
                     f"> {profil}/user.js || exit 1; a={profil}; fi\n"
@@ -841,7 +298,7 @@ class Tarayici:
         if self._vekil:
             self._vekil.kapat()
         if self._kok:
-            ag.surecleri_oldur(self._kok)
+            _kafes.surecleri_oldur(self._kok)
             shutil.rmtree(self._kok, ignore_errors=True)
         if getattr(self, "_kilit", None):
             self._kilit.close()
@@ -853,10 +310,10 @@ class Tarayici:
         self._bitis = 0.0
         self._onaylar.clear()
         if self._oturum_acik is not None:
-            p = oturum_yolu(self.oturum)
+            p = _oturum.oturum_yolu(self.oturum)
             with contextlib.suppress(OSError):
                 (p / "profil" / "user.js").unlink()
-            _izinleri_sik(p)
+            _oturum._izinleri_sik(p)
             self._oturum_acik.__exit__(None, None, None)
             self._oturum_acik = None
 
@@ -883,7 +340,7 @@ class Tarayici:
             raise SinirAsildi("Sayfalar veri sınırından fazlasını indirdi; tarayıcı kapatıldı.")
         try:
             r = self._kafes.calistir([*self._taban, *arg], min(sure or self.SAYFA_SN, kalan))
-        except ag.KafesHatasi:
+        except _kafes.KafesHatasi:
             self._durdur()
             raise TarayiciHatasi("Tarayıcı beklenmedik biçimde kapandı.") from None
         if r["zaman"] or r["buyuk"] or r["koptu"]:
@@ -915,7 +372,7 @@ class Tarayici:
             except _Zaman:
                 raise self._kilitlendi() from None
             except _Komut as e:
-                m = temizle(str(e), 200, satir=False)
+                m = _dom.temizle(str(e), 200, satir=False)
                 self._durdur()
                 raise TarayiciHatasi(f"Tarayıcı açılamadı: {m}") from None
 
@@ -923,17 +380,17 @@ class Tarayici:
     def _denetle(self, url: str) -> str:
         """Adresi (biçim, liste, DNS) denetler; düzeltilmiş adresi döndürür."""
         try:
-            _, host, port, duz = ag.url_ayir(url)
-        except ag.AdresHatasi as e:
+            _, host, port, duz = _adres.url_ayir(url)
+        except _adres.AdresHatasi as e:
             raise SiteIzinYok(f"Adres açılmadı: {e}.") from None
         if not self.liste.izinli(host, port):
             raise SiteIzinYok(f"Adres açılmadı: {host} izinli site listesinde değil ({', '.join(self.liste.adlar)}).")
-        if not self.finans and finans_sitesi(host):
+        if not self.finans and _adres.finans_sitesi(host):
             raise SiteIzinYok(f"Adres açılmadı: {host} banka/yatırım/ödeme sitesi görünüyor; varsayılan olarak kapalı.")
         return duz
 
     def _etki_denetle(self, url: str) -> None:
-        eylem = _adres_eylemi(url) if self.oturum is not None else ""
+        eylem = _sinif._adres_eylemi(url) if self.oturum is not None else ""
         if eylem:
             raise EylemYasak(f"Bu adres açık hesapta işlem yapabilir ('{eylem}'); okuma olarak açılmaz.")
 
@@ -947,7 +404,7 @@ class Tarayici:
     @staticmethod
     def _host(url: str) -> str:
         m = re.match(r"https?://([^/?#]*)", str(url or ""), re.I)
-        return temizle(m[1].rpartition("@")[2], 253, satir=False) if m else "bilinmeyen adres"
+        return _dom.temizle(m[1].rpartition("@")[2], 253, satir=False) if m else "bilinmeyen adres"
 
     def _terk(self, host: str, neden: str = "izinli site listesinde değil") -> SiteIzinYok:
         """Sayfadan çıkar; içerik verilmez."""
@@ -1038,10 +495,10 @@ class Tarayici:
         self._sayac()
         self._istenen = duz
         self._hazirla()
-        _, host, port, _ = ag.url_ayir(duz)
+        _, host, port, _ = _adres.url_ayir(duz)
         try:
             self._vekil.adresler(host, port)
-        except ag.AdresHatasi as e:
+        except _adres.AdresHatasi as e:
             raise SiteIzinYok(f"Adres açılmadı: {e}.") from None
         except OSError:
             raise TarayiciHatasi(f"{host} adına ulaşılamadı (DNS).") from None
@@ -1098,7 +555,7 @@ class Tarayici:
                 durum.setdefault(m[3], set()).add("işaretli" if "checked=" in oz and "checked=false" not in oz else
                                                   "seçili" if re.search(r"\bselected\b(?!=false)", oz) else "")
             elif cerceve is None and (t := re.match(r' *- (?:Date|DateTime|InputTime|ColorWell) "(.*?)"(?: \[[^\]]*\])?(?:: (.*))?\Z', satir)):
-                self._ek_alanlar.append({"ad": temizle(t[1], AD_TAVANI, satir=False), "deger": temizle(t[2], 200) or "değeri okunamadı"})
+                self._ek_alanlar.append({"ad": _dom.temizle(t[1], AD_TAVANI, satir=False), "deger": _dom.temizle(t[2], 200) or "değeri okunamadı"})
             girinti = len(satir) - len(satir.lstrip(" "))
             if cerceve is not None and girinti <= cerceve:
                 cerceve = None
@@ -1111,10 +568,10 @@ class Tarayici:
             if cerceve is not None or rol not in _ROLLER:
                 continue
             u = re.search(r"\burl=(.*)\Z", m[4] or "")
-            ogeler[m[3]] = {"ref": m[3], "rol": rol, "ad": temizle(refs[m[3]].get("name"), AD_TAVANI, satir=False),
+            ogeler[m[3]] = {"ref": m[3], "rol": rol, "ad": _dom.temizle(refs[m[3]].get("name"), AD_TAVANI, satir=False),
                             "hedef": self._hedef(u[1]) if u and rol == "link" else ""}
         # Metin alanının değeri dökümde öğe satırına benzeyebilir: aynı öğe için iki ayrı durum varsa hiçbirine güvenilmez.
-        self._ek_alanlar += [{"ad": temizle(refs[r].get("name"), AD_TAVANI, satir=False),
+        self._ek_alanlar += [{"ad": _dom.temizle(refs[r].get("name"), AD_TAVANI, satir=False),
                               "deger": next(iter(d)) if len(d) == 1 else "durumu belirsiz"} for r, d in durum.items() if d != {""}]
         self._tum = ogeler
         return str(v.get("origin") or ""), ogeler
@@ -1122,8 +579,8 @@ class Tarayici:
     @staticmethod
     def _hedef(url: str) -> str:
         try:
-            return ag.url_ayir(url)[3]
-        except ag.AdresHatasi:
+            return _adres.url_ayir(url)[3]
+        except _adres.AdresHatasi:
             return ""
 
     def _say(self, sec: str) -> int:
@@ -1158,7 +615,7 @@ class Tarayici:
         parolali = bool(self._say('input[type="password"]'))
         if self.oturum is not None:
             self._oturum_dustu_mu(once, baslik, parolali)
-        metin = temizle(govde.get("text"))
+        metin = _dom.temizle(govde.get("text"))
         notlar = list(notlar)
         if len(metin) > METIN_TAVANI:
             metin = metin[:METIN_TAVANI].rstrip()
@@ -1174,14 +631,14 @@ class Tarayici:
             notlar.append("Sayfaya gömülü bir PDF var; içeriği okunmadı.")
         self._ogeler, self._url = ogeler, once
         bas = "".join(f"[bellek: {n}]\n" for n in notlar)
-        return Sayfa(self._hedef(once), temizle(baslik, 300, satir=False), bas + metin,
+        return Sayfa(self._hedef(once), _dom.temizle(baslik, 300, satir=False), bas + metin,
                      [dict(o) for o in ogeler.values()], notlar)
 
     def _oturum_dustu_mu(self, adres: str, baslik: str, parolali: bool) -> None:
-        giris = _giris_adresi(adres)
-        dustu = giris == "kesin" and not _giris_adresi(self._istenen)
+        giris = _sinif._giris_adresi(adres)
+        dustu = giris == "kesin" and not _sinif._giris_adresi(self._istenen)
         if not dustu and parolali:
-            dustu = _giris_sayfasi(_Belge(str(self._calis("get", "html", "html").get("html") or "")), baslik, giris)
+            dustu = _sinif._giris_sayfasi(_dom._Belge(str(self._calis("get", "html", "html").get("html") or "")), baslik, giris)
         if dustu:
             self._ogeler, self._url = {}, ""
             raise OturumSuresiDoldu(f"'{self.oturum}' oturumunun süresi dolmuş görünüyor: {self._host(adres)} giriş sayfası "
@@ -1209,15 +666,15 @@ class Tarayici:
     _OZNITELIK = ("id", "name", "type", "class", "role", "href", "placeholder", "aria-label", "autocomplete", "form",
                   "formaction", "formmethod", "onclick", "value", "title")
 
-    def _cozumle(self, ref: str) -> tuple[_Belge, list[_Dugum]]:
+    def _cozumle(self, ref: str) -> tuple[_dom._Belge, list[_dom._Dugum]]:
         """Öğenin DOM dökümündeki karşılıkları. Aynı öznitelik ve içeriğe sahip birden çok öğe varsa HEPSİ döner; karar
         en kötüsüne göre verilir. Gölge DOM'daki öğe bulunmaz (boş liste)."""
         oz = {}
         for ad in self._OZNITELIK:
             v = self._calis("get", "attr", "@" + ref, ad).get("value")
             oz[ad] = None if v is None else str(v)
-        ic = _Belge(str(self._calis("get", "html", "@" + ref).get("html") or "")).kok
-        belge = _Belge(str(self._calis("get", "html", "html").get("html") or ""))
+        ic = _dom._Belge(str(self._calis("get", "html", "@" + ref).get("html") or "")).kok
+        belge = _dom._Belge(str(self._calis("get", "html", "html").get("html") or ""))
         rol = self._ogeler[ref]["rol"]
         alan = {"textbox": ("input", "textarea"), "searchbox": ("input", "textarea"), "spinbutton": ("input",),
                 "combobox": ("input", "select", "button", "textarea"), "checkbox": ("input",), "radio": ("input",),
@@ -1229,7 +686,7 @@ class Tarayici:
             return alan is None or d.ad in alan or d.oz.get("role") == rol or (
                 rol in ("textbox", "searchbox") and "contenteditable" in d.oz)
         # İçerik görünen metinle değil iç yapıyla karşılaştırılır: gizli parçayla başka öğeye benzetilemesin.
-        return belge, belge.bul(lambda d: d.ust is not None and uygun(d) and self._ic(d) == self._ic(ic))
+        return belge, belge.bul(lambda d: d.ust is not None and uygun(d) and _dom._ic(d) == _dom._ic(ic))
 
     # --- genel eylemler ---
     def _sarmala(self, is_):
@@ -1273,13 +730,13 @@ class Tarayici:
 
     def _kaynak(self, hedef: str) -> str | None:
         """Aynı sitedeki bağlantıda tarayıcının göndereceği Referer (bazı siteler onsuz sahte 404 veriyor)."""
-        a, b = ag.url_ayir(self._url), ag.url_ayir(hedef)
+        a, b = _adres.url_ayir(self._url), _adres.url_ayir(hedef)
         return a[3].partition("#")[0] if a[:3] == b[:3] else None
 
     def ara(self, ref: str, metin: str) -> Sayfa:
         """Arama kutusuna yazar ve Enter'a basar. Yalnız GET formundaki arama alanı; parola alanı olan form olmaz."""
         metin = str(metin or "")
-        if not metin.strip() or len(metin) > 300 or temizle(metin, satir=False) != metin.strip():
+        if not metin.strip() or len(metin) > 300 or _dom.temizle(metin, satir=False) != metin.strip():
             raise EylemYasak("Arama metni boş, çok uzun ya da görünmez karakter içeriyor.")
 
         def is_():
@@ -1308,32 +765,11 @@ class Tarayici:
         return s
 
     def _arama_mi(self, oge: dict) -> None:
-        hata = EylemYasak("Bu alan, GET formundaki bir arama kutusu olarak doğrulanamadı.")
         if oge["rol"] not in ("searchbox", "textbox", "combobox"):
-            raise hata
+            raise EylemYasak("Bu alan, GET formundaki bir arama kutusu olarak doğrulanamadı.")
         belge, dugumler = self._cozumle(oge["ref"])
-        if not dugumler:
-            raise hata
-        for d in dugumler:
-            form = _form(d, belge)
-            aranir = (_tur(d) == "search" or d.oz.get("role") == "searchbox"
-                      or any(a.ad == "search" or a.oz.get("role") == "search" for a in d.atalar()))
-            if d.ad not in ("input", "textarea") or not aranir or form is None or _gizli_alan(d, oge["ad"]):
-                raise hata
-            alanlar = _form_ogeleri(form, belge)
-            # Enter formun ilk gönderme düğmesine basar: onun yaptığı iş ve taşıdığı değer de denetlenir.
-            dugme = next((x for x in alanlar if _gonderen(x) and "disabled" not in x.oz), None)
-            veri = [x for x in alanlar if _tur(x) == "hidden"] + ([dugme] if dugme else [])
-            if _adres_eylemi("https://x.com/?" + "&".join(f"{ag.quote(x.oz.get('name', ''))}={ag.quote(x.oz.get('value', ''))}" for x in veri)) or (
-                    dugme and _isaret("düğme", dugme.metin(), *(dugme.oz.get(k) for k in ("value", "name", "title", "aria-label")),
-                                      *_betik(dugme, "data-"), adlar=("ödeme/sipariş", "silme/iptal"))):
-                raise hata
-            if form.oz.get("method", "").strip().lower() in ("post", "dialog") or any(
-                    _gizli_alan(x) or "formaction" in x.oz or x.oz.get("formmethod", "get").lower() != "get"
-                    for x in alanlar):
-                raise hata
-            taban = next((b.oz.get("href", "") for b in belge.bul(lambda x: x.ad == "base" and "href" in x.oz)), "")
-            self._etki_denetle(self._denetle(urljoin(urljoin(self._url, taban), form.oz.get("action", ""))))
+        _sinif._arama_formu_denetle(oge, belge, dugumler, sayfa_url=self._url,
+                                     denetle=self._denetle, etki_denetle=self._etki_denetle)
 
     def kaydir(self, yon: str = "asagi") -> Sayfa:
         yonler = {"asagi": "down", "aşağı": "down", "yukari": "up", "yukarı": "up", "down": "down", "up": "up"}
@@ -1375,73 +811,47 @@ class Tarayici:
         if oge["rol"] == "link" and oge["hedef"] and not self._ayni_belge(oge["hedef"]):
             if not self._izinli(oge["hedef"]):
                 s = sinif("yasak", f"{self._host(oge['hedef'])} izinli site listesinde değil")
-            elif _adres_eylemi(oge["hedef"]):
-                s = sinif("geri_alinamaz", f"adres bir işlem yapıyor olabilir ('{_adres_eylemi(oge['hedef'])}')")
+            elif _sinif._adres_eylemi(oge["hedef"]):
+                s = sinif("geri_alinamaz", f"adres bir işlem yapıyor olabilir ('{_sinif._adres_eylemi(oge['hedef'])}')")
             else:
                 s = sinif("gezinme", "bağlantı")
             return s, (self._parmak(oge, metin, s, "", []) if degerler else ""), []
         belge, dugumler = self._cozumle(oge["ref"])
         if oge["rol"] in self._METIN_ROL:
-            s = sinif(*self._alan_sinifi(oge, belge, dugumler, metin))
+            s = sinif(*_sinif._alan_sinifi(oge, belge, dugumler, metin))
         elif metin is not None:
             s = sinif("yasak", "bu öğeye metin yazılamaz")
         else:
-            s = sinif(*self._dugme_sinifi(oge, belge, dugumler))
+            s = sinif(*_sinif._dugme_sinifi(oge, belge, dugumler, sayfa_url=self._url, izinli=self._izinli))
         if not degerler:
             return s, "", []
         alanlar = self._alan_degerleri(belge) if s["tur"] != "yasak" else []
-        baglam = "\n".join(self._dokum(_form(d, belge) or d) + (self._dokum(a) if (a := belge.aday(d)) else "") for d in dugumler)
-        self._form_notu = "; ".join(dict.fromkeys(filter(None, (self._form_ozeti(d, belge) for d in dugumler))))
+        baglam = "\n".join(_dom._dokum(_dom._form(d, belge) or d) + (_dom._dokum(a) if (a := belge.aday(d)) else "") for d in dugumler)
+        self._form_notu = "; ".join(dict.fromkeys(filter(None, (_sinif._form_ozeti(d, belge, self._url) for d in dugumler))))
         return s, self._parmak(oge, metin, s, baglam, alanlar), alanlar
-
-    def _form_ozeti(self, d: _Dugum, belge: _Belge) -> str:
-        """Düğmenin göndereceği formun hedefi ve gizli alanlarının ADLARI (değerleri jeton olabilir, gösterilmez)."""
-        form = _form(d, belge) or belge.aday(d)
-        if form is None or not _gonderen(d):
-            return ""
-        yontem = (d.oz.get("formmethod") or form.oz.get("method") or "get").strip().upper()
-        hedef = self._form_adresi(d, form, belge)
-        gizli = [temizle(x.oz.get("name"), 40, satir=False) for x in _form_ogeleri(form, belge) if _tur(x) == "hidden" and x.oz.get("name")]
-        return (temizle(f"{yontem} {hedef.partition('?')[0]}", 300, satir=False) + ("?…" if "?" in hedef else "")
-                + (f" · görünmeyen alanlar: {', '.join(gizli[:10])}" + (" …" if len(gizli) > 10 else "") if gizli else ""))
-
-    def _form_adresi(self, d: _Dugum, form: _Dugum, belge: _Belge) -> str:
-        taban = next((b.oz.get("href", "") for b in belge.bul(lambda x: x.ad == "base" and "href" in x.oz)), "")
-        return urljoin(urljoin(self._url, taban), d.oz.get("formaction") or form.oz.get("action", ""))
-
-    @classmethod
-    def _ic(cls, d: _Dugum) -> list[str]:
-        return [" ".join(x.split()) if isinstance(x, str) else cls._dokum(x) for x in d.alt]
-
-    @staticmethod
-    def _dokum(kok: _Dugum) -> str:
-        cikti = []
-        for d in kok.gez():
-            cikti.append(f"<{d.ad} {sorted(d.oz.items())}>" + "|".join(" ".join(x.split()) for x in d.alt if isinstance(x, str)))
-        return "\n".join(cikti)
 
     def _parmak(self, oge: dict, metin: str | None, s: dict, baglam: str, alanlar: list[dict]) -> str:
         ham = json.dumps([self._url_al(), self._calis("get", "title").get("title"), oge, metin, s, baglam, alanlar],
                          ensure_ascii=False, sort_keys=True)
         return hashlib.sha256(ham.encode("utf-8", "surrogatepass")).hexdigest()
 
-    def _alan_degerleri(self, belge: _Belge) -> list[dict]:
+    def _alan_degerleri(self, belge: _dom._Belge) -> list[dict]:
         """Sayfadaki alanların şu anki değerleri: yazılar, düzenlenebilir metinler, işaretli kutular, seçili seçenekler
         (onayda insana gösterilir, onay bunlara bağlıdır). Parola/kart/kod alanının değeri okunmaz. Listeye sığmayan
         alan sayısıyla ve özetiyle yazılır: gösterilmese de değişirse onay düşer (100'den sonraki yazı alanı okunmaz)."""
         cikti = []
-        for d in belge.bul(_duzenlenebilir):
-            ad = temizle(d.oz.get("aria-label") or d.oz.get("placeholder") or d.oz.get("title") or "düzenlenebilir metin",
-                         AD_TAVANI, satir=False)
-            if _gizli_alan(d, ad) or any(_duzenlenebilir(a) and _gizli_alan(a) for a in d.atalar()):
+        for d in belge.bul(_sinif._duzenlenebilir):
+            ad = _dom.temizle(d.oz.get("aria-label") or d.oz.get("placeholder") or d.oz.get("title") or "düzenlenebilir metin",
+                              AD_TAVANI, satir=False)
+            if _sinif._gizli_alan(d, ad) or any(_sinif._duzenlenebilir(a) and _sinif._gizli_alan(a) for a in d.atalar()):
                 cikti.append({"ad": ad, "deger": "(gizli alan, okunmadı)"})
             elif d.metin():
-                cikti.append({"ad": ad, "deger": temizle(d.metin(), 2000)})
+                cikti.append({"ad": ad, "deger": _dom.temizle(d.metin(), 2000)})
         alanlar = [o for o in (self._tum or self._ogeler).values() if o["rol"] in (*self._METIN_ROL, "slider")]
         for o in alanlar[:100]:
             oz = {k: str(self._calis("get", "attr", "@" + o["ref"], k).get("value") or "")
                   for k in ("type", "name", "id", "autocomplete", "placeholder", "aria-label")}
-            if _gizli_alan(_Dugum("input", oz, None), o["ad"]):
+            if _sinif._gizli_alan(_dom._Dugum("input", oz, None), o["ad"]):
                 cikti.append({"ad": o["ad"], "deger": "(gizli alan, okunmadı)"})
                 continue
             try:
@@ -1449,177 +859,13 @@ class Tarayici:
             except _Komut:
                 v = ""
             if v:
-                cikti.append({"ad": o["ad"], "deger": temizle(v, 2000)})
+                cikti.append({"ad": o["ad"], "deger": _dom.temizle(v, 2000)})
         ek = self._ek_alanlar
         cikti, fazla = cikti[:40] + ek[:30], cikti[40:] + ek[30:]
         if fazla or len(alanlar) > 100:
             iz = hashlib.sha256(json.dumps(fazla, ensure_ascii=False).encode("utf-8", "surrogatepass")).hexdigest()[:12]
             cikti.append({"ad": "UYARI", "deger": f"{len(fazla) + max(0, len(alanlar) - 100)} alan daha var, burada gösterilmedi (özet {iz})"})
         return cikti
-
-    @staticmethod
-    def _alan_sinifi(oge: dict, belge: _Belge, dugumler: list[_Dugum], metin: str | None) -> tuple[str, str]:
-        if not dugumler:
-            return "yasak", "alanın türü doğrulanamadı"
-        if any(_gizli_alan(d, oge["ad"]) or _tur(d) == "hidden" for d in dugumler):
-            return "yasak", "parola, kart, kod ve dosya alanlarını bellek doldurmaz; kullanıcı görünür pencerede kendisi yazar"
-        if metin is None:
-            return "yasak", "alana yazılacak metin verilmedi"
-        for d in dugumler:
-            bulgu = _isaret("alan", *_betik(d))
-            if d.ad == "select" and not bulgu:  # seçim kutusu düğme gibi iş yapabilir: seçince form gönderilir
-                secilen = [x for x in d.gez() if x.ad == "option" and metin in (x.oz.get("value"), x.metin(), x.oz.get("label"))]
-                bulgu = _isaret("seçenek", oge["ad"], metin, d.oz.get("name"), d.oz.get("id"),
-                                *(y for x in secilen for y in (x.metin(), x.oz.get("value"), x.oz.get("label"))))
-                form = _form(d, belge)
-                if not bulgu and (form is None or not any(_gonderen(x) for x in _form_ogeleri(form, belge))):
-                    bulgu = "geri_alinamaz", "gönderme düğmesi olmayan seçim kutusu; seçmek işlemi kendiliğinden yapabilir"
-            if bulgu:
-                return bulgu
-        return "form", "form alanı doldurma (gönderme yok)"
-
-    def _dugme_sinifi(self, oge: dict, belge: _Belge, dugumler: list[_Dugum]) -> tuple[str, str]:
-        """Düğme, onay kutusu, menü ve betikli bağlantı. Birden çok eş varsa en kötü sınıf geçerlidir."""
-        if not dugumler:
-            return "geri_alinamaz", "öğenin bağlamı görülemiyor (gölge DOM olabilir)"
-        sonuc = ("form", "sıradan düğme")
-        for d, form in [(d, f) for d in dugumler for f in ([_form(d, belge)] + [a for a in [belge.aday(d)] if a])]:
-            tur, neden = self._tek_dugme(oge, belge, d, form)
-            if tur == "yasak":
-                return tur, neden
-            if tur == "geri_alinamaz" and sonuc[0] == "form":
-                sonuc = tur, neden
-        return sonuc
-
-    _KAPSAYICI_SINIR = frozenset(("section", "article", "dialog", "fieldset", "main", "aside", "li", "tr"))
-    _KARDES_SINIR = frozenset(("form", "section", "article", "dialog", "nav", "header", "footer"))
-
-    @staticmethod
-    def _kapsayici_metni(kok: _Dugum, tavan: int = 2000) -> str:
-        """Kapsayıcının metni; başka `<form>` alt ağaçları karıştırılmaz."""
-        cikti, yigin, n = [], [kok], 0
-        while yigin and n < tavan:
-            d = yigin.pop()
-            if isinstance(d, str):
-                cikti.append(d)
-                n += len(d)
-            elif d.ad not in ("script", "style", "template", "noscript", "form"):
-                yigin.extend(reversed(d.alt))
-        return re.sub(r"\s+", " ", " ".join(cikti)).strip()[:tavan]
-
-    @classmethod
-    def _onceki_kardesler(cls, hedef: _Dugum, tavan: int = 2000) -> str:
-        ust = hedef.ust
-        if ust is None:
-            return ""
-        try:
-            i = ust.alt.index(hedef)
-        except ValueError:
-            return ""
-        parca, n = [], 0
-        for x in reversed(ust.alt[:i]):
-            if isinstance(x, str):
-                s = " ".join(x.split())
-                if s:
-                    parca.append(s)
-                    n += len(s)
-                continue
-            if x.ad in cls._KARDES_SINIR or any(y.ad in ("form", "nav") for y in x.gez()):
-                break
-            m = cls._kapsayici_metni(x, tavan - n)
-            if m:
-                parca.append(m)
-                n += len(m)
-            if x.ad in ("h1", "h2", "h3") or n >= tavan:
-                break
-        return " ".join(reversed(parca))[:tavan]
-
-    @classmethod
-    def _yakin_baglam(cls, d: _Dugum, form: _Dugum | None) -> list[str]:
-        """Form/düğme dışındaki yakın bağlam: önceki kardeşler (`h2`/`h3`, uyarı metni) ve saran kapsayıcılar."""
-        out: list[str] = []
-        k = form or d
-        onceki = cls._onceki_kardesler(k)
-        if onceki:
-            out.append(onceki)
-        son_ust, adim = k, 0
-        for a in k.atalar():
-            if a.ad in ("#belge", "html", "body"):
-                break
-            if a.ad == "dialog" or a.oz.get("role") in ("dialog", "alertdialog"):
-                out.append(a.metin(2000))
-                break
-            if adim >= 3:
-                break
-            baska_form = any(x.ad == "form" and x is not form for x in a.gez())
-            atalar = set(k.atalar())
-            baska_bolum = any(x.ad in ("section", "article", "dialog") and x is not a and x is not son_ust
-                              and x not in atalar for x in a.gez())
-            if baska_form or baska_bolum:
-                break
-            m = cls._kapsayici_metni(a, 2000)
-            if m:
-                out.append(m)
-            son_ust = a
-            adim += 1
-            if a.ad in cls._KAPSAYICI_SINIR or a.oz.get("role") in ("region", "group", "main"):
-                break
-        if son_ust is not k:
-            ust_onceki = cls._onceki_kardesler(son_ust)
-            if ust_onceki:
-                out.append(ust_onceki)
-        return out
-
-    def _tek_dugme(self, oge: dict, belge: _Belge, d: _Dugum, form: _Dugum | None) -> tuple[str, str]:
-        """Tek düğme eşleşmesinin sınıfı.
-        Sınır: DOM'a betikle (`addEventListener`) sonradan bağlanan olay dinleyicileri HTML dökümünden görülemez."""
-        alanlar = _form_ogeleri(form, belge) if form is not None else belge.bul(
-            lambda x: x.ad == "input" and _form(x, belge) is None)
-        duz_alanlar = (form.gez() if form is not None
-                       else belge.bul(lambda x: _duzenlenebilir(x) and _form(x, belge) is None))
-        if any(_gizli_alan(x) for x in alanlar) or any(_duzenlenebilir(x) and _gizli_alan(x) for x in duz_alanlar):
-            return "yasak", "formda parola, kart, kod ya da dosya alanı var; bu adımı kullanıcı kendisi yapar"
-        secim = oge["rol"] in ("checkbox", "radio")
-        gonderir = not secim and form is not None and _gonderen(d)
-        yontem = (d.oz.get("formmethod") or (form.oz.get("method", "") if form is not None else "")).strip().lower()
-        eylem = d.oz.get("formaction") or (form.oz.get("action", "") if form is not None else "")
-        if gonderir and not self._izinli(self._form_adresi(d, form, belge)):
-            return "yasak", "form izinli site listesinin dışına gönderiyor"
-
-        ek = _betik(d, "data-", "href")
-        etiketler = [oge["ad"], d.metin(), *(d.oz.get(k, "") for k in ("value", "title", "aria-label", "id", "name"))]
-        bulgu = _isaret("düğme", *etiketler, *ek, "danger" if "danger" in d.oz.get("class", "") else "")
-        if bulgu:
-            return bulgu
-        ust_betik = [s for a in d.atalar() if a.ad not in ("html", "#belge") for s in _betik(a)]
-        bulgu = _isaret("üst öğe", *ust_betik)
-        if bulgu:
-            return bulgu
-        if form is not None and secim:
-            if not any(_gonderen(x) for x in alanlar):
-                return "geri_alinamaz", "gönderme düğmesi olmayan formda seçim; işaretlemek işlemi kendiliğinden yapabilir"
-            return "form", "form içi seçim (gönderme yok)"
-        if form is not None:
-            gizliler = [f"{x.oz.get('name', '')} {x.oz.get('value', '')}" for x in alanlar if _tur(x) == "hidden"]
-            fek = [*_betik(form, "data-"), form.oz.get("id"), form.oz.get("name")]
-            yol = urlsplit(eylem)
-            bulgu = _isaret("form", unquote(yol.path), unquote(yol.query), *gizliler, *fek, form.metin())
-            if bulgu:
-                return bulgu
-            gorunen = [x for x in alanlar if x.ad in ("input", "select", "textarea")
-                       and _tur(x) not in ("hidden", "submit", "button", "image", "reset")]
-            if yontem == "post" and not gorunen:
-                return "geri_alinamaz", "görünür alanı olmayan gönderim formu; ne yaptığı belirsiz"
-        siradan = all(_SIRADAN.match(_duz(x)) for x in (oge["ad"], d.metin() or d.oz.get("value", "")) if _duz(x))
-        if not siradan or not _duz(oge["ad"]):
-            return "geri_alinamaz", "düğmenin ne yaptığı belirsiz"
-        if not (gonderir and yontem != "post"):  # GET formu yalnız sayfa açar; sayfa başlığı onu değiştirmez
-            basliklar = [x.metin(300) for x in belge.bul(lambda x: x.ad in ("h1", "title"))[:4]]
-            yakin = self._yakin_baglam(d, form)
-            bulgu = _isaret("sayfa", *yakin, *basliklar, unquote(urlsplit(self._url).path))
-            if bulgu:
-                return bulgu
-        return "form", "sıradan düğme"
 
     def onay_istegi(self, ref: str, metin: str | None = None) -> Onay:
         """İnsana gösterilecek onay isteği. Yasak ya da bu yetkiyle hiç yapılmayacak işlem için istek üretilmez."""
@@ -1635,19 +881,7 @@ class Tarayici:
         return self._sarmala(is_)
 
     def _yetki(self, s: dict, *, onayli: bool) -> None:
-        """Yetki tablosu. Çağıranın sözüne değil, kodun verdiği sınıfa bakar."""
-        ad = f"\"{s['etiket']}\" ({s['neden']})"
-        if s["tur"] == "yasak":
-            raise EylemYasak(f"İşlem yapılmaz: {ad}.")
-        if self.finans and s["tur"] != "gezinme":
-            raise EylemYasak(f"Banka/yatırım/ödeme sitesinde yalnız okunur: {ad}.")
-        if s["tur"] == "geri_alinamaz":
-            if self.yetki != "tam":
-                raise EylemYasak(f"Geri alınamaz olabilecek işlem '{self.yetki}' yetkisiyle yapılmaz: {ad}.")
-            if not onayli:
-                raise OnayGerek(f"Geri alınamaz olabilecek işlem için insan onayı gerekir: {ad}.")
-        if s["tur"] == "form" and self.yetki == "oku" and not onayli:
-            raise OnayGerek(f"'oku' yetkisinde form işlemi için insan onayı gerekir: {ad}.")
+        _sinif._yetki_denetle(s, yetki=self.yetki, finans=self.finans, onayli=onayli)
 
     def islem(self, ref: str, metin: str | None = None, *, onay: Onay | None = None) -> Sayfa:
         """Düğmeye basar ya da alanı doldurur (Enter'a basmaz). Sınıf işlemden hemen önce yeniden hesaplanır; onay
@@ -1687,86 +921,6 @@ class Tarayici:
             return self._gidis(son, isaret)
         self._acik_sayfa()
         return self._sarmala(is_)
-
-
-class _GirisPenceresi(Tarayici):
-    """Kullanıcının kendisinin giriş yaptığı Firefox penceresi. agent-browser ve uzaktan denetim kapısı kullanılmaz:
-    bellek pencerede ne yazıldığını, hangi sayfanın açık olduğunu ve çerezleri okumaz."""
-    _BASLIKSIZ = False  # ikisini de yalnız testler alt sınıfta değiştirir
-    _ILK = "https://{}/"
-
-    def pencere(self, p: Path, sure: float) -> tuple[dict, float]:
-        import fcntl
-        yol = self._motor_sec()[1]
-        ekran = {} if self._BASLIKSIZ else _ekran_ortami()
-        self._bitis = time.monotonic() + sure
-        self._kok = kok = os.path.realpath(tempfile.mkdtemp(prefix=_ON_EK))
-        for ad in ("ev", "tmp", "run", "inen"):
-            os.mkdir(f"{kok}/{ad}", 0o700)
-        self._kilit = open(f"{kok}/kilit", "w+b")  # noqa: SIM115
-        fcntl.flock(self._kilit, fcntl.LOCK_EX)
-        try:
-            self._kafes = ag.Kafes(kok, {**self._ortam(kok, yol), **ekran}, sure + 60)
-        except ag.KafesHatasi:
-            self._kafessiz()
-        self._vekil = ag.Vekil(self.liste, coz=self._coz, denetle=self._ip_denetle)
-        self._vekil.baslat(self._kafes.dinleyici)
-        self._firefox_sar(yol)
-        ayar = Path(kok, "ayar.js").read_text(encoding="utf-8")
-        (p / "profil" / "user.js").write_text(
-            ayar + f'user_pref("browser.download.dir", {json.dumps(kok + "/inen")});\n'
-                   'user_pref("browser.download.folderList", 2);\n', encoding="utf-8", newline="\n")
-        ilk = self.liste.kayitlar[0]
-        argv = [yol, *(["--headless"] if self._BASLIKSIZ else []), "-profile", str(p / "profil"), "-no-remote",
-                "-new-instance", self._ILK.format(ilk)]
-        bas = time.monotonic()
-        r = self._kafes.pencere(argv, sure)
-        return r, time.monotonic() - bas
-
-
-def oturum_ac(ad: str, siteler, *, finans: bool = False, sure_siniri: float = 900) -> dict:
-    """Görünür Firefox penceresi açar; kullanıcı giriş yapıp pencereyi kapatınca profil saklanır.
-
-    Döner: {"ad","siteler","engellenen"}. `engellenen`: giriş sırasında istenen ama listede olmayan alan adları (giriş
-    başka bir alan adından geçiyorsa oturum o ad da listeye yazılarak yeniden açılır). Yalnız kalıcı çerezler saklanır:
-    kullanıcı sitede "beni hatırla"yı seçmelidir. Aynı adla yeniden çağrı girişi yeniler ve site listesini değiştirir."""
-    return _oturum_ac(_GirisPenceresi, ad, siteler, finans=finans, sure_siniri=sure_siniri)
-
-
-def _oturum_ac(sinif, ad: str, siteler, *, finans: bool = False, sure_siniri: float = 900) -> dict:
-    p = oturum_yolu(ad)
-    t = sinif(siteler, finans=finans, gorunur=True)
-    if os.name == "nt" or "firefox" not in dict(motorlar()):
-        raise TarayiciYok("Oturum açmak için Firefox gerekir (Linux).")
-    t.oturum = ad
-    yeni = not (p / "oturum.json").is_file()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    os.chmod(p.parent, 0o700)
-    (p / "profil").mkdir(parents=True, exist_ok=True)
-    os.chmod(p, 0o700)
-    tamam = False
-    try:
-        with _oturum_kilidi(p):
-            try:
-                r, gecen = t.pencere(p, max(5.0, float(sure_siniri)))
-            finally:
-                t._durdur()
-                with contextlib.suppress(OSError):
-                    (p / "profil" / "user.js").unlink()
-                _izinleri_sik(p)
-            if r["kod"] not in (0, None) and gecen < 5 and not r["zaman"]:
-                raise TarayiciHatasi("Firefox penceresi açılamadı.")
-            kayit = {"surum": 1, "siteler": t.liste.kayitlar, "finans": bool(finans),
-                     "acildi": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-            gecici = p / "oturum.yeni"
-            gecici.write_text(json.dumps(kayit, ensure_ascii=False), encoding="utf-8", newline="\n")
-            os.chmod(gecici, 0o600)
-            os.replace(gecici, p / "oturum.json")
-            tamam = True
-    finally:
-        if yeni and not tamam:
-            shutil.rmtree(p, ignore_errors=True)
-    return {"ad": ad, "siteler": kayit["siteler"], "engellenen": t.engellenen}
 
 
 if sys.platform == "win32":  # pragma: no cover — modül içe aktarılabilir kalır, `hazir()` kapalı der

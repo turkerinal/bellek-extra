@@ -3,5 +3,14 @@
   "arayuz": 1,
   "dizin": "surucu",
   "modul": "tarayici",
-  "dosyalar": ["tarayici_vekil.py", "tarayici.py"]
+  "dosyalar": [
+    "hatalar.py",
+    "adres.py",
+    "kafes.py",
+    "vekil.py",
+    "html_dom.py",
+    "siniflandirma.py",
+    "oturum.py",
+    "tarayici.py"
+  ]
 }

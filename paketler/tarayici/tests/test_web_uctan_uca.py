@@ -5,7 +5,9 @@
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -17,12 +19,17 @@ from surucu import tarayici
 # Motor ayrı depodadır: BELLEK_MOTOR ile gösterilir, yoksa bu dosyanın testleri atlanır.
 sys.path.insert(0, os.environ.get("BELLEK_MOTOR", ""))
 try:
-    from bellek import web_surucu
+    from bellek import extra, vault, web_surucu
     from bellek.hosts import devir, web_gorev
 except ImportError:
     raise unittest.SkipTest("BELLEK_MOTOR bir bellek motoru göstermiyor") from None
 
 from . import test_tarayici as tt
+
+BEKLENEN_DOSYALAR = [
+    "hatalar.py", "adres.py", "kafes.py", "vekil.py",
+    "html_dom.py", "siniflandirma.py", "oturum.py", "tarayici.py",
+]
 
 
 def _ref(istem: str, ad: str) -> str:
@@ -35,7 +42,46 @@ class Sozlesme(unittest.TestCase):
     def test_motorun_bekledigi_arayuz(self):
         web_surucu._denetle(tarayici)
         a = web_surucu._paket_oku("tarayici", {"hedef": str(Path(__file__).resolve().parents[1]), "surum": "x"})
-        self.assertEqual((a["modul"], list(a["dosyalar"])), ("tarayici", ["tarayici_vekil.py", "tarayici.py"]))
+        self.assertEqual((a["modul"], list(a["dosyalar"])), ("tarayici", BEKLENEN_DOSYALAR))
+
+    def test_web_surucu_onayli_kopyadan_yukler_ve_calisir(self):
+        """Gerçek tarayıcı paketini `web_surucu` ile etkinleştirip onaylı kopyadan yükler ve çalıştırır."""
+        paket_kok = Path(__file__).resolve().parents[1]
+        tmp = Path(tempfile.mkdtemp(prefix="bellek-surucu-uctan-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        root = vault.init_vault(tmp / "v")
+        extra._dizin(root).mkdir(parents=True, exist_ok=True)
+        extra._yaz(extra._kurulu_yolu(root), {"tarayici": {"hedef": str(paket_kok), "surum": "1.0.0"}})
+
+        a = web_surucu.aday(root)
+        self.assertEqual(list(a["dosyalar"]), BEKLENEN_DOSYALAR)
+        k = web_surucu.etkinlestir(root, a, "2026-12-25T10:00:00Z")
+        self.assertEqual(k["sira"], BEKLENEN_DOSYALAR)
+
+        # Önbellek temizlendikten sonra diskteki onaylı kopyadan sıfırdan yüklenir.
+        for ad in [x for x in list(sys.modules) if x.startswith(web_surucu.PAKET)]:
+            del sys.modules[ad]
+        m = web_surucu.yukle(root)
+        self.addCleanup(lambda: [sys.modules.pop(x, None) for x in list(sys.modules) if x.startswith(web_surucu.PAKET)])
+        web_surucu._denetle(m)
+        self.assertEqual(m.site_dogrula(" Ornek.COM. "), "ornek.com")
+        self.assertTrue(m.finans_sitesi("akbank.com"))
+        kafes_mod = sys.modules[f"{m.__package__}.kafes"]
+        self.assertEqual(kafes_mod.__kaynak__, (paket_kok / "surucu" / "kafes.py").read_bytes())
+        self.assertEqual(kafes_mod._KAYNAK, kafes_mod.__kaynak__)
+        t = m.Tarayici(["iyi.test"])
+        self.assertEqual(t._denetle("https://IYI.TEST/yol"), "https://iyi.test/yol")
+        t._url = "https://iyi.test/"
+        t._ogeler = {"e1": {"ref": "e1", "rol": "button", "ad": "Satın al", "hedef": ""}}
+        t._calis = lambda *a, sure=None: {"value": None} if a[:2] == ("get", "attr") else {"html": "<button>Satın al</button>", "url": t._url, "title": ""}
+        self.assertEqual(t._incele(t._ogeler["e1"], None, degerler=False)[0]["tur"], "geri_alinamaz")
+
+        # Onaylı kopyadaki tek bir dosya bile değiştirilirse yükleme reddedilir.
+        (root / web_surucu.DIZIN_REL / "kafes.py").write_bytes(kafes_mod.__kaynak__ + b"\n# kurcalandi\n")
+        for ad in [x for x in list(sys.modules) if x.startswith(web_surucu.PAKET)]:
+            del sys.modules[ad]
+        with self.assertRaises(web_surucu.SurucuYok):
+            web_surucu.yukle(root)
 
 
 class WebUctanUca(tt.Oturumlu):
