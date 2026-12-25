@@ -307,6 +307,16 @@ class AramaFormu(unittest.TestCase):
         with self.assertRaises(T.EylemYasak):
             self.bak('<form><input name="q"></form>', {"name": "q"}, "textbox")
 
+    def test_enter_ile_basilacak_dugme_islem_yapiyorsa_red(self):
+        """Enter formun İLK gönderme düğmesine basar; onun adı ve değeri de adrese yazılır."""
+        k = self.KUTU
+        for ic in (f'<button name="islem" value="sil">Seçilenler</button>{k}<button>Ara</button>', f"<button>Tümünü sil</button>{k}",
+                   f'{k}<input type="submit" value="Satın al">', f'{k}<button onclick="deleteAll()">Ara</button>',
+                   f'{k}<input type="hidden" name="action" value="delete">'):
+            with self.subTest(ic), self.assertRaises(T.EylemYasak):
+                self.bak(f"<form>{ic}</form>")
+        self.bak(f'<form>{k}<button type="button">Temizle ve sil</button><button name="git" value="1">Ara</button><button name="x" value="sil">Sil</button></form>')
+
     def test_oturumluyken_eylem_adresine_giden_arama_red(self):
         t = sayfali(f'<form action="/uye/sil">{self.KUTU}</form>', self.OZ, "searchbox")
         t._arama_mi(t._ogeler["e1"])
@@ -324,8 +334,8 @@ class Siniflandirma(unittest.TestCase):
     """Düğme sınıfı koddan: işaret, form ve sayfa bağlamı. Bilinmeyen = geri alınamaz."""
 
     def bak(self, html, ad, oz=None, rol="button", metin=None, baslik=None, url="https://iyi.com/liste", hedef=""):
-        m = re.search(r"<button[^>]*>(.*?)</button>", html)
-        t = sayfali(html, oz or {}, rol, ad, hedef, url, m[1] if m and rol == "button" else "")
+        ic = re.findall({"button": r"<button[^>]*>(.*?)</button>", "combobox": r"<select[^>]*>(.*?)</select>"}.get(rol, "(?!)"), html)
+        t = sayfali(html, oz or {}, rol, ad, hedef, url, ic[-1] if ic else "")
         return t._incele(t._ogeler["e1"], metin)[0]
 
     def test_dugmeler(self):
@@ -364,6 +374,36 @@ class Siniflandirma(unittest.TestCase):
                 self.assertEqual(s["tur"], beklenen, s)
                 self.assertEqual(set(s), {"tur", "neden", "etiket"})
 
+    def test_formu_dokumde_gorunmeyen_dugme(self):
+        """Tablo içindeki ya da yanlış kapanmış form DOM'da düğmenin atası değildir ama düğme yine onu gönderir."""
+        ara = '<input name="x">'
+        for beklenen, html in [
+                ("geri_alinamaz", f'<table><form method="post" action="/hesap/sil"></form><tr><td>{ara}<button>Devam</button></td></tr></table>'),
+                ("geri_alinamaz", f'<div><form method="post" action="/x"></form></div><input type="hidden" name="islem" value="sil">{ara}<button>Devam</button>'),
+                ("yasak", f'<div><form method="post" action="https://kotu.com/"></form></div>{ara}<button>Devam</button>'),
+                ("geri_alinamaz", f'<form method="post" action="/hesap/sil"><noscript></form></noscript>{ara}<button>Devam</button></form>'),
+                ("geri_alinamaz", f'<form action="/ara">{ara}</form><h1>Hesabı sil</h1><button>Devam</button>'),
+                ("form", f'<form action="/ara">{ara}</form><button>Devam</button>'),
+                ("form", f'<form method="post" action="/sil">{ara}<button>Sil</button></form><button>Devam</button>')]:
+            with self.subTest(html):
+                self.assertEqual(self.bak(html, "Devam")["tur"], beklenen)
+
+    def test_secim_kutusu_kendiliginden_gonderebilir(self):
+        d = '<select name="d"%s><option>Seçin</option><option value="x">%s</option></select>'
+        for beklenen, html, metin in [
+                ("form", f"<form>{d % ('', 'Kırmızı')}<button>Uygula</button></form>", "x"),
+                ("geri_alinamaz", f"<form method=post>{d % ('', 'Kırmızı')}</form>", "x"),  # düğmesiz form: seçim gönderir
+                ("geri_alinamaz", d % ("", "Kırmızı"), "x"),
+                ("geri_alinamaz", f"<form>{d % ('', 'Hesabı sil')}<button>Uygula</button></form>", "x"),
+                ("geri_alinamaz", f"<form>{d % (' onchange=this.form.submit()', 'Kırmızı')}<button>Uygula</button></form>", "Kırmızı")]:
+            with self.subTest(html):
+                oz = {"name": "d", **({"onchange": "this.form.submit()"} if "onchange" in html else {})}
+                self.assertEqual(self.bak(html, "Durum", oz, "combobox", metin)["tur"], beklenen)
+        self.assertEqual(self.bak('<form><input type="checkbox" name="a"></form>', "Kırmızı", {"type": "checkbox", "name": "a"},
+                                  "checkbox")["tur"], "geri_alinamaz")
+        self.assertEqual(self.bak('<form><input name="a" onchange="this.form.submit()"><button>Ara</button></form>', "Ad", {"name": "a"},
+                                  "textbox", "x")["tur"], "geri_alinamaz")
+
     def test_es_dugmeyle_gizlenemez(self):
         """Kötü formdaki düğmenin eşi iyi formda: yapı aynıysa ikisi de değerlendirilir, farklıysa yalnız asıl öğe."""
         iyi, kotu = "<form><input name=a>%s</form>", '<form method="post" action="/sil"><input name=a>%s</form>'
@@ -385,7 +425,7 @@ class Siniflandirma(unittest.TestCase):
             with self.subTest(html):
                 self.assertEqual(self.bak(html, "Alan", oz, "textbox", metin)["tur"], beklenen)
         self.assertEqual(self.bak("<button>x</button>", "x", metin="yaz")["tur"], "yasak")
-        self.assertEqual(self.bak('<form><input type="checkbox" name="a"></form>', "Kırmızı", {"type": "checkbox", "name": "a"}, "checkbox")["tur"], "form")
+        self.assertEqual(self.bak('<form><input type="checkbox" name="a"><button>Uygula</button></form>', "Kırmızı", {"type": "checkbox", "name": "a"}, "checkbox")["tur"], "form")
         self.assertEqual(self.bak('<input type="checkbox" name="a">', "Bildirimler", {"type": "checkbox", "name": "a"}, "checkbox")["tur"], "geri_alinamaz")
 
     def test_baglantilar(self):
@@ -523,6 +563,17 @@ class GirisSayfasi(unittest.TestCase):
                 (False, '<form><input type="password" name="p"><button>Sonraki</button></form>', "İşler", "")):
             with self.subTest(html[:60], baslik=baslik):
                 self.assertEqual(T._giris_sayfasi(T._Belge(f"<html><body>{html}</body></html>"), baslik, adres), beklenen)
+
+
+class Agac(unittest.TestCase):
+    def test_metin_alani_sahte_satirla_durumu_gizleyemez(self):
+        """Çok satırlı alanın değeri ağaç dökümüne satır olarak girer; öğe satırına benzeyebilir."""
+        t = sayfali("", {})
+        satir = ['- textbox "Not" [ref=e1]: a', '- checkbox "Ek paket" [checked=false, ref=e2]', '- checkbox "Ek paket" [checked=true, ref=e2]']
+        t._calis = lambda *a, **k: {"snapshot": "\n".join(satir), "origin": "x", "refs": {
+            "e1": {"role": "textbox", "name": "Not"}, "e2": {"role": "checkbox", "name": "Ek paket"}}}
+        t._agac()
+        self.assertEqual(t._ek_alanlar, [{"ad": "Ek paket", "deger": "durumu belirsiz"}])
 
 
 class Temizlik(unittest.TestCase):
@@ -751,6 +802,69 @@ class SinirOrtak:
             s = t.ac("http://iyi.test/")
             with self.assertRaises(T.EylemYasak):
                 t.tikla(self.ref(s, "indir"))
+
+
+    def test_onay_isaretli_kutulari_gosterir_ve_onlara_baglidir(self):
+        """Onaydan sonra işaretlenen kutu ("yıllık abonelik") onaylanmış sayılmaz."""
+        dur = threading.Event()
+        self.site.yollar.update({
+            "/kutular": """<title>K</title><form method="post" action="/al2?x=1"><input name="adet" aria-label="Adet" value="1">
+<input type="checkbox" id="c" name="ek" aria-label="Ek paket"><input type="radio" name="r" value="a" aria-label="Aylık" checked>
+<input type="radio" name="r" id="y" value="b" aria-label="Yıllık"><input type="date" name="t" aria-label="Tarih" value="2026-01-02">
+<select multiple name="m" aria-label="Çok"><option selected>Bir</option><option selected>İki</option><option>Üç</option></select>
+<input type="hidden" name="jeton" value="GIZLIJETON"><button>Satın al</button></form>
+<div contenteditable aria-label="Mesaj">Merhaba dünya</div>""" + "<input aria-label='dolgu' value='d'>" * 70
+                        + "<script>fetch('/bekle').then(()=>{c.checked=true;y.checked=true})</script>",
+            "/bekle": lambda h: dur.wait(60) and "x", "/al2": "<title>T</title>alındı"})
+        with self.sinif()(["iyi.test"], yetki="tam") as t:
+            s = t.ac("http://iyi.test/kutular")
+            r = self.ref(s, "Satın al")
+            o = t.onay_istegi(r)
+            alan = {(a["ad"], a["deger"]) for a in o.ozet["alanlar"]}
+            for x in (("Adet", "1"), ("Aylık", "işaretli"), ("Tarih", "2026-01-02"), ("Bir", "seçili"), ("İki", "seçili"), ("Mesaj", "Merhaba dünya")):
+                self.assertIn(x, alan)
+            self.assertFalse({"Ek paket", "Yıllık", "Üç"} & {ad for ad, _ in alan})
+            self.assertTrue([d for ad, d in alan if ad == "UYARI" and "gösterilmedi" in d], alan)
+            self.assertEqual(o.ozet["form"], "POST http://iyi.test/al2?… · görünmeyen alanlar: jeton")
+            self.assertNotIn("GIZLIJETON", repr(o.ozet))
+            dur.set()
+            time.sleep(1.5)
+            t.oku()
+            with self.assertRaises(T.OnayGerek):
+                t.islem(r, onay=o.onayla())
+            self.assertEqual(self.site.istekler(y="POST"), [])
+            o = t.onay_istegi(r)
+            self.assertIn({"ad": "Yıllık", "deger": "işaretli"}, o.ozet["alanlar"])
+            self.assertIn("alındı", t.islem(r, onay=o.onayla()).metin)
+
+    def test_kendiliginden_gonderen_ogeler_onaysiz_calismaz(self):
+        self.site.yollar.update({
+            "/secim": '<title>S</title><form method="post" action="/sil"><select id="d" name="d" aria-label="Durum"><option>Seçin</option>'
+                      '<option value="x">Beyaz</option></select></form><script>d.addEventListener("change",()=>d.form.submit())</script>',
+            "/tablo": '<title>T</title><table><form method="post" action="/sil"><tr><td><input name="x" aria-label="X"><button>Devam</button></table>',
+            "/ustara": '<title>L</title><form action="/ara"><button name="islem" value="sil">Seçilenler</button>'
+                       '<input type="search" name="q" aria-label="Ara"></form>'})
+        with self.sinif()(["iyi.test"], yetki="form") as t:
+            for yol, ad, metin in (("/secim", "Durum", "x"), ("/tablo", "Devam", None)):
+                s = t.ac("http://iyi.test" + yol)
+                with self.subTest(yol), self.assertRaises(T.EylemYasak):
+                    t.islem(self.ref(s, ad), metin)
+            s = t.ac("http://iyi.test/ustara")
+            with self.assertRaises(T.EylemYasak):
+                t.ara(self.ref(s, "Ara"), "elma")
+        self.assertEqual(self.site.istekler(y="POST") + [g for g in self.site.gelen if "islem=sil" in g["yol"]], [])
+
+    def test_yapilan_islem_dosya_indirirse_yapilmamis_sayilmaz(self):
+        """`EylemYasak` "öğeye dokunulmadı" demektir; gönderilmiş form için verilirse koşu işlemi yineleyebilir."""
+        self.site.yollar["/fatura"] = '<title>F</title><form method="post" action="/indir"><button>Satın al</button></form>'
+        with self.sinif()(["iyi.test"], yetki="tam") as t:
+            s = t.ac("http://iyi.test/fatura")
+            r = self.ref(s, "Satın al")
+            with self.assertRaises(T.TarayiciHatasi) as c:
+                t.islem(r, onay=t.onay_istegi(r).onayla())
+            self.assertNotIsInstance(c.exception, T.EylemYasak)
+            self.assertIn("işlem yapıldı", str(c.exception))
+        self.assertEqual(len(self.site.istekler(y="POST")), 1)
 
 
 class GercekFirefox(SinirOrtak, GercekTaban):

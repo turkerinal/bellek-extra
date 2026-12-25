@@ -262,8 +262,12 @@ class _Belge(HTMLParser):
     """Tarayıcının verdiği DOM dökümünü (get html) ağaca çevirir. Belge HTML'i kurallı serileştirildiği için
     kapanışlar tamdır; gölge DOM ve iç çerçeveler dökümde yoktur (oradaki öğeler bulunamaz ve eylem reddedilir)."""
 
+    # Tarayıcı bunların içini düz metin olarak verir; etiket sanılırsa içteki `</form>` asıl formu kapatırdı.
+    CDATA_CONTENT_ELEMENTS = ("script", "style", "xmp", "iframe", "noembed", "noframes", "noscript")
+
     def __init__(self, html: str):
         super().__init__(convert_charrefs=True)
+        self._aday: dict[int, _Dugum] | None = None
         self.kok = self._uc = _Dugum("#belge", {}, None)
         self.feed(html)
         self.close()
@@ -290,6 +294,26 @@ class _Belge(HTMLParser):
     def bul(self, sec) -> list[_Dugum]:
         return [d for d in self.kok.gez() if sec(d)]
 
+    def aday(self, d: _Dugum) -> _Dugum | None:
+        """Atası form olmayan alanın olası formu: kendisinden önce açılan, içinde gönderme düğmesi bulunmayan form. Tablo
+        içindeki ya da yanlış kapanmış form dökümde boş görünür, ama tarayıcı sonraki alan ve düğmeleri ona bağlar."""
+        if self._aday is None:
+            self._aday, acik = {}, None
+            for x in self.kok.gez():
+                if x.ad == "form":
+                    acik = None if any(_gonderen(y) for y in x.gez()) else x
+                elif acik is not None and x.ad in _FORM_ALANI and not x.oz.get("form") and _form(x, self) is None:
+                    self._aday[id(x)] = acik
+        return self._aday.get(id(d))
+
+
+_FORM_ALANI = ("input", "button", "select", "textarea")
+
+
+def _gonderen(d: _Dugum) -> bool:
+    """Gönderme düğmesi mi?"""
+    return d.ad == "button" and _tur(d) in ("", "submit") or d.ad == "input" and _tur(d) in ("submit", "image")
+
 
 def _tur(d: _Dugum) -> str:
     return d.oz.get("type", "").strip().lower()
@@ -303,7 +327,7 @@ def _form(d: _Dugum, belge: _Belge) -> _Dugum | None:
 
 
 def _form_ogeleri(form: _Dugum, belge: _Belge) -> list[_Dugum]:
-    return belge.bul(lambda x: x.ad in ("input", "button", "select", "textarea") and _form(x, belge) is form)
+    return belge.bul(lambda x: x.ad in _FORM_ALANI and (_form(x, belge) is form or belge.aday(x) is form))
 
 
 _KATLA = str.maketrans({"ı": "i", "ş": "s", "ğ": "g", "ç": "c", "ö": "o", "ü": "u", "â": "a", "î": "i", "û": "u"})
@@ -352,6 +376,22 @@ _ISARETLER = [(ad, re.compile(r"\b(?:" + desen + r")\b")) for ad, desen in (
                        r"izin ver\w*|authori[sz]e\w*|grant|allow access|cikis(?: yap\w*)?|oturum\w*|log ?out|sign ?out|giris yap\w*|"
                        r"log ?in|sign ?in|onay\w*|confirm\w*|approve\w*|kabul (?:et|ediyor)\w*|agree|imzala\w*|profil\w*|ayar\w*|settings"),
 )]
+
+
+def _isaret(yer: str, *metinler, adlar=None) -> tuple[str, str] | None:
+    """Metinlerden birinde geri alınamaz iş işareti varsa ("geri_alinamaz", neden). `adlar`: yalnız bu işaretler."""
+    for m in metinler:
+        duz = _duz(str(m or "")[:4000])
+        for ad, desen in _ISARETLER:
+            if (adlar is None or ad in adlar) and desen.search(duz):
+                return "geri_alinamaz", f"{ad} işareti ({yer})"
+    return None
+
+
+def _betik(d: _Dugum, *onek: str) -> list[str]:
+    return [f"{k} {v}"[:300] for k, v in d.oz.items() if k.startswith(("hx-", "on", *onek))]
+
+
 _SIRADAN = re.compile(
     r"(?:devam(?: et)?|ileri|geri|sonraki|onceki|ara|bul|filtrele|sirala|goster|listele|daha fazla(?: goster| yukle)?|"
     r"tumunu (?:gor|goster)|genislet|daralt|kapat|vazgec|temizle|sifirla|yenile|uygula|hesapla|sec|ac|menu|"
@@ -629,7 +669,9 @@ class Tarayici:
         self._vekil: ag.Vekil | None = None
         self._kok = ""
         self._ogeler: dict[str, dict] = {}
-        self._url = self._istenen = ""
+        self._url = self._istenen = self._form_notu = ""
+        self._tum: dict[str, dict] = {}      # son okunan ağacın bütün öğeleri (`_ogeler` modele verilen kısımdır)
+        self._ek_alanlar: list[dict] = []    # işaretli kutular, seçili seçenekler, tarih alanları
         self._acik = False
         self._engellenen: list[str] = []
         self._inen_sayi = 0
@@ -1043,9 +1085,16 @@ class Tarayici:
         v = self._calis("snapshot", "-u")
         refs = v.get("refs") if isinstance(v.get("refs"), dict) else {}
         ogeler: dict[str, dict] = {}
-        cerceve = None
+        durum: dict[str, set] = {}
+        cerceve, self._ek_alanlar = None, []
         for satir in str(v.get("snapshot") or "").split("\n"):
             m = re.match(r"( *)- ([A-Za-z]+)\b.*?\[(?:[^\]]*, )?ref=(e\d+)(?:, ([^\n]*))?\]", satir)
+            if cerceve is None and m and m[3] in refs:
+                oz = re.search(r"\[([^\]]*)ref=" + m[3], satir)[1]
+                durum.setdefault(m[3], set()).add("işaretli" if "checked=" in oz and "checked=false" not in oz else
+                                                  "seçili" if re.search(r"\bselected\b(?!=false)", oz) else "")
+            elif cerceve is None and (t := re.match(r' *- (?:Date|DateTime|InputTime|ColorWell) "(.*?)"(?: \[[^\]]*\])?(?:: (.*))?\Z', satir)):
+                self._ek_alanlar.append({"ad": temizle(t[1], AD_TAVANI, satir=False), "deger": temizle(t[2], 200) or "değeri okunamadı"})
             girinti = len(satir) - len(satir.lstrip(" "))
             if cerceve is not None and girinti <= cerceve:
                 cerceve = None
@@ -1060,6 +1109,10 @@ class Tarayici:
             u = re.search(r"\burl=(.*)\Z", m[4] or "")
             ogeler[m[3]] = {"ref": m[3], "rol": rol, "ad": temizle(refs[m[3]].get("name"), AD_TAVANI, satir=False),
                             "hedef": self._hedef(u[1]) if u and rol == "link" else ""}
+        # Metin alanının değeri dökümde öğe satırına benzeyebilir: aynı öğe için iki ayrı durum varsa hiçbirine güvenilmez.
+        self._ek_alanlar += [{"ad": temizle(refs[r].get("name"), AD_TAVANI, satir=False),
+                              "deger": next(iter(d)) if len(d) == 1 else "durumu belirsiz"} for r, d in durum.items() if d != {""}]
+        self._tum = ogeler
         return str(v.get("origin") or ""), ogeler
 
     @staticmethod
@@ -1264,6 +1317,13 @@ class Tarayici:
             if d.ad not in ("input", "textarea") or not aranir or form is None or _gizli_alan(d, oge["ad"]):
                 raise hata
             alanlar = _form_ogeleri(form, belge)
+            # Enter formun ilk gönderme düğmesine basar: onun yaptığı iş ve taşıdığı değer de denetlenir.
+            dugme = next((x for x in alanlar if _gonderen(x) and "disabled" not in x.oz), None)
+            veri = [x for x in alanlar if _tur(x) == "hidden"] + ([dugme] if dugme else [])
+            if _adres_eylemi("https://x.com/?" + "&".join(f"{ag.quote(x.oz.get('name', ''))}={ag.quote(x.oz.get('value', ''))}" for x in veri)) or (
+                    dugme and _isaret("düğme", dugme.metin(), *(dugme.oz.get(k) for k in ("value", "name", "title", "aria-label")),
+                                      *_betik(dugme, "data-"), adlar=("ödeme/sipariş", "silme/iptal"))):
+                raise hata
             if form.oz.get("method", "").strip().lower() in ("post", "dialog") or any(
                     _gizli_alan(x) or "formaction" in x.oz or x.oz.get("formmethod", "get").lower() != "get"
                     for x in alanlar):
@@ -1317,14 +1377,30 @@ class Tarayici:
             return s, self._parmak(oge, metin, s, "", []), []
         belge, dugumler = self._cozumle(oge["ref"])
         if oge["rol"] in self._METIN_ROL:
-            s = sinif(*self._alan_sinifi(oge, dugumler, metin))
+            s = sinif(*self._alan_sinifi(oge, belge, dugumler, metin))
         elif metin is not None:
             s = sinif("yasak", "bu öğeye metin yazılamaz")
         else:
             s = sinif(*self._dugme_sinifi(oge, belge, dugumler))
-        alanlar = self._alan_degerleri() if s["tur"] != "yasak" else []
-        baglam = "\n".join(self._dokum(_form(d, belge) or d) for d in dugumler)
+        alanlar = self._alan_degerleri(belge) if s["tur"] != "yasak" else []
+        baglam = "\n".join(self._dokum(_form(d, belge) or d) + (self._dokum(a) if (a := belge.aday(d)) else "") for d in dugumler)
+        self._form_notu = "; ".join(dict.fromkeys(filter(None, (self._form_ozeti(d, belge) for d in dugumler))))
         return s, self._parmak(oge, metin, s, baglam, alanlar), alanlar
+
+    def _form_ozeti(self, d: _Dugum, belge: _Belge) -> str:
+        """Düğmenin göndereceği formun hedefi ve gizli alanlarının ADLARI (değerleri jeton olabilir, gösterilmez)."""
+        form = _form(d, belge) or belge.aday(d)
+        if form is None or not _gonderen(d):
+            return ""
+        yontem = (d.oz.get("formmethod") or form.oz.get("method") or "get").strip().upper()
+        hedef = self._form_adresi(d, form, belge)
+        gizli = [temizle(x.oz.get("name"), 40, satir=False) for x in _form_ogeleri(form, belge) if _tur(x) == "hidden" and x.oz.get("name")]
+        return (temizle(f"{yontem} {hedef.partition('?')[0]}", 300, satir=False) + ("?…" if "?" in hedef else "")
+                + (f" · görünmeyen alanlar: {', '.join(gizli[:10])}" + (" …" if len(gizli) > 10 else "") if gizli else ""))
+
+    def _form_adresi(self, d: _Dugum, form: _Dugum, belge: _Belge) -> str:
+        taban = next((b.oz.get("href", "") for b in belge.bul(lambda x: x.ad == "base" and "href" in x.oz)), "")
+        return urljoin(urljoin(self._url, taban), d.oz.get("formaction") or form.oz.get("action", ""))
 
     @classmethod
     def _ic(cls, d: _Dugum) -> list[str]:
@@ -1342,10 +1418,13 @@ class Tarayici:
                          ensure_ascii=False, sort_keys=True)
         return hashlib.sha256(ham.encode("utf-8", "surrogatepass")).hexdigest()
 
-    def _alan_degerleri(self) -> list[dict]:
-        """Sayfadaki metin alanlarının değerleri (onayda insana gösterilir). Parola/kart/kod alanının değeri okunmaz."""
+    def _alan_degerleri(self, belge: _Belge) -> list[dict]:
+        """Sayfadaki alanların şu anki değerleri: yazılar, düzenlenebilir metinler, işaretli kutular, seçili seçenekler
+        (onayda insana gösterilir, onay bunlara bağlıdır). Parola/kart/kod alanının değeri okunmaz. Listeye sığmayan
+        alan sayısıyla ve özetiyle yazılır: gösterilmese de değişirse onay düşer (100'den sonraki yazı alanı okunmaz)."""
         cikti = []
-        for o in [o for o in self._ogeler.values() if o["rol"] in self._METIN_ROL][:40]:
+        alanlar = [o for o in (self._tum or self._ogeler).values() if o["rol"] in (*self._METIN_ROL, "slider")]
+        for o in alanlar[:100]:
             oz = {k: str(self._calis("get", "attr", "@" + o["ref"], k).get("value") or "")
                   for k in ("type", "name", "id", "autocomplete", "placeholder", "aria-label")}
             if _gizli_alan(_Dugum("input", oz, None), o["ad"]):
@@ -1357,16 +1436,36 @@ class Tarayici:
                 v = ""
             if v:
                 cikti.append({"ad": o["ad"], "deger": temizle(v, 2000)})
+        for d in belge.bul(lambda x: x.oz.get("contenteditable", "false").lower() != "false"):
+            if d.metin():
+                cikti.append({"ad": temizle(d.oz.get("aria-label") or "düzenlenebilir metin", AD_TAVANI, satir=False),
+                              "deger": temizle(d.metin(), 2000)})
+        cikti += self._ek_alanlar
+        fazla = cikti[60:]
+        if fazla or len(alanlar) > 100:
+            iz = hashlib.sha256(json.dumps(fazla, ensure_ascii=False).encode("utf-8", "surrogatepass")).hexdigest()[:12]
+            cikti[60:] = [{"ad": "UYARI", "deger": f"{len(fazla) + max(0, len(alanlar) - 100)} alan daha var, burada gösterilmedi (özet {iz})"}]
         return cikti
 
     @staticmethod
-    def _alan_sinifi(oge: dict, dugumler: list[_Dugum], metin: str | None) -> tuple[str, str]:
+    def _alan_sinifi(oge: dict, belge: _Belge, dugumler: list[_Dugum], metin: str | None) -> tuple[str, str]:
         if not dugumler:
             return "yasak", "alanın türü doğrulanamadı"
         if any(_gizli_alan(d, oge["ad"]) or _tur(d) == "hidden" for d in dugumler):
             return "yasak", "parola, kart, kod ve dosya alanlarını bellek doldurmaz; kullanıcı görünür pencerede kendisi yazar"
         if metin is None:
             return "yasak", "alana yazılacak metin verilmedi"
+        for d in dugumler:
+            bulgu = _isaret("alan", *_betik(d))
+            if d.ad == "select" and not bulgu:  # seçim kutusu düğme gibi iş yapabilir: seçince form gönderilir
+                secilen = [x for x in d.gez() if x.ad == "option" and metin in (x.oz.get("value"), x.metin(), x.oz.get("label"))]
+                bulgu = _isaret("seçenek", oge["ad"], metin, d.oz.get("name"), d.oz.get("id"),
+                                *(y for x in secilen for y in (x.metin(), x.oz.get("value"), x.oz.get("label"))))
+                form = _form(d, belge)
+                if not bulgu and (form is None or not any(_gonderen(x) for x in _form_ogeleri(form, belge))):
+                    bulgu = "geri_alinamaz", "gönderme düğmesi olmayan seçim kutusu; seçmek işlemi kendiliğinden yapabilir"
+            if bulgu:
+                return bulgu
         return "form", "form alanı doldurma (gönderme yok)"
 
     def _dugme_sinifi(self, oge: dict, belge: _Belge, dugumler: list[_Dugum]) -> tuple[str, str]:
@@ -1374,49 +1473,40 @@ class Tarayici:
         if not dugumler:
             return "geri_alinamaz", "öğenin bağlamı görülemiyor (gölge DOM olabilir)"
         sonuc = ("form", "sıradan düğme")
-        for d in dugumler:
-            tur, neden = self._tek_dugme(oge, belge, d)
+        for d, form in [(d, f) for d in dugumler for f in ([_form(d, belge)] + [a for a in [belge.aday(d)] if a])]:
+            tur, neden = self._tek_dugme(oge, belge, d, form)
             if tur == "yasak":
                 return tur, neden
             if tur == "geri_alinamaz" and sonuc[0] == "form":
                 sonuc = tur, neden
         return sonuc
 
-    def _tek_dugme(self, oge: dict, belge: _Belge, d: _Dugum) -> tuple[str, str]:
-        form = _form(d, belge)
+    def _tek_dugme(self, oge: dict, belge: _Belge, d: _Dugum, form: _Dugum | None) -> tuple[str, str]:
         alanlar = _form_ogeleri(form, belge) if form is not None else belge.bul(
             lambda x: x.ad == "input" and _form(x, belge) is None)
         if any(_gizli_alan(x) for x in alanlar):
             return "yasak", "formda parola, kart, kod ya da dosya alanı var; bu adımı kullanıcı kendisi yapar"
         secim = oge["rol"] in ("checkbox", "radio")
-        gonderir = not secim and form is not None and (
-            (d.ad == "button" and _tur(d) in ("", "submit")) or (d.ad == "input" and _tur(d) in ("submit", "image")))
+        gonderir = not secim and form is not None and _gonderen(d)
         yontem = (d.oz.get("formmethod") or (form.oz.get("method", "") if form is not None else "")).strip().lower()
-        taban = next((b.oz.get("href", "") for b in belge.bul(lambda x: x.ad == "base" and "href" in x.oz)), "")
         eylem = d.oz.get("formaction") or (form.oz.get("action", "") if form is not None else "")
-        if gonderir and not self._izinli(urljoin(urljoin(self._url, taban), eylem)):
+        if gonderir and not self._izinli(self._form_adresi(d, form, belge)):
             return "yasak", "form izinli site listesinin dışına gönderiyor"
 
-        def bak(yer: str, *metinler) -> tuple[str, str] | None:
-            for m in metinler:
-                duz = _duz(str(m or "")[:4000])
-                for ad, desen in _ISARETLER:
-                    if desen.search(duz):
-                        return "geri_alinamaz", f"{ad} işareti ({yer})"
-            return None
-
-        ek = [f"{k} {v}"[:300] for k, v in d.oz.items() if k.startswith(("data-", "hx-", "on")) or k == "href"]
+        ek = _betik(d, "data-", "href")
         etiketler = [oge["ad"], d.metin(), *(d.oz.get(k, "") for k in ("value", "title", "aria-label", "id", "name"))]
-        bulgu = bak("düğme", *etiketler, *ek, "danger" if "danger" in d.oz.get("class", "") else "")
+        bulgu = _isaret("düğme", *etiketler, *ek, "danger" if "danger" in d.oz.get("class", "") else "")
         if bulgu:
             return bulgu
         if form is not None and secim:
+            if not any(_gonderen(x) for x in alanlar):
+                return "geri_alinamaz", "gönderme düğmesi olmayan formda seçim; işaretlemek işlemi kendiliğinden yapabilir"
             return "form", "form içi seçim (gönderme yok)"
         if form is not None:
             gizliler = [f"{x.oz.get('name', '')} {x.oz.get('value', '')}" for x in alanlar if _tur(x) == "hidden"]
-            fek = [f"{k} {v}"[:300] for k, v in form.oz.items() if k in ("id", "name") or k.startswith(("data-", "hx-", "on"))]
+            fek = [*_betik(form, "data-"), form.oz.get("id"), form.oz.get("name")]
             yol = urlsplit(eylem)
-            bulgu = bak("form", unquote(yol.path), unquote(yol.query), *gizliler, *fek, form.metin())
+            bulgu = _isaret("form", unquote(yol.path), unquote(yol.query), *gizliler, *fek, form.metin())
             if bulgu:
                 return bulgu
             gorunen = [x for x in alanlar if x.ad in ("input", "select", "textarea")
@@ -1429,7 +1519,7 @@ class Tarayici:
         if not (gonderir and yontem != "post"):  # GET formu yalnız sayfa açar; sayfa başlığı onu değiştirmez
             basliklar = [x.metin(300) for x in belge.bul(lambda x: x.ad in ("h1", "title"))[:4]]
             kutu = next((a.metin(2000) for a in d.atalar() if a.ad == "dialog" or a.oz.get("role") in ("dialog", "alertdialog")), "")
-            bulgu = bak("sayfa", kutu, *basliklar, unquote(urlsplit(self._url).path))
+            bulgu = _isaret("sayfa", kutu, *basliklar, unquote(urlsplit(self._url).path))
             if bulgu:
                 return bulgu
         return "form", "sıradan düğme"
@@ -1441,7 +1531,7 @@ class Tarayici:
             s, iz, alanlar = self._incele(oge, metin)
             self._yetki(s, onayli=True)
             o = Onay(secrets.token_hex(12), {"url": self._hedef(self._url), "hedef": oge["hedef"], "rol": oge["rol"], **s,
-                                             "metin": metin, "alanlar": alanlar}, iz, time.monotonic())
+                                             "form": self._form_notu, "metin": metin, "alanlar": alanlar}, iz, time.monotonic())
             self._onaylar[o.kimlik] = o
             return o
         self._acik_sayfa()
@@ -1477,7 +1567,13 @@ class Tarayici:
             if onay is not None and not onayli:
                 raise OnayGerek("Onay geçersiz: kullanılmış, verilmemiş ya da öğe/sayfa/metin onaydan sonra değişmiş.")
             self._yetki(s, onayli=onayli)
-            if s["tur"] == "gezinme" or (oge["hedef"] and oge["rol"] == "link" and not self._ayni_belge(oge["hedef"])):
+            try:
+                return uygula(oge)
+            except EylemYasak as e:  # çağıran için `EylemYasak` "öğeye dokunulmadı" demektir; burada iş yapılmış olabilir
+                raise TarayiciHatasi(f"işlem yapıldı, sonuç sayfası okunamadı: {e}") from None
+
+        def uygula(oge):
+            if oge["hedef"] and oge["rol"] == "link" and not self._ayni_belge(oge["hedef"]):
                 return self._git(oge["hedef"], self._kaynak(oge["hedef"]))
             self._sayac()
             son, isaret = time.monotonic() + self.SAYFA_SN, self._vekil.isaret()

@@ -6,6 +6,8 @@ import json
 import os
 import re
 import sys
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -74,22 +76,28 @@ class WebUctanUca(tt.Oturumlu):
         self.assertEqual([g["govde"] for g in self.site.istekler(y="POST")], ["adet=3"], r)
         self.assertEqual(len(sorulan), 1)
         self.assertIn('«Adet»: "3"', web_gorev.onay_metni(sorulan[0]))
+        self.assertIn("Formun hedefi: POST http://iyi.test/siparis", web_gorev.onay_metni(sorulan[0]))
         self.assertEqual([(e["onayli"], e["sonuc"]) for e in r.extra["eylemler"]], [(False, "yapildi"), (True, "yapildi")])
 
     def test_onay_beklerken_sayfa_degisirse_yapilmaz(self):
         self.ac()
-        eski = self.site.yollar["/islemler"]
+        eski, dur = self.site.yollar["/islemler"], threading.Event()  # değer, soru sorulduktan SONRA değişir (süreye bağlı değil)
+        self.site.yollar["/bekle"] = lambda h: dur.wait(60) and "x"
         self.site.yollar["/islemler"] = lambda h: (
             '<title>İş</title><form method="post" action="/siparis"><input name="adet" aria-label="Adet" value="1">'
-            "<button>Satın al</button></form><script>setTimeout(()=>{document.querySelector('input').value='900'},3000)</script>")
+            "<button>Satın al</button></form><script>fetch('/bekle').then(()=>{document.querySelector('input').value='900'})</script>")
         self.addCleanup(self.site.yollar.__setitem__, "/islemler", eski)
 
+        sorulan = []
+
         def onay(e):
-            import time
-            time.sleep(5)
+            sorulan.append(web_gorev.onay_metni(e))
+            dur.set()
+            time.sleep(2)
             return True
         r = self.kos([self.islem("Satın al")], yetki="tam", onay=onay)
         self.assertEqual(self.postlar(), [])
+        self.assertIn('«Adet»: "1"', sorulan[0])
         self.assertFalse(r.extra["yan_etki"])
 
     def test_oturum_dusunce_durur(self):
