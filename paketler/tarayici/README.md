@@ -3,9 +3,11 @@
 Browser driver for `bellek web` and scheduled web tasks. Optional; Linux only.
 
 - Opens pages through the installed `agent-browser` in a separate Firefox or Chromium profile, never your own.
-- The browser runs in its own network namespace. Its only way out is a local filter that allows the sites you listed.
+- The browser runs in its own network namespace. Its only way out is a local filter that allows the sites you listed;
+  system sockets (name lookup, desktop bus) are hidden from it.
 - Keeps the sessions you open yourself in `~/.local/share/bellek/tarayici/`, readable only by your user.
-- Decides what a button does from the page, not from what the model says. Unknown buttons count as irreversible.
+- Decides what a button does from the page, not from what the model says. Unknown buttons count as irreversible, and so
+  do fields and choice boxes that submit their form by themselves.
 
 The task loop, permissions and approvals stay in the bellek engine. The engine never runs this folder: after your approval it
 copies the driver into the vault's protected area, checks it on every start, and asks again before using a newer version.
