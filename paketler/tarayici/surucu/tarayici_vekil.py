@@ -136,6 +136,19 @@ def url_ayir(url: str) -> tuple[str, str, int, str]:
     return sema, host, port, f"{sema}://{host}{'' if port == varsayilan else f':{port}'}{gerisi}"
 
 
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _gomulu_v4(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
+    """IPv6 içine gömülü IPv4 adresi (eşlenmiş, 6to4, NAT64); yoksa None."""
+    if ip.version != 6:
+        return None
+    ic = ip.ipv4_mapped or ip.sixtofour
+    if ic is None and ip in _NAT64:
+        ic = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return ic
+
+
 def ip_acik(ham: str) -> bool:
     """Adres açık internet adresi mi? Gömülü IPv4 taşıyan IPv6 biçimleri (eşlenmiş, 6to4, NAT64, Teredo) da açılır."""
     try:
@@ -143,9 +156,7 @@ def ip_acik(ham: str) -> bool:
     except ValueError:
         return False
     if ip.version == 6:
-        ic = ip.ipv4_mapped or ip.sixtofour
-        if ic is None and ip in ipaddress.ip_network("64:ff9b::/96"):
-            ic = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        ic = _gomulu_v4(ip)
         if ic is not None:
             return ip_acik(str(ic))
         if ip.teredo or ip not in ipaddress.ip_network("2000::/3"):
@@ -177,12 +188,16 @@ def yerel_aglar(kok: str = "/proc/net") -> list:
 
 
 def ip_disari(ham: str) -> bool:
-    """`ip_acik` ve bu makinenin kendi ağında değil."""
+    """`ip_acik` ve bu makinenin kendi ağında değil (eşlenmiş, NAT64 ve 6to4 içine gömülü IPv4 dahil)."""
     if not ip_acik(ham):
         return False
-    ip = ipaddress.ip_address(ham)
-    ip = getattr(ip, "ipv4_mapped", None) or ip
-    return not any(ip in a for a in yerel_aglar() if a.version == ip.version)
+    ip = ipaddress.ip_address(str(ham).partition("%")[0])
+    adaylar = [ip]
+    ic = _gomulu_v4(ip)
+    if ic is not None:
+        adaylar.append(ic)
+    aglar = yerel_aglar()
+    return not any(x in a for x in adaylar for a in aglar if a.version == x.version)
 
 
 def dns_coz(host: str, port: int) -> list[tuple[str, int]]:

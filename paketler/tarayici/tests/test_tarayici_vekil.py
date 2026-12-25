@@ -86,7 +86,10 @@ class AdresKurallari(unittest.TestCase):
         self.assertEqual(sorted(map(str, aglar)), ["2606:4700:0:8888::/64", "93.184.216.0/24"])  # tünelin geniş yolu yerel ağ değildir
         with mock.patch.object(ag, "yerel_aglar", return_value=aglar):
             for ip, beklenen in (("2606:4700:0:8888::5", False), ("2606:4700:0:8889::5", True), ("93.184.216.34", False),
-                                 ("::ffff:93.184.216.34", False), ("1.1.1.1", True), ("10.0.0.1", False)):
+                                 ("::ffff:93.184.216.34", False), ("64:ff9b::93.184.216.34", False),
+                                 ("64:ff9b::5db8:d822", False), ("2002:5db8:d822::1", False),
+                                 ("64:ff9b::1.1.1.1", True), ("2002:0101:0101::1", True),
+                                 ("1.1.1.1", True), ("10.0.0.1", False)):
                 self.assertEqual(ag.ip_disari(ip), beklenen, ip)
         self.assertIs(ag.Vekil(ag.SiteListesi(["ornek.com"]))._denetle, ag.ip_disari)
         self.assertEqual(ag.yerel_aglar("/yok"), [])

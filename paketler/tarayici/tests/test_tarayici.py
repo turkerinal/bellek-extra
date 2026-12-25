@@ -467,6 +467,96 @@ class Siniflandirma(unittest.TestCase):
         with self.assertRaises(T.SiteIzinYok):
             T.Tarayici(["iyi.com"])._denetle("https://banka.iyi.com/")
 
+    def test_yakin_baglam_h2_h3_ust_kapsayici_ve_ust_onclick(self):
+        ara = '<input name="sehir">'
+        for ad, html in [
+                ("Devam", f'<h2>Ödeme onayı</h2><form method="post" action="/api/step2">{ara}<button>Devam</button></form>'),
+                ("İleri", '<h3>Hesabınızı kalıcı olarak silin</h3><button>İleri</button>'),
+                ("Devam", f'<div class="uyari"><p>Siparişiniz bu adımda kesinleşir.</p><form method="post" action="/api/step2">{ara}<button>Devam</button></form></div>'),
+                ("Uygula", '<section><h3>Üyeliği iptal et</h3><div class="alt"><button>Uygula</button></div></section>'),
+                ("Devam", '<div onclick="deleteAccount(1)"><button>Devam</button></div>'),
+                ("Devam", f'<div onclick="submitOrder()"><form method="post" action="/api/step2">{ara}<button>Devam</button></form></div>'),
+        ]:
+            with self.subTest(ad=ad, html=html[:60]):
+                s = self.bak(html, ad)
+                self.assertEqual(s["tur"], "geri_alinamaz", s)
+        # Zararsız çok adımlı form düğmesi hâlâ kendiliğinden geçer (sayfada ayrı riskli bölüm olsa bile).
+        zararsiz = ('<main><section><h2>Adım 1: Teslimat adresi</h2><p>Şehir ve posta kodunu yazın.</p>'
+                    '<form method="post" action="/adim2"><input name="sehir"><div class="alt"><button>Devam</button></div></form>'
+                    '</section><section><h2>Hesabı sil</h2><form method="post" action="/sil"><button>Sil</button></form></section></main>')
+        t = sayfali(zararsiz, {}, "button", "Devam", ic="Devam")
+        self.assertEqual(t._incele(t._ogeler["e1"], None, degerler=False)[0]["tur"], "form")
+
+    def test_contenteditable_gizli_alan_okunmaz_ve_yasak(self):
+        html = ('<form method="post" action="/adim2">'
+                '<div contenteditable aria-label="Şifre">cokgizli123</div>'
+                '<div contenteditable id="cardNumber">4111222233334444</div>'
+                '<div contenteditable aria-label="Mesaj">Merhaba dünya</div>'
+                '<button>Devam</button></form>')
+        t = sayfali(html, {}, "button", "Devam", ic="Devam")
+        alanlar = t._alan_degerleri(T._Belge(html))
+        self.assertIn({"ad": "Şifre", "deger": "(gizli alan, okunmadı)"}, alanlar)
+        self.assertIn({"ad": "düzenlenebilir metin", "deger": "(gizli alan, okunmadı)"}, alanlar)
+        self.assertIn({"ad": "Mesaj", "deger": "Merhaba dünya"}, alanlar)
+        self.assertNotIn("cokgizli123", repr(alanlar))
+        self.assertNotIn("4111222233334444", repr(alanlar))
+        self.assertEqual(t._incele(t._ogeler["e1"], None, degerler=False)[0]["tur"], "yasak")
+
+    def test_gereksiz_alan_degerleri_cagrilmaz_ve_degisim_denetimi_korunur(self):
+        t = T.Tarayici(["iyi.com"], yetki="tam")
+        t._url, t._kafes = "https://iyi.com/form", object()
+        t._vekil = mock.Mock(isaret=lambda: 0, bekliyor=lambda: False, engel_sonrasi=lambda i: [])
+        html = ("<form method='post' action='/adim2'>"
+                + "".join(f"<input name='f{i}' aria-label='Alan{i}'>" for i in range(30))
+                + "<button>Devam</button></form>")
+        refs = {f"e{i + 1}": {"role": "textbox", "name": f"Alan{i}"} for i in range(30)} | {"e31": {"role": "button", "name": "Devam"}}
+        snap = "\n".join([f'- textbox "Alan{i}" [ref=e{i + 1}]' for i in range(30)] + ['- button "Devam" [ref=e31]'])
+        t._ogeler = {k: {"ref": k, "rol": v["role"], "ad": v["name"], "hedef": ""} for k, v in refs.items()}
+        t._tum = dict(t._ogeler)
+        deger, cagrilar, tiklandi = ["eski"], [], [False]
+
+        def calis(*a, sure=None):
+            cagrilar.append(a)
+            if a == ("get", "url"): return {"url": t._url}
+            if a == ("get", "title"): return {"title": "Form"}
+            if a == ("snapshot", "-u"): return {"origin": t._url, "snapshot": snap, "refs": refs}
+            if a[:2] == ("get", "attr"): return {"value": None}
+            if a[:2] == ("get", "value"): return {"value": deger[0]}
+            if a == ("get", "html", "html"): return {"html": html}
+            if a[:2] == ("get", "html"): return {"html": "Devam"}
+            if a == ("click", "@e31"): tiklandi[0] = True; return {}
+            if a == ("dialog", "status"): return {"hasDialog": False}
+            if a == ("tab", "list"): return {"tabs": [{"tabId": "t1", "active": True, "url": t._url}]}
+            if a[:2] == ("get", "count"): return {"count": 0}
+            if a[:2] == ("get", "text"): return {"origin": t._url, "text": "tamam"}
+            return {}
+        t._calis = calis
+        t._izin = lambda *ek: mock.MagicMock(__enter__=lambda s: None, __exit__=lambda s, *a: None)
+        t._indirme = lambda: None
+        # 1) siniflandir: _alan_degerleri hiç çalışmaz (30 alanda önce 231, şimdi 19 çağrı).
+        cagrilar.clear()
+        self.assertEqual(t.siniflandir("e31")["tur"], "form")
+        self.assertEqual(len(cagrilar), 19)
+        self.assertFalse([c for c in cagrilar if c[:2] == ("get", "value")])
+        # 2) Onaysız sıradan islem: _alan_degerleri hiç çalışmaz.
+        cagrilar.clear()
+        t.islem("e31")
+        self.assertTrue(tiklandi[0])
+        self.assertFalse([c for c in cagrilar if c[:2] == ("get", "value")])
+        # 3) onay_istegi alan değerlerini okur; arada değer değişirse OnayGerek (zayıflamaz).
+        cagrilar.clear()
+        o = t.onay_istegi("e31")
+        self.assertEqual(len(cagrilar), 231)
+        self.assertEqual(len([c for c in cagrilar if c[:2] == ("get", "value")]), 30)
+        deger[0] = "degisti"
+        with self.assertRaises(T.OnayGerek):
+            t.islem("e31", onay=o.onayla())
+        # 4) Arada öğe değişirse OgeDegisti hâlâ yükselir.
+        o2 = t.onay_istegi("e31")
+        refs["e31"] = {"role": "button", "name": "Satın al"}
+        with self.assertRaises(T.OgeDegisti):
+            t.islem("e31", onay=o2.onayla())
+
 
 @unittest.skipIf(os.name == "nt", "Windows'ta kapalı")
 class OturumDeposu(unittest.TestCase):
