@@ -321,8 +321,8 @@
    "surum": "0.1.0",
    "yol": "paketler/tarayici",
    "ozet": {
-    "tr": "bellek web görevlerinin tarayıcısı: yalnız yazdığınız sitelerde gezer, isterseniz sizin açtığınız oturumla çalışır.",
-    "en": "The browser for bellek web tasks: visits only the sites you name and can use a session you opened yourself."
+    "tr": "bellek web görevlerinin tarayıcısı: genel web sitelerinde gezer. İsterseniz --site ile sınırlar veya kendi açtığınız oturumu kullanırsınız. Finans siteleri varsayılan olarak kapalıdır.",
+    "en": "The browser for bellek web tasks: visits public sites unless restricted with --site and can use a session you opened yourself. Finance sites are blocked by default."
    },
    "aciklama": {
     "tr": "Kurulu agent-browser'ı ayrı bir Firefox ya da Chromium profilinde çalıştırır. Tarayıcı ayrı bir ağ alanındadır; tek çıkışı izinli sitelere açılan yerel süzgeçtir. Oturumlar bu bilgisayarda durur, girişi siz yaparsınız. Yetki ve onay kuralları bellek motorundadır. Motor sürücüyü onayınızla korunan bir yere kopyalar; paket güncellenince çalışan sürücü yeni onaya kadar değişmez.",
@@ -337,7 +337,7 @@
     "web task"
    ],
    "gerekenler": [
-    "bellek with `web surucu` (after 0.134.0)",
+    "bellek >= 0.135.0",
     "Linux",
     "agent-browser",
     "Firefox (sessions) or Chromium",
