@@ -313,6 +313,71 @@ class OpenCode:
         return v["interrupted"]
 
 
+def hata_ozeti(mesaj: dict, azami: int = 300) -> str:
+    """Bir OpenCode iletisinin hata nedenini kısa, maskelenmiş tek satır olarak döndürür (yoksa boş)."""
+    if not isinstance(mesaj, dict):
+        return ""
+    e = mesaj.get("error")
+    if not isinstance(e, dict) or not e:
+        return ""
+    tur = str(e.get("type") or "").strip()
+    msj = str(e.get("message") or "").strip()
+    durum = e.get("status")
+    govde = (e.get("response") or {}).get("body") if isinstance(e.get("response"), dict) else None
+    if isinstance(govde, str):
+        try:
+            v = json.loads(govde)
+            ic = v.get("error") if isinstance(v, dict) else None
+            if isinstance(ic, dict) and ic.get("message"):
+                ic_tur = str(ic.get("type") or "").strip()
+                if ic_tur and ic_tur != tur:
+                    tur = f"{tur}/{ic_tur}" if tur else ic_tur
+                msj = str(ic.get("message")).strip()
+        except (ValueError, TypeError):
+            pass
+    baslik = tur + (f" (HTTP {durum})" if durum not in (None, "") else "")
+    metin = f"{baslik}: {msj}" if baslik and msj else (baslik or msj)
+    metin = " ".join(_maskele(metin).split())
+    return metin if len(metin) <= azami else metin[: azami - 1] + "…"
+
+
+def ucretsiz_model(m: dict) -> bool:
+    """Ücretsiz sohbet modeli: opencode/opencode-go sağlayıcısında tüm ücret dilimleri sıfır (ya da adı -free)."""
+    if not isinstance(m, dict):
+        return False
+    if m.get("providerID") not in ("opencode", "opencode-go"):
+        return False
+    if m.get("type", "chat") != "chat" or m.get("enabled", True) is False:
+        return False
+    cost = m.get("cost")
+    if isinstance(cost, list) and cost:
+        return all(isinstance(c, dict) and c.get("input") == 0 and c.get("output") == 0 for c in cost)
+    return str(m.get("id") or "").endswith("-free")
+
+
+def efor_duzelt(ref: dict, model: dict | None) -> tuple[dict, str | None]:
+    """Model tanımındaki efor (variant) seçeneklerine göre ref'i düzeltir: desteklenmeyen efor GÖNDERİLMEZ.
+    Geçersiz/olmayan efor sessizce atılmaz; ikinci değer olarak kullanıcıya söylenecek kısa uyarı döner."""
+    r = {k: v for k, v in (ref or {}).items() if k in ("providerID", "id", "variant") and v}
+    v = r.get("variant")
+    if not v or not isinstance(model, dict):
+        return r, None
+    var = model.get("variants") or []
+    if isinstance(var, dict):
+        var = list(var)
+    izin = [str(x.get("id") if isinstance(x, dict) else x) for x in var if x]
+    if v == "default":
+        if "default" not in izin:
+            r.pop("variant", None)
+        return r, None
+    if v not in izin:
+        r.pop("variant", None)
+        sec = ", ".join(izin) if izin else "bu modelde efor seçeneği yok"
+        return r, (f"{r.get('providerID')}/{r.get('id')} modelinde '{v}' eforu yok ({sec}); "
+                   "varsayılan efor kullanılıyor.")
+    return r, None
+
+
 def son_metin(mesaj: dict) -> str:
     """Asistan mesajının metin parçaları (düşünme ve araç parçaları hariç)."""
     return "".join(p.get("text", "") for p in mesaj.get("content") or [] if p.get("type") == "text").strip()

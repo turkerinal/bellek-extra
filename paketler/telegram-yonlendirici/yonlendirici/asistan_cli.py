@@ -19,7 +19,7 @@ import sys
 import time
 
 from . import ayar as A
-from .opencode import OpenCode, OpenCodeHata, is_durumu, ozet, son_etkinlik, son_metin
+from .opencode import OpenCode, OpenCodeHata, hata_ozeti, is_durumu, ozet, son_etkinlik, son_metin
 
 KUYRUK_ADI = "asistan_isler.jsonl"
 METIN_AZAMI = 60_000
@@ -287,10 +287,25 @@ def k_durum(oc: OpenCode, ayar: dict, args) -> int:
         print(f"bekleyen izin: {len(izinler)} (Telegram'a düğmeyle sorulur)")
     if formlar:
         print(f"bekleyen form: {len(formlar)} (kullanıcı OpenChamber'dan yanıtlamalı)")
-    for m in oc.mesajlar(args.sid, 30):
+    msjlar = oc.mesajlar(args.sid, 30)
+    for m in msjlar:
         if m.get("type") == "assistant" and son_metin(m):
             print("son yanıt:\n" + son_metin(m)[: args.uzunluk])
             break
+    hata = ""
+    for m in msjlar:
+        if m.get("type") == "assistant":
+            h = hata_ozeti(m)
+            if h:
+                hata = h
+            elif son_metin(m):
+                break  # en yeni asistan yanıtı başarılı: eski hata gösterilmez
+        elif m.get("type") == "idle" and m.get("outcome") == "failed" and not hata:
+            hata = hata_ozeti(m) or "(hata ayrıntısı yok)"
+        elif m.get("type") == "user":
+            break
+    if hata:
+        print("son hata: " + hata)
     return 0
 
 
