@@ -464,7 +464,7 @@ class A5KapanisVeKomutTest(Ortam):
     def test_a5_sigterm_60sn_kesinti_beklemesini_hemen_keser(self):
         class DaimaBozukTG(SahteTG):
             def guncellemeler(self, offset):
-                raise TelegramHata("getUpdates: ağ hatası (URLError)")
+                raise TelegramHata("getUpdates: HTTP 502 Bad Gateway", kod=502)
 
         bot = Bot(DaimaBozukTG(), self.oc, self.ayar, self.durum)
         bot.izlemeleri_surdur = lambda: 0
@@ -498,6 +498,26 @@ class A5KapanisVeKomutTest(Ortam):
         self.assertTrue(girildi.is_set())
         self.assertLess(gecen, 2.0, "SIGTERM 60 sn Telegram kesinti beklemesini kesmedi")
         self.assertTrue(bot.dur_istegi.is_set())
+
+    def test_ag_hatasinda_yoklama_arasi_kisa_kalir(self):
+        class KopukTG(SahteTG):
+            def guncellemeler(self, offset):
+                raise TelegramHata("getUpdates: ağ hatası (URLError)")
+
+        bot = Bot(KopukTG(), self.oc, self.ayar, self.durum)
+        bot.izlemeleri_surdur = lambda: 0
+        bot._arka_planda = lambda *a, **k: None
+        bot._sinyal_kur = lambda: None
+        beklemeler = []
+
+        def uyku(sn):
+            beklemeler.append(sn)
+            if len(beklemeler) >= 8:
+                bot.dur_istegi.set()
+
+        bot.uyku = uyku
+        bot.calistir()
+        self.assertEqual(beklemeler, [1, 2, 4, 5, 5, 5, 5, 5])
 
     def test_a5_dur_istegi_izleyici_uykusunu_hemen_keser(self):
         bot = Bot(self.tg, self.oc, self.ayar, self.durum, izleme_aralik=30.0)

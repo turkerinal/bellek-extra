@@ -12,6 +12,8 @@ import math
 import os
 import re
 import secrets
+import socket
+import ssl
 import threading
 import time
 import urllib.error
@@ -22,6 +24,11 @@ from pathlib import Path
 PARCA = 4000  # Telegram sınırı 4096; satır sonundan bölmek için pay
 KISALTMA_EKI = "\n… (kısaltıldı)"
 _KIRK_IKIDOKUZ_AZAMI_BEKLEME = 15.0
+TCP_SN = 2.5  # tek TCP denemesi (SYN + bir yineleme); sağlıklı bağlantı ~0,05 sn
+TLS_SN = 5.0
+BAGLANTI_TUR = 5  # her turda bütün adresler denenir
+BAGLANTI_ARA_SN = 0.2
+BAGLANTI_TOPLAM_SN = 25.0
 DOSYA_AZAMI_BAYT = 20 * 1024 * 1024  # Telegram Bot API getFile indirme sınırı (20 MB)
 
 
@@ -186,7 +193,58 @@ class _YonlendirmeYok(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_ACICI = urllib.request.build_opener(_YonlendirmeYok)
+class _HizliBaglanti(http.client.HTTPSConnection):
+    """Kısa süreli bağlantı denemeleri: kaybolan paket yüzünden takılan TCP/TLS el sıkışması beklenmez, sıradaki
+    adrese (IPv6/IPv4) yeni soketle geçilir. HTTP isteği henüz gönderilmediği için yeniden deneme güvenlidir;
+    istek gönderildikten sonra ASLA yinelenmez (çift mesaj olmasın)."""
+
+    def connect(self) -> None:
+        if self._tunnel_host:  # vekil sunucu: standart yol
+            super().connect()
+            return
+        toplam = BAGLANTI_TOPLAM_SN
+        if isinstance(self.timeout, (int, float)):
+            toplam = min(toplam, self.timeout)
+        son = time.monotonic() + toplam
+        adresler = socket.getaddrinfo(self.host, self.port, 0, socket.SOCK_STREAM)
+        hata: OSError | None = None
+        for _ in range(BAGLANTI_TUR):
+            for aile, tur, proto, _ad, adres in adresler:
+                kalan = son - time.monotonic()
+                if kalan <= 0:
+                    raise hata or TimeoutError("bağlantı zaman aşımı")
+                s = None
+                try:
+                    s = socket.socket(aile, tur, proto)
+                    s.settimeout(min(TCP_SN, kalan))
+                    s.connect(adres)
+                    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    s.settimeout(TLS_SN)
+                    s = self._context.wrap_socket(s, server_hostname=self.host)
+                    s.settimeout(self.timeout if isinstance(self.timeout, (int, float)) else None)
+                    self.sock = s
+                    return
+                except ssl.SSLCertVerificationError:
+                    s.close()
+                    raise  # sertifika hatası geçici değildir
+                except OSError as e:
+                    hata = e
+                    if s is not None:
+                        s.close()
+                except BaseException:  # kapanış sinyali: soket açık kalmasın
+                    if s is not None:
+                        s.close()
+                    raise
+            time.sleep(BAGLANTI_ARA_SN)
+        raise hata or OSError("adres yok")
+
+
+class _HizliHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, istek):
+        return self.do_open(_HizliBaglanti, istek, context=self._context)
+
+
+_ACICI = urllib.request.build_opener(_YonlendirmeYok, _HizliHTTPS)
 
 
 class Telegram:
@@ -355,7 +413,7 @@ class Telegram:
         m = self.cagir_multipart("sendVoice", alanlar, {"voice": (dosya_adi, ogg, "audio/ogg")}, zaman_asimi=60)
         return m["message_id"]
 
-    def guncellemeler(self, offset: int, bekle: int = 50) -> list:
+    def guncellemeler(self, offset: int, bekle: int = 25) -> list:
         return self.cagir("getUpdates", zaman_asimi=bekle + 10, offset=offset, timeout=bekle,
                           allowed_updates=["message", "callback_query"])
 

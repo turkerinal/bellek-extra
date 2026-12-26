@@ -195,6 +195,7 @@ CALISAN_BAYAT_SN = 600  # /calisan: busy damgası bundan eskiyse oturum çalış
 CALISAN_AZAMI = 5  # /calisan: gösterilen en çok ana oturum; gerisi "… ve N oturum daha"
 SON_YANIT_GECMIS = 10  # oturum başına hatırlanan teslim edilmiş yanıt kimliği sayısı
 ISLENEN_GUNCELLEME_SINIRI = 200  # yinelenen update_id'leri atlamak için hatırlanan son kimlik sayısı
+AG_HATASI_AZAMI_BEKLEME = 5  # sn; Telegram'a ulaşılamayınca yoklamalar arası en uzun ara
 
 
 def kod_ozeti(kod: str) -> str:
@@ -769,8 +770,10 @@ class Bot:
                 break
             except Exception as e:  # noqa: BLE001 — beklenmedik ağ hatası servisi düşürmesin (StartLimit → failed)
                 gunluk("getUpdates:", e if isinstance(e, TelegramHata) else f"beklenmedik {type(e).__name__}")
-                self.uyku(min(bekle, 60))
-                bekle *= 2
+                # Kopuk ağda uzun susma düğme basışını Telegram'ın süresinden sonraya bırakır; sunucu hatasında (HTTP
+                # kodu var) geri çekilme 60 sn'ye kadar uzar.
+                self.uyku(min(bekle, 60 if getattr(e, "kod", None) else AG_HATASI_AZAMI_BEKLEME))
+                bekle = min(bekle * 2, 60)
                 continue
             if not komutlar_kayitli:
                 komutlar_kayitli = True
