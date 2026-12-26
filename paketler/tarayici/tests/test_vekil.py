@@ -160,5 +160,15 @@ class VekilTesti(unittest.TestCase):
         self.assertTrue(v.asildi)
 
 
+class DnsSuzgeciTest(unittest.TestCase):
+    def test_dns_suzgeci_site_listesi_engeli_sayilmaz(self):
+        from surucu.adres import AdresHatasi, SiteListesi, ip_disari
+        from surucu.vekil import Vekil
+        for adresler, hata in ((["0.0.0.0", "::"], OSError), (["0.0.0.0", "10.0.0.1"], AdresHatasi)):
+            v = Vekil(SiteListesi(["*"]), coz=lambda h, p, a=adresler: [(ip, p) for ip in a], denetle=ip_disari)
+            with self.assertRaises(hata):
+                v.adresler("reklam.example.com", 443)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -181,11 +181,17 @@ def dns_coz(host: str, port: int) -> list[tuple[str, int]]:
 
 
 class SiteListesi:
-    """`["ornek.com", "ornek.org:8443"]`: her kayıt kendisini ve alt alanlarını açar. Kapı yazılmazsa yalnız 80 ve 443."""
+    """`["ornek.com", "ornek.org:8443"]`: her kayıt kendisini ve alt alanlarını açar. Kapı yazılmazsa yalnız 80 ve 443.
+    `"*"` (kullanıcı site yazmadıysa): finans siteleri dışında her açık alan adı, yalnız 80 ve 443. Yerel ad, IP ve özel ağ
+    yine kapalıdır."""
 
     def __init__(self, siteler):
         if isinstance(siteler, str):
             siteler = [siteler]
+        siteler = list(siteler or ())
+        if any(str(s).strip() == "*" for s in siteler):
+            self._kayit = {"*": {80, 443}}
+            return
         kayit: dict[str, set[int]] = {}
         for s in siteler or ():
             ad, _, kapi = str(s).strip().partition(":")
@@ -219,10 +225,14 @@ class SiteListesi:
             host = alan_adi(host)
         except AdresHatasi:
             return False
+        if "*" in self._kayit:
+            return port in (80, 443) and not finans_sitesi(host)
         return any((host == ad or host.endswith("." + ad)) and port in kapilar for ad, kapilar in self._kayit.items())
 
     def alt_kume(self, oteki: "SiteListesi") -> bool:
         """Bu listedeki her kayıt `oteki` listenin içinde mi?"""
+        if "*" in self._kayit or "*" in oteki._kayit:
+            return "*" in oteki._kayit
         return all(oteki.izinli(ad, p) for ad, kapilar in self._kayit.items() for p in kapilar)
 
 

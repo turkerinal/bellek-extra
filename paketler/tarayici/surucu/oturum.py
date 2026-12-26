@@ -235,6 +235,9 @@ class _GirisPenceresi:
             self.liste = SiteListesi(siteler)
         except AdresHatasi as e:
             raise SiteIzinYok(str(e)) from None
+        adlar = [siteler] if isinstance(siteler, str) else list(siteler)
+        # İlk yazılan site açılır (liste alfabetik saklanır); site sınırı yoksa kullanıcı adresi kendisi yazar.
+        self._ilk = "www.google.com" if "*" in self.liste.adlar else str(adlar[0]).strip()
         self.oturum: str | None = None
         self.gorunur, self.finans = bool(gorunur), bool(finans)
         parasal = [h for h in self.liste.adlar if finans_sitesi(h)]
@@ -288,9 +291,8 @@ class _GirisPenceresi:
         (p / "profil" / "user.js").write_text(
             ayar + f'user_pref("browser.download.dir", {json.dumps(kok + "/inen")});\n'
                    'user_pref("browser.download.folderList", 2);\n', encoding="utf-8", newline="\n")
-        ilk = self.liste.kayitlar[0]
         argv = [yol, *(["--headless"] if self._BASLIKSIZ else []), "-profile", str(p / "profil"), "-no-remote",
-                "-new-instance", self._ILK.format(ilk)]
+                "-new-instance", self._ILK.format(self._ilk)]
         bas = time.monotonic()
         r = self._kafes.pencere(argv, sure)
         return r, time.monotonic() - bas

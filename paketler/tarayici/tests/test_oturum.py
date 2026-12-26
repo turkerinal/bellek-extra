@@ -85,5 +85,12 @@ class OturumDeposu(unittest.TestCase):
             pass
 
 
+class IlkSayfaTest(unittest.TestCase):
+    def test_ilk_yazilan_site_acilir(self):
+        from surucu.oturum import _GirisPenceresi
+        for siteler, ilk in ((["google.com", "accounts.youtube.com"], "google.com"), ("a.com", "a.com"), (["*"], "www.google.com")):
+            self.assertEqual(_GirisPenceresi(siteler)._ilk, ilk)
+
+
 if __name__ == "__main__":
     unittest.main()

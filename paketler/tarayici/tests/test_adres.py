@@ -94,5 +94,21 @@ class AdresKurallari(unittest.TestCase):
                 adres.site_dogrula(ad)
 
 
+class ButunSitelerTest(unittest.TestCase):
+    def test_yildiz(self):
+        from surucu.adres import SiteListesi, site_dogrula
+        h = SiteListesi(["google.com", "*"])
+        self.assertEqual((h.adlar, h.kayitlar, site_dogrula("*")), (["*"], ["*"], "*"))
+        for ad in ("python.org", "a.b.example.com"):
+            self.assertTrue(h.izinli(ad, 443))
+        for ad, kapi in (("127.0.0.1", 443), ("localhost", 80), ("yazici.local", 80), ("a.com", 22), ("akbank.com", 443),
+                         ("js.stripe.com", 443)):
+            self.assertFalse(h.izinli(ad, kapi), ad)
+        dar = SiteListesi(["google.com"])
+        self.assertTrue(dar.alt_kume(h))
+        self.assertFalse(h.alt_kume(dar))
+        self.assertTrue(h.alt_kume(h))
+
+
 if __name__ == "__main__":
     unittest.main()

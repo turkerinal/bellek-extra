@@ -473,10 +473,10 @@ class Tarayici:
             _, host, port, duz = _adres.url_ayir(url)
         except _adres.AdresHatasi as e:
             raise SiteIzinYok(f"Adres açılmadı: {e}.") from None
-        if not self.liste.izinli(host, port):
-            raise SiteIzinYok(f"Adres açılmadı: {host} izinli site listesinde değil ({', '.join(self.liste.adlar)}).")
         if not self.finans and _adres.finans_sitesi(host):
             raise SiteIzinYok(f"Adres açılmadı: {host} banka/yatırım/ödeme sitesi görünüyor; varsayılan olarak kapalı.")
+        if not self.liste.izinli(host, port):
+            raise SiteIzinYok(f"Adres açılmadı: {host} izinli site listesinde değil ({', '.join(self.liste.adlar)}).")
         return duz
 
     def _etki_denetle(self, url: str) -> None:

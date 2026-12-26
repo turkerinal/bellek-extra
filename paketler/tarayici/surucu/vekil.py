@@ -86,6 +86,8 @@ class Vekil:
             raise OSError(f"{host} çözülemedi (DNS)") from None
         if not bulunan:
             raise OSError(f"{host} çözülemedi (DNS)")
+        if all(ip in ("0.0.0.0", "::") for ip, _ in bulunan):  # reklam/izleme süzen DNS: site listesiyle ilgisi yok
+            raise OSError(f"{host} bu bilgisayarın DNS süzgecinde kapalı")
         if not all(self._denetle(ip) for ip, _ in bulunan):
             raise AdresHatasi(f"{host} yerel ya da özel bir ağ adresine çözülüyor")
         return bulunan
