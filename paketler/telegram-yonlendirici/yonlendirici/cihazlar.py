@@ -61,7 +61,7 @@ class CihazTelegram(Telegram):
 
     def _etiketle(self, dugmeler):
         return [[{**d, "callback_data": f"{self._harf}~{d['callback_data']}"} if "callback_data" in d else d
-                 for d in satir] for satir in dugmeler] if dugmeler else dugmeler
+                 for d in satir] for satir in dugmeler] if isinstance(dugmeler, list) and dugmeler else dugmeler
 
     def gonder(self, chat_id, metin, yanitla=None, dugmeler=None):
         return super().gonder(chat_id, self._onek + (metin or ""), yanitla=yanitla, dugmeler=self._etiketle(dugmeler))

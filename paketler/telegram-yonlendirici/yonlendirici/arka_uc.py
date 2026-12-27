@@ -215,6 +215,16 @@ class Bilesik:
     def formlar(self, sid: str) -> list[dict]:
         return self._hedef(sid).formlar(sid)
 
+    def form(self, sid: str, form_id: str) -> dict:
+        return self._hedef(sid).form(sid, form_id)
+
+    def form_yanitla(self, sid: str, form_id: str, yanit: dict) -> None:
+        self._hedef(sid).form_yanitla(sid, form_id, yanit)
+
+    def bekleyen_formlar(self, dizinler) -> list[dict]:
+        """Formlar yalnız OpenCode'dadır; CLI'lerde yoktur."""
+        return self.oc.bekleyen_formlar(dizinler) if self.oc is not None else []
+
     def durdur(self, sid: str) -> bool:
         return self._hedef(sid).durdur(sid)
 

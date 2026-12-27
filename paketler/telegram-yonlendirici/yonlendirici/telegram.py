@@ -426,7 +426,8 @@ class Telegram:
                 son = i == len(parcalar) - 1
                 m = self.cagir("sendMessage", chat_id=chat_id, text=p,
                                reply_parameters={"message_id": yanitla, "allow_sending_without_reply": True} if (yanitla and i == 0) else None,
-                               reply_markup={"inline_keyboard": dugmeler} if (dugmeler and son) else None,
+                               reply_markup=(dugmeler if isinstance(dugmeler, dict)  # ör. force_reply
+                                             else {"inline_keyboard": dugmeler}) if (dugmeler and son) else None,
                                link_preview_options={"is_disabled": True})
                 idler.append(m["message_id"])
         return idler

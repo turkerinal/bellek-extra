@@ -130,7 +130,7 @@ Bot kuyruğu `isler_aralik_sn` (varsayılan 10 sn) aralıkla okur (okunan konum 
 her işi `durum.json`daki `isler` listesinde izler:
 
 - İş oturumunun izin istekleri Telegram'da düğmeyle sorulur (bir kez / her zaman / reddet / izin ver + tam yetki);
-  tam yetkili oturumda sorulmadan onaylanır. Formlar bildirilir; bunlar OpenChamber'dan yanıtlanır.
+  tam yetkili oturumda sorulmadan onaylanır. Formlar için aşağıdaki "Formlar" bölümüne bakın.
 - Tur bitince sonuç (`is_sonucu_azami`, varsayılan 6000 karaktere kısaltılarak) "[İŞ SONUCU — bunu bot iletti,
   kullanıcı yazmadı]" başlığıyla asistana iletilir; asistanın özeti Telegram'a gelir.
 - Sonuç iletildikten sonra iş `takip_saat` boyunca izlenir: arka plan işi bitince kendiliğinden açılan tur da
@@ -143,6 +143,22 @@ her işi `durum.json`daki `isler` listesinde izler:
   eşlemesi işin oturumuna bağlanır (özete yanıt olarak yazılan `/dur` o işi durdurur).
 - Her işin (ve takipteki her oturumun) yoklaması ayrı ele alınır: silinmiş bir oturum (`SessionNotFoundError`)
   izlemeden düşer ve bir kez bildirilir, geçici bir OpenCode hatası yalnız o işi o tur atlatır; öteki işler kilitlenmez.
+
+### Formlar (iş oturumunun soruları)
+
+OpenCode formları (soru aracı dahil) `form_aralik_sn` (varsayılan 5 sn) aralıkla okunur ve düğmeyle sorulur:
+
+- **Hangi sohbet:** iş Telegram'dan açıldıysa (`asistan-oc ac`, asistan oturumu) ya da sohbetin son kullanıcı
+  iletisini bot Telegram adına gönderdiyse. Alt ajanın sorusunda kök oturuma bakılır. OpenChamber'da kendi
+  açtığınız sohbete kendiniz yazdıysanız soru orada kalır.
+- Açıklamalar iletide numaralı yazılır; tek seçim tek dokunuş, çoklu seçim işaretleyip **Tamam**, serbest metin
+  iletiyi "Yanıtla" ile yazarak (sesli de olur). Birden çok soru aynı iletide sırayla sorulur; **Geri** ve son
+  özette **Gönder** vardır.
+- Yanıt yalnız bir kez gider. Başka yerden yanıtlanan, iptal edilen ya da süresi dolan form Telegram'da kapanır.
+  Yalnız eşleşmiş hesap yanıtlayabilir; asistanın form yanıtlama komutu yoktur.
+- Bağlantı açmayı isteyen (`external`) alanlı formlar yalnız bildirilir.
+- İki cihazda her bot yalnız kendi makinesindeki işlerden Telegram kaynağını bildiklerini iletir; öteki cihazdan
+  `/cihaz` ile verilen işin formu henüz iletilmez.
 
 ### `asistan` ajanı
 

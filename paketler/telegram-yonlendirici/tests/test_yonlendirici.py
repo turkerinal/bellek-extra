@@ -86,6 +86,9 @@ class SahteOC:
     def formlar(self, sid):
         return []
 
+    def bekleyen_formlar(self, dizinler):
+        return []
+
     MODELLER = [
         {"providerID": "claude-agent", "id": "sonnet", "name": "Sonnet 5.5", "type": "chat", "enabled": True,
          "variants": [{"id": v} for v in ("low", "medium", "high", "xhigh", "max")]},

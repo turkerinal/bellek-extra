@@ -351,7 +351,8 @@ def k_durum(oc: OpenCode, ayar: dict, args) -> int:
     if izinler:
         print(f"bekleyen izin: {len(izinler)} (Telegram'a düğmeyle sorulur)")
     if formlar:
-        print(f"bekleyen form: {len(formlar)} (kullanıcı OpenChamber'dan yanıtlamalı)")
+        print(f"bekleyen form: {len(formlar)} (yalnız kullanıcı yanıtlar: Telegram işlerinde bot Telegram'a sorar, "
+              "kullanıcının OpenChamber'da yazdığı sohbette orada; sen yanıtlama)")
     msjlar = oc.mesajlar(args.sid, 30)
     for m in msjlar:
         if m.get("type") == "assistant" and son_metin(m):

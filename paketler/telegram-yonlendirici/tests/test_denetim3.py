@@ -182,12 +182,14 @@ class YanitKaybiVeYarisTest(Ortam):
         self.tg = BozukTG(bozuk=0)
         self.bot = self.yeni_bot()
         self.bot.teslim("ses_cat", "iş", 5, Karar("ses_cat", 1.0, "kilit"))
-        self.tg.bozuk = 1
-        self.oc.formlar = lambda sid: [{"id": "frm_1", "title": "Onay formu"}]
-        time.sleep(0.25)
-        self.oc.formlar = lambda sid: []
-        self.oc.yanitla("ses_cat", 1, "Bitti.")
         bekle(self.bot)
+        self.oc.bekleyen_formlar = lambda d: [{"id": "frm_1", "sessionID": "ses_cat", "title": "Onay formu",
+                                               "fields": [{"key": "a", "type": "boolean"}]}]
+        self.tg.bozuk = 1
+        with self.assertRaises(TelegramHata):
+            self.bot.form_ilet.tik()
+        self.bot.form_ilet.tik()
+        self.bot.form_ilet.tik()
         self.assertEqual(sum("❓" in g["metin"] for g in self.tg.giden), 1, self.tg.giden)
 
     def test_metinsiz_turda_iki_izleyici_cift_yanit_atmaz(self):

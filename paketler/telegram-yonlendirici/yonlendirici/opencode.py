@@ -177,6 +177,7 @@ class OpenCode:
     def __init__(self, calistir=None, ikili: str = "opencode"):
         self._calistir = calistir or self._alt_surec
         self._ikili = ikili
+        self._klasor: dict[str, str | None] = {}  # oturum → klasör (bekleyen_formlar)
 
     def _alt_surec(self, arglar: list[str], zaman_asimi: float) -> tuple[int, str, str]:
         p = subprocess.run([self._ikili, "api", *arglar], capture_output=True, text=True, errors="replace",
@@ -310,6 +311,35 @@ class OpenCode:
     def formlar(self, sid: str) -> list[dict]:
         d = _veri(self.api("get", f"/api/session/{_q(sid)}/form"), f"/api/session/{_q(sid)}/form")
         return d if isinstance(d, list) else []
+
+    def form(self, sid: str, form_id: str) -> dict:
+        """Tek form ve durumu (`state.status`: pending, answered, cancelled)."""
+        yol = f"/api/session/{_q(sid)}/form/{_q(form_id)}"
+        d = _veri(self.api("get", yol), yol)
+        if not isinstance(d, dict):
+            raise OpenCodeHata(f"{yol}: nesne bekleniyordu")
+        return d
+
+    def form_yanitla(self, sid: str, form_id: str, yanit: dict) -> None:
+        self.api("post", f"/api/session/{_q(sid)}/form/{_q(form_id)}/reply", {"answer": yanit})
+
+    def bekleyen_formlar(self, dizinler) -> list[dict]:
+        """Yanıt bekleyen formlar. /api/form klasör başınadır: verilen klasörler ve çalışan oturumlarınkiler
+        sorulur (soru bekleyen oturum çalışır sayılır; alt ajanlar da listededir)."""
+        klasorler = dict.fromkeys(d for d in dizinler if d)
+        for sid in self.calisanlar():
+            if sid not in self._klasor:
+                try:
+                    self._klasor[sid] = (self.oturum(sid).get("location") or {}).get("directory")
+                except OpenCodeHata:
+                    continue
+            if self._klasor[sid]:
+                klasorler[self._klasor[sid]] = None
+        sonuc: dict[str, dict] = {}
+        for d in klasorler:
+            v = _veri(self.api("get", "/api/form", sorgu={"location[directory]": d}), "/api/form")
+            sonuc.update((f["id"], f) for f in v or [] if isinstance(f, dict) and f.get("id"))
+        return list(sonuc.values())
 
     def durdur(self, sid: str) -> bool:
         """Oturumun çalışan turunu keser (session.interrupt). True: bir tur gerçekten durduruldu; False: çalışan
