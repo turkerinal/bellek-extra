@@ -153,6 +153,17 @@ def _asistan(r: Rapor, ayar: dict, etkin: list[str], which) -> None:
             r.ekle(HATA, "CLI asistan yönergesi bulunamadı", "Ayarda \"asistan_yonerge\" yolunu düzeltin.")
 
 
+def _cihazlar(r: Rapor, ayar: dict) -> None:
+    from .cihazlar import iki_cihaz
+    try:
+        c = iki_cihaz(ayar)
+    except ValueError as e:
+        r.ekle(HATA, str(e), "README \"İki cihaz\" bölümündeki örneğe göre düzeltin.")
+        return
+    if c:
+        r.ekle(TAMAM, f"İki cihaz: bu cihaz {c['ad']} ({c['rol']}), öteki {c['es_ad']}")
+
+
 def _eslesme(r: Rapor) -> None:
     yol = A.DURUM_DIZINI / "durum.json"
     try:
@@ -216,6 +227,7 @@ def denetle(cevrimdisi: bool = False, which=shutil.which, calistir=_calistir, tg
             from .telegram import Telegram as tg_yap  # noqa: N813
         _telegram(r, token, tg_yap)
     if ayar is not None:
+        _cihazlar(r, ayar)
         etkin = _arka_uclar(r, ayar, which)
         _asistan(r, ayar, etkin, which)
     _eslesme(r)

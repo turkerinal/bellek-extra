@@ -396,6 +396,34 @@ uyarısı eklenir.
   `durum.json.bak` yedeğinden kurtarma denenir (kurtarılırsa sahibe bir kez bildirilir), yedek de yoksa boş
   durumla açılır.
 
+## İki cihaz (isteğe bağlı)
+
+Aynı bot iki cihazda kurulu olabilir; aynı anda yalnız biri Telegram'ı dinler. Ana cihaz kapanınca yedek devralır, ana
+dönünce geri geçer. Devir ve geri dönüş sohbette bildirilir. Cihazlar farklı ağlarda olabilir: SSH kullanılmaz.
+
+- **Kim dinliyor?** Hakem Telegram'dır. Her bot kendi nabzını kullanılmayan bir dil/kapsam için `setMyCommands` ile yazar,
+  ötekininkini okur (menüde görünmez). Telegram'a 60 sn ulaşamayan bot dinlemeyi kendisi bırakır; yedek ana cihazdan 180 sn
+  (düzgün kapanışta 45 sn) haber alamayınca devralır. Yarım kalan ileti yeniden çalıştırılmaz, bildirilir.
+- **Öteki cihaza iş:** `/cihaz <ad> [@ajan] [#proje] <iş>`. İş `bellek kutu` ile özel kasa deposu üzerinden gider ve o
+  cihazın kendi ajanı yapar. Tek ileti sırada → alındı → sürüyor durumunu izler, sonuç ayrı ileti olarak gelir. ⏹ durdurur;
+  çakışma ya da kalan testte "Çözmeyi dene" çıkar; sonuca yanıt yazmak işi sürdürür. `#proje` yoksa iş salt okunurdur.
+- **Cihaz seçilmezse** iş o anda devrede olan cihazda açılır. `/cihaz` durumu, `/calisan` iki cihazın işlerini gösterir.
+- **Ana kapalıyken** oradaki oturumlara ulaşılamaz; ona verilen iş 24 saat sırada bekler.
+- Ana cihazın onay kodu ve düğmeleri yedekte geçmez.
+
+Kurulum: önce iki cihazda [bellek kasa kutusu](https://github.com/turkerinal/bellek/blob/main/docs/kutu.tr.md) (`bellek kutu`
+komutu olan sürüm) kurulur ve servisi çalışır. Sonra ayara, **önce ana cihazda**, `iki_cihaz` eklenir:
+
+```json
+{"iki_cihaz": {"rol": "ana", "ad": "laptop", "es_ad": "sunucu", "ajan": "claude"}}
+{"iki_cihaz": {"rol": "yedek", "ad": "sunucu", "es_ad": "laptop", "ajan": "claude",
+               "sohbet": {"chat_id": 1, "user_id": 1}}}
+```
+
+Adlar `bellek cihaz liste`dekilerle aynı olmalıdır. Yedek aynı token'ı kullanır (`0600`); kendisi eşleşemez, sohbeti ayardan
+alır. Kapatırken önce yedeği durdurun. Yedekte token'ı okuyabilen herkes botu yönetebilir: token'ı yalnız güvendiğiniz
+cihaza koyun, şüphede @BotFather'dan yenileyin.
+
 ## Kurulum
 
 ```sh
@@ -470,6 +498,7 @@ o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum aç
 | `tts_azami_karakter` | seslendirilecek en uzun metin (varsayılan 1500; cümle sonundan kesilir) |
 | `tts_azami_sn` | TTS isteği zaman aşımı (sn; varsayılan 120) |
 | `ffmpeg` | ses çözme ve OGG/Opus dönüşümü için `ffmpeg` yolu (varsayılan `/usr/bin/ffmpeg`) |
+| `iki_cihaz` | iki cihaz düzeni; yoksa tek cihaz. Bkz. "İki cihaz" |
 | `ses.golge` | gölge STT kıyası (ufakzeka-kulak); yoksa kapalı, blok varsa varsayılan açık. Bkz. "Gölge STT kıyası" |
 
 ## Gizlilik

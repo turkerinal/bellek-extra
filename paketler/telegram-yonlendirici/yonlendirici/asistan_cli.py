@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import fcntl
+import hashlib
 import json
 import math
 import os
@@ -537,6 +538,8 @@ YASAK_AJANLAR = frozenset({"asistan"})  # iş oturumu asistanın kopyası olamaz
 
 
 def k_ac(oc: OpenCode, ayar: dict, args) -> int:
+    if args.cli or args.proje:
+        raise ValueError("--cli ve --proje yalnız öteki cihazda (--cihaz) kullanılır")
     metin = _metin_al(args)
     if args.ajan in YASAK_AJANLAR:
         raise ValueError(f"'{args.ajan}' ajanıyla iş oturumu açılamaz (build ya da plan kullan)")
@@ -579,6 +582,7 @@ def k_gonder(oc: OpenCode, ayar: dict, args) -> int:
 
 def ayristirici() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="asistan-oc", description="Telegram asistanının OpenChamber oturum aracı")
+    p.add_argument("--cihaz", help="komutun çalışacağı cihaz (iki_cihaz ayarı varsa; verilmezse bu cihaz)")
     alt = p.add_subparsers(dest="komut", required=True)
     a = alt.add_parser("liste", help="oturumları listele (en yeni önce)")
     a.add_argument("--calisan", action="store_true", help="yalnız şu an çalışanlar")
@@ -603,6 +607,8 @@ def ayristirici() -> argparse.ArgumentParser:
     a.add_argument("--model", help="sağlayıcı/model[#efor]")
     a.add_argument("--ajan", default="build")
     a.add_argument("--dizin", help=argparse.SUPPRESS)
+    a.add_argument("--cli", choices=("claude", "codex", "opencode", "agy"), help="yalnız --cihaz ile: işi yapacak ajan")
+    a.add_argument("--proje", help="yalnız --cihaz ile: o cihazda izinli proje adı (verilmezse iş salt okunurdur)")
     a.add_argument("--metin", help="iş metni (yoksa standart girdi)")
     a.add_argument("--kullanici-mesaji", action="store_true",
                    help="kullanıcının bu turdaki mesajını değiştirmeden ekle (--metin varsa önüne yazılır)")
@@ -662,13 +668,66 @@ def k_bellek(ayar: dict, args) -> int:
     return p.returncode
 
 
+def _uzakta(cihaz: dict, args) -> int:
+    """Öteki cihaz: iş kasa kutusuna konur (`ac`), işler oradan izlenir. Sonucu devredeki bot kullanıcıya kendisi yazar."""
+    from . import cihazlar as C
+    k, es = args.komut, cihaz["es_ad"]
+    if k == "ac":
+        if args.model or args.dizin:
+            raise ValueError("öteki cihazda --model ve --dizin verilmez; --cli ve --proje kullan")
+        tur = su_anki_tur() or {}
+        metin = _metin_al(args)
+        # Aynı ileti aynı işi ikinci kez açmasın (asistan komutu yinelerse).
+        ozet_ = hashlib.sha256(f"{args.baslik}\0{metin}".encode()).hexdigest()[:16]
+        j = C.is_ver(cihaz, es, metin, baslik=_kisa(args.baslik, 80), ajan=args.cli or "", proje=args.proje or "",
+                     anahtar=f"as:{tur['mid']}:{ozet_}" if tur.get("mid") else "")
+        print(f"# cihaz: {es}\n{'zaten verilmişti' if j.get('yinelenen') else 'verildi'}: {j['id']} | {j['baslik']}")
+        if not C.es_acik(cihaz, C.durum(cihaz)):
+            print(f"{es} şu an kapalı ya da erişilemez; iş 24 saat sırada bekler")
+        print("durumunu ve sonucunu bot kullanıcıya kendisi yazar; beklemek için döngü kurma, turunu bitir.")
+        return 0
+    d = C.durum(cihaz)
+    if k == "liste":
+        print(f"# cihaz: {es} ({C.gorulme(cihaz, d)}); yalnız kutudan verilen işler, oradaki öteki oturumlar görünmez")
+        isler = [r for r in d["isler"] if r["yapan_ad"] == es and (not args.calisan or r["durum"] not in C.SON_DURUMLAR)
+                 and (not args.ara or args.ara.lower() in r["baslik"].lower())]
+        for r in reversed(isler[-args.sinir:]):
+            print(f"{r['id']} | {C.DURUM_ADI.get(r['durum'], r['durum'])} | {_kisa(r['baslik'], 70)}")
+        if not isler:
+            print("iş yok")
+        return 0
+    if k not in ("durum", "durdur", "gonder"):
+        raise ValueError(f"'{k}' öteki cihazda çalıştırılamaz (ac, liste, durum, durdur, gonder)")
+    r = C.is_bul(d, args.sid)
+    if k == "durum":
+        print(C.is_satiri(r) + (f"\n\n{r['ozet'][:args.uzunluk]}" if r.get("ozet") else ""))
+    elif k == "durdur":
+        C.is_durdur(cihaz, r["id"])
+        print(f"durdurma istendi: {r['id']}")
+    else:
+        print(f"verildi: {C.surdur(cihaz, r, _metin_al(args))['id']}")
+    return 0
+
+
 def ana(argv: list[str] | None = None, oc: OpenCode | None = None) -> int:
+    from .cihazlar import CihazHata, iki_cihaz
     args = ayristirici().parse_args(argv)
     try:
         ayar = A.ayar_yukle()
     except (OSError, ValueError) as e:
         print(f"hata: ayar okunamadı: {e}", file=sys.stderr)
         return 2
+    try:
+        cihaz = iki_cihaz(ayar)
+        if args.cihaz:
+            adlar = [cihaz["ad"], cihaz["es_ad"]] if cihaz else []
+            if args.cihaz not in adlar:
+                raise ValueError(f"böyle bir cihaz yok: {args.cihaz} (cihazlar: {', '.join(adlar) or 'yalnız bu cihaz'})")
+            if args.cihaz == cihaz["es_ad"]:
+                return _uzakta(cihaz, args)
+    except (CihazHata, ValueError) as e:
+        print(f"hata: {e}", file=sys.stderr)
+        return 1
     if args.komut == "bellek":
         return k_bellek(ayar, args)
     if oc is None:
@@ -677,8 +736,18 @@ def ana(argv: list[str] | None = None, oc: OpenCode | None = None) -> int:
     islem = {"liste": k_liste, "durum": k_durum, "modeller": k_modeller, "ac": k_ac, "gonder": k_gonder,
              "durdur": k_durdur, "model": k_model, "kota": k_kota,
              "yetki": k_yetki}[args.komut]
+    iki_liste = args.komut == "liste" and cihaz and not args.cihaz
     try:
-        return islem(oc, ayar, args)
+        if iki_liste:
+            print(f"# cihaz: {cihaz['ad']}")
+        kod = islem(oc, ayar, args)
+        if iki_liste:
+            sys.stdout.flush()
+            try:
+                _uzakta(cihaz, args)
+            except CihazHata as e:
+                print(f"# cihaz: {cihaz['es_ad']}\n{e}")
+        return kod
     except (OpenCodeHata, ValueError) as e:
         print(f"hata: {' '.join(str(e).split())}", file=sys.stderr)  # tek satır
         return 1

@@ -23,7 +23,9 @@ from pathlib import Path
 
 from . import ayar as A
 from . import golge as GOLGE
+from . import cihazlar as CIHAZ
 from . import kota as KOTA
+from . import nobet as NOBET
 from . import pano as PANO
 from . import ses as SES
 from .asistan_cli import KUYRUK_ADI, evren_saglayicilari
@@ -48,6 +50,7 @@ Komutlar:
 /son — asistanın son yanıtı ve çalışıp çalışmadığı
 /dur — asistanı durdurur (bir iş iletisine yanıt olarak yazılırsa o işi)
 /calisan — şu an çalışan oturumlar
+/cihaz [ad iş] — hangi cihaz devrede; işi seçtiğiniz cihaza verir
 /bekleyen — yanıt bekleyen izin ve onay soruları
 /model [sağlayıcı/model [efor]] — asistanın modelini değiştirir
 /efor [seviye] — asistanın düşünme seviyesini değiştirir
@@ -121,6 +124,7 @@ KOMUTLAR = [
     ("son", "Asistanın son yanıtı"),
     ("dur", "Asistanın çalışmasını durdur"),
     ("calisan", "Şu an çalışan oturumlar"),
+    ("cihaz", "Devredeki cihaz / işi seçilen cihaza ver"),
     ("bekleyen", "Yanıt bekleyen izin ve onay soruları"),
     ("model", "Asistanın modelini değiştir"),
     ("efor", "Asistanın efor (düşünme) seviyesini değiştir"),
@@ -619,6 +623,16 @@ def _golge_bildir(golge, sonuc, sure_sn: float, hata: str | None = None) -> None
         pass
 
 
+def _dosya_izi(yollar) -> tuple:
+    iz = []
+    for y in yollar:
+        try:
+            iz.append(os.stat(y).st_mtime_ns)
+        except OSError:
+            iz.append(0)
+    return tuple(iz)
+
+
 class Bot:
     _yoklamada = False  # ana iş parçacığı getUpdates beklemesinde mi (sinyal işleyicisi okur)
 
@@ -641,6 +655,11 @@ class Bot:
         self.bellek_calistir = bellek_calistir
         self.stt_coz = lambda dosya: SES.stt_coz(dosya, self.ayar, dur_istegi=self.dur_istegi)
         self.tts_uret = lambda metin: SES.tts_uret(metin, self.ayar, self.durum.yol.parent)
+        self.cihaz = CIHAZ.iki_cihaz(ayar)  # None: tek cihaz, aşağıdaki nöbet yolu hiç çalışmaz
+        self._kutu_kilidi = threading.RLock()
+        self.nobet = NOBET.Nobet(self.tg, self.cihaz["rol"], uyku=self.uyku) if self.cihaz else None
+        if self.cihaz and self.cihaz["rol"] == "yedek" and not self.chat:  # yedek dinlemediği için /start ile eşleşemez
+            self.durum.v.update(self.cihaz["sohbet"])
         self.uzak_onay = UzakOnay(self)  # bellek'in onaylarını Telegram'dan düğmeyle (gerekirse PIN tuş takımıyla) yanıtlama
 
     def _bekle(self, sn: float) -> None:
@@ -764,6 +783,10 @@ class Bot:
             komutlar_kayitli = True
         except TelegramHata as e:
             gunluk("komut menüsü kaydedilemedi:", e)
+        if self.nobet:
+            self._arka_planda(self._nobet_dongusu)
+            self._arka_planda(self._gelen_dongusu)
+            self._arka_planda(self._kutu_dongusu)
         if self.chat:
             self._kurtarma_bildir()
             self.izlemeleri_surdur()
@@ -772,20 +795,29 @@ class Bot:
         self._arka_planda(self._uzak_onay_dongusu)
         bekle = 1
         while not self.dur_istegi.is_set():
+            if self.nobet and not self._nobet_hazir():
+                self.uyku(1)
+                continue
             try:
                 self._yoklamada = True
                 if self.dur_istegi.is_set():  # sinyal bayrak kalkmadan hemen önce geldiyse 50 sn bekleme
                     self._yoklamada = False
                     break
                 try:
-                    gunc = self.tg.guncellemeler(int(self.durum.v.get("offset") or 0))
+                    # Yedek kısa yoklar: ana cihaz dönünce nöbeti çabuk bıraksın.
+                    kisa = {"bekle": 10} if self.cihaz and self.cihaz["rol"] == "yedek" else {}
+                    gunc = self.tg.guncellemeler(int(self.durum.v.get("offset") or 0), **kisa)
                 finally:
                     self._yoklamada = False
                 bekle = 1
+                if self.nobet:
+                    self.nobet.cakisma_yok()
             except _Durdur:
                 break
             except Exception as e:  # noqa: BLE001 — beklenmedik ağ hatası servisi düşürmesin (StartLimit → failed)
                 gunluk("getUpdates:", e if isinstance(e, TelegramHata) else f"beklenmedik {type(e).__name__}")
+                if self.nobet and getattr(e, "kod", None) == 409 and self._nobet_cakisti():
+                    continue
                 # Kopuk ağda uzun susma düğme basışını Telegram'ın süresinden sonraya bırakır; sunucu hatasında (HTTP
                 # kodu var) geri çekilme 60 sn'ye kadar uzar.
                 self.uyku(min(bekle, 60 if getattr(e, "kod", None) else AG_HATASI_AZAMI_BEKLEME))
@@ -805,6 +837,13 @@ class Bot:
                 if not isinstance(u, dict):
                     continue
                 uid = u.get("update_id")
+                if self.nobet and not self._guncelleme_islendi_mi(uid):
+                    if not self.nobet.sahiplen(uid):
+                        self.uyku(1)
+                        break  # işlenmedi ve onaylanmadı: nöbeti alan bot Telegram'dan yeniden alır
+                    if self._devirde_islenmis(u):
+                        self._guncelleme_kaydet(uid, offset_ilerlet=True)
+                        continue
                 try:
                     self.isle(u)
                 except Exception:  # noqa: BLE001 — tek bir güncelleme botu düşürmesin; offset yine ilerler (zehirli döngü olmaz)
@@ -815,12 +854,331 @@ class Bot:
                     except TelegramHata:
                         pass
                 self._guncelleme_kaydet(uid, offset_ilerlet=True)
+        if self.nobet and self.nobet.etkin:
+            self._nobet_birak(kapanis=True)
+
+    # ------------------------------------------------------------------ iki cihaz (nobet.py, cihazlar.py)
+    def _nobet_dongusu(self) -> None:
+        hata = 0
+        while not self.dur_istegi.is_set():
+            try:
+                self.nobet.adim()
+                hata = 0
+            except Exception as e:  # noqa: BLE001 — nabız ölürse bot kendini durdurur; döngü sürmeli
+                hata += 1
+                if hata in (1, 30):
+                    gunluk("nöbet kaydı:", e if isinstance(e, TelegramHata) else "\n" + traceback.format_exc(limit=5))
+            acele = self.cihaz["rol"] == "ana" and not self.nobet.etkin
+            self.dur_istegi.wait(5 if acele else NOBET.GOZ_SN)
+
+    def _nobet_hazir(self) -> bool:
+        n = self.nobet
+        if n.etkin and n.birak_istendi:
+            self._nobet_birak()
+        if not n.etkin:
+            return False
+        if n.yeni_devir:
+            n.yeni_devir = False
+            if n.es_etkindi:
+                # Öteki bot konumu ilerletti: onaylanmamış en eski güncellemeden başla, yinelenenleri kimlikler ayıklar.
+                with self.durum.kilit:
+                    self.durum.v["offset"] = 0
+                    self.durum.kaydet()
+                self._devir_bildir()
+        return True
+
+    def _devir_bildir(self) -> None:
+        c = self.cihaz
+        gunluk("nöbet devralındı:", c["ad"])
+        if not self.chat:
+            return
+        metin = f"🔁 Devrede: {c['ad']}"
+        if c["rol"] == "yedek":
+            metin += (f"\n{c['es_ad']} kapalı ya da internete ulaşamıyor. Oradaki oturumlara o dönene kadar ulaşılamaz; "
+                      "yeni işler bu cihazda açılır.")
+        else:
+            metin += f"\nYeni işler yine burada açılır; {c['es_ad']} üzerindeki işler sürer, sonuçları oradan gelir."
+        try:
+            self.yaz(metin)
+        except TelegramHata as e:
+            gunluk("devir bildirimi gönderilemedi:", e)
+
+    def _nobet_birak(self, kapanis: bool = False) -> None:
+        try:  # işlenenler Telegram'da onaylansın ki öteki bot onları yeniden almasın
+            self.tg.guncellemeler(int(self.durum.v.get("offset") or 0), bekle=0)
+        except Exception as e:  # noqa: BLE001 — kayıttaki kimlik yinelenmeyi yine önler
+            gunluk("konum onaylanamadı:", type(e).__name__)
+        try:
+            self.nobet.birak(kapanis)
+        except TelegramHata as e:
+            gunluk("nöbet bırakma yazılamadı:", e)
+
+    def _nobet_cakisti(self) -> bool:
+        try:
+            cekildi = self.nobet.cakisma()
+        except TelegramHata:
+            cekildi = True
+        if cekildi and self.chat:
+            try:
+                self.yaz(f"⚠️ {self.cihaz['ad']} çekildi: Telegram'ı başka bir bot da dinliyor. "
+                         f"{self.cihaz['es_ad']} üzerindeki botun iki_cihaz ayarını denetleyin.")
+            except TelegramHata:
+                pass
+        return cekildi
+
+    def _devirde_islenmis(self, u: dict) -> bool:
+        """Öteki bot bu güncellemeye başladıysa burada çalıştırılmaz; bitip bitmediği bilinmiyorsa kullanıcıya sorulur."""
+        durum = self.nobet.devir_durumu(u["update_id"])
+        if durum == "yarim" and self._sahibinden(u):
+            mesaj = u.get("message") or (u.get("callback_query") or {}).get("message") or {}
+            try:
+                self.yaz(f"⚠️ {self.cihaz['es_ad']} bu iletiyi işlerken kesildi; işin başlayıp başlamadığı bilinmiyor. İki kez "
+                         "çalışmasın diye burada yinelemedim. Gerekiyorsa yeniden gönderin.", yanitla=mesaj.get("message_id"))
+            except TelegramHata as e:
+                gunluk("yarım kalan ileti bildirilemedi:", e)
+        return durum is not None
+
+    def _sahibinden(self, u: dict) -> bool:
+        cq = u.get("callback_query")
+        kaynak = cq if isinstance(cq, dict) else u.get("message")
+        if not self.chat or not isinstance(kaynak, dict):
+            return False
+        sohbet = ((kaynak.get("message") or {}) if kaynak is cq else kaynak).get("chat") or {}
+        return sohbet.get("id") == self.chat and self._yetkili(kaynak.get("from"))
+
+    def _gelen_dongusu(self) -> None:
+        """Öteki cihazın ilettiği (bu cihaza ait) düğme basışları ve mesajlar. Telegram'ı dinlemek gerekmez."""
+        d = CIHAZ.gelen_dizini()
+        for p in d.glob("*.isleniyor"):
+            p.unlink(missing_ok=True)
+            if self.chat:
+                self._yaz_sessiz("⚠️ Bu cihaza iletilen bir mesaj işlenirken bot kesildi; gerekiyorsa yeniden gönderin.", None)
+        while not self.dur_istegi.is_set():
+            self._gelenleri_isle()
+            self.dur_istegi.wait(1)
+
+    def _gelenleri_isle(self) -> None:
+        for p in sorted(CIHAZ.gelen_dizini().glob("*.json"), key=lambda x: (len(x.name), x.name)):
+            elde = p.with_suffix(".isleniyor")
+            try:
+                os.replace(p, elde)
+                self.isle(json.loads(elde.read_text(encoding="utf-8")))
+            except Exception:  # noqa: BLE001 — bozuk ileti sırayı tıkamasın
+                gunluk("iletilen güncelleme işlenemedi:\n" + traceback.format_exc(limit=5))
+                if self.chat:
+                    self._yaz_sessiz("⚠️ Bu cihaza iletilen mesaj işlenirken hata oluştu.", None)
+            elde.unlink(missing_ok=True)
+
+    # Kasa kutusu: işlerin durumu ve öteki cihazdan gelen iletiler. Ağ işini `bellek kutu` servisi yapar.
+    def _kutu_dongusu(self) -> None:
+        izle, iz, son, hata = [], None, 0.0, ""
+        while not self.dur_istegi.wait(2):
+            yeni = _dosya_izi(izle)
+            if izle and yeni == iz and time.monotonic() - son < 60:
+                continue
+            iz, son = yeni, time.monotonic()
+            try:
+                izle = self._kutu_turu()
+                hata = ""
+            except Exception as e:  # noqa: BLE001 — kutu okunamadı diye bot durmasın
+                m = str(e) if isinstance(e, (CIHAZ.CihazHata, TelegramHata)) else traceback.format_exc(limit=5)
+                if m != hata:
+                    gunluk("kasa kutusu:", m)
+                hata = m
+
+    def _kutu_turu(self) -> list[str]:
+        CIHAZ.gelenleri_al(self.cihaz)
+        d = CIHAZ.durum(self.cihaz)
+        if self.nobet.etkin and self.chat:  # durumu yalnız devredeki cihaz söyler
+            for r in d["isler"]:
+                self._is_bildir(r)
+        return [str(y) for y in d.get("izle") or []]
+
+    def _is_bildir(self, r: dict) -> None:
+        with self._kutu_kilidi:
+            kay = self.durum.v.setdefault("kutu_mesaj", {}).get(r["id"])
+            bitti = r["durum"] in CIHAZ.SON_DURUMLAR
+            if r.get("soylendi") or (not bitti and not kay and r["yon"] == "alinan"):
+                return
+            if kay and kay["durum"] == r["durum"]:
+                if bitti:  # ileti gitti ama öteki cihaza söylenmeden kapanmıştı
+                    CIHAZ.soylendi(self.cihaz, r["id"], r["durum"])
+                return
+            metin = CIHAZ.is_satiri(r)
+            kisa = r["id"][-6:]
+            if not bitti:
+                dugme = [[{"text": "⏹ Durdur", "callback_data": f"ki|d|{kisa}"}]]
+                if kay:
+                    self._duzenle_sessiz(kay["mid"], metin, dugme)
+                else:
+                    kay = {"mid": self.yaz(metin, dugmeler=dugme)[0]}
+            else:
+                dugme = ([[{"text": "🔧 Çözmeyi dene", "callback_data": f"ki|c|{kisa}"}]]
+                         if r["durum"] in ("cakisma", "hata") and r.get("dal") else None)
+                if kay:
+                    self._duzenle_sessiz(kay["mid"], metin)
+                mid = self.yaz(f"{metin}\n\n{r.get('ozet') or ''}".strip(), yanitla=(kay or {}).get("mid"), dugmeler=dugme)[0]
+                kay = kay or {"mid": mid}
+            with self.durum.kilit:
+                m = self.durum.v["kutu_mesaj"]
+                m[r["id"]] = {**kay, "durum": r["durum"]}
+                for eski in sorted(m)[:-300]:
+                    del m[eski]
+                self.durum.kaydet()
+        if bitti:
+            CIHAZ.soylendi(self.cihaz, r["id"], r["durum"])
+
+    def _is_dugmesi(self, cq: dict, veri: str) -> None:
+        _, eylem, kisa = (veri.split("|") + ["", ""])[:3]
+        try:
+            r = CIHAZ.is_bul(CIHAZ.durum(self.cihaz), kisa)
+            if eylem == "d":
+                CIHAZ.is_durdur(self.cihaz, r["id"])
+                self._cevapla(cq["id"], f"{r['yapan_ad']} cihazına durdurma isteği yollandı")
+            else:
+                j = CIHAZ.coz(self.cihaz, r)
+                self._cevapla(cq["id"], "Zaten istenmişti" if j.get("yinelenen") else f"{r['yapan_ad']} çözmeyi deneyecek")
+        except CIHAZ.CihazHata as e:
+            self._cevapla(cq["id"], _kisalt(str(e), 190))
+
+    def _is_ver(self, ad: str, govde: str, uid, mid) -> None:
+        """`/cihaz <ad> [@ajan] [#proje] <iş>`: iş kutuya konur; durumunu tek ileti izler."""
+        ajan, proje = "", ""
+        while m := re.match(r"(@|#)(\S+)\s+", govde):
+            if m[1] == "@":
+                ajan = m[2].lower()
+            else:
+                proje = m[2]
+            govde = govde[m.end():]
+        try:
+            j = CIHAZ.is_ver(self.cihaz, ad, govde, baslik=_kisalt(govde.split("\n")[0], 70), ajan=ajan, proje=proje,
+                             anahtar=f"tg:{uid}")
+            d = CIHAZ.durum(self.cihaz)
+            self._is_bildir(CIHAZ.is_bul(d, j["id"]))
+            if ad == self.cihaz["es_ad"] and not CIHAZ.es_acik(self.cihaz, d):
+                self.yaz(f"ℹ️ {ad} şu an kapalı ya da erişilemez. İş sırada bekler; 24 saat içinde açılırsa yapılır. Oradaki açık "
+                         "oturumlara o zamana kadar ulaşılamaz.", yanitla=mid)
+        except CIHAZ.CihazHata as e:
+            self.yaz(f"⚠️ İş verilemedi: {e}", yanitla=mid)
+
+    def _ise_yanit(self, iid: str, metin: str, uid, mid) -> None:
+        try:
+            CIHAZ.surdur(self.cihaz, CIHAZ.is_bul(CIHAZ.durum(self.cihaz), iid), metin, anahtar=f"tg:{uid}")
+            self._kutu_turu()
+        except CIHAZ.CihazHata as e:
+            self.yaz(f"⚠️ {e}", yanitla=mid)
+
+    def _cihaza_yonlendir(self, u: dict) -> bool:
+        """Güncelleme öteki cihazınsa oraya iletir ya da ulaşılamadığını söyler → True. Düğme etiketini soyar."""
+        if not self._sahibinden(u):
+            return False
+        c, cq = self.cihaz, u.get("callback_query")
+        if cq:
+            sahip, veri = CIHAZ.dugme_sahibi(str(cq.get("data") or ""))
+            if veri.startswith("ki|"):  # iş düğmeleri iki cihazda da geçerlidir
+                self._is_dugmesi(cq, veri)
+                return True
+            if sahip == c["rol"]:
+                cq["data"] = veri
+                return False
+            if c["rol"] == "yedek":
+                self._cevapla(cq["id"], f"Bu düğme {c['es_ad']} cihazına ait; o şu an kapalı ya da erişilemez. Açılınca yeniden basın.")
+                return True
+            hata = self._ese_ilet(u)
+            self._cevapla(cq["id"], _kisalt(f"İletilemedi: {hata}" if hata else f"{c['es_ad']} cihazına iletiliyor (1 dk sürebilir)",
+                                            190))
+            return True
+        msg = u["message"]
+        metin = msg.get("text") or ""
+        mid = msg.get("message_id")
+        m = re.fullmatch(r"/cihaz(?:@\S+)?(?:\s+(\S+)(?:\s+([\s\S]+))?)?\s*", metin, re.I)
+        if m:
+            ad, govde = (m[1] or "").lower(), (m[2] or "").strip()
+            if not ad:
+                self.yaz(self._cihaz_metni(), yanitla=mid)
+            elif ad not in (c["ad"].lower(), c["es_ad"].lower()):
+                self.yaz(f"'{_kisalt(m[1], 40)}' diye bir cihaz yok. Cihazlar: {c['ad']}, {c['es_ad']}", yanitla=mid)
+            elif not govde:
+                self.yaz(f"Kullanım: /cihaz {m[1]} [@ajan] [#proje] <iş>", yanitla=mid)
+            elif ad == c["ad"].lower() and govde[0] not in "@#":  # bu cihazda sıradan mesaj
+                msg["text"] = govde
+                return False
+            else:
+                self._is_ver(c["ad"] if ad == c["ad"].lower() else c["es_ad"], govde, u.get("update_id"), mid)
+            return True
+        if c["rol"] == "yedek" and re.fullmatch(r"\s*(?:\d\s*){4}", metin):
+            # Onay kodu ana cihazın isteğine aittir; burada karşılığı yoktur ve asistana (modele) düşmemelidir.
+            try:
+                self.tg.mesaj_sil(self.chat, mid)
+            except (TelegramHata, AttributeError):
+                pass
+            self.yaz(f"4 haneli kodu sildim, kimseye iletmedim: onay kodları {c['es_ad']} üzerindeki isteklere aittir ve o şu an "
+                     "erişilemez.")
+            return True
+        rt = msg.get("reply_to_message") or {}
+        if not (rt.get("from") or {}).get("is_bot"):
+            return False
+        m = CIHAZ.IS_RE.search(str(rt.get("text") or ""))
+        if m and metin and not metin.startswith("/"):
+            self._ise_yanit(m[1], metin, u.get("update_id"), mid)
+            return True
+        esin = str(rt.get("text") or "").partition("\n")[0] == f"{CIHAZ.ISARET}{c['es_ad']}"
+        if c["rol"] == "ana" and esin:
+            self._mesaji_ese_ver(u, mid)
+            return True
+        if (c["rol"] == "yedek" and str(rt.get("message_id")) not in self.durum.v["mesaj_oturum"]
+                and not str(rt.get("text") or "").startswith(f"{CIHAZ.ISARET}{c['ad']}\n")):
+            self.yaz(f"⚠️ Yanıtladığınız ileti {c['es_ad']} üzerindeki bir işe ait; o cihaz kapalı ya da erişilemez, oturumuna "
+                     f"yazamam. {c['es_ad']} dönünce yeniden yanıtlayın ya da burada yapılacak yeni iş için \"Yanıtla\" "
+                     "kullanmadan yazın.", yanitla=mid)
+            return True
+        return False
+
+    def _ese_ilet(self, u: dict) -> str | None:
+        try:
+            CIHAZ.guncelleme_ilet(self.cihaz, u)
+        except CIHAZ.CihazHata as e:
+            return str(e)
+        return None
+
+    def _mesaji_ese_ver(self, u: dict, mid: int) -> None:
+        hata = self._ese_ilet(u)
+        self.yaz(f"⚠️ İletilemedi: {hata}." if hata
+                 else f"➡️ {self.cihaz['es_ad']} cihazına iletiliyor (1 dk sürebilir); yanıt oradan gelir.",
+                 yanitla=mid)
+
+    def _cihaz_metni(self) -> str:
+        c = self.cihaz
+        try:
+            d = CIHAZ.durum(c)
+            es, isler, hata = CIHAZ.gorulme(c, d), d["isler"][-5:], d.get("hata")
+        except CIHAZ.CihazHata as e:
+            es, isler, hata = "bilinmiyor", [], str(e)
+        satirlar = [f"Devrede: {c['ad']} ({c['rol']})", f"{c['es_ad']}: {es}"]
+        if c["rol"] == "yedek":
+            satirlar.append(f"{c['es_ad']} dönene kadar oradaki oturumlara ulaşılamaz; ona verilen iş sırada bekler.")
+        if hata:
+            satirlar.append(f"⚠️ {hata}")
+        satirlar += ["", f"Cihaz belirtmezseniz iş {c['ad']} üzerinde açılır.",
+                     f"Ötekine vermek için: /cihaz {c['es_ad']} [@ajan] [#proje] <iş>"]
+        return "\n".join(satirlar + [f"\n{CIHAZ.is_satiri(r)}" for r in reversed(isler)])
+
+    def _es_calisanlar(self) -> str:
+        c = self.cihaz
+        try:
+            d = CIHAZ.durum(c)
+            isler = [CIHAZ.is_satiri(r) for r in d["isler"] if r["durum"] not in CIHAZ.SON_DURUMLAR]
+            govde = CIHAZ.gorulme(c, d) + "\nTelegram'dan verilmemiş oturumları burada görünmez."
+        except CIHAZ.CihazHata as e:
+            isler, govde = [], str(e)
+        return f"\n\n{CIHAZ.ISARET}{c['es_ad']}: {govde}" + "".join(f"\n\n{x}" for x in isler)
 
     def isle(self, u: dict) -> None:
         uid = u.get("update_id")
         if self._guncelleme_islendi_mi(uid):
             return
-        self._isle_govde(u)
+        if not (self.cihaz and self._cihaza_yonlendir(u)):
+            self._isle_govde(u)
         if isinstance(uid, int) and not isinstance(uid, bool):
             self._guncelleme_kaydet(uid, offset_ilerlet=False)
 
@@ -1101,6 +1459,8 @@ class Bot:
                 self._yaz_sessiz("Kullanım: /pano", mid)
             elif not self._tekil_arka_planda("pano", self._pano_gonder, mid):
                 self._yaz_sessiz("⏳ Bellek panosu hazırlanıyor.", mid)
+        elif ad == "/cihaz":  # iki cihaz açıksa _cihaza_yonlendir karşılar
+            self.yaz("Bot tek cihazda çalışıyor (ayarda iki_cihaz yok).", yanitla=mid)
         elif ad == "/calisan":
             self._arka_planda(self._calisan_gonder, mid, None)
         elif ad in ("/oneriler", "/oneri"):
@@ -3112,6 +3472,8 @@ class Bot:
     def _calisan_gonder(self, yanitla: int | None, duzenlenecek: int | None) -> None:
         try:
             metin = self.calisan_metni()
+            if self.cihaz:
+                metin = f"Cihaz: {self.cihaz['ad']}\n{metin}{self._es_calisanlar()}"
         except Exception as e:  # noqa: BLE001
             gunluk("çalışanlar okunamadı:\n" + traceback.format_exc(limit=5))
             metin = f"⚠️ Çalışan sohbetler okunamadı ({type(e).__name__}); ayrıntı servis günlüğünde."
@@ -3311,7 +3673,9 @@ def ana(argv: list[str]) -> int:
         A.ayar_dogrula(A.ayar_yukle())
     if komut == "calistir":
         ayar = A.ayar_yukle()
-        bot = Bot(Telegram(A.token_oku()), Bilesik(ayar, isci=True), ayar, A.Durum())
+        cihaz = CIHAZ.iki_cihaz(ayar)
+        tg = CIHAZ.CihazTelegram(A.token_oku(), cihaz) if cihaz else Telegram(A.token_oku())
+        bot = Bot(tg, Bilesik(ayar, isci=True), ayar, A.Durum())
         bot.calistir()
         return 0
     if komut == "eslestir":
