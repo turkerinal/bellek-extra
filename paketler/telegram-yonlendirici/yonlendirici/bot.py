@@ -2335,6 +2335,38 @@ class Bot:
                 self._yaz_sessiz("⚠️ Sesli yanıt ayarı (sesli_yanit) kapalı.", iz.get("mid"), sid)
         return True
 
+    @staticmethod
+    def _is_yanit_anahtarlari(asistan_id: str | None, idle_id: str | None) -> list[str]:
+        """İş sonucunun oturum içi kimliği: yanıt iletisi ve tur sonu (idle) kimliği; metne dayanmaz."""
+        anahtarlar: list[str] = []
+        if isinstance(asistan_id, str) and asistan_id:
+            anahtarlar.append(asistan_id)
+        if isinstance(idle_id, str) and idle_id:
+            anahtarlar.append(f"idle:{idle_id}")
+        return anahtarlar
+
+    def _is_yanit_iletildi_mi(self, sid: str, asistan_id: str | None, idle_id: str | None) -> bool:
+        anahtarlar = self._is_yanit_anahtarlari(asistan_id, idle_id)
+        if not anahtarlar:
+            return False
+        with self.durum.kilit:
+            gecmis = self._son_yanit_listesi(self.durum.v.get("is_son_yanit") or {}, sid)
+            return any(a in gecmis for a in anahtarlar)
+
+    def _is_yanit_kaydet(self, sid: str, asistan_id: str | None, idle_id: str | None) -> None:
+        """Yalnız teslim başarılı olduktan sonra diske yazılır; bot yeniden başlasa da aynı yanıt tekrar etmez."""
+        anahtarlar = self._is_yanit_anahtarlari(asistan_id, idle_id)
+        if not anahtarlar:
+            return
+        with self.durum.kilit:
+            kayit = self.durum.v.setdefault("is_son_yanit", {})
+            gecmis = [x for x in self._son_yanit_listesi(kayit, sid) if x not in anahtarlar] + anahtarlar
+            kayit[sid] = gecmis[-(SON_YANIT_GECMIS * 2):]
+            if len(kayit) > 200:
+                for eski in list(kayit)[:len(kayit) - 200]:
+                    del kayit[eski]
+            self.durum.kaydet()
+
     def _is_tamam(self, sid: str, sonu: str, iid: str | None = None) -> None:
         """Sonucu iletilen iş: sırada bekleyen ikinci iş varsa o başlar; yoksa takip evresine geçer (kesilen tur
         ve takip_saat=0 doğrudan biter)."""
@@ -2444,9 +2476,13 @@ class Bot:
                     if sonuc is None:
                         self._is_guncelle(sid, bakilan_idle=iid)  # bu idle bizim turumuzun sonu değil
                         continue
-                    cevap, sonu, _aid, _idle, hata = sonuc
+                    cevap, sonu, aid, idle_id, hata = sonuc
+                    if self._is_yanit_iletildi_mi(sid, aid, idle_id):
+                        self._is_tamam(sid, sonu, idle_id or iid)
+                        continue
                     if self._is_sonucu_gonder(sid, iz, cevap, sonu, hata):
-                        self._is_tamam(sid, sonu, iid)
+                        self._is_yanit_kaydet(sid, aid, idle_id)
+                        self._is_tamam(sid, sonu, idle_id or iid)
                     continue
                 # takip evresi: OpenChamber'dan yazılmadan kendiliğinden açılan tur (arka plan işi sonucu) da iletilir
                 tur = self._tur_mesajlari(sid, iid)
@@ -2456,9 +2492,12 @@ class Bot:
                 kendiliginden = (any(m.get("type") == "synthetic" for m in tur)
                                  and not any(m.get("type") == "user" for m in tur))
                 if kendiliginden and asistan is not None:
-                    hata = hata_ozeti(asistan) or hata_ozeti(son_idle[0])
-                    if not self._is_sonucu_gonder(sid, iz, son_metin(asistan), son_idle[0].get("outcome") or "", hata):
-                        continue
+                    aid = asistan.get("id")
+                    if not self._is_yanit_iletildi_mi(sid, aid, iid):
+                        hata = hata_ozeti(asistan) or hata_ozeti(son_idle[0])
+                        if not self._is_sonucu_gonder(sid, iz, son_metin(asistan), son_idle[0].get("outcome") or "", hata):
+                            continue
+                        self._is_yanit_kaydet(sid, aid, iid)
                 self._is_guncelle(sid, bakilan_idle=iid, ilet_hata=0)
             except OpenCodeHata as e:  # bir iş oturumunun hatası öteki işleri kilitlemesin
                 self._is_yoklama_hatasi(sid, iz, e)
