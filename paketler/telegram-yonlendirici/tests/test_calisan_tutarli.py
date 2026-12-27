@@ -75,10 +75,10 @@ class CalisanTutarlilikTest(unittest.TestCase):
         return bilesik, bot
 
     def test_uzun_suren_opencode_turu_iki_listede_de_gorunur(self):
-        """2026-12-27 canlı hatası: ses_d4841cd07ffeMkUQ2hT3PqE8IY 27 dk çalıştı, busy 27 dk eskiydi."""
+        """2026-12-27 canlı hatası: ses_ornekuzunturoturumu000001 27 dk çalıştı, busy 27 dk eskiydi."""
         simdi = time.time()
         uzun = {
-            "id": "ses_d4841cd07ffeMkUQ2hT3PqE8IY",
+            "id": "ses_ornekuzunturoturumu000001",
             "title": "Uydu cihaz onaylarını Telegram'dan verme",
             "model": {"id": "opus", "providerID": "claude-agent", "variant": "medium"},
             "location": {"directory": str(self.proje)},
@@ -93,12 +93,12 @@ class CalisanTutarlilikTest(unittest.TestCase):
         bilesik, bot = self._bilesik_ve_bot(
             oc_servis=[uzun],
             oc_liste=[uzun],
-            oc_calisan={"ses_d4841cd07ffeMkUQ2hT3PqE8IY"},
+            oc_calisan={"ses_ornekuzunturoturumu000001"},
         )
 
         # 1. asistan-oc durum
         rc_d, out_d = _cli_yakala(AC.k_durum, bilesik, self.ayar,
-                                  SimpleNamespace(sid="ses_d4841cd07ffeMkUQ2hT3PqE8IY", uzunluk=500))
+                                  SimpleNamespace(sid="ses_ornekuzunturoturumu000001", uzunluk=500))
         self.assertEqual(rc_d, 0)
         self.assertIn("durum: çalışıyor", out_d)
 
@@ -106,7 +106,7 @@ class CalisanTutarlilikTest(unittest.TestCase):
         rc_l, out_l = _cli_yakala(AC.k_liste, bilesik, self.ayar,
                                   SimpleNamespace(sinir=15, ara=None, calisan=True))
         self.assertEqual(rc_l, 0)
-        self.assertIn("ses_d4841cd07ffeMkUQ2hT3PqE8IY", out_l)
+        self.assertIn("ses_ornekuzunturoturumu000001", out_l)
         self.assertIn("| çalışıyor |", out_l)
 
         # 3. Telegram /calisan
