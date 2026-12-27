@@ -178,6 +178,8 @@ def _durum_dogrula(veri) -> dict:
             raise TypeError("durum alanı bozuk: asistan_oturumlari")
     if "agy_asistan_onay" in veri and not isinstance(veri["agy_asistan_onay"], bool):
         raise TypeError("durum alanı bozuk: agy_asistan_onay")
+    if "sesli_yanit_modu" in veri and not isinstance(veri["sesli_yanit_modu"], bool):
+        raise TypeError("durum alanı bozuk: sesli_yanit_modu")
     if "mesaj_oturum" in veri:
         m = veri["mesaj_oturum"]
         if not isinstance(m, dict) or not all(

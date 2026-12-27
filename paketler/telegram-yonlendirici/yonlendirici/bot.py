@@ -55,6 +55,7 @@ Komutlar:
 /model [sağlayıcı/model [efor]] — asistanın modelini değiştirir
 /efor [seviye] — asistanın düşünme seviyesini değiştirir
 /yetki [süre | kapat | hepsini kapat] — süreli tam yetki (ör. /yetki 30dk) ya da geri alma
+/ses [ac | kapat] — kalıcı sesli yanıt modu
 /kota — Kota göstergesi
 /pano — güncel bellek durumu (model çağırmaz)
 /oneriler — bellek'in açık önerileri (Onayla / Reddet)
@@ -98,6 +99,8 @@ Sesli mesaj gönderdiğinizde bu makinede metne çevrilir, 🎤 ile size yankıl
 
 Yazılı mesajda açıkça sesli yanıt isterseniz ("sesli özetle", "sesli olarak anlat", "sesli oku", "ses at" gibi) o turun yanıtı — iş oturumuna iletilirse iş sonucu özeti de — metne ek olarak yerel TTS ile sesli gelir.
 
+Kalıcı sesli yanıt modu: /ses ac (ya da "bundan sonra hep sesli yanıt ver") ile siz kapatana kadar asistanın her yanıtı ve iş sonucu özetleri sesli de gelir; /ses kapat (ya da "sesli yanıt vermeyi kes") ile kapanır, /ses durumu gösterir. Kod, uzun adres, anahtar, parmak izi okunmaz; PIN sesle gönderilmez.
+
 Fotoğraf ve dosyalar aktarılmaz; açıklaması varsa yalnız açıklama gider.""",
     "uzak": """📲 Uzak onay (bellek)
 
@@ -129,6 +132,7 @@ KOMUTLAR = [
     ("model", "Asistanın modelini değiştir"),
     ("efor", "Asistanın efor (düşünme) seviyesini değiştir"),
     ("yetki", "Asistana süreli tam yetki ver / geri al"),
+    ("ses", "Kalıcı sesli yanıtı aç / kapat / durum"),
     ("kota", "Kota göstergesi"),
     ("pano", "Güncel bellek panosu"),
     ("oneriler", "Bellek önerileri: onayla / reddet"),
@@ -137,7 +141,7 @@ KOMUTLAR = [
 
 # Telefonda Türkçe harfle yazılan komutlar (/yardım, /çalışan, /öneriler) ve yaygın eş adlar aynı komuta gider.
 _KOMUT_ESLERI = {"/help": "/yardim", "/start": "/yardim", "/oneri": "/oneriler", "/durdur": "/dur",
-                 "/bekleyenler": "/bekleyen", "/sorular": "/bekleyen", "/calisanlar": "/calisan"}
+                 "/bekleyenler": "/bekleyen", "/sorular": "/bekleyen", "/calisanlar": "/calisan", "/sesli": "/ses"}
 _TR_KATLA = str.maketrans({"ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u",
                            "Ç": "c", "Ğ": "g", "I": "i", "İ": "i", "Ö": "o", "Ş": "s", "Ü": "u"})
 
@@ -1307,7 +1311,7 @@ class Bot:
         """Metin yanıtını ek olarak Telegram sesli mesajı (sendVoice) olarak yollar.
         `hata_bildir=True` (yazılı mesajda açıkça sesli yanıt istendiğinde) ise TTS/gönderim hatasında kısa bir
         hata mesajı da iletilir; sesli mesajla başlayan otomatik akışta (`False`) gürültü yapılmaz."""
-        if self.dur_istegi.is_set():
+        if self.dur_istegi.is_set() or SES.pin_iceriyor(cevap):
             return
         self._eylem("record_voice")
         try:
@@ -1420,7 +1424,8 @@ class Bot:
                     ref = None
                 bitis = self.tam_yetki_bitis(sid)
                 yetki = f"\n🔓 Tam yetki: kalan {self._sure_metni(bitis)} (/yetki kapat)" if bitis else ""
-                self.yaz(f"Asistan: {self.baslik(sid)}\nModel: {ref_metni(ref)}{yetki}", yanitla=mid, oturum=sid)
+                ses_mod = "\n🔊 Kalıcı sesli yanıt: açık (/ses kapat)" if self.kalici_sesli_mod() else ""
+                self.yaz(f"Asistan: {self.baslik(sid)}\nModel: {ref_metni(ref)}{yetki}{ses_mod}", yanitla=mid, oturum=sid)
         elif ad in ("/model", "/efor"):
             # Bir iş iletisine yanıt olarak yazılırsa o işin (süren oturumun) modeli; değilse asistan oturumu.
             hedef = self._model_hedefi(msg, mid)
@@ -1467,6 +1472,8 @@ class Bot:
             self._arka_planda(self._oneriler_gonder, mid)
         elif ad == "/yetki":
             self.yetki_komutu(arg, mid)
+        elif ad == "/ses":
+            self.ses_komutu(arg, mid)
         else:
             oneri = None if arg else benzer_komut(ad)
             if oneri:  # yazım hatası: asistana boşuna gitmesin, doğru komut dokunulabilir biçimde önerilir
@@ -2001,20 +2008,68 @@ class Bot:
         self.yaz(f"💬 {self.baslik(aktif)} · son yanıt ({durum})\n\n{telegram_duz(son) or '(metin yanıtı yok)'}",
                  yanitla=mid, oturum=aktif)
 
+    def kalici_sesli_mod(self) -> bool:
+        with self.durum.kilit:
+            return bool(self.durum.v.get("sesli_yanit_modu"))
+
+    def _kalici_sesli_mod_ayarla(self, acik: bool, mid: int) -> bool:
+        if acik and not self.ayar.get("sesli_yanit", True):
+            self.yaz("⚠️ Ayar dosyasında sesli_yanit kapalı olduğu için kalıcı sesli yanıt açılamadı.", yanitla=mid)
+            return False
+        with self.durum.kilit:
+            self.durum.v["sesli_yanit_modu"] = bool(acik)
+            self.durum.kaydet()
+        gunluk("kalıcı sesli yanıt:", "açık" if acik else "kapalı")
+        if acik:
+            self.yaz("🔊 Kalıcı sesli yanıt açıldı. Siz kapatana kadar her yanıt sesli de gelecek. (/ses kapat)", yanitla=mid)
+        else:
+            self.yaz("🔇 Kalıcı sesli yanıt kapatıldı. Bundan sonra yalnız sesli mesajlarınızda ya da o turda ses "
+                     "istediğinizde sesli yanıt gelir. (/ses ac)", yanitla=mid)
+        return True
+
+    def ses_komutu(self, arg: str, mid: int) -> None:
+        a = tr_katla(arg).strip()
+        if not a or a == "durum":
+            if self.kalici_sesli_mod():
+                ek = " (uyarı: ayarda sesli_yanit kapalı)" if not self.ayar.get("sesli_yanit", True) else ""
+                self.yaz(f"🔊 Kalıcı sesli yanıt: açık (/ses kapat){ek}", yanitla=mid)
+            else:
+                self.yaz("🔇 Kalıcı sesli yanıt: kapalı (/ses ac)", yanitla=mid)
+        elif a in ("ac", "on", "1", "evet", "baslat", "kalici"):
+            self._kalici_sesli_mod_ayarla(True, mid)
+        elif a in ("kapat", "off", "0", "hayir", "kes", "dur", "durdur"):
+            self._kalici_sesli_mod_ayarla(False, mid)
+        else:
+            self.yaz("Kullanım: /ses · /ses ac · /ses kapat", yanitla=mid)
+
     # ------------------------------------------------------------------ yönlendirme
     def yonlendir(self, metin: str, mid: int, yanit_oturumu: str | None = None, sesli: bool = False,
                   sesli_istek: bool | None = None) -> None:
         """Her mesaj tek asistan oturumuna gider; hangi işe/oturuma gideceğine asistan karar verir."""
+        ham = metin
+        kalici_istek = SES.kalici_sesli_mod_istegi(ham)
+        if kalici_istek == "ac":
+            self._kalici_sesli_mod_ayarla(True, mid)
+            if SES.sadece_kalici_ses_komutu_mu(ham):
+                return
+            sesli_istek = False  # kalıcı mod zaten açık; tek seferlik uyarı gürültüsü olmasın
+        elif kalici_istek == "kapat":
+            self._kalici_sesli_mod_ayarla(False, mid)
+            sesli = False
+            sesli_istek = False
+            if SES.sadece_kalici_ses_komutu_mu(ham):
+                return
         sid = self._asistan_oturumu(mid)
         if not sid:
             return
-        ham = metin
         if sesli_istek is None:
             sesli_istek = SES.sesli_yanit_istegi(ham)
+        sesli_engelle = (kalici_istek is None) and (not sesli_istek) and SES.sesli_yanit_reddi(ham)
         if yanit_oturumu and not self._asistan_mi(yanit_oturumu):
             metin += (f"\n\n[Kullanıcı bu mesajı '{self.baslik(yanit_oturumu)}' ({yanit_oturumu}) oturumuyla ilgili "
                       "bir Telegram iletisine yanıt olarak yazdı.]")
-        self._asistana_ilet(metin, mid, sesli=sesli, ham=ham, sesli_istek=bool(sesli_istek))
+        self._asistana_ilet(metin, mid, sesli=sesli, ham=ham, sesli_istek=bool(sesli_istek),
+                            sesli_engelle=sesli_engelle)
 
     # ------------------------------------------------------------------ asistan kipi
     def _asistan_oturumu(self, mid: int | None = None, ac: bool = True, uyar: bool = True) -> str | None:
@@ -2089,17 +2144,19 @@ class Bot:
 
     def _asistana_ilet(self, metin: str, mid: int | None, sesli: bool = False, sessiz: bool = False,
                        ham: str | None = None, kaynak_is: str | None = None,
-                       sesli_istek: bool = False) -> bool:
+                       sesli_istek: bool = False, sesli_engelle: bool = False) -> bool:
         """Metni asistan oturumuna yollar ve yanıtını izler (yanıt Telegram'a gelir). Gidemezse False.
         ham: kullanıcının değiştirilmemiş metni (asistan-oc --kullanici-mesaji bunu taşır; C6).
         kaynak_is: iş sonucu iletiliyorsa işin oturumu; yanıttaki düğmeler ve Telegram yanıt eşlemesi ona bağlanır.
-        sesli_istek: kullanıcı bu turda açıkça sesli yanıt istedi (metne ek olarak yerel TTS ile ses gönderilir)."""
+        sesli_istek: kullanıcı bu turda açıkça sesli yanıt istedi (metne ek olarak yerel TTS ile ses gönderilir).
+        sesli_engelle: kullanıcı yalnız bu turda sesli yanıt istemedi (kalıcı modu kapatmadan bu turu susturur)."""
         sid = self._asistan_oturumu(mid, uyar=not sessiz)
         if not sid:
             return False
         if sesli:
             metin += SES_NOTU
-        if sesli_istek and not kaynak_is:
+        kalici_aktif = self.kalici_sesli_mod() and bool(self.ayar.get("sesli_yanit", True))
+        if (sesli_istek or kalici_aktif) and not sesli_engelle and not kaynak_is:
             metin += SESLI_ISTEK_NOTU
         try:
             mesaj = self.oc.gonder(sid, metin)
@@ -2114,6 +2171,8 @@ class Bot:
             kayit["sesli"] = True
         if sesli_istek:
             kayit["sesli_istek"] = True
+        if sesli_engelle:
+            kayit["sesli_engelle"] = True
         if ham is not None:
             kayit["ham"] = ham
         if kaynak_is:
@@ -2248,10 +2307,12 @@ class Bot:
         except TelegramHata as e:
             gunluk("iş sonucu Telegram'a da gönderilemedi:", e)
             return False
-        if iz.get("sesli_istek") and (cevap or "").strip():
+        sesli_istek = bool(iz.get("sesli_istek"))
+        kalici_ses = self.kalici_sesli_mod()
+        if (sesli_istek or kalici_ses) and (cevap or "").strip():
             if self.ayar.get("sesli_yanit", True):
-                self._arka_planda(self._sesli_yanit_gonder, sid, cevap, iz.get("mid"), True)
-            else:
+                self._arka_planda(self._sesli_yanit_gonder, sid, cevap, iz.get("mid"), sesli_istek)
+            elif sesli_istek:
                 self._yaz_sessiz("⚠️ Sesli yanıt ayarı (sesli_yanit) kapalı.", iz.get("mid"), sid)
         return True
 
@@ -2300,8 +2361,9 @@ class Bot:
         if len(govde) > azami:
             govde = govde[:azami] + f"\n…(kısaltıldı; tamamı: asistan-oc durum {iz['sid']} --uzunluk 20000)"
         sesli_istek = bool(iz.get("sesli_istek"))
+        kalici_ses = self.kalici_sesli_mod() and bool(self.ayar.get("sesli_yanit", True))
         ses_notu = (" Kullanıcı özeti sesli istedi; yazdığın metin bot tarafından yerel TTS ile sesli mesaj olarak "
-                    "da gönderilecek, okunur düz Türkçe yaz." if sesli_istek else "")
+                    "da gönderilecek, okunur düz Türkçe yaz." if (sesli_istek or kalici_ses) else "")
         metin = (f"[İŞ SONUCU — bunu bot iletti, kullanıcı yazmadı]\nOturum: {iz.get('baslik') or '?'} ({iz['sid']})\n"
                  f"Tur sonucu: {sonu or 'succeeded'}\n\n{govde}\n\n[Kullanıcıya kısa özetle bildir; kullanıcıdan "
                  f"beklenen bir şey varsa açıkça söyle.{ses_notu}]")
@@ -2892,7 +2954,9 @@ class Bot:
                         son[sid] = yeni_gecmis[-SON_YANIT_GECMIS:]
                     self._takip_ekle(sid, kayit["mid"], idle_id, bool(kayit.get("sesli")))
                     self.durum.kaydet()
-                if (kayit.get("sesli") or sesli_istek) and (cevap or "").strip():
+                sesli_engelle = bool(kayit.get("sesli_engelle"))
+                kalici_ses = self.kalici_sesli_mod()
+                if not sesli_engelle and (kayit.get("sesli") or sesli_istek or kalici_ses) and (cevap or "").strip():
                     if self.ayar.get("sesli_yanit", True):
                         sesli_gonder = True
                     elif sesli_istek:

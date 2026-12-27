@@ -206,9 +206,43 @@ def stt_coz(dosya: str | Path, ayar: dict, dur_istegi: threading.Event | None = 
 
 
 # ------------------------------------------------------------------ TTS metin temizleme
-_MD_BAGLANTI_RE = re.compile(r"!?\[([^\]\n]*)\]\((?:https?|ftp)://[^)\s]+\)")
-_URL_RE = re.compile(r"(?:(?:https?|ftp)://|www\.)[^\s<>()]+?(?=[.,;:!?)'\"]*(?:\s|$))", re.I)
+_MD_BAGLANTI_RE = re.compile(r"!?\[([^\]\n]*)\]\((?:https?|ftp|file|ssh)://[^)\s]+\)")
+_URL_RE = re.compile(
+    r"(?:(?:https?|ftp|file|ssh)://|www\.|git@[A-Za-z0-9._-]+:)[^\s<>()]+?(?=[.,;:!?)'\"]*(?:\s|$))",
+    re.I,
+)
+_UZUN_YOL_RE = re.compile(
+    r"(?<![\w.])(?:~|/)(?:[\w.+-]+/){2,}[\w.+-]*/?(?=[.,;:!?)'\"]*(?:\s|$))"
+)
+_PEM_BLOK_RE = re.compile(r"-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----")
+_ANAHTAR_RE = re.compile(
+    r"(?:"
+    r"Bearer\s+[A-Za-z0-9._~+/=-]{16,}"
+    r"|ssh-(?:rsa|ed25519|ecdsa|dss)\s+[A-Za-z0-9+/=]{20,}(?:\s+\S+)?"
+    r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    r"|github_pat_[A-Za-z0-9_]{20,}"
+    r"|gh[pousr]_[A-Za-z0-9]{16,}"
+    r"|sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}"
+    r"|pk_(?:live|test)_[A-Za-z0-9_-]{12,}"
+    r"|AIza[A-Za-z0-9_-]{20,}"
+    r"|AKIA[0-9A-Z]{16}"
+    r"|xox[baprs]-[A-Za-z0-9-]{10,}"
+    r"|(?<!\w)\d{6,12}:[A-Za-z0-9_-]{20,}(?!\w)"
+    r"|(?<!\w)(?:ses|cc|agy)_[A-Za-z0-9_-]{12,}(?!\w)"
+    r"|(?<!\w)[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?!\w)"
+    r")"
+)
+_PARMAK_IZI_RE = re.compile(
+    r"(?:"
+    r"(?:SHA(?:256|512|1)|MD5):[A-Za-z0-9+/=:_-]{16,}"
+    r"|(?<![\w:])(?:[0-9a-fA-F]{2}:){7,}[0-9a-fA-F]{2}(?![\w:])"
+    r"|(?<!\w)(?:[0-9A-Fa-f]{4}\s+){3,}[0-9A-Fa-f]{4}(?!\w)"
+    r"|(?<!\w)[0-9a-fA-F]{16,}(?!\w)"
+    r")"
+)
+_OPAK_BELIRTEC_RE = re.compile(r"(?<![\w/.-])[A-Za-z0-9_+/-]{24,}={0,2}(?![\w/.-])")
 _SATIR_ICI_KOD_RE = re.compile(r"`([^`\n]+)`")
+_SATIR_ICI_KOD_AT_RE = re.compile(r"[\s/\\=(){}\[\]|;&$<>:]|--")
 _TABLO_AYRAC_RE = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$")
 _YATAY_CIZGI_RE = re.compile(r"^\s*[-*_]{3,}\s*$")
 _KALIN_YILDIZ_RE = re.compile(r"\*\*(.+?)\*\*")
@@ -216,6 +250,41 @@ _ITALIK_YILDIZ_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
 _ITALIK_ALT_RE = re.compile(r"(?<!\w)_([^_\n]+)_(?!\w)")
 _USTU_CIZILI_RE = re.compile(r"~~(.+?)~~")
 _CUMLE_SONU_RE = re.compile(r"[.!?]+(?=\s|$)")
+
+_PIN_ETIKET_S = (
+    r"(?:pin(?:\s+kod\w*)?|(?:onay|dogrulama|guvenlik|giris|eslestirme|tek\s+kullanimlik|parola)\s+kod\w*|otp)"
+)
+_PIN_ONDE_RE = re.compile(r"(?<!\w)" + _PIN_ETIKET_S + r"[^\n\d]{0,32}(?<!\d)\d{4,12}(?!\d)")
+_PIN_SONDA_RE = re.compile(r"(?<!\d)\d{4,12}(?!\d)[^\n]{0,24}(?<!\w)" + _PIN_ETIKET_S + r"(?!\w)")
+_YALIN_PIN_RE = re.compile(r"^\s*\d{4,12}\s*$")
+
+
+def pin_iceriyor(metin: str) -> bool:
+    """Metin sesle gönderilmemesi gereken bir PIN ya da 4-12 haneli onay/doğrulama kodu içeriyor mu?"""
+    if not metin or not isinstance(metin, str):
+        return False
+    if _YALIN_PIN_RE.match(metin):
+        return True
+    katli = metin.replace("\u0307", "").translate(_TR_SES_KATLA).lower()
+    return bool(_PIN_ONDE_RE.search(katli) or _PIN_SONDA_RE.search(katli))
+
+
+def _opak_belirtec_sil(m: re.Match) -> str:
+    s = m.group(0)
+    if any(c.isdigit() for c in s) and any(c.isalpha() for c in s):
+        return ""
+    return s
+
+
+def _satir_ici_kod_temizle(m: re.Match) -> str:
+    icerik = m.group(1).strip()
+    if not icerik or len(icerik) >= 36:
+        return ""
+    if _SATIR_ICI_KOD_AT_RE.search(icerik):
+        return ""
+    if _ANAHTAR_RE.search(icerik) or _PARMAK_IZI_RE.search(icerik):
+        return ""
+    return icerik
 
 
 def _emoji_ve_sembol_temizle(s: str) -> str:
@@ -235,12 +304,16 @@ def _emoji_ve_sembol_temizle(s: str) -> str:
 def tts_metin_temizle(metin: str, azami: int = 1500) -> str:
     """Oturum yanıtını TTS için okunur düz Türkçe metne sadeleştirir.
 
-    - Çitli kod bloklarını (```...``` ve sondaki bash bloğu dahil) tamamen düşürür.
-    - URL'leri, Markdown işaretlerini, yatay çizgileri ve yalnız emoji/sembol içeren satırları çıkarır.
+    - PIN / onay kodu içeren metinleri hiç seslendirmez (boş döner).
+    - Çitli kod bloklarını (```...``` ve sondaki bash bloğu dahil), PEM bloklarını ve kod/komut içeren satır içi
+      kod parçalarını düşürür.
+    - URL'leri, uzun dosya yollarını, anahtar/belirteçleri, parmak izlerini, Markdown işaretlerini, yatay çizgileri
+      ve yalnız emoji/sembol içeren satırları çıkarır.
     - `azami` karakter sınırında mümkünse cümle sonundan keser.
     """
-    if not metin:
+    if not metin or pin_iceriyor(metin):
         return ""
+    metin = _PEM_BLOK_RE.sub("", metin)
     satirlar: list[str] = []
     acik_cit = 0
     for ham in metin.split("\n"):
@@ -266,11 +339,15 @@ def tts_metin_temizle(metin: str, azami: int = 1500) -> str:
         # Tablo satırı: hücreleri virgülle birleştir
         if cit.startswith("|"):
             s = ", ".join(h.strip() for h in cit.strip("|").split("|") if h.strip())
-        # Bağlantılar ve URL'ler
+        # Bağlantılar, URL'ler, uzun yollar, anahtarlar ve parmak izleri
         s = _MD_BAGLANTI_RE.sub(r"\1", s)
         s = _URL_RE.sub("", s)
-        # Satır içi kod ve vurgular
-        s = _SATIR_ICI_KOD_RE.sub(r"\1", s)
+        s = _SATIR_ICI_KOD_RE.sub(_satir_ici_kod_temizle, s)
+        s = _UZUN_YOL_RE.sub("", s)
+        s = _ANAHTAR_RE.sub("", s)
+        s = _PARMAK_IZI_RE.sub("", s)
+        s = _OPAK_BELIRTEC_RE.sub(_opak_belirtec_sil, s)
+        # Vurgular
         s = _KALIN_YILDIZ_RE.sub(r"\1", s)
         s = _ITALIK_YILDIZ_RE.sub(r"\1", s)
         s = _ITALIK_ALT_RE.sub(r"\1", s)
@@ -280,6 +357,7 @@ def tts_metin_temizle(metin: str, azami: int = 1500) -> str:
         s = re.sub(r"(?<!\w)#+(?!\w)", "", s)
         s = _emoji_ve_sembol_temizle(s)
         s = re.sub(r"\(\s*\)", "", s)
+        s = re.sub(r"\[\s*\]", "", s)
         s = re.sub(r"[ \t]+", " ", s).strip()
         if not any(ch.isalnum() for ch in s):
             continue
@@ -573,6 +651,13 @@ _SESLENDIR_POZITIF_RE = re.compile(
 )
 
 
+def _ses_metni_hazirla(metin: str) -> str:
+    temiz = _KOD_CIT_RE.sub(" ", metin)
+    temiz = _KOD_SATIR_RE.sub(" ", temiz)
+    temiz = _ALINTI_RE.sub(" ", temiz)
+    return temiz.replace("\u0307", "").translate(_TR_SES_KATLA).lower()
+
+
 def sesli_yanit_istegi(metin: str) -> bool:
     """Yazılı kullanıcı mesajında bu turun yanıtının sesli de gönderilmesi açıkça isteniyor mu?
 
@@ -583,10 +668,7 @@ def sesli_yanit_istegi(metin: str) -> bool:
     """
     if not metin or not isinstance(metin, str):
         return False
-    temiz = _KOD_CIT_RE.sub(" ", metin)
-    temiz = _KOD_SATIR_RE.sub(" ", temiz)
-    temiz = _ALINTI_RE.sub(" ", temiz)
-    katli = temiz.replace("\u0307", "").translate(_TR_SES_KATLA).lower()
+    katli = _ses_metni_hazirla(metin)
     if "ses" not in katli:
         return False
     if _SESLI_OLUMSUZ_RE.search(katli):
@@ -596,3 +678,151 @@ def sesli_yanit_istegi(metin: str) -> bool:
     if not _SESLENDIR_DOSYA_RE.search(katli) and _SESLENDIR_POZITIF_RE.search(katli):
         return True
     return False
+
+
+def sesli_yanit_reddi(metin: str) -> bool:
+    """Kullanıcı bu turda sesli yanıt istemediğini açıkça söyledi mi ("bu sefer sesli istemiyorum", "sesli yazma")?"""
+    if not metin or not isinstance(metin, str):
+        return False
+    katli = _ses_metni_hazirla(metin)
+    if "ses" not in katli:
+        return False
+    return bool(_SESLI_OLUMSUZ_RE.search(katli))
+
+
+# ------------------------------------------------------------------ Kalıcı sesli yanıt modu (doğal dil)
+_KALICI_META_SONRASI_S = (
+    r"(?!\s+(?:degil|diyene|deyinceye|demeden|deyince|dedigimde|dersem|yazana|yazinca|yazdigimda|yazarsam|"
+    r"isteyince|istedigimde|istersem|gibi|ifade\w*|kelime\w*|komut\w*|kadar)\b)"
+)
+_DIYENE_KADAR_RE = re.compile(
+    r"(?<!\w)(?:ben\s+)?[^\n.,;!?]{0,60}?\b(?:kes|kapat|durdur|birak|dur|yeter|istemiyorum|verme|gonderme)\s+"
+    r"(?:diyene|deyinceye)\s+kadar\b"
+)
+_KALICI_IPUCU_RE = re.compile(
+    r"(?<!\w)(?:"
+    r"her\s+(?:seferinde|yanit\w*|cevap\w*|cevab\w*|mesaj\w*|turda|defasinda)"
+    r"|bundan\s+sonra"
+    r"|surekli|kalici(?:\s+olarak)?|daima|devamli|hep"
+    r"|otomatik(?:\s+olarak)?"
+    r"|(?:diyene|deyinceye|soyleyene)\s+kadar"
+    r")(?!\w)"
+)
+_KALICI_AC_FIIL_S = _istek_fiil_deseni((
+    ("ac", "ar", True, False, False),
+    ("baslat", "ir", True, False, False),
+    ("etkinlestir", "ir", False, False, False),
+))
+_KALICI_KAPAT_FIIL_S = _istek_fiil_deseni((
+    ("kes", "er", False, False, False),
+    ("kapat", "ir", True, False, False),
+    ("durdur", "ur", True, False, True),
+    ("birak", "ir", True, False, False),
+))
+
+_KALICI_AC_RELER = (
+    # "kalıcı sesli yanıtı aç", "sesli yanıt modunu aç", "sesli modu aç", "sesli yanıtı aç"
+    re.compile(
+        r"(?<!\w)(?:(?:kalici|surekli|otomatik)\s+)?sesli(?:\s+(?:yanit\w*|cevap\w*|cevab\w*|mod\w*))+"
+        r"(?:\s+(?:de|da|bana|simdi|hemen|lutfen)){0,2}\s+"
+        r"(?:" + _KALICI_AC_FIIL_S + r"|acik\s+(?:olsun|kalsin)(?!\s*m[iu]\b))(?!\w)" + _KALICI_META_SONRASI_S
+    ),
+    # "kalıcı sesli yanıt olsun/gelsin/istiyorum"
+    re.compile(
+        r"(?<!\w)(?:kalici|surekli|otomatik)\s+sesli(?:\s+(?:yanit\w*|cevap\w*|mesaj\w*|mod\w*))?"
+        r"(?:\s+(?:de|da|bana|simdi|hemen|lutfen)){0,2}\s+"
+        r"(?:" + _ISTEK_HAL_S + r"|" + _KALICI_AC_FIIL_S + r")(?!\w)" + _KALICI_META_SONRASI_S
+    ),
+)
+
+_KALICI_KAPAT_RELER = (
+    # "sesli yanıt vermeyi kes/bırak/durdur", "ses kaydı göndermeyi kes/bırak/durdur", "ses göndermeyi kes"
+    re.compile(
+        r"(?<!\w)(?:(?:kalici|surekli|otomatik)\s+)?"
+        r"(?:sesli(?:\s+(?:yanit|cevap|mesaj|olarak))?|ses(?:\s+(?:kaydi|mesaji|yaniti))?)"
+        r"(?:\s+(?:de|da|bana|artik|simdi|lutfen)){0,2}\s+"
+        r"(?:vermeyi|gondermeyi|yollamayi|atmayi|okumayi|konusmayi|iletmeyi)\s+"
+        + _KALICI_KAPAT_FIIL_S + r"(?!\w)" + _KALICI_META_SONRASI_S
+    ),
+    # "sesli yanıtı kapat/kes/durdur", "sesli modu kapat", "kalıcı sesli yanıtı kapat"
+    re.compile(
+        r"(?<!\w)(?:(?:kalici|surekli|otomatik)\s+)?sesli(?:\s+(?:yanit\w*|cevap\w*|cevab\w*|mod\w*))+"
+        r"(?:\s+(?:de|da|artik|simdi|hemen|lutfen)){0,2}\s+"
+        r"(?:" + _KALICI_KAPAT_FIIL_S + r"|kapali\s+(?:olsun|kalsin)(?!\s*m[iu]\b))(?!\w)" + _KALICI_META_SONRASI_S
+    ),
+    # "artık sesli yanıt verme", "bundan sonra ses gönderme", "artık sesli istemiyorum", "bundan sonra sesli olmasın"
+    re.compile(
+        r"(?<!\w)(?:artik|bundan\s+sonra)\s+(?:[^\n.,;!?]{0,30}?\s+)?"
+        r"(?:sesli(?:\s+(?:yanit\w*|cevap\w*|mesaj\w*|olarak))?|ses(?:\s+(?:kayd\w*|mesaj\w*|yanit\w*))?)"
+        r"(?:\s+" + _OLUMSUZ_DOLGU_S + r"){0,3}\s+"
+        r"(?:istem(?:iyorum|em|ez|iyoruz|eyiz|e|eyin(?:iz)?)|"
+        r"olmasin|gelmesin|gerek(?:miyor|mez|\s+yok)|" + _OLUMSUZ_FIIL_S + r")(?!\w)" + _KALICI_META_SONRASI_S
+    ),
+    # "sesli yanıt artık olmasın / gelmesin / verme"
+    re.compile(
+        r"(?<!\w)(?:sesli(?:\s+(?:yanit\w*|cevap\w*|mesaj\w*|olarak))?|ses(?:\s+(?:kayd\w*|mesaj\w*))?)\s+"
+        r"(?:artik|bundan\s+sonra)(?:\s+" + _OLUMSUZ_DOLGU_S + r"){0,2}\s+"
+        r"(?:istem(?:iyorum|em|ez|iyoruz|eyiz|e|eyin(?:iz)?)|"
+        r"olmasin|gelmesin|gerek(?:miyor|mez|\s+yok)|" + _OLUMSUZ_FIIL_S + r")(?!\w)" + _KALICI_META_SONRASI_S
+    ),
+)
+
+_KALICI_AC_SES_RE = re.compile(
+    r"(?<!\w)(?:"
+    + _AD_S + r"(?:\s+" + _DOLGU_S + r"){0,3}\s+(?:" + _TESLIM_RE_S + r"|" + _ISTEK_HAL_S + r")"
+    + r"|" + _BICIM_S + r"(?:\s+" + _DOLGU_S + r"){0,4}\s+(?:" + _KONUSMA_RE_S + r"|" + _ISTEK_HAL_S + r"|gonderilsin|atilsin|yollansin|verilsin)"
+    + r"|ses(?:\s+(?:de|da|bana|bize|hemen|simdi|lutfen|tekrar|yeniden|buraya)){0,2}\s+" + _SES_TESLIM_RE_S
+    + r")(?!\w)" + _KALICI_META_SONRASI_S
+)
+
+
+def kalici_sesli_mod_istegi(metin: str) -> str | None:
+    """Doğal dilde kalıcı sesli yanıt modunu açma ('ac') ya da kapatma ('kapat') isteği var mı?
+
+    Tek seferlik istekler ("sesli özetle", "bu sefer sesli istemiyorum") ve meta sorular
+    ("sesli yanıt vermeyi kes deyince ne olur?", "kalıcı sesli yanıt nasıl açılır?") için None döner.
+    """
+    if not metin or not isinstance(metin, str):
+        return None
+    katli = _ses_metni_hazirla(metin)
+    if "ses" not in katli:
+        return None
+    # "ben sesli yanıt vermeyi kes diyene kadar ..." içindeki koşul yan cümlesini kapatma sayma
+    kosulsuz = _DIYENE_KADAR_RE.sub(" ", katli)
+    if any(r.search(kosulsuz) for r in _KALICI_KAPAT_RELER):
+        return "kapat"
+    if any(r.search(kosulsuz) for r in _KALICI_AC_RELER):
+        return "ac"
+    if _KALICI_IPUCU_RE.search(katli) and not _SESLI_OLUMSUZ_RE.search(kosulsuz):
+        if _KALICI_AC_SES_RE.search(kosulsuz):
+            return "ac"
+    return None
+
+
+_KIBAR_SORU_SONU_RE = re.compile(r"(?:m[iu]s[iu]n(?:uz)?|olur\s*mu)\s*\?\s*$")
+_SAF_EK_KUYRUK_RE = re.compile(
+    r"^\s*(?:lutfen|tesekkur\w*|sag\s*ol\w*|tamam|ok|olur\s*mu|sevinirim|rica\s+ed\w*|simdi|hemen)\s*[.!?]*\s*$"
+)
+
+
+def sadece_kalici_ses_komutu_mu(metin: str) -> bool:
+    """Mesaj yalnız kalıcı sesli modu açıp kapatma isteğinden mi oluşuyor (başka iş/soru yok)?"""
+    if not metin or not isinstance(metin, str):
+        return False
+    satirlar = [s.strip() for s in metin.splitlines() if s.strip()]
+    if len(satirlar) != 1:
+        return False
+    katli = _ses_metni_hazirla(satirlar[0]).strip()
+    if "?" in katli and not _KIBAR_SORU_SONU_RE.search(katli):
+        return False
+    # Başka bir cümle ya da ek istek ("... kes, bugünkü işleri listele", "... aç ve duruma bak") varsa asistana da gitsin.
+    for ayrac in (r"[.;!]\s+", r",\s+", r"\s+(?:ve|bir\s+de|ayrica|simdi\s+de)\s+"):
+        parcalar = re.split(ayrac, katli)
+        if len(parcalar) > 1:
+            for p in parcalar[1:]:
+                p = p.strip()
+                if not p or _SAF_EK_KUYRUK_RE.match(p):
+                    continue
+                if "ses" not in p:
+                    return False
+    return True
