@@ -1,6 +1,7 @@
 """Formların (iş oturumunun soruları) Telegram'a iletilmesi ve oradan yanıtlanması."""
 
 import unittest
+from unittest import mock
 
 from yonlendirici.opencode import OpenCodeHata
 
@@ -227,6 +228,65 @@ class FormTest(unittest.TestCase):
         self.assertIn("Soru", self.tg.giden[-1]["metin"])
         self.assertEqual(self.tg.giden[-1]["yanitla"], self.ileti)
 
+
+class TurSonuSorusuTest(unittest.TestCase):
+    """CLI oturumunun ve öteki cihaz işinin sorusu: form yok, yanıt aynı oturuma/işe yeni ileti olarak gider."""
+
+    SORULAR = [{"soru": "Hangisi?", "secenekler": ["A", "B"], "coklu": False}]
+    setUp, tearDown = FormTest.setUp, FormTest.tearDown
+    msj, esle, bekle, yanitla, son, bas = (FormTest.msj, FormTest.esle, FormTest.bekle, FormTest.yanitla,
+                                           FormTest.son, FormTest.bas)
+
+    def test_cli_turu_soruyla_bitince_form_olur(self):
+        import tempfile
+        from pathlib import Path
+        from yonlendirici import cli_oturum as C
+        kok = Path(tempfile.mkdtemp(dir=self.durum.yol.parent))
+        kasa = kok / "kasa"
+        kasa.mkdir()
+        import json
+        (kasa / "bellek").write_text(
+            "#!/usr/bin/env python3\nimport sys\nif sys.argv[2] == 'yonerge':\n    print('BICIM')\nelse:\n    print(%r)\n"
+            % json.dumps({"metin": "Özet", "sorular": self.SORULAR}), encoding="utf-8")
+        (kasa / "bellek").chmod(0o755)
+        depo = C.Depo(kok / "depo")
+        sid = "cc_0123456789ab"
+        depo.dizin(sid).mkdir(parents=True)
+        depo.meta_yaz(sid, {"id": sid, "model": {"providerID": C.CLAUDE_SAGLAYICI, "id": "opus"}, "time": {}})
+        depo.mesaj_ekle(sid, {"type": "user", "text": "iş"})
+        istemler = []
+
+        class Surucu:
+            def __init__(self, *a):
+                pass
+
+            def tur(self, metin):
+                istemler.append(metin)
+                return "ham yanıt", "succeeded"
+
+        with mock.patch.object(C, "ClaudeSurucu", Surucu):
+            C.tur_isle(sid, [{"text": "iş"}], depo, {"bellek_vault": str(kasa)})
+        self.assertIn("BICIM", istemler[0])
+        uc = C.CliArkaUc(depo=depo)
+        [f] = uc.bekleyen_formlar([])
+        self.assertEqual(([a["title"] for a in f["fields"]], uc.form(sid, f["id"])["state"]["status"]),
+                         (["Hangisi?"], "pending"))
+        depo.kuyruga_ekle(sid, {"id": "m2", "type": "user", "text": "A"})
+        self.assertEqual((uc.formlar(sid), uc.form(sid, f["id"])["state"]["status"]), ([], "answered"))
+
+    def test_is_sorusu_dugmeyle_yanitlanir_ve_isi_surdurur(self):
+        from yonlendirici import cihazlar
+        r = {"id": "2026-12-27-1200-yedek-x-abcdef", "baslik": "x", "sorular": self.SORULAR}
+        self.bot.form_ilet.is_sor(r, None)
+        self.ileti = self.tg.giden[-1]["id"]
+        self.bot.form_ilet.is_sor(r, None)  # ikinci bildirimde yinelenmez
+        self.assertEqual(self.tg.giden[-1]["id"], self.ileti)
+        self.bot.form_ilet.tik()  # sunucuda form yok diye kapanmaz
+        with mock.patch.object(cihazlar, "durum", return_value={}), mock.patch.object(cihazlar, "is_bul", return_value=r), \
+                mock.patch.object(cihazlar, "surdur") as surdur:
+            self.bas("A")
+        self.assertIn("- Hangisi?: A", surdur.call_args.args[2])
+        self.assertEqual(self.yanitlar, [])
 
 if __name__ == "__main__":
     unittest.main()

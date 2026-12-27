@@ -139,7 +139,8 @@ def gorulme(cihaz: dict, d: dict) -> str:
 
 
 def is_satiri(r: dict) -> str:
-    return (f"{DURUM_ADI.get(r['durum'], r['durum'])} · {ISARET}{r['yapan_ad']} · {r['ajan']}"
+    ad = "❓ kararınız bekleniyor" if r.get("sorular") else DURUM_ADI.get(r['durum'], r['durum'])
+    return (f"{ad} · {ISARET}{r['yapan_ad']} · {r['ajan']}"
             f"{' · #' + r['proje'] if r.get('proje') else ''}\n{r['baslik']}\nİş: {r['id']}")
 
 

@@ -222,8 +222,8 @@ class Bilesik:
         self._hedef(sid).form_yanitla(sid, form_id, yanit)
 
     def bekleyen_formlar(self, dizinler) -> list[dict]:
-        """Formlar yalnız OpenCode'dadır; CLI'lerde yoktur."""
-        return self.oc.bekleyen_formlar(dizinler) if self.oc is not None else []
+        """OpenCode'un formları ve CLI oturumlarının tur sonu soruları."""
+        return (self.oc.bekleyen_formlar(dizinler) if self.oc is not None else []) + self.cli.bekleyen_formlar(dizinler)
 
     def durdur(self, sid: str) -> bool:
         return self._hedef(sid).durdur(sid)

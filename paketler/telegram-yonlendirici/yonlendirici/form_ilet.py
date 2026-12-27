@@ -11,7 +11,11 @@ from __future__ import annotations
 import math
 import threading
 import time
+from types import SimpleNamespace
 
+from . import cihazlar as CIHAZ
+from .cihazlar import CihazHata
+from .cli_oturum import CLI_FORM
 from .opencode import OpenCodeHata, _maskele
 from .telegram import TelegramHata
 
@@ -19,6 +23,14 @@ OTURUM_AZAMI = 300
 KAYIT_AZAMI = 200
 MESAJ_AZAMI = 3600  # düzenlenen ileti tek parça kalmalı (iki cihaz öneki için de pay)
 _KAPANMIS = ("formalreadysettlederror", "formnotfounderror", "sessionnotfounderror")
+
+
+def alanlar_yap(sorular: list) -> list[dict]:
+    """bellek'in yapılı soruları (`bellek soru`, `kutu` işi sonucu) → form alanları."""
+    return [{"key": f"q{i}", "title": str(s["soru"]), "required": True, "custom": True,
+             "type": "multiselect" if s.get("coklu") else "string",
+             "options": [{"value": x, "label": x} for x in s.get("secenekler") or []]}
+            for i, s in enumerate(sorular) if isinstance(s, dict) and s.get("soru")]
 
 
 def _kisa(s: str, n: int) -> str:
@@ -143,6 +155,10 @@ class FormIletici:
                          if isinstance(k, dict) and k.get("sid") == sid), None)
 
     # ------------------------------------------------------------------ kayıtlar
+    @staticmethod
+    def _oturum(r: dict):
+        return None if r.get("is") else r["sid"]
+
     def _kayitlar(self) -> dict:
         return self.durum.v.setdefault("formlar", {})
 
@@ -188,7 +204,7 @@ class FormIletici:
         with self.durum.kilit:
             acik = [(f, dict(x)) for f, x in self._kayitlar().items()]
         for r_fid, r in acik:
-            if r.get("durum") == "acik" and r_fid not in bekleyen:
+            if r.get("durum") == "acik" and r_fid not in bekleyen and not r.get("is"):
                 self._kapandi_mi(r_fid, r["sid"])
         for fid, f in bekleyen.items():
             if fid in bilinen:
@@ -226,18 +242,32 @@ class FormIletici:
              "alanlar": [a for a in f["fields"] if isinstance(a, dict) and a.get("key")],
              "soru": (f.get("metadata") or {}).get("kind") == "question", "form_basligi": f.get("title") or "",
              "yanit": {}, "gecilen": [], "adim": 0, "ek": {}, "durum": "acik", "mid": None}
+        self._yayinla(fid, r, self._telegram_mid(kok), sid)
+
+    def is_sor(self, is_kaydi: dict, yanitla) -> None:
+        """Öteki cihazda biten işin soruları; yanıt aynı işi sürdürür."""
+        fid = f"is:{is_kaydi['id']}"
+        alanlar = alanlar_yap(is_kaydi.get("sorular") or [])
+        with self.durum.kilit:
+            if not alanlar or fid in self._kayitlar():
+                return
+        r = {"sid": fid, "is": is_kaydi["id"], "a": self.durum.yeni_kimlik(), "baslik": _metin(is_kaydi.get("baslik")),
+             "t": time.time(), "alanlar": alanlar, "soru": True, "form_basligi": "", "yanit": {}, "gecilen": [],
+             "adim": 0, "ek": {}, "durum": "acik", "mid": None}
+        self._yayinla(fid, r, yanitla, None)
+
+    def _yayinla(self, fid: str, r: dict, yanitla, oturum) -> None:
         r["bilgi"] = any(a.get("type") == "external" for a in r["alanlar"])
         for a in r["alanlar"]:
             if a.get("type") == "multiselect" and isinstance(a.get("default"), list):
                 r["yanit"][a["key"]] = list(a["default"])
-        yanitla = self._telegram_mid(kok)
         metin, dugmeler = self._ciz(r)
         tam = metin
         if len(metin) > MESAJ_AZAMI:
-            for i in self.bot.yaz(tam, yanitla=yanitla, oturum=sid):
+            for i in self.bot.yaz(tam, yanitla=yanitla, oturum=oturum):
                 r["ek"][str(i)] = 0
             metin = self._kisa_metin(r)
-        r["mid"] = self.bot.yaz(metin, yanitla=yanitla, dugmeler=dugmeler, oturum=sid)[-1]
+        r["mid"] = self.bot.yaz(metin, yanitla=yanitla, dugmeler=dugmeler, oturum=oturum)[-1]
         with self.kilit:
             with self.durum.kilit:
                 self._kayitlar()[fid] = r
@@ -317,7 +347,7 @@ class FormIletici:
         if len(metin) > MESAJ_AZAMI:
             if r.get("tam_adim") != r["adim"]:
                 try:
-                    for i in self.bot.yaz(metin, yanitla=r["mid"], oturum=r["sid"]):
+                    for i in self.bot.yaz(metin, yanitla=r["mid"], oturum=self._oturum(r)):
                         r["ek"][str(i)] = r["adim"]
                     r["tam_adim"] = r["adim"]
                 except TelegramHata as e:
@@ -395,7 +425,7 @@ class FormIletici:
                 self.bot._cevapla(cq["id"], "Yanıtınızı yazın.")
                 try:
                     for m in self.bot.yaz(f"✍️ {_kisa(_ad(a), 300)}\nYanıtınızı bu iletiye yazın.", yanitla=r["mid"],
-                                          dugmeler={"force_reply": True}, oturum=r["sid"]):
+                                          dugmeler={"force_reply": True}, oturum=self._oturum(r)):
                         r["ek"][str(m)] = r["adim"]
                     self._kaydet()
                 except TelegramHata as e:
@@ -412,7 +442,7 @@ class FormIletici:
             fid, r, adim = bulunan
 
             def soyle(s: str) -> bool:
-                self.bot._yaz_sessiz(s, mid, r["sid"])
+                self.bot._yaz_sessiz(s, mid, self._oturum(r))
                 return True
 
             if r["durum"] != "acik":
@@ -473,6 +503,23 @@ class FormIletici:
             self.bot._cevapla(cq["id"])
         self._yenile(r)
 
+    def _ilet(self, fid: str, r: dict, yanit: dict) -> None:
+        """Bekleyen formda (OpenCode) yanıt forma yazılır. Tur sonu sorusunda (CLI oturumu, öteki cihaz işi) form
+        yoktur: yanıt aynı oturuma ya da işe yeni ileti olarak gider ve sonucu olağan biçimde izlenir."""
+        if not (r.get("is") or fid.startswith(CLI_FORM)):
+            self.bot.oc.form_yanitla(r["sid"], fid, yanit)
+            return
+        metin = "Sorularının yanıtı:\n" + "\n".join(f"- {a['title']}: {_etiket(a, yanit[a['key']])}"
+                                                     for a in r["alanlar"] if a["key"] in yanit)
+        if r.get("is"):
+            d = CIHAZ.durum(self.bot.cihaz)
+            CIHAZ.surdur(self.bot.cihaz, CIHAZ.is_bul(d, r["is"]), metin, anahtar=f"form:{r['is'][-40:]}")
+            return
+        if self.bot.oc.form(r["sid"], fid)["state"]["status"] != "pending":
+            raise OpenCodeHata("soru kapanmış", "FormAlreadySettledError")
+        if not self.bot.teslim(r["sid"], metin, r["mid"], SimpleNamespace(kaynak="form")):
+            raise OpenCodeHata("oturuma gönderilemedi")
+
     def _gonder(self, fid: str, r: dict, cq: dict | None, mid: int | None = None) -> None:
         """self.kilit altında: yanıt tek kez gönderilir; kapanmış forma ikinci yanıtı sunucu da reddeder."""
         yanit = {a["key"]: r["yanit"][a["key"]] for a in _gorunur(r["alanlar"], r["yanit"]) if a["key"] in r["yanit"]}
@@ -480,14 +527,14 @@ class FormIletici:
         r["denendi"] = True
         self._kaydet()
         try:
-            self.bot.oc.form_yanitla(r["sid"], fid, yanit)
-        except OpenCodeHata as e:
-            if (e.etiket or "").lower() in _KAPANMIS:
+            self._ilet(fid, r, yanit)
+        except (OpenCodeHata, CihazHata) as e:
+            if (getattr(e, "etiket", None) or "").lower() in _KAPANMIS:
                 self._kapat(fid, "Bu soru zaten yanıtlanmış ya da kapanmış; yanıtınız gönderilmedi.")
                 if cq:
                     self.bot._cevapla(cq["id"], "Soru zaten kapanmış.")
                 elif mid:
-                    self.bot._yaz_sessiz("Bu soru zaten kapanmış; yanıtınız gönderilmedi.", mid, r["sid"])
+                    self.bot._yaz_sessiz("Bu soru zaten kapanmış; yanıtınız gönderilmedi.", mid, self._oturum(r))
                 return
             r["durum"] = "acik"
             r["adim"] += 1
@@ -504,4 +551,4 @@ class FormIletici:
             self.bot._cevapla(cq["id"], "Yanıtınız iletildi")
         self._kapat(fid, "Yanıtınız iletildi.")
         if mid:
-            self.bot._yaz_sessiz("✓ Yanıtınız iletildi.", mid, r["sid"])
+            self.bot._yaz_sessiz("✓ Yanıtınız iletildi.", mid, self._oturum(r))

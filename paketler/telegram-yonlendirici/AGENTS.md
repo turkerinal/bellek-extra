@@ -3,7 +3,7 @@
 Bu klasör, tek bir Telegram sohbetinden kişisel bir asistanla konuşmayı sağlayan bir bottur. Bot, Telegram'dan
 gelen her mesajı tek, hiç kapanmayan bir **asistan oturumuna** verir. Asistan işi kendisi yapmaz: `asistan-oc`
 aracıyla kullanıcı adına yeni bir iş oturumu açar ya da süren bir oturuma yazar. Asistan da iş oturumları da üç arka
-uçtan birinde çalışır: **OpenCode** (OpenChamber oturumları), **Claude Code CLI** (`claude-code/<model>`) ya da
+uçtan birinde çalışır: **OpenCode** (OpenChamber isteğe bağlı), **Claude Code CLI** (`claude-code/<model>`) ya da
 **Antigravity CLI** (`agy/<model>`). Yalnız birinin kurulu olması yeter. `asistan-oc` her işi `~/.local/state/telegram-yonlendirici/asistan_isler.jsonl` kuyruğuna ekler;
 bot bu kuyruktan işleri izler, izin isteklerini Telegram'da düğmeyle sorar, iş bitince sonucu asistana iletir ve
 asistanın kısa özeti Telegram'a gelir. Ayrıntılar `README.md` dosyasında.
@@ -122,8 +122,7 @@ Ayar dosyası `~/.config/telegram-yonlendirici/ayar.json`. Alanların tamamı ve
 `yonlendirici/ayar.py` içindeki `VARSAYILAN` sözlüğündedir; kullanıcıya şunları sor:
 
 1. **Proje dizini** (`dizinler`, zorunlu). Asistan oturumu ve asistanın açtığı iş oturumları ilk dizinde açılır.
-   OpenCode kullanılıyorsa OpenChamber kenar çubuğunda görünen bir proje dizini olmalı, yoksa oturumlar listede
-   görünmez. bellek kullanıcısı için bu genellikle vault dizinidir.
+   OpenChamber da kullanılıyorsa kenar çubuğunda görünen bir proje dizini seçin (gerekli değildir). bellek kullanıcısı için bu genellikle vault dizinidir.
 2. **Asistanın modeli** (`asistan_model`, ör. `{"providerID": "<sağlayıcı>", "id": "<model>"}`). Asistan yalnız
    yönlendirme ve özet yaptığı için ucuz ve hızlı bir model yeterlidir. Claude Code için
    `{"providerID": "claude-code", "id": "haiku"}` ya da `"sonnet"`; agy için `{"providerID": "agy", "id": "<model>"}`
@@ -132,7 +131,7 @@ Ayar dosyası `~/.config/telegram-yonlendirici/ayar.json`. Alanların tamamı ve
 3. **Arka uçlar** (`arka_uclar`, isteğe bağlı): ör. `["claude-code", "agy"]`. Verilmezse PATH'te kurulu olanların
    hepsi açılır. agy asistanı için kullanıcı riski kabul ettiyse `"agy_asistan_onay": true`.
 4. İsterse `asistan_ajan` (varsayılan `asistan`; 3. adımdaki dosya adıyla aynı olmalı) ve `asistan_baslik`
-   (OpenChamber'da görünen başlık).
+   (oturum listelerinde görünen başlık).
 
 İş takibi alanları (`isler_aralik_sn`, `is_sonucu_azami`, `takip_saat`, `izleme_azami_sn`) için varsayılanlar
 yeterlidir. Ayarı yaz (değerleri kullanıcının cevaplarıyla değiştir):

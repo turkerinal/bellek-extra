@@ -1,9 +1,9 @@
 # telegram-yonlendirici
 
 Tek Telegram sohbeti üzerinden kişisel bir asistanla konuşursunuz. Botun kendi işlediği komutlar dışında mesajlar tek, hiç kapanmayan
-bir **asistan oturumuna** (OpenCode `asistan` ajanı) gider. Asistan işi kendisi yapmaz: sizin adınıza OpenChamber'da
+bir **asistan oturumuna** (OpenCode `asistan` ajanı) gider. Asistan işi kendisi yapmaz: sizin adınıza
 yeni bir iş oturumu açar ya da süren bir oturuma yazar; bot o işleri izler, iş bitince sonucu asistana iletir,
-asistanın kısa özeti Telegram'a gelir.
+asistanın kısa özeti Telegram'a gelir. OpenChamber gerekmez; kuruluysa OpenCode oturumlarını orada da görürsünüz.
 
 Yalnız Python standart kütüphanesi kullanır. Gerekenler: Python 3.10+, OpenCode 2.x (`opencode api`), bir Telegram
 botu (@BotFather) ve OpenCode'da tanımlı `asistan` ajanı (aşağıda).
@@ -66,7 +66,8 @@ kullanılacağını modelin sağlayıcısı belirler:
   (kısaltmaları dahil) reddedilir.
 - İşçi tur bitmeden ölürse (SIGKILL, OOM, yeniden başlatma) bot bir sonraki yoklamada turu `failed` kapatır ve
   bekleyen izinleri düşürür; izleme ve `/calisan` takılı kalmaz.
-- Formlar (OpenCode'un soru formları) CLI'lerde yoktur.
+- CLI'lerde soru formu aracı yoktur: tur, motorun `bellek soru` bloğuyla biterse bot aynı düğmeli formu gösterir ve
+  yanıtı aynı oturuma yeni mesaj olarak gönderir (ayardaki `bellek_vault` kasası ve bellek 0.138.0+ gerekir).
 
 Ayarlar: `arka_uclar`, `agy_asistan_onay`, `claude_modelleri` (varsayılan sonnet, opus, haiku, fable),
 `agy_modelleri`, `asistan_yonerge`, `cli_tur_azami_sn` (varsayılan 4 sa), `cli_izin_bekleme_sn` (agy izni için
@@ -157,8 +158,8 @@ OpenCode formları (soru aracı dahil) `form_aralik_sn` (varsayılan 5 sn) aral�
 - Yanıt yalnız bir kez gider. Başka yerden yanıtlanan, iptal edilen ya da süresi dolan form Telegram'da kapanır.
   Yalnız eşleşmiş hesap yanıtlayabilir; asistanın form yanıtlama komutu yoktur.
 - Bağlantı açmayı isteyen (`external`) alanlı formlar yalnız bildirilir.
-- İki cihazda her bot yalnız kendi makinesindeki işlerden Telegram kaynağını bildiklerini iletir; öteki cihazdan
-  `/cihaz` ile verilen işin formu henüz iletilmez.
+- `/cihaz` ile öteki cihaza verilen iş karar isterse soruları işi veren bota döner; yanıt işi sürdürür (iki cihazda
+  bellek 0.138.0+). Karar beklenirken o işten hiçbir şey birleştirilmez.
 
 ### `asistan` ajanı
 

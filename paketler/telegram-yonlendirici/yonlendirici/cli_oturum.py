@@ -100,6 +100,8 @@ def saglayici(sid: str) -> str | None:
             return sag
     return None
 
+CLI_FORM = "frm_cli_"  # tur sonu sorusundan türetilen form kimliği
+
 
 def _guvenli_sid(sid: str) -> str:
     if not isinstance(sid, str) or not re.fullmatch(r"(cc|agy)_[0-9a-f]{8,40}", sid):
@@ -407,8 +409,34 @@ class CliArkaUc:
         return []
 
     def formlar(self, sid: str) -> list[dict]:
+        """Son tur soruyla bittiyse (ve yanıt henüz gelmediyse) o sorular form biçiminde."""
         self.depo.meta(sid)
+        if self._calisiyor(sid) or self.depo.kuyruk_var(sid):
+            return []
+        for m in reversed(self.depo.tum_mesajlar(sid)):
+            if m.get("type") == "user":
+                break
+            if m.get("type") == "assistant":
+                from .form_ilet import alanlar_yap
+                alanlar = alanlar_yap(m.get("sorular") or [])
+                if not alanlar:
+                    break
+                return [{"id": f"{CLI_FORM}{m['id']}", "sessionID": sid, "title": "Questions",
+                         "metadata": {"kind": "question"}, "fields": alanlar}]
         return []
+
+    def form(self, sid: str, form_id: str) -> dict:
+        bekliyor = any(f["id"] == form_id for f in self.formlar(sid))
+        return {"state": {"status": "pending" if bekliyor else "answered"}}
+
+    def bekleyen_formlar(self, dizinler) -> list[dict]:
+        sonuc = []
+        for sid in self.depo.oturumlar():
+            try:
+                sonuc += self.formlar(sid)
+            except (OSError, OpenCodeHata):
+                continue
+        return sonuc
 
     def izinler(self, sid: str) -> list[dict]:
         d = self.depo.dizin(sid)
@@ -539,6 +567,20 @@ def _ayar_guvenli() -> dict:
         return dict(A.VARSAYILAN)
 
 
+def _bellek_soru(ayar: dict, islem: str, girdi: str = "") -> str | None:
+    """Soru biçimi ve ayrıştırması motorundur (`bellek soru`). Kasa yoksa ya da motor eskiyse özellik kapalıdır."""
+    kasa = str(ayar.get("bellek_vault") or "")
+    yol = Path(kasa).expanduser() / "bellek"
+    if not kasa or not yol.is_file():
+        return None
+    try:
+        p = subprocess.run([str(yol), "soru", islem], input=girdi, capture_output=True, text=True, errors="replace",
+                           timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return p.stdout if p.returncode == 0 else None
+
+
 def tur_isle(sid: str, bekleyen: list[dict], depo: Depo, ayar: dict, calistir=None) -> None:
     meta = depo.meta(sid)
     (depo.dizin(sid) / "durdur").unlink(missing_ok=True)
@@ -546,6 +588,9 @@ def tur_isle(sid: str, bekleyen: list[dict], depo: Depo, ayar: dict, calistir=No
     metin = "\n\n".join((m.get("text") or "").strip() for m in bekleyen if (m.get("text") or "").strip())
     sag = (meta.get("model") or {}).get("providerID")
     sonuc = "succeeded"
+    yonerge = (_bellek_soru(ayar, "yonerge") or "").strip()
+    if yonerge:
+        metin = f"{metin}\n\n[bellek] {yonerge}"
     try:
         if sag == CLAUDE_SAGLAYICI:
             yanit, sonuc = ClaudeSurucu(sid, depo, ayar, calistir).tur(metin)
@@ -559,7 +604,15 @@ def tur_isle(sid: str, bekleyen: list[dict], depo: Depo, ayar: dict, calistir=No
         sonuc = "interrupted"
         (depo.dizin(sid) / "durdur").unlink(missing_ok=True)
     if yanit and sonuc != "interrupted":
-        depo.mesaj_ekle(sid, {"type": "assistant", "content": [{"type": "text", "text": yanit}]})
+        ek = {}
+        if yonerge and sonuc == "succeeded":
+            try:
+                v = json.loads(_bellek_soru(ayar, "ayikla", yanit) or "{}")
+                if v.get("sorular"):
+                    ek, yanit = {"sorular": v["sorular"]}, v.get("metin") or "(Kararınızı bekliyorum; soru aşağıda.)"
+            except ValueError:
+                pass
+        depo.mesaj_ekle(sid, {"type": "assistant", "content": [{"type": "text", "text": yanit}], **ek})
     # Yanıtlanmamış izin istekleri tur bitince geçersizdir: bot artık sormasın.
     _izinleri_dusur(depo.dizin(sid), "tur bitti")
     depo.mesaj_ekle(sid, {"type": "idle", "outcome": sonuc})

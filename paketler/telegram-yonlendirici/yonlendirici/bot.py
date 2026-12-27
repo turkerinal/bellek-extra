@@ -1028,6 +1028,8 @@ class Bot:
                 if kay:
                     self._duzenle_sessiz(kay["mid"], metin)
                 mid = self.yaz(f"{metin}\n\n{r.get('ozet') or ''}".strip(), yanitla=(kay or {}).get("mid"), dugmeler=dugme)[0]
+                if r.get("sorular") and r["yon"] == "verilen":
+                    self.form_ilet.is_sor(r, mid)
                 kay = kay or {"mid": mid}
             with self.durum.kilit:
                 m = self.durum.v["kutu_mesaj"]
@@ -2416,7 +2418,7 @@ class Bot:
                     self._is_bitir(sid)
                     continue
                 if iz.get("evre") != "takip" and simdi - float(iz.get("basla") or simdi) > float(self.ayar["izleme_azami_sn"]):
-                    self._yaz_sessiz(f"⌛ '{iz.get('baslik')}' için izleme süresi doldu; sonucu OpenChamber'dan okuyun.", mid)
+                    self._yaz_sessiz(f"⌛ '{iz.get('baslik')}' için izleme süresi doldu; sonucu `asistan-oc durum` ile okuyun.", mid)
                     self._is_bitir(sid)
                     continue
                 for p in self.oc.izinler(sid) or []:
@@ -2729,7 +2731,7 @@ class Bot:
         while not self.dur_istegi.is_set():
             gecen = time.time() - float(kayit["basla"])
             if gecen > float(self.ayar["izleme_azami_sn"]):
-                self._yaz_sessiz(f"⌛ '{self.baslik(sid)}' için izleme süresi doldu; yanıtı OpenChamber'dan okuyun.", mid, sid)
+                self._yaz_sessiz(f"⌛ '{self.baslik(sid)}' için izleme süresi doldu; yanıtı oturumdan okuyun.", mid, sid)
                 self._izleme_bitti(kayit)
                 return
             uyar = False
