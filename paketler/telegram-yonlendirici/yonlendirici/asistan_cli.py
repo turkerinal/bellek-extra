@@ -19,7 +19,9 @@ import sys
 import time
 
 from . import ayar as A
-from .opencode import OpenCode, OpenCodeHata, hata_ozeti, is_durumu, ozet, son_etkinlik, son_metin
+from .arka_uc import calisan_oturumlar
+from .cli_oturum import saglayici
+from .opencode import OpenCode, OpenCodeHata, hata_ozeti, is_durumu, oturum_calisiyor_mu, ozet, son_etkinlik, son_metin
 
 KUYRUK_ADI = "asistan_isler.jsonl"
 METIN_AZAMI = 60_000
@@ -223,16 +225,29 @@ def _son_idle(oc: OpenCode, sid: str) -> str | None:
     return son[0].get("id") if son else None
 
 
-def _calisan_kokler(oc: OpenCode, calisan: set[str]) -> set[str]:
+def _calisan_harita(oc: OpenCode) -> dict[str, dict]:
+    """Ortak kaynaktan (OpenCode + Claude Code + agy) çalışan oturumların {sid: oturum} haritası."""
+    aktif, _ = calisan_oturumlar(oc)
+    if aktif is not None:
+        return {o["id"]: o for o in aktif}
+    return {sid: {"id": sid} for sid in oc.calisanlar()}
+
+
+def _calisan_kokler(oc: OpenCode, calisan: set[str], onbellek: dict[str, dict] | None = None) -> set[str]:
     """Çalışan oturumlar + çalışan alt ajanların ana oturumları (liste yalnız ana oturumları gösterir)."""
     sonuc = set(calisan)
+    bilinen = onbellek if onbellek is not None else {}
     for sid in calisan:
         cur = sid
-        for _ in range(5):
-            try:
-                ust = oc.oturum(cur).get("parentID")
-            except OpenCodeHata:
-                break
+        for _ in range(8):
+            o = bilinen.get(cur)
+            if o is None or "parentID" not in o:
+                try:
+                    o = oc.oturum(cur)
+                    bilinen[cur] = o
+                except OpenCodeHata:
+                    break
+            ust = o.get("parentID")
             if not ust:
                 break
             sonuc.add(ust)
@@ -240,23 +255,67 @@ def _calisan_kokler(oc: OpenCode, calisan: set[str]) -> set[str]:
     return sonuc
 
 
+def _asistan_veya_alt_mi(sid: str, kendi: set[str], oc: OpenCode, bilinen: dict[str, dict]) -> bool:
+    if sid in kendi:
+        return True
+    cur = sid
+    for _ in range(8):
+        o = bilinen.get(cur)
+        if o is None or "parentID" not in o:
+            try:
+                o = oc.oturum(cur)
+                bilinen[cur] = o
+            except OpenCodeHata:
+                return False
+        ust = o.get("parentID")
+        if not ust:
+            return False
+        if ust in kendi:
+            return True
+        cur = ust
+    return False
+
+
 def k_liste(oc: OpenCode, ayar: dict, args) -> int:
     kendi = asistan_sidleri()
-    calisan = _calisan_kokler(oc, oc.calisanlar())
+    aktif_harita = _calisan_harita(oc)
+    bilinen = dict(aktif_harita)
+    calisan = _calisan_kokler(oc, set(aktif_harita), bilinen)
     satirlar = []
-    # Süzgeç varsa sınır süzgeçten SONRA uygulanır: daha geniş pencere çekilir.
-    pencere = max(args.sinir, 200) if (args.ara or args.calisan) else args.sinir
-    for d in ayar.get("dizinler") or []:
-        for s in oc.oturumlar(d, pencere):
-            sid = s.get("id")
-            if not sid or sid in kendi:
-                continue
-            baslik = s.get("title") or "(başlıksız)"
-            if args.ara and args.ara.lower() not in baslik.lower():
-                continue
-            if args.calisan and sid not in calisan:
-                continue
-            satirlar.append((son_etkinlik(s), sid, baslik, ozet(s), is_durumu(s)))
+    gorulen: set[str] = set()
+
+    def ekle(s: dict) -> None:
+        sid = s.get("id")
+        if not sid or sid in gorulen or _asistan_veya_alt_mi(sid, kendi, oc, bilinen):
+            return
+        if s.get("parentID"):
+            return
+        baslik = s.get("title") or "(başlıksız)"
+        if args.ara and args.ara.lower() not in baslik.lower():
+            return
+        if args.calisan and sid not in calisan:
+            return
+        gorulen.add(sid)
+        satirlar.append((son_etkinlik(s), sid, baslik, ozet(s), is_durumu(s)))
+
+    if args.calisan:
+        # Yalnız çalışanlar: ortak aktif kaynaktan doğrudan gelir (ayar['dizinler'] dışı ve OpenCode erişilemezken CLI dahil).
+        for sid in calisan:
+            o = bilinen.get(sid)
+            if o is None or (len(o) <= 2 and "title" not in o):
+                try:
+                    o = oc.oturum(sid)
+                    bilinen[sid] = o
+                except OpenCodeHata:
+                    o = o or {"id": sid}
+            ekle(o)
+    else:
+        # Süzgeç varsa sınır süzgeçten SONRA uygulanır: daha geniş pencere çekilir.
+        pencere = max(args.sinir, 200) if args.ara else args.sinir
+        for d in ayar.get("dizinler") or []:
+            for s in oc.oturumlar(d, pencere):
+                ekle(s)
+
     satirlar.sort(key=lambda x: -x[0])
     if not satirlar:
         print("oturum yok")
@@ -271,7 +330,12 @@ def k_liste(oc: OpenCode, ayar: dict, args) -> int:
 
 def k_durum(oc: OpenCode, ayar: dict, args) -> int:
     s = oc.oturum(args.sid)
-    calisan = oc.calisanlar()
+    if saglayici(args.sid) and hasattr(oc, "calisiyor"):
+        calisan = {args.sid} if oc.calisiyor(args.sid) else set()
+    else:
+        aktif_harita = _calisan_harita(oc)
+        calisan = ({args.sid} if args.sid in aktif_harita and oturum_calisiyor_mu(s, servis_kaydi=True)
+                   else set())
     print(f"başlık: {s.get('title') or '(başlıksız)'}")
     print(f"durum: {_durum_adi(args.sid, calisan, oc)}")
     model = s.get("model") or {}

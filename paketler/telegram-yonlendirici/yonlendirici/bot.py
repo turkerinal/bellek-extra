@@ -28,9 +28,10 @@ from . import pano as PANO
 from . import ses as SES
 from .asistan_cli import KUYRUK_ADI, evren_saglayicilari
 from .karar import Karar
-from .arka_uc import Bilesik, arka_uc_adi, asistan_modeli, etkin_arka_uclar, oturum_arka_ucu, sohbet_modeli
+from .arka_uc import (Bilesik, arka_uc_adi, asistan_modeli, calisan_oturumlar, etkin_arka_uclar,
+                      oturum_arka_ucu, sohbet_modeli)
 from .opencode import (OpenCode, OpenCodeHata, ServisHata, _maskele, efor_duzelt, hata_ozeti, is_durumu,
-                       son_etkinlik, son_metin, ucretsiz_model)
+                       oturum_calisiyor_mu, son_etkinlik, son_metin, ucretsiz_model)
 from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, telegram_duz
 from .uzak_onay import TARAMA_ARALIK_SN, UzakOnay
 
@@ -2988,47 +2989,21 @@ class Bot:
         return kimlikler
 
     def _servis_oturumlari(self) -> tuple[list[dict] | None, str]:
-        """OpenCode servisindeki çalışan oturumlar (elle açılanlar dahil) ve erişilemezse tek satır uyarı.
-        None: servis okunamadı (ya da bu OpenCode sarmalayıcısı servisi bilmiyor)."""
-        fn = getattr(self.oc, "servis_aktif", None)
-        if not callable(fn):
-            return None, ""
-        try:
-            liste = fn()
-        except ServisHata:
-            return None, "⚠️ OpenCode servisine ulaşılamadı; yalnız botun izlediği işler gösteriliyor."
-        except Exception as e:  # noqa: BLE001 — panel hiçbir koşulda düşmesin
-            gunluk("servis oturumları okunamadı:", e)
-            return None, "⚠️ OpenCode servisi okunamadı; yalnız botun izlediği işler gösteriliyor."
-        if not isinstance(liste, list):
-            return None, "⚠️ OpenCode servisi beklenmeyen yanıt verdi; yalnız botun izlediği işler gösteriliyor."
-        return [o for o in liste if isinstance(o, dict) and isinstance(o.get("id"), str)], ""
+        """Ortak çalışan oturum kaynağı (OpenCode + Claude Code + agy) ve erişilemezse tek satır uyarı.
+        None: servis okunamadı (yedek olarak yalnız bot işleri gösterilir)."""
+        return calisan_oturumlar(self.oc)
 
-    def _gercekten_calisiyor(self, o: dict, simdi: float) -> bool:
-        """Oturum gerçekten çalışıyor mu? busy damgası taze olmalı, tur bitmemiş olmalı (idle busy'den yeni
-        değil), OpenChamber durumu "bitti/boşta" dememeli ve aktif liste türü çalışıyor olmalı. Emin olamıyorsak
-        False: panel şişmesin."""
-        if not isinstance(o, dict) or not o.get("id"):
-            return False
-        tip = o.get("_aktif_tip")
-        if tip is not None and tip not in ("running", "busy", "working"):
-            return False
-        t = o.get("time") if isinstance(o.get("time"), dict) else {}
-        busy = t.get("busy") or 0
-        if not isinstance(busy, (int, float)) or not busy:
-            return False
-        idle = t.get("idle") or 0
-        if isinstance(idle, (int, float)) and idle and idle > busy:
-            return False  # tur bitti; busy damgası bayat kaldı
-        if simdi * 1000 - busy > CALISAN_BAYAT_SN * 1000:
-            return False
-        if is_durumu(o) in ("done", "idle", "closed", "stopped"):
-            return False
-        return True
+    def _gercekten_calisiyor(self, o: dict, simdi: float, *, servis_kaydi: bool | None = None) -> bool:
+        """Oturum gerçekten çalışıyor mu? Ortak `oturum_calisiyor_mu` kuralını uygular.
+        Aktif listeden (`servis_kaydi=True`) gelen uzun turlar `busy` damgası 10 dk'yı geçse de korunur;
+        yalnız aktif listede olmayan yedek bot işleri bayat damga süresine (CALISAN_BAYAT_SN) tabidir."""
+        if servis_kaydi is None:
+            servis_kaydi = isinstance(o, dict) and o.get("_aktif_tip") is not None
+        return oturum_calisiyor_mu(o, servis_kaydi=servis_kaydi, simdi=simdi, bayat_sn=CALISAN_BAYAT_SN)
 
     def calisan_metni(self) -> str:
-        """/calisan: botun izlediği işler + OpenCode servisindeki tüm çalışan oturumlar; başlık, model, klasör ve
-        son etkinlikten bu yana geçen süre. Aynı oturum iki kez yazılmaz (LLM çağrısı yok)."""
+        """/calisan: botun izlediği işler + tüm etkin arka uçlardaki (OpenCode, Claude Code, agy) çalışan
+        oturumlar; başlık, model, klasör ve son etkinlikten bu yana geçen süre. Aynı oturum iki kez yazılmaz."""
         bot_isleri = self._bot_isleri()
         servis, servis_uyari = self._servis_oturumlari()
         simdi = time.time()
@@ -3054,13 +3029,14 @@ class Bot:
                 onbellek[sid] = {}
             return onbellek[sid]
 
+        servis_kimlikleri = {o["id"] for o in servis} if servis is not None else set()
         if servis is None:
             try:
                 kimlikler = sorted(set(self.oc.calisanlar()) | bot_isleri)
             except OpenCodeHata:
                 kimlikler = sorted(bot_isleri)
         else:
-            kimlikler = sorted({o["id"] for o in servis} | bot_isleri)
+            kimlikler = sorted(servis_kimlikleri | bot_isleri)
         asistanlar = self._asistan_sidleri()
         # Botun eşleşmiş asistan oturumları (tüm arka uçlar) ve alt ajanları /calisan'da hiç görünmez: kullanıcının işi değil.
         gizli: set[str] = set(asistanlar)
@@ -3071,9 +3047,11 @@ class Bot:
                     gizli.add(sid)
                     break
                 o, adim = oku(o["parentID"]), adim + 1
-        # Yalnız gerçekten çalışan turlar: busy damgası taze ve tur bitmemiş (idle daha yeni değil), durum
-        # "çalışmıyor" demiyor, aktif liste türü de çalışıyor diyorsa. Emin olunamayan gösterilmez.
-        kimlikler = [sid for sid in kimlikler if sid not in gizli and self._gercekten_calisiyor(oku(sid), simdi)]
+        # Ortak kural: canlı aktif listeden gelenler (uzun turlar dahil) korunur; yalnız listede olmayan yedek
+        # kayıtlar bayat damga kesmesine girer.
+        kimlikler = [sid for sid in kimlikler
+                     if sid not in gizli
+                     and self._gercekten_calisiyor(oku(sid), simdi, servis_kaydi=(sid in servis_kimlikleri))]
         if not kimlikler:
             return "\n".join(satirlar + ["Şu an çalışan sohbet yok."] + ([servis_uyari] if servis_uyari else []) + agy)
 

@@ -174,10 +174,11 @@ class ServisListesiTest(Ortam):
 
 
 class BayatDamgaTest(Ortam):
-    """busy damgası bayat olan (tur bitmiş, damga kalmış) oturum listelenmez."""
+    """Tur bitmiş / pasif kayıtlar elenir; aktif listedeki uzun turlar (30 dk) ise korunur.
+    Bayat damga kesmesi yalnız aktif listede olmayan yedek bot işlerine uygulanır."""
 
     servis = [
-        servis_oturumu("ses_eski", "Yarım saat önce kalmış damga", dk_once=30),
+        servis_oturumu("ses_uzun", "Yarım saattir süren uzun tur", dk_once=30),
         servis_oturumu("ses_tamam", "Tur bitti, idle daha yeni", dk_once=1, idle_dk=0),
         servis_oturumu("ses_durdu", "Durum done", dk_once=1, durum="done"),
         servis_oturumu("ses_tip", "Aktif listedeki tür running değil", dk_once=1, tip="idle"),
@@ -185,15 +186,20 @@ class BayatDamgaTest(Ortam):
     ]
 
     def test_yalniz_gercekten_calisan_listelenir(self):
+        self.is_ekle("ses_bayat_yedek", "Listede olmayan bayat bot işi")
+        self.oc.liste.append(bot_isi_oturumu("ses_bayat_yedek", "Listede olmayan bayat bot işi", dk_once=30))
         metin = self.komut()
         self.assertIn("Gerçekten çalışan", metin)
-        for ad in ("Yarım saat önce kalmış damga", "Tur bitti, idle daha yeni", "Durum done",
+        self.assertIn("Yarım saattir süren uzun tur", metin)
+        for ad in ("Listede olmayan bayat bot işi", "Tur bitti, idle daha yeni", "Durum done",
                    "Aktif listedeki tür running değil"):
             self.assertNotIn(ad, metin)
 
     def test_hicbiri_calismiyorsa_bos_liste(self):
-        self.oc._servis = [servis_oturumu("ses_eski", "Eski", dk_once=45),
-                           servis_oturumu("ses_bitti", "Bitti", dk_once=5, idle_dk=1)]
+        self.oc._servis = [servis_oturumu("ses_bitti", "Bitti", dk_once=5, idle_dk=1),
+                           servis_oturumu("ses_pasif", "Pasif", dk_once=1, tip="idle")]
+        self.is_ekle("ses_eski", "Eski")
+        self.oc.liste.append(bot_isi_oturumu("ses_eski", "Eski", dk_once=45))
         metin = self.komut()
         self.assertIn("çalışan sohbet yok", metin)
         self.assertNotIn("Eski", metin)

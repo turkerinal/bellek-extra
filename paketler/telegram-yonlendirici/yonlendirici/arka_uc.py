@@ -11,7 +11,7 @@ from __future__ import annotations
 import shutil
 
 from .cli_oturum import ONEK, CliArkaUc, saglayici
-from .opencode import OpenCode, OpenCodeHata, ServisHata
+from .opencode import OpenCode, OpenCodeHata, ServisHata, oturum_calisiyor_mu
 
 ARKA_UCLAR = ("opencode", "claude-code", "agy")
 
@@ -191,6 +191,18 @@ class Bilesik:
             return cli
         return self.oc.servis_aktif() + cli
 
+    def calisan_oturumlar(self) -> tuple[list[dict], str]:
+        """Tüm etkin arka uçlardan (OpenCode, Claude Code, agy) ortak çalışan oturum listesi + olası uyarı.
+        OpenCode servisine erişilemezse çalışan CLI oturumları korunur ve tek satır uyarı döner."""
+        sonuc: list[dict] = []
+        uyari = ""
+        if self.oc is not None:
+            oc_liste, uyari = _tek_arka_uc_calisanlar(self.oc)
+            if oc_liste:
+                sonuc.extend(oc_liste)
+        sonuc.extend(_suz_aktif(self.cli.servis_aktif()))
+        return _tekillestir(sonuc), uyari
+
     def gelen_kutusu(self, sid: str) -> list[dict]:
         return self._hedef(sid).gelen_kutusu(sid)
 
@@ -207,4 +219,61 @@ class Bilesik:
         return self._hedef(sid).durdur(sid)
 
 
-__all__ = ["Bilesik", "arka_uc_adi", "oturum_arka_ucu", "etkin_arka_uclar", "sohbet_modeli", "ARKA_UCLAR", "ServisHata"]
+def _suz_aktif(liste) -> list[dict]:
+    return [o for o in liste if isinstance(o, dict) and isinstance(o.get("id"), str)
+            and oturum_calisiyor_mu(o, servis_kaydi=True)]
+
+
+def _tekillestir(liste: list[dict]) -> list[dict]:
+    gorulen: set[str] = set()
+    sonuc: list[dict] = []
+    for o in liste:
+        sid = o.get("id")
+        if sid and sid not in gorulen:
+            gorulen.add(sid)
+            sonuc.append(o)
+    return sonuc
+
+
+def _tek_arka_uc_calisanlar(arka_uc) -> tuple[list[dict] | None, str]:
+    fn = getattr(arka_uc, "servis_aktif", None)
+    if callable(fn):
+        try:
+            liste = fn()
+        except ServisHata:
+            return None, "⚠️ OpenCode servisine ulaşılamadı; yalnız botun izlediği işler gösteriliyor."
+        except Exception:  # noqa: BLE001 — panel hiçbir koşulda düşmesin
+            return None, "⚠️ OpenCode servisi okunamadı; yalnız botun izlediği işler gösteriliyor."
+        if not isinstance(liste, list):
+            return None, "⚠️ OpenCode servisi beklenmeyen yanıt verdi; yalnız botun izlediği işler gösteriliyor."
+        return _tekillestir(_suz_aktif(liste)), ""
+    try:
+        kimlikler = sorted(arka_uc.calisanlar())
+    except OpenCodeHata:
+        return None, ""
+    sonuc: list[dict] = []
+    for sid in kimlikler:
+        try:
+            o = arka_uc.oturum(sid)
+        except OpenCodeHata:
+            o = {"id": sid}
+        if isinstance(o, dict) and o.get("id"):
+            if oturum_calisiyor_mu(o, servis_kaydi=True):
+                sonuc.append(o)
+    return _tekillestir(sonuc), ""
+
+
+def calisan_oturumlar(oc) -> tuple[list[dict] | None, str]:
+    """Telegram /calisan ile asistan-oc (liste/durum) için ortak çalışan oturum kaynağı.
+
+    Bilesik, OpenCode, CliArkaUc ya da test sarmalayıcıları ile çalışır. Dönen ilk değer oturum sözlükleri
+    listesi (servis okunamadıysa None), ikinci değer olası tek satır uyarıdır.
+    """
+    fn = getattr(oc, "calisan_oturumlar", None)
+    if callable(fn):
+        return fn()
+    return _tek_arka_uc_calisanlar(oc)
+
+
+__all__ = ["Bilesik", "arka_uc_adi", "oturum_arka_ucu", "etkin_arka_uclar", "sohbet_modeli",
+           "calisan_oturumlar", "ARKA_UCLAR", "ServisHata"]

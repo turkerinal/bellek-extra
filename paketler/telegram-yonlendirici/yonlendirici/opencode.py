@@ -283,7 +283,14 @@ class OpenCode:
         d = v.get("data") if isinstance(v, dict) else None
         if not isinstance(d, dict):
             raise OpenCodeHata("/api/session/active: beklenmeyen yanıt")
-        return set(d.keys())
+        sonuc: set[str] = set()
+        for sid, bilgi in d.items():
+            if not isinstance(sid, str) or not sid:
+                continue
+            tip = bilgi.get("type") if isinstance(bilgi, dict) else None
+            if aktif_tip_calisiyor(tip):
+                sonuc.add(sid)
+        return sonuc
 
     def servis_aktif(self) -> list[dict]:
         """Çalışan oturumların ayrıntıları (doğrudan HTTP; OpenChamber'da elle açılanlar da gelir)."""
@@ -397,3 +404,44 @@ def son_etkinlik(oturum: dict) -> float:
 
 def is_durumu(oturum: dict) -> str:
     return ((((oturum.get("metadata") or {}).get("openchamber") or {}).get("work") or {}).get("state") or "")
+
+
+AKTIF_TIPLER = ("running", "busy", "working")
+
+
+def aktif_tip_calisiyor(tip) -> bool:
+    """/api/session/active kaydındaki tür çalışan mı? None (tür verilmemiş) çalışıyor sayılır."""
+    return tip is None or tip in AKTIF_TIPLER
+
+
+def oturum_calisiyor_mu(o: dict, *, servis_kaydi: bool = False, simdi: float | None = None,
+                        bayat_sn: float | None = None) -> bool:
+    """Oturum gerçekten çalışıyor mu? Telegram /calisan ile asistan-oc (liste/durum) aynı kuralı paylaşır.
+
+    `servis_kaydi=True`: canlı aktif listeden (/api/session/active ya da CLI kilidi/kuyruğu) geldi.
+    OpenCode'da `time.busy` turun başlangıç damgasıdır (uzun turlarda güncellenmez), bu nedenle canlı
+    aktif kayıtta `busy` yaşı kesmesi uygulanmaz; yalnız pasif tip, bitmiş tur (`idle > busy`) veya
+    kapalı OpenChamber durumu elenir.
+    `servis_kaydi=False`: aktif listede olmayan yedek kayıt (ör. botun izlediği işler); taze `busy`
+    damgası zorunludur ve `bayat_sn` verildiyse bundan eski damga bayat sayılır.
+    """
+    if not isinstance(o, dict) or not o.get("id"):
+        return False
+    if not aktif_tip_calisiyor(o.get("_aktif_tip")):
+        return False
+    if is_durumu(o) in ("done", "idle", "closed", "stopped"):
+        return False
+    t = o.get("time") if isinstance(o.get("time"), dict) else {}
+    busy = t.get("busy") or 0
+    idle = t.get("idle") or 0
+    busy_var = isinstance(busy, (int, float)) and not isinstance(busy, bool) and busy > 0
+    idle_var = isinstance(idle, (int, float)) and not isinstance(idle, bool) and idle > 0
+    if busy_var and idle_var and idle > busy:
+        return False  # tur bitti; busy damgası önceki tura ait
+    if servis_kaydi:
+        return True
+    if not busy_var:
+        return False
+    if bayat_sn is not None and simdi is not None and simdi * 1000 - busy > bayat_sn * 1000:
+        return False
+    return True

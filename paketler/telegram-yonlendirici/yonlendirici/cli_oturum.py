@@ -301,8 +301,8 @@ class CliArkaUc:
     def _goster(self, sid: str) -> dict:
         m = self.depo.meta(sid)
         m = {k: v for k, v in m.items() if not k.startswith("_")}
-        if self._calisiyor(sid):
-            # Uzun tur bayat sayılmasın (bot 10 dk'dan eski busy damgasını bayat sayar): işçi canlıysa damga şimdi.
+        if self._calisiyor(sid) or self.depo.kuyruk_var(sid):
+            # İşçi canlıysa ya da kuyrukta bekleyen tur varsa damga taze: eski turun idle'ı busy'den yeni kalmasın.
             m["time"] = dict(m.get("time") or {}, busy=_ms())
         m["parentID"] = None
         return m
