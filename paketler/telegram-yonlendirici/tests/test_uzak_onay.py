@@ -465,12 +465,15 @@ class KodTest(UzakOnayOrtam):
         self.bot.durum.kaydet()
         disk = self.yol.read_text()
         self.assertNotIn(ANAHTAR_E, disk)
-        self.assertNotIn(KOD, disk)
+        # Başka bir sayının (zaman damgası) içinde rastlanan 4 rakam kod değildir.
+        kod_re = rf"(?<![\d.]){KOD}(?!\d)"
+        self.assertRegex(f'{{"kod": "{KOD}"}}', kod_re)
+        self.assertNotRegex(disk, kod_re)
         for dosya in self.kok.rglob("*"):
             if dosya.is_file():
                 icerik = dosya.read_bytes()
                 self.assertNotIn(ANAHTAR_E.encode(), icerik, dosya)
-                self.assertNotIn(KOD.encode(), icerik, dosya)
+                self.assertNotRegex(icerik, kod_re.encode(), dosya)
 
     def test_yanlis_kod_kalan_deneme_ile_surer(self):
         motor = self.kod_adimina_gel([{"sonuc": "yanlis_kod", "kalan_deneme": 2}, {"sonuc": "onaylandi"}])
