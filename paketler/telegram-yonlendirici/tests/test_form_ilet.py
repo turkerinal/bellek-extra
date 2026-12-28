@@ -283,8 +283,10 @@ class TurSonuSorusuTest(unittest.TestCase):
         self.assertEqual(self.tg.giden[-1]["id"], self.ileti)
         self.bot.form_ilet.tik()  # sunucuda form yok diye kapanmaz
         with mock.patch.object(cihazlar, "durum", return_value={}), mock.patch.object(cihazlar, "is_bul", return_value=r), \
-                mock.patch.object(cihazlar, "surdur") as surdur:
+                mock.patch.object(cihazlar, "surdur", return_value={"id": "yeni"}) as surdur, \
+                mock.patch.object(self.bot, "_kutu_c", {"rol": "tek", "ad": "a", "es_ad": "yedek"}):
             self.bas("A")
+        self.assertIn("yeni", self.bot.durum.v["kutu_isler"])  # süren işin sonucu da izlenir
         self.assertIn("- Hangisi?: A", surdur.call_args.args[2])
         self.assertEqual(self.yanitlar, [])
 

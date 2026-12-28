@@ -16,6 +16,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sys
 import time
 
@@ -583,7 +584,7 @@ def k_gonder(oc: OpenCode, ayar: dict, args) -> int:
 
 def ayristirici() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="asistan-oc", description="Telegram asistanının OpenChamber oturum aracı")
-    p.add_argument("--cihaz", help="komutun çalışacağı cihaz (iki_cihaz ayarı varsa; verilmezse bu cihaz)")
+    p.add_argument("--cihaz", help="komutun çalışacağı cihaz (verilmezse ac varsayılan cihazda, ötekiler bu cihazda)")
     alt = p.add_subparsers(dest="komut", required=True)
     a = alt.add_parser("liste", help="oturumları listele (en yeni önce)")
     a.add_argument("--calisan", action="store_true", help="yalnız şu an çalışanlar")
@@ -618,6 +619,9 @@ def ayristirici() -> argparse.ArgumentParser:
     a.add_argument("--metin", help="mesaj (yoksa standart girdi)")
     a.add_argument("--kullanici-mesaji", action="store_true",
                    help="kullanıcının bu turdaki mesajını değiştirmeden ilet (--metin varsa önüne yazılır)")
+    for ad in ("ac", "liste", "durum", "durdur", "gonder"):  # --cihaz alt komuttan sonra da yazılabilir
+        alt.choices[ad].add_argument("--cihaz", default=argparse.SUPPRESS,
+                                     help="cihaz adı; ac'ta yalnız bu iş için (verilmezse varsayılan cihaz)")
     a = alt.add_parser("bellek", help="bellek komutları (yalnız izinli alt komutlar; kabuk yok)")
     a.add_argument("arglar", nargs=argparse.REMAINDER)
     return p
@@ -669,22 +673,60 @@ def k_bellek(ayar: dict, args) -> int:
     return p.returncode
 
 
+def _uzak_izle(j: dict) -> None:
+    try:
+        kuyruga_ekle({"t": int(time.time()), "tur": "cihaz", "is": j["id"]})
+    except OSError as e:
+        raise ValueError(f"iş verildi ama izleme kuyruğuna yazılamadı ({e}); sonucu kendiliğinden gelmez: {j['id']}") from e
+
+
+UZAK_IS_RE = re.compile(r"\d{4}-\d{2}-\d{2}-\d{4}-")  # öteki cihaza verilen işin kimliği (OpenCode/CLI kimlikleri böyle başlamaz)
+
+
+def _hedef_cihaz(ayar: dict, args) -> tuple[dict | None, str | None]:
+    """(cihazlar, işin gideceği öteki cihaz ya da None). Seçilen cihaz yoksa iş sessizce bu cihaza kaymaz: ValueError."""
+    from . import cihazlar as C
+    if args.komut not in ("liste", "durum", "ac", "gonder", "durdur") and not args.cihaz:
+        return None, None
+    varsayilan = _durum_oku().get("varsayilan_cihaz") if args.komut == "ac" and not args.cihaz else None
+    uzak_is = bool(UZAK_IS_RE.match(getattr(args, "sid", None) or ""))
+    istenen = args.cihaz or varsayilan
+    try:
+        cihaz = C.iki_cihaz(ayar) or C.kutu_cihazi(ayar)
+    except C.CihazHata:
+        if istenen or uzak_is:
+            raise
+        return None, None
+    if istenen:
+        ad = C.ad_bul(cihaz, istenen) if cihaz else None
+        if not ad:
+            adlar = ", ".join([cihaz["ad"], *C.es_adlari(cihaz)]) if cihaz else "yalnız bu cihaz"
+            raise ValueError(f"böyle bir cihaz yok: {istenen}{' (varsayılan seçilmiş)' if varsayilan else ''} (cihazlar: {adlar})")
+        return cihaz, ad if ad != cihaz["ad"] or uzak_is else None
+    return cihaz, cihaz["es_ad"] if cihaz and uzak_is else None
+
+
 def _uzakta(cihaz: dict, args) -> int:
     """Öteki cihaz: iş kasa kutusuna konur (`ac`), işler oradan izlenir. Sonucu devredeki bot kullanıcıya kendisi yazar."""
     from . import cihazlar as C
     k, es = args.komut, cihaz["es_ad"]
     if k == "ac":
         if args.model or args.dizin:
-            raise ValueError("öteki cihazda --model ve --dizin verilmez; --cli ve --proje kullan")
+            raise ValueError(f"iş {es} cihazına gidiyor: orada --model ve --dizin verilmez; --cli ve --proje kullan "
+                             f"(bu cihazda açmak için: ac --cihaz {cihaz['ad']})")
         tur = su_anki_tur() or {}
         metin = _metin_al(args)
         # Aynı ileti aynı işi ikinci kez açmasın (asistan komutu yinelerse).
-        ozet_ = hashlib.sha256(f"{args.baslik}\0{metin}".encode()).hexdigest()[:16]
+        ozet_ = hashlib.sha256(f"{es}\0{args.baslik}\0{metin}".encode()).hexdigest()[:16]
         j = C.is_ver(cihaz, es, metin, baslik=_kisa(args.baslik, 80), ajan=args.cli or "", proje=args.proje or "",
                      anahtar=f"as:{tur['mid']}:{ozet_}" if tur.get("mid") else "")
+        _uzak_izle(j)
         print(f"# cihaz: {es}\n{'zaten verilmişti' if j.get('yinelenen') else 'verildi'}: {j['id']} | {j['baslik']}")
-        if not C.es_acik(cihaz, C.durum(cihaz)):
-            print(f"{es} şu an kapalı ya da erişilemez; iş 24 saat sırada bekler")
+        d = C.durum(cihaz)
+        if d.get("hata"):
+            print(f"UYARI: kasa kutusu: {d['hata']}")
+        if not C.es_acik(cihaz, d):
+            print(f"UYARI: {es} şu an kapalı ya da erişilemez; iş başka cihaza aktarılmaz, 24 saat sırada bekler. Kullanıcıya söyle.")
         print("durumunu ve sonucunu bot kullanıcıya kendisi yazar; beklemek için döngü kurma, turunu bitir.")
         return 0
     d = C.durum(cihaz)
@@ -706,12 +748,14 @@ def _uzakta(cihaz: dict, args) -> int:
         C.is_durdur(cihaz, r["id"])
         print(f"durdurma istendi: {r['id']}")
     else:
-        print(f"verildi: {C.surdur(cihaz, r, _metin_al(args))['id']}")
+        j = C.surdur(cihaz, r, _metin_al(args))
+        _uzak_izle(j)
+        print(f"# cihaz: {r['yapan_ad']}\nverildi: {j['id']}")
     return 0
 
 
 def ana(argv: list[str] | None = None, oc: OpenCode | None = None) -> int:
-    from .cihazlar import CihazHata, iki_cihaz
+    from .cihazlar import CihazHata, es_adlari
     args = ayristirici().parse_args(argv)
     try:
         ayar = A.ayar_yukle()
@@ -719,13 +763,9 @@ def ana(argv: list[str] | None = None, oc: OpenCode | None = None) -> int:
         print(f"hata: ayar okunamadı: {e}", file=sys.stderr)
         return 2
     try:
-        cihaz = iki_cihaz(ayar)
-        if args.cihaz:
-            adlar = [cihaz["ad"], cihaz["es_ad"]] if cihaz else []
-            if args.cihaz not in adlar:
-                raise ValueError(f"böyle bir cihaz yok: {args.cihaz} (cihazlar: {', '.join(adlar) or 'yalnız bu cihaz'})")
-            if args.cihaz == cihaz["es_ad"]:
-                return _uzakta(cihaz, args)
+        cihaz, es = _hedef_cihaz(ayar, args)
+        if es:
+            return _uzakta({**cihaz, "es_ad": es}, args)
     except (CihazHata, ValueError) as e:
         print(f"hata: {e}", file=sys.stderr)
         return 1
@@ -739,15 +779,17 @@ def ana(argv: list[str] | None = None, oc: OpenCode | None = None) -> int:
              "yetki": k_yetki}[args.komut]
     iki_liste = args.komut == "liste" and cihaz and not args.cihaz
     try:
-        if iki_liste:
+        if cihaz and args.komut in ("liste", "durum", "ac"):
             print(f"# cihaz: {cihaz['ad']}")
         kod = islem(oc, ayar, args)
         if iki_liste:
             sys.stdout.flush()
-            try:
-                _uzakta(cihaz, args)
-            except CihazHata as e:
-                print(f"# cihaz: {cihaz['es_ad']}\n{e}")
+            for es in es_adlari(cihaz):
+                try:
+                    _uzakta({**cihaz, "es_ad": es}, args)
+                except CihazHata as e:
+                    print(f"# cihaz: {es}\n{e}")
+            print(f"# varsayılan cihaz: {_durum_oku().get('varsayilan_cihaz') or cihaz['ad']}")
         return kod
     except (OpenCodeHata, ValueError) as e:
         print(f"hata: {' '.join(str(e).split())}", file=sys.stderr)  # tek satır

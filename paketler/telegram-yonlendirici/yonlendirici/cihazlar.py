@@ -53,6 +53,27 @@ def iki_cihaz(ayar: dict) -> dict | None:
     return {**c, "ajan": c.get("ajan", "claude"), "bellek": os.path.join(str(kasa), "bellek")}
 
 
+def kutu_cihazi(ayar: dict) -> dict | None:
+    """`iki_cihaz` ayarı olmadan (tek bot) iş verilebilecek cihazlar: `bellek kutu`da eşleşmiş olanlar. Yoksa None.
+    Nöbeti açmaz; yalnız iş vermeye ve izlemeye yarar."""
+    kasa = ayar.get("bellek_vault") or (ayar.get("dizinler") or [""])[0]
+    c = {"rol": "tek", "ajan": "claude", "bellek": os.path.join(str(kasa), "bellek")}
+    if not kasa or not os.path.isfile(c["bellek"]):
+        return None
+    d = durum(c)
+    esler = [e["ad"] for e in d.get("esler") or [] if isinstance(e.get("ad"), str) and _AD.fullmatch(e["ad"])]
+    return {**c, "ad": (d.get("bu") or {}).get("ad") or "bu cihaz", "es_ad": esler[0], "esler": esler} if esler else None
+
+
+def es_adlari(cihaz: dict) -> list[str]:
+    return cihaz.get("esler") or [cihaz["es_ad"]]
+
+
+def ad_bul(cihaz: dict, ad: str) -> str | None:
+    """Yazılan ad (büyük/küçük harf fark etmez) → cihazın asıl adı."""
+    return next((a for a in (cihaz["ad"], *es_adlari(cihaz)) if a.lower() == ad.lower()), None)
+
+
 class CihazTelegram(Telegram):
     """Giden düğmelere cihaz harfi, yedeğin iletilerine cihaz adı ekler; gelen basışın sahibi böyle bilinir."""
 

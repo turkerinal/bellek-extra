@@ -51,7 +51,7 @@ Komutlar:
 /son — asistanın son yanıtı ve çalışıp çalışmadığı
 /dur — asistanı durdurur (bir iş iletisine yanıt olarak yazılırsa o işi)
 /calisan — şu an çalışan işler (sayfalı)
-/cihaz [ad iş] — hangi cihaz devrede; işi seçtiğiniz cihaza verir
+/cihaz [ad iş] — varsayılan cihaz menüsü; işi seçtiğiniz cihaza verir
 /bekleyen — yanıt bekleyen izin, onay ve iş soruları
 /model [sağlayıcı/model [efor]] — asistanın modelini değiştirir
 /efor [seviye] — asistanın düşünme seviyesini değiştirir
@@ -553,6 +553,8 @@ SESLI_ISTEK_NOTU = ("\n\n[Not: kullanıcı sesli yanıt istedi; bu turun metin y
 DUGME_AZAMI = 100  # Telegram'ın tek satır içi klavyedeki düğme sınırı
 GRUP_SAYFA, MODEL_SAYFA = 10, 20  # /model menüsünde sayfa başına grup ve model düğmesi (kesilmez, sayfalanır)
 UCRETSIZ_GRUP = "__ucretsiz__"  # /model menüsünde en üstteki sanal "Ücretsiz" bölümü
+CIHAZ_NOTU = "\n\n[Kullanıcı yalnız bu iş için {ad} cihazını seçti: asistan-oc ac --cihaz {ad}]"
+KUTU_IZLEME_SN = 7 * 86400  # tek botlu düzende öteki cihaza verilen işin en uzun izlenme süresi
 YENI_NOTU = "\n\n[Kullanıcı bunun için açıkça YENİ bir oturum açılmasını istedi]"
 
 
@@ -661,6 +663,7 @@ class Bot:
         self.stt_coz = lambda dosya: SES.stt_coz(dosya, self.ayar, dur_istegi=self.dur_istegi)
         self.tts_uret = lambda metin: SES.tts_uret(metin, self.ayar, self.durum.yol.parent)
         self.cihaz = CIHAZ.iki_cihaz(ayar)  # None: tek cihaz, aşağıdaki nöbet yolu hiç çalışmaz
+        self._kutu_c: dict | None = None  # iki_cihaz yoksa: `bellek kutu`da eşleşmiş cihazlar (kutu_bul)
         self._kutu_kilidi = threading.RLock()
         self.nobet = NOBET.Nobet(self.tg, self.cihaz["rol"], uyku=self.uyku) if self.cihaz else None
         if self.cihaz and self.cihaz["rol"] == "yedek" and not self.chat:  # yedek dinlemediği için /start ile eşleşemez
@@ -794,7 +797,7 @@ class Bot:
         if self.nobet:
             self._arka_planda(self._nobet_dongusu)
             self._arka_planda(self._gelen_dongusu)
-            self._arka_planda(self._kutu_dongusu)
+        self._arka_planda(self._kutu_dongusu)
         if self.chat:
             self._kurtarma_bildir()
             self.izlemeleri_surdur()
@@ -979,6 +982,31 @@ class Bot:
                     self._yaz_sessiz("⚠️ Bu cihaza iletilen mesaj işlenirken hata oluştu.", None)
             elde.unlink(missing_ok=True)
 
+    def kutu_bul(self) -> dict | None:
+        """İş verilebilecek cihazlar: `iki_cihaz` ayarı ya da (tek bot) `bellek kutu`da eşleşmiş olanlar. CihazHata verebilir."""
+        if not self.cihaz:
+            self._kutu_c = CIHAZ.kutu_cihazi(self.ayar)
+        return self.cihaz or self._kutu_c
+
+    def kutu_gerek(self) -> dict:
+        c = self.cihaz or self._kutu_c or self.kutu_bul()
+        if not c:
+            raise CIHAZ.CihazHata("eşleşmiş başka cihaz yok")
+        return c
+
+    def is_izle(self, j: dict) -> dict:
+        """Tek botlu düzende yalnız Telegram'dan verilen işler bildirilir; kimlikleri burada tutulur."""
+        if not self.cihaz:
+            with self.durum.kilit:
+                self.durum.v.setdefault("kutu_isler", {})[j["id"]] = time.time()
+                self.durum.kaydet()
+        return j
+
+    def varsayilan_cihaz(self) -> str | None:
+        """Kullanıcının seçtiği varsayılan (öteki) cihaz; None: bu cihaz."""
+        v = self.durum.v.get("varsayilan_cihaz")
+        return v if isinstance(v, str) and v else None
+
     # Kasa kutusu: işlerin durumu ve öteki cihazdan gelen iletiler. Ağ işini `bellek kutu` servisi yapar.
     def _kutu_dongusu(self) -> None:
         izle, iz, son, hata = [], None, 0.0, ""
@@ -996,7 +1024,26 @@ class Bot:
                     gunluk("kasa kutusu:", m)
                 hata = m
 
+    def _tek_kutu_turu(self) -> list[str]:
+        with self.durum.kilit:
+            isler = self.durum.v.get("kutu_isler") or {}
+            izlenen = {i for i, t in isler.items() if time.time() - t < KUTU_IZLEME_SN}
+        if not izlenen or not self.chat:
+            return []
+        d = CIHAZ.durum(self.kutu_gerek())
+        for r in d["isler"]:
+            if r["id"] in izlenen:
+                self._is_bildir(r)
+                if r["durum"] in CIHAZ.SON_DURUMLAR:
+                    izlenen.discard(r["id"])
+                    with self.durum.kilit:
+                        isler.pop(r["id"], None)
+                        self.durum.kaydet()
+        return [str(y) for y in d.get("izle") or []] if izlenen else []
+
     def _kutu_turu(self) -> list[str]:
+        if not self.cihaz:
+            return self._tek_kutu_turu()
         CIHAZ.gelenleri_al(self.cihaz)
         d = CIHAZ.durum(self.cihaz)
         if self.nobet.etkin and self.chat:  # durumu yalnız devredeki cihaz söyler
@@ -1012,7 +1059,7 @@ class Bot:
                 return
             if kay and kay["durum"] == r["durum"]:
                 if bitti:  # ileti gitti ama öteki cihaza söylenmeden kapanmıştı
-                    CIHAZ.soylendi(self.cihaz, r["id"], r["durum"])
+                    CIHAZ.soylendi(self.kutu_gerek(), r["id"], r["durum"])
                 return
             metin = CIHAZ.is_satiri(r)
             kisa = r["id"][-6:]
@@ -1023,6 +1070,8 @@ class Bot:
                 else:
                     kay = {"mid": self.yaz(metin, dugmeler=dugme)[0]}
             else:
+                if r["durum"] in ("reddedildi", "suresi_doldu") and r["yon"] == "verilen":
+                    metin += "\nİş başka cihaza aktarılmadı."
                 dugme = ([[{"text": "🔧 Çözmeyi dene", "callback_data": f"ki|c|{kisa}"}]]
                          if r["durum"] in ("cakisma", "hata") and r.get("dal") else None)
                 if kay:
@@ -1038,17 +1087,18 @@ class Bot:
                     del m[eski]
                 self.durum.kaydet()
         if bitti:
-            CIHAZ.soylendi(self.cihaz, r["id"], r["durum"])
+            CIHAZ.soylendi(self.kutu_gerek(), r["id"], r["durum"])
 
     def _is_dugmesi(self, cq: dict, veri: str) -> None:
         _, eylem, kisa = (veri.split("|") + ["", ""])[:3]
         try:
-            r = CIHAZ.is_bul(CIHAZ.durum(self.cihaz), kisa)
+            c = self.kutu_gerek()
+            r = CIHAZ.is_bul(CIHAZ.durum(c), kisa)
             if eylem == "d":
-                CIHAZ.is_durdur(self.cihaz, r["id"])
+                CIHAZ.is_durdur(c, r["id"])
                 self._cevapla(cq["id"], f"{r['yapan_ad']} cihazına durdurma isteği yollandı")
             else:
-                j = CIHAZ.coz(self.cihaz, r)
+                j = self.is_izle(CIHAZ.coz(c, r))
                 self._cevapla(cq["id"], "Zaten istenmişti" if j.get("yinelenen") else f"{r['yapan_ad']} çözmeyi deneyecek")
         except CIHAZ.CihazHata as e:
             self._cevapla(cq["id"], _kisalt(str(e), 190))
@@ -1063,22 +1113,137 @@ class Bot:
                 proje = m[2]
             govde = govde[m.end():]
         try:
-            j = CIHAZ.is_ver(self.cihaz, ad, govde, baslik=_kisalt(govde.split("\n")[0], 70), ajan=ajan, proje=proje,
-                             anahtar=f"tg:{uid}")
-            d = CIHAZ.durum(self.cihaz)
+            c = self.kutu_gerek()
+            j = self.is_izle(CIHAZ.is_ver(c, ad, govde, baslik=_kisalt(govde.split("\n")[0], 70), ajan=ajan, proje=proje,
+                                          anahtar=f"tg:{uid}"))
+            d = CIHAZ.durum(c)
             self._is_bildir(CIHAZ.is_bul(d, j["id"]))
-            if ad == self.cihaz["es_ad"] and not CIHAZ.es_acik(self.cihaz, d):
-                self.yaz(f"ℹ️ {ad} şu an kapalı ya da erişilemez. İş sırada bekler; 24 saat içinde açılırsa yapılır. Oradaki açık "
+            if ad != c["ad"] and not CIHAZ.es_acik({**c, "es_ad": ad}, d):
+                self.yaz(f"⚠️ {ad} şu an kapalı ya da erişilemez. İş başka cihaza aktarılmaz, sırada bekler; 24 saat içinde açılırsa yapılır. Oradaki açık "
                          "oturumlara o zamana kadar ulaşılamaz.", yanitla=mid)
         except CIHAZ.CihazHata as e:
             self.yaz(f"⚠️ İş verilemedi: {e}", yanitla=mid)
 
     def _ise_yanit(self, iid: str, metin: str, uid, mid) -> None:
         try:
-            CIHAZ.surdur(self.cihaz, CIHAZ.is_bul(CIHAZ.durum(self.cihaz), iid), metin, anahtar=f"tg:{uid}")
+            c = self.kutu_gerek()
+            self.is_izle(CIHAZ.surdur(c, CIHAZ.is_bul(CIHAZ.durum(c), iid), metin, anahtar=f"tg:{uid}"))
             self._kutu_turu()
         except CIHAZ.CihazHata as e:
             self.yaz(f"⚠️ {e}", yanitla=mid)
+
+    def _cihaz_komutu(self, c: dict, msg: dict, uid) -> bool | None:
+        """`/cihaz …`: True işlendi, False ileti bu cihazda sıradan mesaj olarak sürsün, None komut bu değil."""
+        m = re.fullmatch(r"(/\S+)(?:\s+(\S+)(?:\s+([\s\S]+))?)?\s*", msg.get("text") or "")
+        if not m or tr_katla(m[1].split("@")[0]) != "/cihaz":
+            return None
+        mid, yazilan, govde = msg.get("message_id"), m[2] or "", (m[3] or "").strip()
+        varsayilan_mi = tr_katla(yazilan) == "varsayilan"
+        if varsayilan_mi:
+            yazilan, govde = govde, ""
+        if not yazilan:
+            metin, dugmeler = self._cihaz_menusu(c)
+            self.yaz(metin, yanitla=mid, dugmeler=dugmeler)
+            return True
+        ad = CIHAZ.ad_bul(c, yazilan)
+        if not ad:
+            self.yaz(f"'{_kisalt(yazilan, 40)}' diye bir cihaz yok. Cihazlar: {', '.join([c['ad'], *CIHAZ.es_adlari(c)])}",
+                     yanitla=mid)
+        elif varsayilan_mi:
+            self._varsayilan_yaz(c, ad)
+            metin, dugmeler = self._cihaz_menusu(c)
+            self.yaz(metin, yanitla=mid, dugmeler=dugmeler)
+        elif not govde:
+            self.yaz(f"Kullanım: /cihaz {ad} [@ajan] [#proje] <iş>\nVarsayılan yapmak için: /cihaz varsayilan {ad}", yanitla=mid)
+        elif ad == c["ad"] and govde[0] not in "@#":  # bu cihazda sıradan mesaj
+            if not self.varsayilan_cihaz():
+                msg["text"] = govde
+                return False
+            self._asistana_ilet(govde + CIHAZ_NOTU.format(ad=ad), mid, ham=govde, sesli_istek=SES.sesli_yanit_istegi(govde))
+        else:
+            self._is_ver(ad, govde, uid, mid)
+        return True
+
+    def _varsayilan_yaz(self, c: dict, ad: str) -> None:
+        with self.durum.kilit:
+            if ad == c["ad"]:
+                self.durum.v.pop("varsayilan_cihaz", None)
+            else:
+                self.durum.v["varsayilan_cihaz"] = ad
+            self.durum.kaydet()
+        gunluk("varsayılan cihaz:", ad)
+
+    def _cihaz_menusu(self, c: dict) -> tuple[str, list]:
+        """/cihaz: cihazların durumu, son işler ve varsayılanı seçen düğmeler (düğme cihazın adını taşır)."""
+        try:
+            d = CIHAZ.durum(c)
+            isler, hata = d["isler"][-3:], d.get("hata")
+            goz = {ad: CIHAZ.gorulme({**c, "es_ad": ad}, d) for ad in CIHAZ.es_adlari(c)}
+        except CIHAZ.CihazHata as e:
+            isler, hata, goz = [], str(e), {ad: "bilinmiyor" for ad in CIHAZ.es_adlari(c)}
+        secili = self.varsayilan_cihaz() or c["ad"]
+        satirlar = [f"Bu cihaz: {c['ad']}" if c["rol"] == "tek" else f"Devrede: {c['ad']} ({c['rol']})"]
+        satirlar += [f"{ad}: {g}" for ad, g in goz.items()]
+        if c["rol"] == "yedek":
+            satirlar.append(f"{c['es_ad']} dönene kadar oradaki oturumlara ulaşılamaz; ona verilen iş sırada bekler.")
+        if hata:
+            satirlar.append(f"⚠️ {hata}")
+        satirlar += ["", f"Cihaz belirtmezseniz iş {secili} üzerinde açılır. Varsayılanı düğmeyle değiştirin."]
+        if secili != c["ad"] and not goz.get(secili, "").startswith("açık"):
+            satirlar.append(f"⚠️ {secili} şu an açık görünmüyor; işler başka cihaza aktarılmaz, sırada bekler (24 saat).")
+        satirlar.append(f"Tek işlik seçim: /cihaz {c['es_ad']} [@ajan] [#proje] <iş> ya da asistana söyleyin.")
+        dugmeler = [[{"text": f"{'✅ ' if ad == secili else ''}{CIHAZ.ISARET}{ad}{' (bu cihaz)' if ad == c['ad'] else ''}",
+                      "callback_data": f"ch|0|{ad}"}] for ad in (c["ad"], *goz)]
+        dugmeler.append([{"text": "🔄 Yenile", "callback_data": "ch|0|/y"}, {"text": "✖ Menüyü kapat", "callback_data": "ch|0|/x"}])
+        return "\n".join(satirlar + [f"\n{CIHAZ.is_satiri(r)}" for r in reversed(isler)]), dugmeler
+
+    def _cihaz_dugmesi(self, cq: dict, secim: str) -> None:
+        mesaj_id = (cq.get("message") or {}).get("message_id")
+        try:
+            c = self.kutu_bul() or self.kutu_gerek()
+        except CIHAZ.CihazHata as e:
+            self._cevapla(cq["id"], _kisalt(str(e), 190))
+            return
+        if secim == "/x":
+            self._cevapla(cq["id"])
+            self._duzenle_sessiz(mesaj_id, f"Varsayılan cihaz: {self.varsayilan_cihaz() or c['ad']} (/cihaz)")
+            return
+        if secim == "/y":
+            self._cevapla(cq["id"], "Yenilendi")
+        elif ad := CIHAZ.ad_bul(c, secim):
+            self._varsayilan_yaz(c, ad)
+            self._cevapla(cq["id"], f"Varsayılan cihaz: {ad}")
+        else:
+            self._cevapla(cq["id"], "Bu cihaz artık eşleşmiş değil.")
+        self._duzenle_sessiz(mesaj_id, *self._cihaz_menusu(c))
+
+    def _tek_cihaz(self, u: dict) -> bool:
+        """Tek botlu düzende öteki cihaza iş: /cihaz, iş düğmeleri ve iş sonucuna yanıt. İşlendiyse True."""
+        if not self._sahibinden(u):
+            return False
+        cq, uid = u.get("callback_query"), u.get("update_id")
+        if cq:
+            veri = str(cq.get("data") or "")
+            if veri.startswith("ki|"):
+                self._is_dugmesi(cq, veri)
+                return True
+            return False
+        msg = u["message"]
+        metin, mid = msg.get("text") or "", msg.get("message_id")
+        if tr_katla(metin[:40]).startswith("/cihaz"):
+            try:
+                c = self.kutu_bul()
+            except CIHAZ.CihazHata as e:
+                self.yaz(f"⚠️ Öteki cihazlara bakılamadı: {e}", yanitla=mid)
+                return True
+            return bool(c and self._cihaz_komutu(c, msg, uid))
+        rt = msg.get("reply_to_message") or {}
+        m = CIHAZ.IS_RE.search(str(rt.get("text") or "")) if (rt.get("from") or {}).get("is_bot") else None
+        # Yalnız rakamdan oluşan yanıt uzak onay kodu ya da PIN olabilir: öteki cihaza gönderilmez.
+        if m and metin and not metin.startswith("/") and not re.fullmatch(r"[\d\s]+", metin):
+            self._ise_yanit(m[1], metin, uid, mid)
+            return True
+        return False
 
     def _cihaza_yonlendir(self, u: dict) -> bool:
         """Güncelleme öteki cihazınsa oraya iletir ya da ulaşılamadığını söyler → True. Düğme etiketini soyar."""
@@ -1103,21 +1268,9 @@ class Bot:
         msg = u["message"]
         metin = msg.get("text") or ""
         mid = msg.get("message_id")
-        m = re.fullmatch(r"/cihaz(?:@\S+)?(?:\s+(\S+)(?:\s+([\s\S]+))?)?\s*", metin, re.I)
-        if m:
-            ad, govde = (m[1] or "").lower(), (m[2] or "").strip()
-            if not ad:
-                self.yaz(self._cihaz_metni(), yanitla=mid)
-            elif ad not in (c["ad"].lower(), c["es_ad"].lower()):
-                self.yaz(f"'{_kisalt(m[1], 40)}' diye bir cihaz yok. Cihazlar: {c['ad']}, {c['es_ad']}", yanitla=mid)
-            elif not govde:
-                self.yaz(f"Kullanım: /cihaz {m[1]} [@ajan] [#proje] <iş>", yanitla=mid)
-            elif ad == c["ad"].lower() and govde[0] not in "@#":  # bu cihazda sıradan mesaj
-                msg["text"] = govde
-                return False
-            else:
-                self._is_ver(c["ad"] if ad == c["ad"].lower() else c["es_ad"], govde, u.get("update_id"), mid)
-            return True
+        sonuc = self._cihaz_komutu(c, msg, u.get("update_id"))
+        if sonuc is not None:
+            return sonuc
         if c["rol"] == "yedek" and re.fullmatch(r"\s*(?:\d\s*){4}", metin):
             # Onay kodu ana cihazın isteğine aittir; burada karşılığı yoktur ve asistana (modele) düşmemelidir.
             try:
@@ -1159,29 +1312,12 @@ class Bot:
                  else f"➡️ {self.cihaz['es_ad']} cihazına iletiliyor (1 dk sürebilir); yanıt oradan gelir.",
                  yanitla=mid)
 
-    def _cihaz_metni(self) -> str:
-        c = self.cihaz
-        try:
-            d = CIHAZ.durum(c)
-            es, isler, hata = CIHAZ.gorulme(c, d), d["isler"][-5:], d.get("hata")
-        except CIHAZ.CihazHata as e:
-            es, isler, hata = "bilinmiyor", [], str(e)
-        satirlar = [f"Devrede: {c['ad']} ({c['rol']})", f"{c['es_ad']}: {es}"]
-        if c["rol"] == "yedek":
-            satirlar.append(f"{c['es_ad']} dönene kadar oradaki oturumlara ulaşılamaz; ona verilen iş sırada bekler.")
-        if hata:
-            satirlar.append(f"⚠️ {hata}")
-        satirlar += ["", f"Cihaz belirtmezseniz iş {c['ad']} üzerinde açılır.",
-                     f"Ötekine vermek için: /cihaz {c['es_ad']} [@ajan] [#proje] <iş>"]
-        return "\n".join(satirlar + [f"\n{CIHAZ.is_satiri(r)}" for r in reversed(isler)])
-
-    def _es_calisanlar(self) -> tuple[list[dict], list[str]]:
+    def _es_calisanlar(self, c: dict) -> tuple[list[dict], list[str]]:
         """Kutudan verilen, bitmemiş işler (/calisan blokları) ve öteki cihazın durumu."""
-        c = self.cihaz
         try:
             d = CIHAZ.durum(c)
         except CIHAZ.CihazHata as e:
-            return [], [f"⚠️ {CIHAZ.ISARET}{c['es_ad']}: {e}"]
+            return [], [f"⚠️ {CIHAZ.ISARET}{', '.join(CIHAZ.es_adlari(c))}: {e}"]
         isler = []
         for r in d["isler"]:
             if r["durum"] in CIHAZ.SON_DURUMLAR:
@@ -1190,13 +1326,13 @@ class Bot:
             isler.append({"simge": simge, "not": "" if r["durum"] == "suruyor" else ad, "baslik": r["baslik"], "model": r["ajan"],
                           "dizin": f"#{r['proje']}" if r.get("proje") else "", "cihaz": r["yapan_ad"],
                           "sure": CIHAZ.gecen(r.get("zaman"), _sure_kisa)})
-        return isler, [f"{CIHAZ.ISARET}{c['es_ad']}: {CIHAZ.gorulme(c, d)}", "Oradaki, Telegram'dan verilmemiş işler görünmez."]
+        return isler, [f"{CIHAZ.ISARET}{ad}: {CIHAZ.gorulme({**c, 'es_ad': ad}, d)}" for ad in CIHAZ.es_adlari(c)] + ["Oradaki, Telegram'dan verilmemiş işler görünmez."]
 
     def isle(self, u: dict) -> None:
         uid = u.get("update_id")
         if self._guncelleme_islendi_mi(uid):
             return
-        if not (self.cihaz and self._cihaza_yonlendir(u)):
+        if not (self._cihaza_yonlendir(u) if self.cihaz else self._tek_cihaz(u)):
             self._isle_govde(u)
         if isinstance(uid, int) and not isinstance(uid, bool):
             self._guncelleme_kaydet(uid, offset_ilerlet=False)
@@ -1485,8 +1621,8 @@ class Bot:
                 self._yaz_sessiz("Kullanım: /pano", mid)
             elif not self._tekil_arka_planda("pano", self._pano_gonder, mid):
                 self._yaz_sessiz("⏳ Bellek panosu hazırlanıyor.", mid)
-        elif ad == "/cihaz":  # iki cihaz açıksa _cihaza_yonlendir karşılar
-            self.yaz("Bot tek cihazda çalışıyor (ayarda iki_cihaz yok).", yanitla=mid)
+        elif ad == "/cihaz":  # eşleşmiş cihaz varsa _cihaz_komutu karşılar
+            self.yaz("Bot tek cihazda çalışıyor; eşleşmiş başka cihaz yok (`bellek kutu` ile eşleşir).", yanitla=mid)
         elif ad == "/calisan":
             self._arka_planda(self._calisan_gonder, mid, None)
         elif ad in ("/oneriler", "/oneri"):
@@ -2283,6 +2419,9 @@ class Bot:
                     k = json.loads(satir)
                 except ValueError:
                     continue
+                if isinstance(k, dict) and k.get("tur") == "cihaz" and isinstance(k.get("is"), str):
+                    self.is_izle({"id": k["is"]})  # öteki cihaza verilen iş: durumunu _kutu_dongusu bildirir
+                    continue
                 if not (isinstance(k, dict) and isinstance(k.get("sid"), str)):
                     continue
                 if k.get("tur") == "durdur":  # asistan-oc durdur: kesilen işin sonucu asistana iletilmez (B6)
@@ -2590,6 +2729,9 @@ class Bot:
         mesaj = cq.get("message") or {}
         if tur == "f":  # form düğmeleri: kendi kayıtları (çok adımlı, aynı ileti düzenlenir)
             self.form_ilet.geri_cagri(cq)
+            return
+        if tur == "ch":  # /cihaz menüsü: düğme cihazın adını taşır
+            self._cihaz_dugmesi(cq, secim)
             return
         if tur == "sm":  # /ses menüsü: kayıt tutmaz, istenen durumu taşır
             self._ses_dugmesi(cq, secim)
@@ -3647,9 +3789,13 @@ class Bot:
     def _calisan_sayfasi(self, sayfa: int = 0) -> tuple[str, list]:
         """/calisan iletisi: (metin, düğmeler). Sayfa sınır dışındaysa (iş bitmiş olabilir) son sayfaya kırpılır."""
         isler, uyarilar = self._calisan_isler()
-        if self.cihaz:
-            isler = [{**i, "cihaz": self.cihaz["ad"]} for i in isler]
-            es_isler, es_notlar = self._es_calisanlar()
+        try:
+            c = self.kutu_bul()
+        except CIHAZ.CihazHata as e:
+            c, uyarilar = None, uyarilar + [f"⚠️ Öteki cihazlara bakılamadı: {e}"]
+        if c:
+            isler = [{**i, "cihaz": c["ad"]} for i in isler]
+            es_isler, es_notlar = self._es_calisanlar(c)
             isler, uyarilar = isler + es_isler, uyarilar + es_notlar
         sayfa_sayisi = max(1, -(-len(isler) // CALISAN_AZAMI))
         sayfa = min(max(0, sayfa), sayfa_sayisi - 1)

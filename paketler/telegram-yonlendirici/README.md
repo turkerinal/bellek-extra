@@ -103,6 +103,8 @@ Asistan ajanı kabukta yalnız `asistan-oc` aracını (`yonlendirici/asistan_cli
 - `asistan-oc ac --baslik "<başlık>" --model <sağlayıcı/model[#efor]> --metin "<iş>"` — sizin adınıza yeni oturum
   açar ve işi başlatır. Model ve efor oturum açılmadan doğrulanır (geçersizse seçenekler hata iletisinde); ajan
   `asistan` olamaz, dizin ayardaki `dizinler`den biri olmalıdır.
+- `asistan-oc ac --cihaz <ad> … [--cli <ajan>] [--proje <ad>]` — işi yalnız bu kez seçilen cihazda açar; `--cihaz` yoksa
+  `/cihaz` menüsündeki varsayılan cihaz geçerlidir. `durum`, `gonder`, `durdur` öteki cihazdaki işi kimliğinden tanır.
 - `asistan-oc gonder <oturum> --metin "<mesaj>"` — süren bir oturuma sizin adınıza yazar.
 - `--kullanici-mesaji` (`ac`, `gonder`): kullanıcının asistanın o anki turundaki mesajı (botun `izlenen` kaydındaki
   `ham` alanı) kabuk tırnağından geçmeden, değiştirilmeden iletilir; `--metin` verilirse önüne bağlam notu olarak
@@ -413,6 +415,18 @@ uyarısı eklenir.
   `durum.json.bak` yedeğinden kurtarma denenir (kurtarılırsa sahibe bir kez bildirilir), yedek de yoksa boş
   durumla açılır.
 
+## Cihaz seçimi
+
+`bellek kutu` ile eşleşmiş başka cihaz varsa, bot tek yerde çalışsa da işler ona verilebilir; ek ayar gerekmez.
+
+- `/cihaz` menüsü cihazların durumunu gösterir; düğmeye dokunmak **varsayılan cihazı** değiştirir (metinle:
+  `/cihaz varsayilan <ad>`).
+- Tek işlik seçim varsayılanı değiştirmez: `/cihaz <ad> [@ajan] [#proje] <iş>` ya da asistana "bunu sunucuda yap" demek.
+- Durum tek iletide izlenir, sonuç aynı sohbete gelir; sonuca yanıt yazmak işi sürdürür. `/calisan` ve
+  `asistan-oc liste` işin cihazını yazar. Yalnız Telegram'dan verilen işler bildirilir.
+- Cihaz kapalıysa bu söylenir ve iş 24 saat sırada bekler; o cihaz işi kabul etmezse (`bellek kutu izin`) ⛔ ile bildirilir.
+  İş hiçbir durumda kendiliğinden başka cihaza geçmez.
+
 ## İki cihaz (isteğe bağlı)
 
 Aynı bot iki cihazda kurulu olabilir; aynı anda yalnız biri Telegram'ı dinler. Ana cihaz kapanınca yedek devralır, ana
@@ -424,7 +438,7 @@ dönünce geri geçer. Devir ve geri dönüş sohbette bildirilir. Cihazlar fark
 - **Öteki cihaza iş:** `/cihaz <ad> [@ajan] [#proje] <iş>`. İş `bellek kutu` ile özel kasa deposu üzerinden gider ve o
   cihazın kendi ajanı yapar. Tek ileti sırada → alındı → sürüyor durumunu izler, sonuç ayrı ileti olarak gelir. ⏹ durdurur;
   çakışma ya da kalan testte "Çözmeyi dene" çıkar; sonuca yanıt yazmak işi sürdürür. `#proje` yoksa iş salt okunurdur.
-- **Cihaz seçilmezse** iş o anda devrede olan cihazda açılır. `/cihaz` durumu, `/calisan` iki cihazın işlerini gösterir.
+- **Cihaz seçilmezse** iş, varsayılan seçilmediyse o anda devrede olan cihazda açılır. Varsayılan her botta ayrı tutulur.
 - **Ana kapalıyken** oradaki oturumlara ulaşılamaz; ona verilen iş 24 saat sırada bekler.
 - Ana cihazın onay kodu ve düğmeleri yedekte geçmez.
 

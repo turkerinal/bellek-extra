@@ -512,8 +512,8 @@ class FormIletici:
         metin = "Sorularının yanıtı:\n" + "\n".join(f"- {a['title']}: {_etiket(a, yanit[a['key']])}"
                                                      for a in r["alanlar"] if a["key"] in yanit)
         if r.get("is"):
-            d = CIHAZ.durum(self.bot.cihaz)
-            CIHAZ.surdur(self.bot.cihaz, CIHAZ.is_bul(d, r["is"]), metin, anahtar=f"form:{r['is'][-40:]}")
+            c = self.bot.kutu_gerek()
+            self.bot.is_izle(CIHAZ.surdur(c, CIHAZ.is_bul(CIHAZ.durum(c), r["is"]), metin, anahtar=f"form:{r['is'][-40:]}"))
             return
         if self.bot.oc.form(r["sid"], fid)["state"]["status"] != "pending":
             raise OpenCodeHata("soru kapanmış", "FormAlreadySettledError")

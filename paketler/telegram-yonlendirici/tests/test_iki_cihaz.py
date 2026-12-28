@@ -26,6 +26,7 @@ class SahteKutu:
 
     def __init__(self):
         self.isler, self.iletiler, self.cagri, self.acik, self.bozuk = {}, {}, [], True, ""
+        self.esler = None  # tek botlu düzende `bellek kutu`nun söylediği eşler
 
     def __call__(self, c, *a, girdi="", sure=40):
         self.cagri.append((a, girdi))
@@ -39,12 +40,13 @@ class SahteKutu:
                     return json.dumps({"id": i, "baslik": r["baslik"], "yinelenen": True})
             i = f"2027-01-15-1000-is-{len(self.isler):06d}"
             self.isler[i] = {"id": i, "baslik": sec.get("baslik") or girdi, "ajan": sec["ajan"], "proje": sec.get("proje", ""),
-                             "veren": c["ad"], "yapan_ad": a[1], "durum": "bekliyor", "metin": girdi, "soylendi": False,
+                             "veren": c.get("ad", "laptop"), "yapan_ad": a[1], "durum": "bekliyor", "metin": girdi, "soylendi": False,
                              "anahtar": sec.get("anahtar"), "devam": sec.get("devam")}
             return json.dumps({"id": i, "baslik": self.isler[i]["baslik"]})
         if a[0] == "durum":
-            return json.dumps({"esler": [{"ad": c["es_ad"], "acik": self.acik, "gorulme_sn": 5 if self.acik else 7200}],
-                               "isler": [{**r, "yon": "verilen" if r["veren"] == c["ad"] else "alinan"}
+            return json.dumps({"bu": {"ad": c.get("ad", "laptop")}, "esler": [{"ad": ad, "acik": self.acik, "gorulme_sn": 5 if self.acik else 7200}
+                                         for ad in self.esler or [c["es_ad"]]],
+                               "isler": [{**r, "yon": "verilen" if r["veren"] == c.get("ad", "laptop") else "alinan"}
                                          for r in self.isler.values()], "hata": "", "izle": []})
         if a[0] == "iptal":
             self.isler[a[1]]["durum"] = "iptal"
@@ -605,6 +607,148 @@ class AracTest(Temel):
         self.assertEqual([p["text"] for p in gonderilen], ["x", "🖥 yedek-pc\nx"])
         veriler = [p["reply_markup"]["inline_keyboard"][0][0]["callback_data"] for p in gonderilen]
         self.assertEqual([C.dugme_sahibi(v) for v in veriler], [("ana", "p|1|once"), ("yedek", "p|1|once")])
+
+
+class TekBotTest(unittest.TestCase):
+    """`iki_cihaz` ayarı yok, nöbet yok; cihazlar `bellek kutu`dan gelir."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        kok = Path(self.tmp.name)
+        (kok / "bellek").write_text("")
+        self.k = SahteKutu()
+        self.k.esler = ["yedek-pc", "Sunucu"]
+        self.ayar = ayar(bellek_vault=str(kok))
+        for hedef, ad, deger in ((A, "DURUM_DIZINI", kok), (A, "AYAR_DIZINI", kok), (C, "_kutu", self.k),
+                                 (A, "ayar_yukle", lambda: self.ayar)):
+            y = mock.patch.object(hedef, ad, deger)
+            y.start()
+            self.addCleanup(y.stop)
+        self.durum = A.Durum(kok / "durum.json")
+        self.durum.v.update(chat_id=42, user_id=7)
+        self.durum.kaydet()
+        self.tg, self.oc, self.uid = SahteTG(), SahteOC([oturum("ses_a", "A")]), 900
+        self.bot = Bot(self.tg, self.oc, self.ayar, self.durum, uyku=lambda s: None)
+        self.bot.agy_ps = lambda: ""
+
+    def isle(self, metin, kim=7, **ek):
+        self.uid += 1
+        self.bot.isle({"update_id": self.uid, "message": {"message_id": self.uid, "chat": {"id": 42, "type": "private"},
+                                                          "from": {"id": kim}, "text": metin, **ek}})
+        return self.tg.giden[-1]["metin"] if self.tg.giden else ""
+
+    def dokun(self, veri, kim=7):
+        self.uid += 1
+        self.bot.isle({"update_id": self.uid, "callback_query": {
+            "id": "q", "data": veri, "from": {"id": kim}, "message": {"message_id": 5, "chat": {"id": 42}}}})
+
+    def cli(self, *argv):
+        cikti, hata = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(cikti), contextlib.redirect_stderr(hata):
+            kod = asistan_cli.ana(list(argv), oc=self.oc)
+        return kod, cikti.getvalue() + hata.getvalue()
+
+    def ac(self, *ek):
+        return self.cli("ac", "--baslik", "x", "--metin", "yap", *ek)
+
+    def yerel(self):
+        return len(self.oc.liste) - 1
+
+    def test_menuden_varsayilan_ve_tek_islik_secim(self):
+        self.assertIsNone(self.bot.nobet)
+        self.assertIn("belirtmezseniz iş laptop", self.isle("/cihaz"))
+        dugmeler = self.tg.giden[-1]["dugmeler"]
+        self.assertEqual([d[0]["text"] for d in dugmeler[:3]], ["✅ 🖥 laptop (bu cihaz)", "🖥 yedek-pc", "🖥 Sunucu"])
+        n = len(self.tg.giden)
+        self.dokun(dugmeler[2][0]["callback_data"], kim=8)          # yabancı
+        self.assertIsNone(self.bot.varsayilan_cihaz())
+        self.dokun(dugmeler[2][0]["callback_data"])
+        self.assertIn("iş Sunucu üzerinde", self.tg.duzenlenen[-1][1])
+        self.assertEqual(self.tg.duzenlenen[-1][2][2][0]["text"], "✅ 🖥 Sunucu")
+        self.dokun("ch|0|yok")
+        self.assertEqual((self.bot.varsayilan_cihaz(), len(self.tg.giden)), ("Sunucu", n))
+        self.isle("/cihaz yedek-pc derle")
+        self.assertEqual(list(self.k.isler.values())[-1]["yapan_ad"], "yedek-pc")
+        self.assertEqual(self.bot.varsayilan_cihaz(), "Sunucu")     # tek işlik seçim varsayılanı değiştirmez
+        kod, cikti = self.ac()
+        self.assertEqual((kod, list(self.k.isler.values())[-1]["yapan_ad"], self.yerel()), (0, "Sunucu", 0), cikti)
+        kod, cikti = self.ac("--cihaz", "yedek-pc")
+        self.assertEqual((kod, list(self.k.isler.values())[-1]["yapan_ad"]), (0, "yedek-pc"), cikti)
+        kod, cikti = self.ac("--cihaz", "laptop")
+        self.assertEqual((kod, len(self.k.isler), self.yerel()), (0, 3, 1), cikti)
+        self.assertIn("# cihaz: laptop", cikti)
+        self.assertEqual(self.bot.varsayilan_cihaz(), "Sunucu")
+        self.isle("/cihaz varsayilan LAPTOP")
+        self.assertIsNone(self.bot.varsayilan_cihaz())
+
+    def test_bu_cihaz_tek_islik_secilince_asistana_soylenir(self):
+        self.isle("/cihaz varsayilan yedek-pc")
+        with mock.patch.object(self.bot, "_asistana_ilet") as ilet:
+            self.isle("/cihaz laptop merhaba")
+        self.assertIn("--cihaz laptop", ilet.call_args.args[0])
+        self.assertEqual(ilet.call_args.kwargs["ham"], "merhaba")
+
+    def test_kapali_ya_da_bilinmeyen_cihazda_is_kaymaz(self):
+        self.k.acik = False
+        self.isle("/cihaz varsayilan yedek-pc")
+        self.assertIn("açık görünmüyor", self.tg.giden[-1]["metin"])
+        kod, cikti = self.ac()
+        self.assertEqual((kod, len(self.k.isler), self.yerel()), (0, 1, 0))
+        self.assertIn("UYARI: yedek-pc şu an kapalı", cikti)
+        self.assertIn("başka cihaza aktarılmaz", self.isle("/cihaz yedek-pc iş"))
+        self.assertEqual(self.ac("--model", "a/b")[0], 1)            # model öteki cihazda verilmez
+        self.k.esler = ["Sunucu"]                                    # eşleşme kaldırıldı
+        self.assertIn("böyle bir cihaz yok: yedek-pc (varsayılan", self.ac()[1])
+        self.k.bozuk = "kasa senkronu kapalı"
+        self.assertEqual(self.ac()[0], 1)
+        self.assertEqual((len(self.k.isler), self.yerel()), (2, 0))
+        self.assertIn("kasa senkronu kapalı", self.isle("/cihaz"))
+
+    def test_asistanin_isi_ayni_sohbete_doner(self):
+        self.k.isler["2026-12-01-1000-is-eski00"] = {
+            "id": "2026-12-01-1000-is-eski00", "baslik": "eski", "ajan": "agy", "yapan_ad": "yedek-pc", "veren": "laptop",
+            "durum": "bitti", "soylendi": False, "anahtar": None}
+        self.assertEqual(self.bot._kutu_turu(), [])
+        self.assertEqual(self.k.cagri, [])                           # izlenen iş yokken kutu çağrılmaz
+        self.assertEqual(self.ac("--cihaz", "yedek-pc")[0], 0)
+        self.bot._isler_oku()
+        self.bot._kutu_turu()
+        self.assertEqual(len(self.tg.giden), 1)                      # Telegram'dan verilmeyen eski iş bildirilmez
+        self.assertIn("🖥 yedek-pc", self.tg.giden[0]["metin"])
+        iid, r = list(self.k.isler.items())[-1]
+        self.assertIn(iid, self.cli("liste")[1])
+        self.assertIn("🖥 yedek-pc", self.cli("durum", iid)[1])      # kimlik yeter, cihaz yazmak gerekmez
+        r.update(durum="reddedildi", ozet="ajan izinli değil")
+        self.bot._kutu_turu()
+        self.bot._kutu_turu()
+        self.assertEqual(len(self.tg.giden), 2)
+        self.assertIn("aktarılmadı", self.tg.giden[1]["metin"])
+        self.assertIn("ajan izinli değil", self.tg.giden[1]["metin"])
+        self.assertEqual(self.durum.v["kutu_isler"], {})
+        yanit = {"from": {"is_bot": True}, "message_id": 5, "text": self.tg.giden[1]["metin"]}
+        n = len(self.k.isler)
+        with mock.patch.object(self.bot, "_isle_govde") as govde:
+            self.isle("1234", reply_to_message=yanit)                # onay kodu olabilir: cihaza gitmez
+            self.assertEqual((govde.call_count, len(self.k.isler)), (1, n))
+            self.isle("yeniden dene", reply_to_message=yanit)
+        self.assertEqual(len(self.k.isler), n + 1)
+        self.assertEqual(len(self.durum.v["kutu_isler"]), 1)
+
+    def test_calisan_ve_durdur(self):
+        self.isle("/cihaz yedek-pc derle")
+        self.bot._calisan_gonder(None, None)
+        self.assertIn("derle", self.tg.giden[-1]["metin"])
+        self.assertIn("🖥 yedek-pc", self.tg.giden[-1]["metin"])
+        self.dokun(f"ki|d|{list(self.k.isler)[0][-6:]}")
+        self.assertEqual(list(self.k.isler.values())[0]["durum"], "iptal")
+
+    def test_eslesme_yoksa_tek_cihaz(self):
+        self.ayar["bellek_vault"] = "/yok"
+        self.assertIn("tek cihazda", self.isle("/cihaz"))
+        self.assertNotIn("# cihaz", self.cli("liste")[1])
+        self.assertEqual(self.ac("--cihaz", "yedek-pc")[0], 1)
+        self.assertEqual(self.ac()[0], 0)
 
 
 if __name__ == "__main__":
