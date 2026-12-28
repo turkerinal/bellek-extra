@@ -21,6 +21,7 @@ from yonlendirici import uzak_onay as U
 
 OZET = "ab" * 32
 KIMLIK = "0123456789abcdef0123456789abcdef"
+IKINCI = "fedcba9876543210fedcba9876543210"
 ANAHTAR_E = "4EFNpe5hvqKmuXPz_aX9hA"  # secrets.token_urlsafe(16) biçimi: 22 karakter
 ANAHTAR_H = "t0a75lpwTfc_-_7ShvF0kw"
 KOD = "4815"
@@ -123,11 +124,12 @@ class UzakOnayOrtam(Ortam):
         anahtar = anahtar or (ANAHTAR_E if secim == "e" else ANAHTAR_H)
         self.bas_veri(f"uo2|{kimlik}|{secim}|{anahtar}", **k)
 
-    def yaz_mesaj(self, metin, chat=42, kim=7):
+    def yaz_mesaj(self, metin, chat=42, kim=7, yanit=None):
         UzakOnayOrtam._uid += 1
         self.bot.isle({"update_id": UzakOnayOrtam._uid,
                        "message": {"message_id": UzakOnayOrtam._uid, "chat": {"id": chat, "type": "private"},
-                                   "from": {"id": kim}, "text": metin}})
+                                   "from": {"id": kim}, "text": metin,
+                                   **({"reply_to_message": yanit} if yanit else {})}})
         self.bekle()
         return UzakOnayOrtam._uid
 
@@ -135,7 +137,7 @@ class UzakOnayOrtam(Ortam):
         self.etkinlestir()
         self.istek_yaz(seviye="kod", yanitlar=[{"sonuc": "kod_gonderildi"}] + list(yanitlar))
         self.bas("e")
-        self.assertIn(42, self.bot.uzak_onay.kod_bekleyen)
+        self.assertIn(KIMLIK, self.bot.uzak_onay.kod_bekleyen)
         return self.motor
 
 
@@ -474,7 +476,7 @@ class KodTest(UzakOnayOrtam):
         motor = self.kod_adimina_gel([{"sonuc": "yanlis_kod", "kalan_deneme": 2}, {"sonuc": "onaylandi"}])
         self.yaz_mesaj("1111")
         self.assertIn("Kod yanlış. Kalan deneme: 2", self.tg.giden[-1]["metin"])
-        self.assertIn(42, self.bot.uzak_onay.kod_bekleyen)
+        self.assertIn(KIMLIK, self.bot.uzak_onay.kod_bekleyen)
         self.yaz_mesaj("2222")
         self.assertEqual([a.get("kod") for a in motor.alinan], [None, "1111", "2222"])
         self.assertIn("onaylandı", self.tg.giden[-1]["metin"])
@@ -496,17 +498,72 @@ class KodTest(UzakOnayOrtam):
         self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
         self.assertIn("geçersiz", self.tg.giden[-1]["metin"])
 
+    # ---------------- birden çok açık istek ----------------
+    def iki_adim(self, yanit1=(), yanit2=()):
+        self.etkinlestir()
+        self.istek_yaz(seviye="kod", yanitlar=[{"sonuc": "kod_gonderildi"}, *yanit1], baslik="Depoyu sil")
+        m1 = self.motor
+        self.istek_yaz(IKINCI, seviye="kod", yanitlar=[{"sonuc": "kod_gonderildi"}, *yanit2], baslik="Zorla gönder")
+        m2 = self.motor
+        self.bas("e")
+        self.bas("e", kimlik=IKINCI)
+        self.assertEqual(set(self.bot.uzak_onay.kod_bekleyen), {KIMLIK, IKINCI})
+        return m1, m2, [g for g in self.tg.giden if g["metin"].startswith("🔐 Kod bu istek için")]
+
+    def test_kod_adimi_istegi_adiyla_yazar(self):
+        self.kod_adimina_gel([])
+        m = self.tg.giden[-1]["metin"]
+        for parca in ("Kasa commit onayı", "commit", "log/2026-12-06.jsonl", OZET[:12]):
+            self.assertIn(parca, m)
+
+    def test_iki_acik_istekte_duz_kod_hicbirine_iletilmez(self):
+        m1, m2, _ = self.iki_adim()
+        once = list(self.oc.gonderilen)
+        mid = self.yaz_mesaj(KOD)
+        self.assertEqual((len(m1.alinan), len(m2.alinan)), (1, 1))
+        self.assertEqual(self.oc.gonderilen, once)
+        self.assertIn((42, mid), self.silinen)
+        self.assertIn("Depoyu sil", self.tg.giden[-1]["metin"])
+        self.assertIn("Zorla gönder", self.tg.giden[-1]["metin"])
+
+    def test_iki_acik_istekte_yanitlanan_istege_gider(self):
+        m1, m2, iletiler = self.iki_adim(yanit1=[{"sonuc": "onaylandi"}])
+        self.yaz_mesaj(KOD, yanit={"message_id": iletiler[0]["id"]})
+        self.assertEqual((m1.alinan[-1]["karar"], m1.alinan[-1]["id"]), ("kod", KIMLIK))
+        self.assertEqual(len(m2.alinan), 1)
+        self.assertEqual(set(self.bot.uzak_onay.kod_bekleyen), {IKINCI})
+        self.assertIn("Depoyu sil", self.tg.giden[-1]["metin"])
+
+    def test_bellek_iletisine_yanit_da_o_istege_gider(self):
+        m1, m2, _ = self.iki_adim(yanit2=[{"sonuc": "onaylandi"}])
+        self.yaz_mesaj(KOD, yanit={"message_id": 900, "reply_markup": {"inline_keyboard": [
+            [{"text": "1", "callback_data": f"uo2|{IKINCI}|e|{ANAHTAR_E}"}]]}})
+        self.assertEqual(m2.alinan[-1]["karar"], "kod")
+        self.assertEqual(len(m1.alinan), 1)
+
+    def test_baska_istegin_iletisine_yanit_acik_adima_kaymaz(self):
+        motor = self.kod_adimina_gel([{"sonuc": "onaylandi"}])
+        self.yaz_mesaj(KOD, yanit={"message_id": 900, "reply_markup": {"inline_keyboard": [
+            [{"text": "1", "callback_data": f"uo2|{IKINCI}|e|{ANAHTAR_E}"}]]}})
+        self.assertEqual(len(motor.alinan), 1)
+        self.assertIn("iletilmedi", self.tg.giden[-1]["metin"])
+
     def test_iptal_adimi_birakir(self):
         motor = self.kod_adimina_gel([{"sonuc": "onaylandi"}])
         self.yaz_mesaj("/iptal")
         self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
         self.assertIn("Kod adımı iptal edildi", self.tg.giden[-1]["metin"])
+        # İstek bellek'te hâlâ açık: kod canlıdır, iptalden sonra yazılırsa da asistana gitmez.
+        once = list(self.oc.gonderilen)
+        mid = self.yaz_mesaj(KOD)
+        self.assertEqual(self.oc.gonderilen, once)
+        self.assertIn((42, mid), self.silinen)
         self.assertEqual(len(motor.alinan), 1)  # yalnız düğme kararı
-        self.assertFalse(self.bot.uzak_onay.mesaj_yakala({"text": KOD, "chat": {"id": 42}, "message_id": 1}))
 
     def test_suresi_dolan_adim_duser(self):
         motor = self.kod_adimina_gel([{"sonuc": "onaylandi"}])
-        self.bot.uzak_onay.kod_bekleyen[42]["bitis"] = time.time() - 1
+        self.bot.uzak_onay.kod_bekleyen[KIMLIK]["bitis"] = time.time() - 1
+        (self.kuyruk / f"istek-{KIMLIK}.json").unlink()
         self.bot.uzak_onay.tik()
         self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
         self.assertIn("Kod adımının süresi doldu", self.tg.giden[-1]["metin"])
@@ -515,7 +572,8 @@ class KodTest(UzakOnayOrtam):
 
     def test_suresi_dolan_adim_mesajda_da_duser(self):
         self.kod_adimina_gel([{"sonuc": "onaylandi"}])
-        self.bot.uzak_onay.kod_bekleyen[42]["bitis"] = time.time() - 1
+        self.bot.uzak_onay.kod_bekleyen[KIMLIK]["bitis"] = time.time() - 1
+        (self.kuyruk / f"istek-{KIMLIK}.json").unlink()
         self.assertFalse(self.bot.uzak_onay.mesaj_yakala({"text": KOD, "chat": {"id": 42}, "message_id": 1}))
         self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
         self.assertEqual(self.silinen, [])
@@ -525,7 +583,7 @@ class KodTest(UzakOnayOrtam):
         bitis = time.time() + 30
         self.istek_yaz(seviye="kod", yanitlar=[{"sonuc": "kod_gonderildi"}], bitis=bitis)
         self.bas("e")
-        self.assertEqual(self.bot.uzak_onay.kod_bekleyen[42]["bitis"], bitis)
+        self.assertEqual(self.bot.uzak_onay.kod_bekleyen[KIMLIK]["bitis"], bitis)
 
     def test_kod_olmayan_mesajlar_normal_akar(self):
         motor = self.kod_adimina_gel([{"sonuc": "onaylandi"}])
@@ -533,7 +591,7 @@ class KodTest(UzakOnayOrtam):
             self.assertFalse(self.bot.uzak_onay.mesaj_yakala({"text": metin, "chat": {"id": 42}, "message_id": 1}),
                              metin)
         self.assertFalse(self.bot.uzak_onay.mesaj_yakala({"caption": KOD, "chat": {"id": 42}, "message_id": 1}))
-        self.assertIn(42, self.bot.uzak_onay.kod_bekleyen)
+        self.assertIn(KIMLIK, self.bot.uzak_onay.kod_bekleyen)
         self.assertEqual(len(motor.alinan), 1)
         self.assertEqual(self.silinen, [])
         oc_once = len(self.oc.gonderilen)
@@ -557,7 +615,7 @@ class KodTest(UzakOnayOrtam):
 
     def test_denetlenirken_gelen_kod_silinir_iletilmez(self):
         motor = self.kod_adimina_gel([{"sonuc": "onaylandi"}])
-        self.bot.uzak_onay.kod_bekleyen[42]["gonderiliyor"] = True
+        self.bot.uzak_onay.kod_bekleyen[KIMLIK]["gonderiliyor"] = True
         self.assertTrue(self.bot.uzak_onay.mesaj_yakala({"text": KOD, "chat": {"id": 42}, "message_id": 9}))
         self.assertIn((42, 9), self.silinen)
         self.assertIn("hâlâ denetleniyor", self.tg.giden[-1]["metin"])
@@ -586,7 +644,7 @@ class KodKlavyeTest(UzakOnayOrtam):
                                                {"sonuc": "tus", "hane": 1}, {"sonuc": "tus", "hane": 2},
                                                {"sonuc": "onaylandi"}])
         self.bas("e")
-        self.assertIn(42, self.bot.uzak_onay.kod_bekleyen)
+        self.assertIn(KIMLIK, self.bot.uzak_onay.kod_bekleyen)
         self.assertIn("Kod gönderildi", self.cevaplar[0])
         for n in range(3):
             self.bas("e", anahtar=self.tus(n))
@@ -603,7 +661,7 @@ class KodKlavyeTest(UzakOnayOrtam):
         self.bas("e")
         self.bas("e", anahtar=self.tus(1))
         self.assertIn("Kod yanlış. Kalan deneme: 2", self.cevaplar[-1])
-        self.assertIn(42, self.bot.uzak_onay.kod_bekleyen)
+        self.assertIn(KIMLIK, self.bot.uzak_onay.kod_bekleyen)
         self.bas("e", anahtar=self.tus(2))
         self.assertIn("deneme hakkı kalmadı", self.cevaplar[-1])
         self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
@@ -686,7 +744,7 @@ class TamYetkiTest(UzakOnayOrtam):
         self.bekle()
         time.sleep(0.1)
         self.assertEqual([a["karar"] for a in motor.alinan], ["evet"])  # kod kendiliğinden gönderilmez
-        self.assertIn(42, self.bot.uzak_onay.kod_bekleyen)
+        self.assertIn(KIMLIK, self.bot.uzak_onay.kod_bekleyen)
 
 
 class YardimTest(unittest.TestCase):
