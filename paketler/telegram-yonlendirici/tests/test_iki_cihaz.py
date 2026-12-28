@@ -524,11 +524,12 @@ class YonlendirmeTest(Temel):
 
     def test_calisan_iki_cihazi_da_gosterir(self):
         self.isle(self.ana, "/cihaz yedek-pc derle")
-        with mock.patch.object(self.ana.bot, "calisan_metni", return_value="yerel"):
+        with mock.patch.object(self.ana.bot, "_calisan_isler", return_value=([{"simge": "▶️", "baslik": "yerel"}], [])):
             self.ana.bot._calisan_gonder(None, None)
         m = self.ana.metinler()[-1]
-        self.assertTrue(m.startswith("Cihaz: laptop\nyerel\n\n🖥 yedek-pc: açık"), m)
-        self.assertIn("derle", m)
+        self.assertIn("1. ▶️ yerel\n   🖥 laptop", m)
+        self.assertIn("2. ⏳ derle\n   claude\n   🖥 yedek-pc\n   sırada", m)
+        self.assertIn("🖥 yedek-pc: açık", m)
 
 
 class AracTest(Temel):

@@ -10,6 +10,8 @@ import json
 import os
 import re
 import subprocess
+import time
+from datetime import datetime
 
 from . import ayar as A
 from .telegram import Telegram
@@ -136,6 +138,14 @@ def gorulme(cihaz: dict, d: dict) -> str:
     sn = e.get("gorulme_sn")
     son = "henüz haber gelmedi" if sn is None else f"son haber {int(sn // 60)} dk önce" if sn >= 60 else "az önce haber verdi"
     return f"{'açık' if e.get('acik') else 'kapalı ya da erişilemez'}, {son}"
+
+
+def gecen(zaman, bicim) -> str:
+    """Kutu kaydındaki ISO zamandan bu yana geçen süre; okunamazsa boş."""
+    try:
+        return bicim(time.time() - datetime.fromisoformat(str(zaman)).timestamp())
+    except ValueError:
+        return ""
 
 
 def is_satiri(r: dict) -> str:

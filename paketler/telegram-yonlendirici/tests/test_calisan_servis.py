@@ -152,7 +152,7 @@ class ServisListesiTest(Ortam):
         self.assertIn("Pentagi güvenlik ajanı inceleme", metin)
         self.assertIn("YouTube video links", metin)
         self.assertIn("evren-b/deepseek-v4.1-flash (high)", metin)
-        self.assertIn("2 dk önce etkinlik", metin)
+        self.assertIn("⏱ 2 dk", metin)
         self.assertIn("video-yap", metin)
         self.assertTrue(any(s.endswith("· bellek") for s in metin.splitlines()), metin)  # klasör adı, tam yol değil
         self.assertNotIn("⚠️", metin)
@@ -231,29 +231,53 @@ class AsistanOturumuTest(Ortam):
         self.assertIn("çalışan sohbet yok", self.komut())
 
 
-class BesSatirTest(Ortam):
-    def test_en_cok_bes_satir_ve_kalan_sayisi(self):
-        self.oc._servis = [servis_oturumu(f"ses_{i:02d}", f"İş {i}") for i in range(9)]
+class SayfaTest(Ortam):
+    def dokun(self, veri):
+        self.bot.isle({"callback_query": {"id": "q", "data": veri, "from": {"id": 7},
+                                          "message": {"message_id": 5, "chat": {"id": 42}}}})
+        for t in self.bot.izleyiciler:
+            t.join(5)
+        return self.tg.duzenlenen[-1]
+
+    def test_sayfalar_numarali_ve_ayni_iletide(self):
+        self.oc._servis = [servis_oturumu(f"ses_{i:02d}", f"İş {i}", dk_once=i) for i in range(12)]
         metin = self.komut()
-        gorunen = [i for i in range(9) if f"İş {i}\n" in metin]
-        self.assertEqual(len(gorunen), 5, metin)
-        self.assertIn("… ve 4 oturum daha", metin)
+        self.assertIn("(12)", metin.splitlines()[0])
+        self.assertEqual([i for i in range(12) if f". ▶️ İş {i}\n" in metin], [0, 1, 2, 3, 4])
+        gez = self.tg.giden[-1]["dugmeler"][0]
+        self.assertEqual([d["text"] for d in gez], ["1/3", "Sonraki ▶️"])
+        n = len(self.tg.giden)
+        _, metin, dugmeler = self.dokun(gez[-1]["callback_data"])
+        self.assertIn("6. ▶️ İş 5\n", metin)
+        self.assertEqual([d["text"] for d in dugmeler[0]], ["◀️ Önceki", "2/3", "Sonraki ▶️"])
+        self.assertIn("12. ▶️ İş 11\n", self.dokun("w|0|99")[1])  # sınır dışı: son sayfa
+        self.assertIn("1. ▶️ İş 0\n", self.dokun("w|0|y")[1])     # eski iletinin düğmesi
+        self.oc._servis = self.oc._servis[:2]
+        _, metin, dugmeler = self.dokun("w|0|2")                  # işler bitti
+        self.assertIn("1. ▶️ İş 0\n", metin)
+        self.assertEqual(len(dugmeler), 1)
+        self.assertEqual(len(self.tg.giden), n)
 
-    def test_kalan_yoksa_ozet_satiri_yok(self):
-        self.oc._servis = [servis_oturumu(f"ses_{i}", f"İş {i}") for i in range(5)]
+    def test_satirlar_telefona_sigar(self):
+        self.oc._servis = [servis_oturumu(f"ses_{i}", "Uzun başlık " * 20, model="m" * 80, dizin="/x/bellek")
+                           for i in range(5)] + [
+            servis_oturumu(f"ses_alt{i}", "Alt ajan " * 20, parent="ses_0") for i in range(5)]
         metin = self.komut()
-        self.assertNotIn("oturum daha", metin)
+        self.assertLessEqual(max(map(len, metin.splitlines())), 60, metin)
+        self.assertIn("↳ 2 alt ajan daha", metin)
+        self.assertLessEqual(len(metin), 4096)
 
-
-class CokOturumTest(Ortam):
-    def test_cok_sayida_oturum_hepsi_listelenir(self):
-        self.oc._servis = [servis_oturumu(f"ses_{i:02d}", f"İş {i}") for i in range(30)]
+    def test_yanit_bekleyen_ve_kendi_agy_sureci(self):
+        self.oc._servis = [servis_oturumu("agy_1", "Agy işi", saglayici="agy")]
+        self.bot.agy_ps = lambda: "  300  130 /usr/bin/agy --sandbox -p x\n"
+        self.bot.bekleyen_ekle({"tur": "izin", "oturum": "agy_1", "izin": "p", "metin": "x"})
         metin = self.komut()
-        self.assertIn("İş 29\n", metin)  # en yeni üstte
-        self.assertIn("… ve 25 oturum daha", metin)
-        self.assertNotIn("İş 0\n", metin)
-        self.assertLessEqual(len(metin), 4096, "Telegram tek mesaj sınırı aşılmamalı")
+        self.assertIn("1. ❓ Agy işi", metin)
+        self.assertIn("yanıtınızı bekliyor", metin)
+        self.assertNotIn("doğrudan", metin)
 
+
+class OkunamayanOturumTest(Ortam):
     def test_servis_oturum_okunamazsa_kimlikle_gosterilir(self):
         self.oc._servis = [servis_oturumu("ses_var", "Var olan")]
         self.oc.oturum = lambda sid: (_ for _ in ()).throw(OC.OpenCodeHata("yok"))

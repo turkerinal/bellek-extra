@@ -301,7 +301,7 @@ class GecisYetenegiTest(MenuOrtam):
         import time
         self.oc.oturum("ses_asis")["time"]["busy"] = time.time() * 1000
         self.oc.calisan = {"ses_asis"}
-        self.assertNotIn("Telegram Asistanı", self.bot.calisan_metni())
+        self.assertNotIn("Telegram Asistanı", self.bot._calisan_sayfasi()[0])
 
     def test_opencode_is_oturumunda_cli_gecisi_engelli_ve_nedeniyle(self):
         self.kur(OC_KATALOG)

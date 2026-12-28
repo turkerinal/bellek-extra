@@ -79,8 +79,8 @@ class AgyCalisanTest(Ortam):
           "  102   74 /usr/bin/agy --sandbox -p görev metni\n"
           "  200  999 /usr/bin/python3 başka\n")
 
-    def test_agy_satirlari(self):
-        satirlar = B.agy_satirlari(self.PS)
+    def test_agy_isleri(self):
+        satirlar = [str(i) for i in B.agy_isleri(self.PS)[0]]
         self.assertEqual(len(satirlar), 1, satirlar)
         self.assertIn("gemini-4-neon-xhigh", satirlar[0])
         self.assertIn("proje", satirlar[0])
@@ -88,13 +88,13 @@ class AgyCalisanTest(Ortam):
         self.assertNotIn("görev metni", satirlar[0])  # görev metni (gizli olabilir) gösterilmez
 
     def test_dogrudan_agy_sureci(self):
-        satirlar = B.agy_satirlari("  300  130 /usr/bin/agy --sandbox -p x\n")
+        satirlar = [str(i) for i in B.agy_isleri("  300  130 /usr/bin/agy --sandbox -p x\n")[1]]
         self.assertEqual(len(satirlar), 1)
         self.assertIn("2 dk", satirlar[0])
 
     def test_calisan_metninde_agy(self):
         self.bot.agy_ps = lambda: self.PS
-        metin = self.bot.calisan_metni()
+        metin = self.bot._calisan_sayfasi()[0]
         self.assertIn("agy", metin)
         self.assertIn("gemini-4-neon-xhigh", metin)
 

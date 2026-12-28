@@ -374,14 +374,14 @@ klasör, süre; görev metni gösterilmez).
 
 `/calisan` botun kendi izlediği işlerin yanında OpenCode servisindeki (`service.json`: adres + parola, Basic auth)
 `GET /api/session/active` listesinden **gerçekten çalışan** oturumları gösterir; OpenChamber'da elle açılan oturumlar da
-buna dahildir. Her satırda başlık, model (sağlayıcı/model), klasör adı ve son etkinlikten bu yana geçen süre vardır;
-başlıklar kısaltılır. Aynı oturum kimliği iki kez yazılmaz, botun izlediği oturumlar `📌 bot işi` ile işaretlenir.
+buna dahildir. Her iş numaralı ayrı bir bloktur: durum simgesi (▶️ çalışıyor, ❓ yanıtınızı bekliyor, ⏸ alt ajanı
+çalışıyor), kısa başlık, model, klasör, cihaz ve turun başından bu yana geçen süre. Aynı oturum kimliği iki kez yazılmaz, botun izlediği oturumlar `📌 bot işi` ile işaretlenir.
 Botun eşleşmiş asistan oturumu (ve alt ajanları) listede hiç görünmez.
 
 Çalışıyor sayılmanın şartı: `busy` damgası 10 dakikadan yeni (`CALISAN_BAYAT_SN`), tur bitmemiş (`idle` busy'den
 yeni değil), aktif liste türü çalışıyor ve OpenChamber durumu "bitti/boşta" demiyor. Bayat damgalı oturumlar
-gösterilmez; emin olunamayan hiç gösterilmez. En çok 5 ana oturum listelenir, gerisi için `… ve N oturum daha` yazılır
-(`CALISAN_AZAMI`). Servis erişilemezse komut çökmez: gerçekten çalışan bot işleri listelenir ve tek satır `⚠️`
+gösterilmez; emin olunamayan hiç gösterilmez. Bir sayfada en çok 5 iş vardır (`CALISAN_AZAMI`); ◀️ / ▶️ düğmeleri
+aynı iletide sayfa değiştirir. Servis erişilemezse komut çökmez: gerçekten çalışan bot işleri listelenir ve tek satır `⚠️`
 uyarısı eklenir.
 
 ## Dayanıklılık

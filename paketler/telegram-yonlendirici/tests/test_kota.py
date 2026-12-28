@@ -186,12 +186,13 @@ class KotaKomutuTest(Ortam):
         a["title"] = "Çalışan iş"
         a["time"]["busy"] = time.time() * 1000  # gerçekten çalışıyor (busy damgası taze)
         self.bot.oc.liste.append(a)
+        self.bot.agy_ps = lambda: ""
         self.bot.oc.calisan = {"ses_a"}
         self.bot.isle({"message": {"message_id": 9, "text": "/calisan", "chat": {"id": 42}, "from": {"id": 7}}})
         self.bekle()
         m = self.tg.giden[-1]
         self.assertIn("Çalışan iş", m["metin"])
-        self.assertIn("önce etkinlik", m["metin"])
+        self.assertIn("⏱ 0 dk", m["metin"])
         self.bot.oc.calisan = set()
         self.bot.geri_cagri({"id": "c", "data": m["dugmeler"][0][0]["callback_data"], "from": {"id": 7},
                              "message": {"message_id": m["id"], "chat": {"id": 42}}})
@@ -207,7 +208,7 @@ class KotaKomutuTest(Ortam):
             o["time"]["busy"] = time.time() * 1000
         self.bot.oc.liste.extend([ana, alt, torun])
         self.bot.oc.calisan = {"ses_alt", "ses_torun"}  # ana sohbet beklemede
-        metin = self.bot.calisan_metni()
+        metin = self.bot._calisan_sayfasi()[0]
         self.assertNotIn("çalışan sohbet yok", metin)
         self.assertIn("Ana iş", metin)
         self.assertIn("beklemede, alt ajan çalışıyor", metin)

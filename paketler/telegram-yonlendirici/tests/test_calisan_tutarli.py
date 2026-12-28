@@ -110,7 +110,7 @@ class CalisanTutarlilikTest(unittest.TestCase):
         self.assertIn("| çalışıyor |", out_l)
 
         # 3. Telegram /calisan
-        metin = bot.calisan_metni()
+        metin = bot._calisan_sayfasi()[0]
         self.assertIn("Uydu cihaz onaylarını Telegram'dan verme", metin)
         self.assertNotIn("çalışan sohbet yok", metin)
 
@@ -142,7 +142,7 @@ class CalisanTutarlilikTest(unittest.TestCase):
             self.assertIn(cc["id"], out_l)
             self.assertIn(agy["id"], out_l)
 
-            metin = bot.calisan_metni()
+            metin = bot._calisan_sayfasi()[0]
             self.assertIn("Claude kuyruk işi", metin)
             self.assertIn("Agy uzun işi", metin)
 
@@ -157,7 +157,7 @@ class CalisanTutarlilikTest(unittest.TestCase):
         self.assertIn("ses_dis", out_l)
         self.assertIn("Başka klasör işi", out_l)
 
-        metin = bot.calisan_metni()
+        metin = bot._calisan_sayfasi()[0]
         self.assertIn("Başka klasör işi", metin)
 
     def test_pasif_ve_bitmis_kayit_her_iki_tarafta_da_elenir(self):
@@ -184,7 +184,7 @@ class CalisanTutarlilikTest(unittest.TestCase):
         self.assertEqual(rc_l, 0)
         self.assertIn("oturum yok", out_l)
 
-        metin = bot.calisan_metni()
+        metin = bot._calisan_sayfasi()[0]
         self.assertIn("çalışan sohbet yok", metin)
 
     def test_opencode_erisilemezken_cli_oturumlari_gorunur(self):
@@ -195,7 +195,7 @@ class CalisanTutarlilikTest(unittest.TestCase):
         self.cli.gonder(cc["id"], "çalış")
 
         bilesik, bot = self._bilesik_ve_bot(oc_hata=OC.ServisHata("servis kapalı"))
-        metin = bot.calisan_metni()
+        metin = bot._calisan_sayfasi()[0]
         self.assertIn("Claude canlı işi", metin)
         self.assertIn("⚠️", metin)
 

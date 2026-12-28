@@ -50,7 +50,7 @@ Komutlar:
 /aktif — asistan oturumu, modeli ve eforu
 /son — asistanın son yanıtı ve çalışıp çalışmadığı
 /dur — asistanı durdurur (bir iş iletisine yanıt olarak yazılırsa o işi)
-/calisan — şu an çalışan oturumlar
+/calisan — şu an çalışan işler (sayfalı)
 /cihaz [ad iş] — hangi cihaz devrede; işi seçtiğiniz cihaza verir
 /bekleyen — yanıt bekleyen izin, onay ve iş soruları
 /model [sağlayıcı/model [efor]] — asistanın modelini değiştirir
@@ -203,7 +203,8 @@ ESLESTIRME_DENEME, ESLESTIRME_TOPLAM = 5, 20  # gönderen başına / toplam yanl
 SAYFA_BOYU, SAYFA_AZAMI = 100, 20  # yanıt ararken en çok 2000 mesaj geriye gidilir
 BEKLEYEN_OMUR_SN = 86400  # bekleyen düğme (komut, izin, onay, model) geçerlilik süresi
 CALISAN_BAYAT_SN = 600  # /calisan: busy damgası bundan eskiyse oturum çalışıyor sayılmaz (bayat damga)
-CALISAN_AZAMI = 5  # /calisan: gösterilen en çok ana oturum; gerisi "… ve N oturum daha"
+CALISAN_AZAMI = 5  # /calisan: bir sayfadaki en çok iş; gerisi sayfa düğmeleriyle
+CALISAN_ALT_AZAMI = 3  # /calisan: bir işin altında adıyla gösterilen en çok alt ajan
 SON_YANIT_GECMIS = 10  # oturum başına hatırlanan teslim edilmiş yanıt kimliği sayısı
 ISLENEN_GUNCELLEME_SINIRI = 200  # yinelenen update_id'leri atlamak için hatırlanan son kimlik sayısı
 AG_HATASI_AZAMI_BEKLEME = 5  # sn; Telegram'a ulaşılamayınca yoklamalar arası en uzun ara
@@ -320,15 +321,15 @@ def _sure_kisa(sn: int) -> str:
     return f"{dk} dk" if dk < 60 else f"{dk // 60} sa {dk % 60} dk"
 
 
-def agy_satirlari(ps_cikti: str) -> list[str]:
-    """`ps -eo pid=,etimes=,args=` çıktısından çalışan agy işleri (görev metni gösterilmez: gizli olabilir).
-    agy-alt sarmalayıcısı varsa yalnız o (model, klasör); yoksa doğrudan çalışan agy süreçleri."""
+def agy_isleri(ps_cikti: str) -> tuple[list[dict], list[dict]]:
+    """`ps -eo pid=,etimes=,args=` çıktısından çalışan agy işleri (görev metni alınmaz: gizli olabilir):
+    (agy-alt sarmalayıcıları, doğrudan çalışan agy süreçleri). Sarmalayıcı varsa ikinci liste boştur."""
     sarmal, dogrudan = [], []
     for satir in (ps_cikti or "").splitlines():
         parca = satir.split()
         if len(parca) < 3 or not parca[1].isdigit():
             continue
-        sure, argv = int(parca[1]), parca[2:]
+        sure, argv = _sure_kisa(int(parca[1])), parca[2:]
         adlar = [os.path.basename(a) for a in argv[:2]]
         if "agy-alt" in adlar:
             model = dizin = ""
@@ -337,11 +338,10 @@ def agy_satirlari(ps_cikti: str) -> list[str]:
                     model = argv[i + 1]
                 elif a == "-d" and not dizin:
                     dizin = os.path.basename(argv[i + 1].rstrip("/"))
-            sarmal.append(f"🤖 agy · {model or 'varsayılan model'}" + (f" · {dizin}" if dizin else "")
-                          + f" · {_sure_kisa(sure)}")
+            sarmal.append({"baslik": "agy alt işi", "model": model or "varsayılan model", "dizin": dizin, "sure": sure})
         elif adlar[0] == "agy":
-            dogrudan.append(f"🤖 agy (doğrudan) · {_sure_kisa(sure)}")
-    return sarmal or dogrudan
+            dogrudan.append({"baslik": "agy (doğrudan)", "model": "", "dizin": "", "sure": sure})
+    return sarmal, [] if sarmal else dogrudan
 
 
 def _agy_ps() -> str:
@@ -1175,15 +1175,22 @@ class Bot:
                      f"Ötekine vermek için: /cihaz {c['es_ad']} [@ajan] [#proje] <iş>"]
         return "\n".join(satirlar + [f"\n{CIHAZ.is_satiri(r)}" for r in reversed(isler)])
 
-    def _es_calisanlar(self) -> str:
+    def _es_calisanlar(self) -> tuple[list[dict], list[str]]:
+        """Kutudan verilen, bitmemiş işler (/calisan blokları) ve öteki cihazın durumu."""
         c = self.cihaz
         try:
             d = CIHAZ.durum(c)
-            isler = [CIHAZ.is_satiri(r) for r in d["isler"] if r["durum"] not in CIHAZ.SON_DURUMLAR]
-            govde = CIHAZ.gorulme(c, d) + "\nTelegram'dan verilmemiş oturumları burada görünmez."
         except CIHAZ.CihazHata as e:
-            isler, govde = [], str(e)
-        return f"\n\n{CIHAZ.ISARET}{c['es_ad']}: {govde}" + "".join(f"\n\n{x}" for x in isler)
+            return [], [f"⚠️ {CIHAZ.ISARET}{c['es_ad']}: {e}"]
+        isler = []
+        for r in d["isler"]:
+            if r["durum"] in CIHAZ.SON_DURUMLAR:
+                continue
+            simge, _, ad = CIHAZ.DURUM_ADI.get(r["durum"], f"▶️ {r['durum']}").partition(" ")
+            isler.append({"simge": simge, "not": "" if r["durum"] == "suruyor" else ad, "baslik": r["baslik"], "model": r["ajan"],
+                          "dizin": f"#{r['proje']}" if r.get("proje") else "", "cihaz": r["yapan_ad"],
+                          "sure": CIHAZ.gecen(r.get("zaman"), _sure_kisa)})
+        return isler, [f"{CIHAZ.ISARET}{c['es_ad']}: {CIHAZ.gorulme(c, d)}", "Oradaki, Telegram'dan verilmemiş işler görünmez."]
 
     def isle(self, u: dict) -> None:
         uid = u.get("update_id")
@@ -2588,8 +2595,11 @@ class Bot:
             self._ses_dugmesi(cq, secim)
             return
         if tur in ("w", "q"):  # çalışan sohbetler / kota mesajındaki Yenile: kayıt tutmaz, aynı anda bir tane
-            hedef = self._calisan_gonder if tur == "w" else self._kota_gonder
-            basladi = self._tekil_arka_planda(tur, hedef, None, mesaj.get("message_id"))
+            if tur == "w":  # secim: sayfa (eski iletilerde "y")
+                basladi = self._tekil_arka_planda(tur, self._calisan_gonder, None, mesaj.get("message_id"),
+                                                  int(secim) if re.fullmatch(r"[0-9]{1,3}", secim) else 0)
+            else:
+                basladi = self._tekil_arka_planda(tur, self._kota_gonder, None, mesaj.get("message_id"))
             self._cevapla(cq["id"], "Yenileniyor…" if basladi else "Zaten yenileniyor…")
             return
         red = None  # Telegram'a ağ çağrısı kilit dışında yapılır: yavaş ağ izleyici iş parçacıklarını dondurmasın
@@ -3519,19 +3529,20 @@ class Bot:
             servis_kaydi = isinstance(o, dict) and o.get("_aktif_tip") is not None
         return oturum_calisiyor_mu(o, servis_kaydi=servis_kaydi, simdi=simdi, bayat_sn=CALISAN_BAYAT_SN)
 
-    def calisan_metni(self) -> str:
-        """/calisan: botun izlediği işler + tüm etkin arka uçlardaki (OpenCode, Claude Code, agy) çalışan
-        oturumlar; başlık, model, klasör ve son etkinlikten bu yana geçen süre. Aynı oturum iki kez yazılmaz."""
+    def _yanit_bekleyenler(self) -> set[str]:
+        """Telegram'da kullanıcının izin ya da form yanıtını bekleyen oturumlar."""
+        simdi = time.time()
+        with self.durum.kilit:
+            izin = {k.get("oturum") for k in self.durum.v["bekleyen"].values()
+                    if k.get("tur") == "izin" and simdi - k.get("t", 0) <= BEKLEYEN_OMUR_SN}
+        return {x for x in izin | {f.get("sid") for f in self.form_ilet.acik()} if x}
+
+    def _calisan_isler(self) -> tuple[list[dict], list[str]]:
+        """Bu cihazda çalışan işler, en yeni etkinlik üstte: botun izlediği işler + tüm etkin arka uçlardaki (OpenCode,
+        Claude Code, agy) oturumlar + agy süreçleri. Aynı oturum iki kez dönmez. İkinci değer: uyarı satırları."""
         bot_isleri = self._bot_isleri()
         servis, servis_uyari = self._servis_oturumlari()
         simdi = time.time()
-        lt = time.localtime(simdi)
-        satirlar = [f"⚙️ Çalışan sohbetler · {lt.tm_hour:02d}:{lt.tm_min:02d}"]
-        try:
-            agy = agy_satirlari(self.agy_ps())
-        except Exception:  # noqa: BLE001 — agy satırı paneli düşürmesin
-            agy = []
-
         onbellek: dict[str, dict] = {}
 
         def oku(sid: str) -> dict:
@@ -3570,13 +3581,6 @@ class Bot:
         kimlikler = [sid for sid in kimlikler
                      if sid not in gizli
                      and self._gercekten_calisiyor(oku(sid), simdi, servis_kaydi=(sid in servis_kimlikleri))]
-        if not kimlikler:
-            return "\n".join(satirlar + ["Şu an çalışan sohbet yok."] + ([servis_uyari] if servis_uyari else []) + agy)
-
-        def sure_metni(o: dict) -> str:
-            t = son_etkinlik(o) / 1000 if o else 0
-            dk = max(0, int((simdi - t) // 60)) if t else None
-            return "?" if dk is None else (f"{dk} dk" if dk < 60 else f"{dk // 60} sa {dk % 60} dk")
 
         def model_metni(o: dict) -> str:
             m = o.get("model") if isinstance(o, dict) else None
@@ -3599,43 +3603,78 @@ class Bot:
             alt = kokler.setdefault(kok, [])
             if kok != sid:
                 alt.append(sid)
-        calisan_kume = set(kimlikler)
-        aktif = self.durum.v.get("asistan_sid")
-        yetkili = self._tam_yetkililer()
-        # En yeni etkinlik üstte; telefondan okunur kalsın diye en çok CALISAN_AZAMI ana oturum.
-        siralanmis = sorted(kokler, key=lambda k: son_etkinlik(oku(k)) if oku(k) else 0, reverse=True)
-        gosterilecek, kalan = siralanmis[:CALISAN_AZAMI], max(0, len(siralanmis) - CALISAN_AZAMI)
-        for kok in gosterilecek:
-            o = oku(kok)
-            dizin = ((o.get("location") or {}).get("directory") or "").rstrip("/").rsplit("/", 1)[-1]
-            durum = f"{sure_metni(o)} önce etkinlik" if kok in calisan_kume else "beklemede, alt ajan çalışıyor"
-            ekler = [durum] + [x for x in (model_metni(o), dizin) if x]
-            if kok in bot_isleri:
-                ekler.append("📌 bot işi")
-            satirlar.append(f"{'⭐ ' if kok == aktif else '• '}{'🔓 ' if kok in yetkili else ''}"
-                            f"{_kisalt(o.get('title') or kok[-8:], 48)}"
-                            f"\n   " + " · ".join(ekler))
-            for alt in sorted(kokler[kok]):
-                a = oku(alt)
-                ek = " · ".join([f"{sure_metni(a)} önce etkinlik"]
-                                + [x for x in (model_metni(a),) if x]
-                                + (["📌 bot işi"] if alt in bot_isleri else []))
-                satirlar.append(f"   ↳ alt ajan: {_kisalt(a.get('title') or alt[-8:], 44)}\n      {ek}")
-        if kalan:
-            satirlar.append(f"… ve {kalan} oturum daha")
-        if servis_uyari:
-            satirlar.append(servis_uyari)
-        return "\n".join(satirlar + agy)
-
-    def _calisan_gonder(self, yanitla: int | None, duzenlenecek: int | None) -> None:
+        calisan_kume, yetkili, bekleyen = set(kimlikler), self._tam_yetkililer(), self._yanit_bekleyenler()
+        isler = []
+        for kok in sorted(kokler, key=lambda k: son_etkinlik(oku(k)) if oku(k) else 0, reverse=True):
+            o, altlar = oku(kok), sorted(kokler[kok])
+            busy = [b for x in ([kok] if kok in calisan_kume else altlar) if (b := (oku(x).get("time") or {}).get("busy"))]
+            if bekleyen & {kok, *altlar}:
+                simge, not_ = "❓", "yanıtınızı bekliyor"
+            elif kok in calisan_kume:
+                simge, not_ = "▶️", ""
+            else:
+                simge, not_ = "⏸", "beklemede, alt ajan çalışıyor"
+            isler.append({
+                "simge": simge, "not": not_, "baslik": o.get("title") or kok[-8:], "model": model_metni(o),
+                "dizin": ((o.get("location") or {}).get("directory") or "").rstrip("/").rsplit("/", 1)[-1],
+                "sure": _sure_kisa(simdi - min(busy) / 1000) if busy else "", "yetkili": kok in yetkili,
+                "bot": bool(bot_isleri & {kok, *altlar}), "alt": [oku(a).get("title") or a[-8:] for a in altlar]})
         try:
-            metin = self.calisan_metni()
-            if self.cihaz:
-                metin = f"Cihaz: {self.cihaz['ad']}\n{metin}{self._es_calisanlar()}"
+            sarmal, dogrudan = agy_isleri(self.agy_ps())
+        except Exception:  # noqa: BLE001 — agy satırı paneli düşürmesin
+            sarmal, dogrudan = [], []
+        # Botun kendi agy oturumlarının süreci de `ps`te görünür: listede olan kadarı ikinci kez yazılmaz.
+        dogrudan = dogrudan[sum((oku(k).get("model") or {}).get("providerID") == "agy" for k in kimlikler):]
+        isler += [{"simge": "▶️", **a} for a in sarmal + dogrudan]
+        return isler, [servis_uyari] if servis_uyari else []
+
+    @staticmethod
+    def _calisan_blogu(no: int, i: dict) -> str:
+        """Bir işin bloğu: numara, simge ve başlık; altında model/klasör ile cihaz/süre satırları (telefona sığar)."""
+        satirlar = [f"{no}. {i['simge']} {'🔓 ' if i.get('yetkili') else ''}{_kisalt(i['baslik'], 44)}"]
+        for parcalar in ([i.get("model"), i.get("dizin")],
+                         [i.get("cihaz") and f"{CIHAZ.ISARET}{i['cihaz']}", i.get("sure") and f"⏱ {i['sure']}",
+                          i.get("bot") and "📌 bot işi"],
+                         [i.get("not")]):
+            if dolu := [str(x) for x in parcalar if x]:
+                satirlar.append("   " + " · ".join(dolu))
+        alt = i.get("alt") or []
+        satirlar += [f"   ↳ alt ajan: {_kisalt(a, 40)}" for a in alt[:CALISAN_ALT_AZAMI]]
+        if len(alt) > CALISAN_ALT_AZAMI:
+            satirlar.append(f"   ↳ {len(alt) - CALISAN_ALT_AZAMI} alt ajan daha")
+        return "\n".join(satirlar)
+
+    def _calisan_sayfasi(self, sayfa: int = 0) -> tuple[str, list]:
+        """/calisan iletisi: (metin, düğmeler). Sayfa sınır dışındaysa (iş bitmiş olabilir) son sayfaya kırpılır."""
+        isler, uyarilar = self._calisan_isler()
+        if self.cihaz:
+            isler = [{**i, "cihaz": self.cihaz["ad"]} for i in isler]
+            es_isler, es_notlar = self._es_calisanlar()
+            isler, uyarilar = isler + es_isler, uyarilar + es_notlar
+        sayfa_sayisi = max(1, -(-len(isler) // CALISAN_AZAMI))
+        sayfa = min(max(0, sayfa), sayfa_sayisi - 1)
+        lt = time.localtime()
+        ust = f"⚙️ Çalışan işler{f' ({len(isler)})' if isler else ''} · {lt.tm_hour:02d}:{lt.tm_min:02d}"
+        ilk = sayfa * CALISAN_AZAMI
+        bloklar = [self._calisan_blogu(n, i) for n, i in enumerate(isler[ilk:ilk + CALISAN_AZAMI], ilk + 1)]
+        metin = "\n\n".join([ust] + (bloklar or ["Şu an çalışan sohbet yok."]) + (["\n".join(uyarilar)] if uyarilar else []))
+        dugmeler = [[{"text": "🔄 Yenile", "callback_data": f"w|0|{sayfa}"}]]
+        if sayfa_sayisi > 1:
+            gez = [{"text": f"{sayfa + 1}/{sayfa_sayisi}", "callback_data": f"w|0|{sayfa}"}]
+            if sayfa:
+                gez.insert(0, {"text": "◀️ Önceki", "callback_data": f"w|0|{sayfa - 1}"})
+            if sayfa < sayfa_sayisi - 1:
+                gez.append({"text": "Sonraki ▶️", "callback_data": f"w|0|{sayfa + 1}"})
+            dugmeler.insert(0, gez)
+        return metin, dugmeler
+
+    def _calisan_gonder(self, yanitla: int | None, duzenlenecek: int | None, sayfa: int = 0) -> None:
+        try:
+            metin, dugmeler = self._calisan_sayfasi(sayfa)
         except Exception as e:  # noqa: BLE001
             gunluk("çalışanlar okunamadı:\n" + traceback.format_exc(limit=5))
             metin = f"⚠️ Çalışan sohbetler okunamadı ({type(e).__name__}); ayrıntı servis günlüğünde."
-        dugmeler = [[{"text": "🔄 Yenile", "callback_data": "w|0|y"}]]
+            dugmeler = [[{"text": "🔄 Yenile", "callback_data": f"w|0|{sayfa}"}]]
         try:
             if duzenlenecek:
                 self.tg.duzenle(self.chat, duzenlenecek, metin, dugmeler=dugmeler)
