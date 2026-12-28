@@ -181,6 +181,13 @@ class Depo:
                 f.write(json.dumps(mesaj, ensure_ascii=False) + "\n")
             os.chmod(yol, 0o600)
 
+    def mesaj_var(self, sid: str, mesaj_id: str) -> bool:
+        try:
+            kuyruk = (self.dizin(sid) / "kuyruk.jsonl").read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            kuyruk = ""
+        return json.dumps(mesaj_id) in kuyruk or any(m.get("id") == mesaj_id for m in self.tum_mesajlar(sid))
+
     def kuyruktan_al(self, sid: str) -> list[dict]:
         yol = self.dizin(sid) / "kuyruk.jsonl"
         with self._kilit(sid, "kuyruk"):
@@ -355,8 +362,11 @@ class CliArkaUc:
     def baslik_ver(self, sid: str, baslik: str) -> None:
         self.depo.meta_guncelle(sid, title=str(baslik)[:200])
 
-    def gonder(self, sid: str, metin: str, mesaj_id: str | None = None) -> dict:
+    def gonder(self, sid: str, metin: str, mesaj_id: str | None = None, teslim: str | None = None) -> dict:
+        """Mesaj kuyruğa girer, süren tur bitince okunur (`teslim` CLI'de etkisizdir). Aynı `mesaj_id` bir kez eklenir."""
         self.depo.meta(sid)
+        if mesaj_id and self.depo.mesaj_var(sid, mesaj_id):
+            return {"id": mesaj_id}
         mid = mesaj_id or _kimlik("msg_")
         self.depo.kuyruga_ekle(sid, {"id": mid, "type": "user", "text": metin,
                                      "content": [{"type": "text", "text": metin}], "time": {"created": _ms()}})

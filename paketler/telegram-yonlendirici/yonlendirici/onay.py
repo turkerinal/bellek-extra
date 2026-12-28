@@ -185,13 +185,13 @@ class Onaylar:
                 pass
 
     # ------------------------------------------------------------------ yazılı evet / hayır
-    def _uygula(self, bid: str, k: dict, karar: str, cq_id, kim) -> None:
+    def _uygula(self, bid: str, k: dict, karar: str, cq_id, kim, ileti: str = "") -> None:
         """Yazılı kararı düğmeye basılmış gibi işler: tek yol, aynı denetimler."""
         onek, evet, hayir = _SECIM[k["tur"]]
         if k["tur"] == "komut" and self.bot._komut_dogrudan():
             evet, hayir = "r", "x"
         self.bot.geri_cagri({"id": cq_id, "data": f"{onek}|{bid}|{evet if karar == 'e' else hayir}", "from": {"id": kim},
-                             "message": {"message_id": k.get("mesaj_id")}})
+                             "message": {"message_id": k.get("mesaj_id"), "text": ileti}})
 
     def yazili(self, metin: str, mid: int, rt: dict | None, kim, sesli: bool = False) -> str | None:
         """Yazılan (ya da sesten çözülen) iletiyi açık sorulara bağlar. None: işlendi, asistana gitmez. Metin: iletiye
@@ -208,7 +208,9 @@ class Onaylar:
         if len(acik) == 1 and not motor and acik[0][1]["tur"] == "evet":
             bid, k = acik[0]
             son = self.durum.v.get("son_yanit_ileti")
-            if not isinstance(son, int) or son <= k["mesaj_id"]:  # sorudan sonra başka yanıt gelmediyse
+            araya = self.durum.v.get("araya_giren_t")  # sorudan sonra bot da kullanıcıya bir şey sordu (bitince.py)
+            if (self.soru(k) and (not isinstance(son, int) or son <= k["mesaj_id"])
+                    and not (isinstance(araya, (int, float)) and araya >= k.get("t", 0))):
                 self._uygula(bid, k, karar, ("yazi", mid), kim)
                 return None
         self._hangi_sor(acik, motor, karar, metin, mid, sesli)
@@ -229,7 +231,7 @@ class Onaylar:
             if sesli and k["tur"] != "evet":  # ses yanlış çözülebilir: komut, izin ve yetki düğmeyle doğrulanır
                 self._hangi_sor([(bid, k)], [], karar, metin, mid, sesli)
             else:
-                self._uygula(bid, k, karar, ("yazi", mid), kim)
+                self._uygula(bid, k, karar, ("yazi", mid), kim, str(rt.get("text") or ""))
             return None
         if not karar:
             return ""
@@ -250,7 +252,7 @@ class Onaylar:
         for i, (b, k) in enumerate(acik):
             adaylar.append(b or f"form:{k['fid']}")
             satirlar.append(f"\n{i + 1}. {self.bot.soru_turu(k)} · {_tek_satir(self.is_adi(k), 40)} · {_saat(k.get('t'))[-5:]}\n"
-                            f"{_tek_satir(self.soru(k), 250)}")
+                            f"{_tek_satir(self.soru(k), 250) or '(soru metni kayıtlı değil; eski ileti)'}")
             etiket = f"{i + 1}. soruyu aç" if not b else f"{'✅' if karar == 'e' else '❌'} {i + 1}. soruya {ad}"
             dugmeler.append([{"text": etiket, "callback_data": f"h|{bid}|{i}"}])
         for v in motor:
