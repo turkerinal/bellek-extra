@@ -498,6 +498,15 @@ class BotSesAkisiTest(Ortam):
         self.assertEqual(self.oc.gonderilen, [])
         self.assertTrue(any("anlaşılamadı" in g["metin"] for g in self.tg.giden))
 
+    def test_eski_ses_golge_ayari_yok_sayilir(self):
+        gunluk_yolu = Path(self.tmp.name) / "golge.jsonl"
+        self.ayar["ses"] = {"golge": {"acik": True, "gunluk": str(gunluk_yolu)}}
+        self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
+        self.bekle_hepsi()
+        self.assertTrue(any(g["metin"] == "🎤 testleri çalıştır" for g in self.tg.giden))
+        self.assertIn("testleri çalıştır", self.oc.gonderilen[-1][1])
+        self.assertFalse(gunluk_yolu.exists())
+
     def test_yirmi_mb_ustu_ses_reddedilir(self):
         self.bot.isle(self.ses_guncelleme(uid=9, mid=18, file_size=DOSYA_AZAMI_BAYT + 1))
         self.bekle_hepsi()
