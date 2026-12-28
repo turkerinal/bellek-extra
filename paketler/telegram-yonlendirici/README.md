@@ -275,6 +275,9 @@ için yine sorması söylenir, ama bu bir davranış kuralıdır, teknik engel d
 geçen son cümle bir istekse (istek fiili ya da soru) ve olumsuz değilse düğme açar.
 Yetki `durum.json`da bitiş zamanıyla tutulur; süresi dolan ya da geçersiz kayıt kendiliğinden silinir.
 
+Tam yetki verildiğinde o oturumda bekleyen izinler de onaylanır; botun kendi dosyalarına ya da kimlik bilgilerine
+dokunanlar ve 0.22.1'den önce sorulmuş olanlar onaylanmaz, kendi düğmelerini bekler. Yetki geri alınınca sıradakiler durur.
+
 ## İşaretlenen ileti
 
 - **Yanıtla / bölüm seçip alıntılama:** asistana iletinin kimden geldiği, saati, metni (en çok 1500 karakter) ve seçilen
