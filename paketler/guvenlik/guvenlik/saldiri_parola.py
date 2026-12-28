@@ -126,7 +126,7 @@ def _http_taban(servis: str) -> str:
 
 def _http_sonuc(servis: str, host: str, port: int, kullanici: str, parola: str,
                 zaman_asimi: float, kaynak: str) -> dict:
-    if host:
+    if host and urlsplit(servis).hostname == "cihaz":  # MAC ile kayıtlı: adres yer tutucudur, IP o an bulunur
         p = urlsplit(servis)
         sema = p.scheme if p.scheme in ("http", "https") else ("https" if int(port) in (443, 8443) else "http")
         h = f"[{host}]" if ":" in host and not host.startswith("[") else host

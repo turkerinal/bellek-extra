@@ -46,6 +46,14 @@ class GuvenlikDenetimRegresyonTest(unittest.TestCase):
         postlar = [kw for _, kw in cagrilar if kw.get("yontem") == "POST"]
         self.assertTrue(postlar and all(isinstance(kw.get("govde"), bytes) and len(kw["govde"]) > 0 for kw in postlar))
 
+    def test_e2_02_alan_adli_serviste_ad_korunur(self):
+        """Ad IP'ye çevrilirse sanal host ve TLS sertifikası tutmaz; IP yalnız MAC ile kayıtlı cihazda kullanılır."""
+        cagrilar = []
+        with mock.patch("guvenlik.saldiri_parola.bekci.http_istek",
+                        side_effect=lambda url, **kw: cagrilar.append(url) or {"durum": 401, "basliklar": [], "govde": b""}):
+            saldiri_parola._http_sonuc("https://ornek.example/", "192.0.2.5", 443, "admin", "admin", 2.0, "test")
+        self.assertTrue(cagrilar and all(u.startswith("https://ornek.example/") for u in cagrilar), cagrilar)
+
     def test_e3_04_varlik_gecersiz_ipv4_okteti(self):
         self.assertIsNone(varlik._aday("999.999.999.999"))
         self.assertEqual(varlik._aday("8.8.8.8"), "8.8.8.8")
