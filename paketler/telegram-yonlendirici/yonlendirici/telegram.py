@@ -415,7 +415,7 @@ class Telegram:
 
     def guncellemeler(self, offset: int, bekle: int = 25) -> list:
         return self.cagir("getUpdates", zaman_asimi=bekle + 10, offset=offset, timeout=bekle,
-                          allowed_updates=["message", "callback_query"])
+                          allowed_updates=["message", "callback_query", "message_reaction"])
 
     def gonder(self, chat_id: int, metin: str, yanitla: int | None = None, dugmeler=None) -> list[int]:
         """Uzun metni parçalar; düğmeler son parçaya eklenir. Tüm parçalar giden kilidi altında ardışık gönderilir."""

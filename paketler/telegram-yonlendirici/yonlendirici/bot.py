@@ -34,9 +34,10 @@ from .arka_uc import (Bilesik, arka_uc_adi, asistan_modeli, calisan_oturumlar, e
                       oturum_arka_ucu, sohbet_modeli)
 from .opencode import (OpenCode, OpenCodeHata, ServisHata, _maskele, efor_duzelt, hata_ozeti, is_durumu,
                        oturum_calisiyor_mu, son_etkinlik, son_metin, ucretsiz_model)
-from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, telegram_duz
+from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, bol, telegram_duz
 from .bitince import Bitince
 from .form_ilet import FormIletici
+from .isaret import Isaretler
 from .onay import SORU_TURLERI, Onaylar, soru_metni
 from .uzak_onay import TARAMA_ARALIK_SN, UzakOnay, istek_adi
 
@@ -672,6 +673,7 @@ class Bot:
             self.durum.v.update(self.cihaz["sohbet"])
         self.form_ilet = FormIletici(self)
         self.onaylar = Onaylar(self)  # hangi karar hangi soruya ait (onay.py)
+        self.isaretler = Isaretler(self)  # yanıtlanan, alıntılanan, tepki verilen ileti (isaret.py)
         self.bitince = Bitince(self)  # süren iş bitince gönderilecek ek işler (asistan-oc gonder --bitince)
         self.uzak_onay = UzakOnay(self)  # bellek'in onaylarını Telegram'dan düğmeyle (gerekirse PIN tuş takımıyla) yanıtlama
 
@@ -703,6 +705,8 @@ class Bot:
                         self.durum.v["bekleyen"].pop(b, None)
                     self.durum.kaydet()
             raise
+        for i, parca in zip(idler or (), bol(metin)):
+            self.isaretler.kaydet(i, parca)
         if oturum or bidler:
             with self.durum.kilit:
                 for b in bidler:
@@ -1171,7 +1175,7 @@ class Bot:
             if not self.varsayilan_cihaz():
                 msg["text"] = govde
                 return False
-            self._asistana_ilet(govde + CIHAZ_NOTU.format(ad=ad), mid, ham=govde, sesli_istek=SES.sesli_yanit_istegi(govde))
+            self._asistana_ilet(govde + CIHAZ_NOTU.format(ad=ad) + self.isaretler.yanit(msg), mid, ham=govde, sesli_istek=SES.sesli_yanit_istegi(govde))
         else:
             self._is_ver(ad, govde, uid, mid)
         return True
@@ -1360,6 +1364,9 @@ class Bot:
             self._guncelleme_kaydet(uid, offset_ilerlet=False)
 
     def _isle_govde(self, u: dict) -> None:
+        if isinstance(u.get("message_reaction"), dict):
+            self.isaretler.tepki(u["message_reaction"])
+            return
         if "callback_query" in u:
             cq = u["callback_query"]
             msg = cq.get("message") or {}
@@ -1378,6 +1385,9 @@ class Bot:
             return  # yabancılara yanıt verilmez
         if self.uzak_onay.mesaj_yakala(msg):
             return  # uzak onay kodu ya da yanlışlıkla yazılan PIN (ya da /iptal): asistana gitmez, günlüğe yazılmaz, sohbetten silinir
+        if isinstance(msg.get("pinned_message"), dict):
+            self.isaretler.sabitlendi(msg["pinned_message"])
+            return
         ses_alani = next((k for k in _SES_ALANLARI if isinstance(msg.get(k), dict) and msg[k].get("file_id")), None)
         if ses_alani:
             yanit_oturumu = None
@@ -1385,7 +1395,7 @@ class Bot:
             if rt:
                 yanit_oturumu = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id")))
             self._arka_planda(self._ses_isle, msg[ses_alani], msg["message_id"], msg.get("caption"), yanit_oturumu,
-                              rt, (msg.get("from") or {}).get("id"))
+                              rt, (msg.get("from") or {}).get("id"), self.isaretler.yanit(msg))
             return
         metin = msg.get("text")
         ek_var = any(k in msg for k in _EK_ALANLARI)
@@ -1419,7 +1429,7 @@ class Bot:
         if baglam is None:
             return
         self.yonlendir(metin, msg["message_id"], yanit_oturumu, sesli_istek=SES.sesli_yanit_istegi(ham_metin),
-                       onay_baglami=baglam)
+                       onay_baglami=baglam, isaret=self.isaretler.yanit(msg))
 
     def _eylem(self, ad: str = "typing") -> None:
         try:
@@ -1431,7 +1441,7 @@ class Bot:
             pass
 
     def _ses_isle(self, ses_obj: dict, mid: int, aciklama: str | None, yanit_oturumu: str | None,
-                  rt: dict | None = None, kim: int | None = None) -> None:
+                  rt: dict | None = None, kim: int | None = None, isaret: str = "") -> None:
         """Gelen voice/audio/video_note mesajını indirir, STT ile çözer, yankılar ve normal mesaj gibi yönlendirir."""
         boyut = ses_obj.get("file_size")
         if isinstance(boyut, int) and not isinstance(boyut, bool) and boyut > DOSYA_AZAMI_BAYT:
@@ -1481,6 +1491,7 @@ class Bot:
             self.yaz(f"🎤 {transkript}", yanitla=mid)
         except TelegramHata as e:
             gunluk("ses yankısı gönderilemedi:", e)
+        self.isaretler.kaydet(mid, transkript, "kullanıcı")
         metin = transkript
         aciklama_temiz = (aciklama or "").strip()
         if aciklama_temiz:
@@ -1491,7 +1502,7 @@ class Bot:
         if baglam is None:
             return
         # Transkript "/" ile başlasa bile bot komutu sayılmaz: doğrudan yonlendir() yoluna gider.
-        self.yonlendir(metin, mid, yanit_oturumu, sesli=True, onay_baglami=baglam)
+        self.yonlendir(metin, mid, yanit_oturumu, sesli=True, onay_baglami=baglam, isaret=isaret)
 
     def bot_sesi(self, sid: str | None, metin: str, mid: int | None, gonderildi=None) -> None:
         """Kalıcı sesli modda botun kendi yazdığı, okunması gereken iletiler (soru, izin isteği, uzun süren iş, öteki
@@ -1532,6 +1543,7 @@ class Bot:
             return
         if ses_mid:
             gunluk("sesli ileti gönderildi:", ses_mid, "yanıtladığı:", mid)
+            self.isaretler.kaydet(ses_mid, cevap, diske=not sid)
             if sid:
                 self.durum.esle([ses_mid], sid)
             if gonderildi:
@@ -1609,7 +1621,7 @@ class Bot:
             self._arka_planda(self.bekleyen_komutu, mid)
         elif ad == "/yeni":
             if arg:
-                self._asistana_ilet(arg + YENI_NOTU, mid, ham=arg, sesli_istek=SES.sesli_yanit_istegi(arg))
+                self._asistana_ilet(arg + YENI_NOTU + self.isaretler.yanit(msg), mid, ham=arg, sesli_istek=SES.sesli_yanit_istegi(arg))
             else:
                 self.yaz("Kullanım: /yeni <metin> — asistan bu iş için yeni bir oturum açar.", yanitla=mid)
         elif ad == "/aktif":
@@ -2294,7 +2306,7 @@ class Bot:
 
     # ------------------------------------------------------------------ yönlendirme
     def yonlendir(self, metin: str, mid: int, yanit_oturumu: str | None = None, sesli: bool = False,
-                  sesli_istek: bool | None = None, onay_baglami: str = "") -> None:
+                  sesli_istek: bool | None = None, onay_baglami: str = "", isaret: str = "") -> None:
         """Her mesaj tek asistan oturumuna gider; hangi işe/oturuma gideceğine asistan karar verir."""
         ham = metin
         kalici_istek = SES.kalici_sesli_mod_istegi(ham)
@@ -2315,13 +2327,16 @@ class Bot:
         if sesli_istek is None:
             sesli_istek = SES.sesli_yanit_istegi(ham)
         sesli_engelle = (kalici_istek is None) and (not sesli_istek) and SES.sesli_yanit_reddi(ham)
-        metin += onay_baglami
+        bekleyen = self.isaretler.bekleyenleri_al()  # önceki emoji tepkisi / sabitleme: tek başına tur açmaz
+        metin += onay_baglami + isaret + self.isaretler.bekleyen_metni(bekleyen)
+        self.isaretler.kaydet(mid, ham, "kullanıcı")
         ilgili_is = yanit_oturumu if yanit_oturumu and not self._asistan_mi(yanit_oturumu) else None
         if ilgili_is:
             metin += (f"\n\n[Kullanıcı bu mesajı '{self.baslik(yanit_oturumu)}' ({yanit_oturumu}) oturumuyla ilgili "
                       "bir Telegram iletisine yanıt olarak yazdı.]")
-        self._asistana_ilet(metin, mid, sesli=sesli, ham=ham, sesli_istek=bool(sesli_istek),
-                            sesli_engelle=sesli_engelle, ilgili_is=ilgili_is)
+        if not self._asistana_ilet(metin, mid, sesli=sesli, ham=ham, sesli_istek=bool(sesli_istek),
+                                   sesli_engelle=sesli_engelle, ilgili_is=ilgili_is):
+            self.isaretler.geri_koy(bekleyen)
 
     # ------------------------------------------------------------------ asistan kipi
     def _asistan_oturumu(self, mid: int | None = None, ac: bool = True, uyar: bool = True) -> str | None:

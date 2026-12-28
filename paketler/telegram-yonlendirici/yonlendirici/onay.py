@@ -239,8 +239,7 @@ class Onaylar:
         if notu:
             self.bot._yaz_sessiz(notu, mid)
             return None
-        alinti = _tek_satir(_maskele(str(rt.get("text") or rt.get("caption") or "")), SORU_AZAMI)
-        return f"\n\n[Kullanıcı bunu şu iletiye yanıt olarak yazdı: «{alinti}»]" if alinti else ""
+        return ""  # hangi ileti olduğunu isaret.py ekler
 
     def _hangi_sor(self, acik, motor, karar, metin, mid, sesli) -> None:
         acik = acik[-HANGI_AZAMI:]

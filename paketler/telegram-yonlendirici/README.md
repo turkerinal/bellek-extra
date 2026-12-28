@@ -275,6 +275,16 @@ için yine sorması söylenir, ama bu bir davranış kuralıdır, teknik engel d
 geçen son cümle bir istekse (istek fiili ya da soru) ve olumsuz değilse düğme açar.
 Yetki `durum.json`da bitiş zamanıyla tutulur; süresi dolan ya da geçersiz kayıt kendiliğinden silinir.
 
+## İşaretlenen ileti
+
+- **Yanıtla / bölüm seçip alıntılama:** asistana iletinin kimden geldiği, saati, metni (en çok 1500 karakter) ve seçilen
+  bölüm (kısaltılmadan) gider. Sesli iletide metin karşılığı, fotoğraf ve dosyada açıklama ve dosya adı gider. Bağlı iş
+  varsa başlığı ve oturum kimliği de eklenir. Başka sohbetteki iletide Telegram yalnız seçilen bölümü verir.
+- **Emoji tepkisi ve sabitleme:** tek başına tur açmaz, hiçbir soruyu yanıtlamaz; 6 saat içindeki sonraki mesaja bağlam
+  olarak eklenir. Telegram belgesi tepki için botun yönetici olmasını şart koşar; özel sohbette gelmezse özellik susar.
+- Metin alıntı veri olarak ayrılır; sırlar, PIN ve onay kodları gizlenir. Tepkide ve sesli iletide Telegram metni
+  vermediği için son 150 iletinin kısaltılmış, maskelenmiş metni `durum.json`da (0600) tutulur.
+
 ## Hangi onay hangi soruya ait?
 
 Her onay sorusunun kalıcı bir kimliği vardır; `durum.json`da soru metni, saati ve ilgili işle durur, bot yeniden
