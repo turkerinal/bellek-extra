@@ -1313,7 +1313,7 @@ class Bot:
                  yanitla=mid)
 
     def _es_calisanlar(self, c: dict) -> tuple[list[dict], list[str]]:
-        """Kutudan verilen, bitmemiş işler (/calisan blokları) ve öteki cihazın durumu."""
+        """Kutudan verilen işler ve doğrudan açılan oturumlar, cihaz başına bir grup."""
         try:
             d = CIHAZ.durum(c)
         except CIHAZ.CihazHata as e:
@@ -1322,11 +1322,21 @@ class Bot:
         for r in d["isler"]:
             if r["durum"] in CIHAZ.SON_DURUMLAR:
                 continue
+            if r["durum"] == "suruyor" and r["yapan_ad"] != c["ad"] and not CIHAZ.es_acik({**c, "es_ad": r["yapan_ad"]}, d):
+                continue
             simge, _, ad = CIHAZ.DURUM_ADI.get(r["durum"], f"▶️ {r['durum']}").partition(" ")
             isler.append({"simge": simge, "not": "" if r["durum"] == "suruyor" else ad, "baslik": r["baslik"], "model": r["ajan"],
                           "dizin": f"#{r['proje']}" if r.get("proje") else "", "cihaz": r["yapan_ad"],
                           "sure": CIHAZ.gecen(r.get("zaman"), _sure_kisa)})
-        return isler, [f"{CIHAZ.ISARET}{ad}: {CIHAZ.gorulme({**c, 'es_ad': ad}, d)}" for ad in CIHAZ.es_adlari(c)] + ["Oradaki, Telegram'dan verilmemiş işler görünmez."]
+        notlar = []
+        for ad in CIHAZ.okuma_adlari(c, d):
+            bilgi, rows = CIHAZ.oturumlar(d, ad)
+            notlar.append(f"{CIHAZ.ISARET}{ad}: {CIHAZ.gorulme({**c, 'es_ad': ad}, d)} · {bilgi}")
+            for r in rows:
+                if r["durum"] == "çalışıyor":
+                    isler.append({"simge": "▶️", "cihaz": ad, "baslik": r["baslik"], "model": r["arac"],
+                                  "sure": r["sure"], "not": f"{r['durum']} · {r['zaman']}"})
+        return sorted(isler, key=lambda i: i["cihaz"]), notlar
 
     def isle(self, u: dict) -> None:
         uid = u.get("update_id")

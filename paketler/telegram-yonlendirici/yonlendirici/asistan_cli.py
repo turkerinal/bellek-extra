@@ -691,12 +691,25 @@ def _hedef_cihaz(ayar: dict, args) -> tuple[dict | None, str | None]:
     varsayilan = _durum_oku().get("varsayilan_cihaz") if args.komut == "ac" and not args.cihaz else None
     uzak_is = bool(UZAK_IS_RE.match(getattr(args, "sid", None) or ""))
     istenen = args.cihaz or varsayilan
+    ot = C.OTURUM.fullmatch(getattr(args, "sid", None) or "")
+    if ot:
+        if args.komut != "durum":
+            raise ValueError("uzak oturum salt okunur")
+        if istenen and istenen.lower() != ot[1].lower():
+            raise ValueError("oturum başka cihazda")
+        istenen = ot[1]
     try:
         cihaz = C.iki_cihaz(ayar) or C.kutu_cihazi(ayar)
     except C.CihazHata:
         if istenen or uzak_is:
             raise
         return None, None
+    if cihaz and cihaz["rol"] != "tek" and (args.komut == "liste" or ot):
+        try:
+            cihaz = {**cihaz, "esler": C.okuma_adlari(cihaz, C.durum(cihaz))}
+        except C.CihazHata:
+            if ot:
+                raise
     if istenen:
         ad = C.ad_bul(cihaz, istenen) if cihaz else None
         if not ad:
@@ -730,13 +743,30 @@ def _uzakta(cihaz: dict, args) -> int:
         print("durumunu ve sonucunu bot kullanıcıya kendisi yazar; beklemek için döngü kurma, turunu bitir.")
         return 0
     d = C.durum(cihaz)
-    if k == "liste":
-        print(f"# cihaz: {es} ({C.gorulme(cihaz, d)}); yalnız kutudan verilen işler, oradaki öteki oturumlar görünmez")
+    bilgi, rows = C.oturumlar(d, es)
+    if k == "liste" or C.OTURUM.fullmatch(getattr(args, "sid", "") or ""):
+        print(f"# cihaz: {es} ({C.gorulme(cihaz, d)}; {bilgi})")
+        if k == "durum":
+            rows = [r for r in rows if r["id"] == args.sid]
+            if not rows:
+                raise ValueError("oturum özette bulunamadı")
+        else:
+            rows = [r for r in rows if (not args.calisan or r["durum"] == "çalışıyor")
+                    and (not args.ara or args.ara.lower() in r["baslik"].lower())][:args.sinir]
+        for r in rows:
+            print(f"{r['id']} | {r['arac']} | {r['durum']} | süre {r['sure']} | {r['zaman']} | {r['baslik']}")
+            if k == "durum" and r.get("yanit"):
+                print("son yanıt: " + r["yanit"][:args.uzunluk])
+        if k == "durum":
+            return 0
         isler = [r for r in d["isler"] if r["yapan_ad"] == es and (not args.calisan or r["durum"] not in C.SON_DURUMLAR)
                  and (not args.ara or args.ara.lower() in r["baslik"].lower())]
         for r in reversed(isler[-args.sinir:]):
-            print(f"{r['id']} | {C.DURUM_ADI.get(r['durum'], r['durum'])} | {_kisa(r['baslik'], 70)}")
-        if not isler:
+            durum = C.DURUM_ADI.get(r["durum"], r["durum"])
+            if r["durum"] == "suruyor" and not C.es_acik(cihaz, d):
+                durum = "bilinmiyor"
+            print(f"{r['id']} | {durum} | {_kisa(r['baslik'], 70)}")
+        if not isler and not rows:
             print("iş yok")
         return 0
     if k not in ("durum", "durdur", "gonder"):

@@ -529,7 +529,7 @@ class UzakOnay:
             p = self.kod_bekleyen.get(sohbet)
             if p and time.time() >= p["bitis"]:
                 del self.kod_bekleyen[sohbet]
-                return False
+                p = None
         if not p:
             return self._adimsiz_kodu_yakala(msg, sohbet, metin)
         if not self.izinli(sohbet):

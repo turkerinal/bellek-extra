@@ -34,10 +34,14 @@ def _ms() -> int:
 
 def _yaz(yol: Path, veri) -> None:
     yol.parent.mkdir(parents=True, exist_ok=True)
-    gecici = yol.with_name(f".{yol.name}.{os.getpid()}")
-    gecici.write_text(json.dumps(veri, ensure_ascii=False), encoding="utf-8")
-    os.chmod(gecici, 0o600)
-    os.replace(gecici, yol)
+    gecici = yol.with_name(f".{yol.name}.{os.getpid()}.{os.urandom(4).hex()}")
+    fd = os.open(gecici, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(veri, ensure_ascii=False))
+        os.replace(gecici, yol)
+    finally:
+        gecici.unlink(missing_ok=True)
 
 
 def _oku(yol: Path):

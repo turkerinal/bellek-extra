@@ -28,7 +28,7 @@
   },
   {
    "ad": "evren-kota",
-   "surum": "2.1.1",
+   "surum": "2.1.2",
    "yol": "paketler/evren-kota",
    "ozet": {
     "tr": "EvrenLLM hesaplarının günlük kotasını OpenChamber'ın Kullanım sayfasında gösterir.",
@@ -85,7 +85,7 @@
   },
   {
    "ad": "telegram-yonlendirici",
-   "surum": "0.19.0",
+   "surum": "0.20.0",
    "yol": "paketler/telegram-yonlendirici",
    "ozet": {
     "tr": "Tek Telegram sohbetinden kişisel bir asistanla konuşursunuz; asistan sizin adınıza OpenCode, Claude Code ya da agy oturumları açar, süren oturumlara yazar ve sonucu bildirir.",
@@ -132,7 +132,7 @@
   },
   {
    "ad": "guvenlik",
-   "surum": "0.13.1",
+   "surum": "0.13.2",
    "yol": "paketler/guvenlik",
    "ozet": {
     "tr": "Kendi uygulamalarınızın kodunu ve web yüzeyini, kayıtlı ev ağı cihazlarınızı ve bu makineyi siz isteyince güvenlik açısından tarar; kaynak koduna dayalı ajan denetimi yürütür; bulguları düzeltme döngüsüne ve bellek görevlerine bağlar. 0.8 ile katalog ve niyet eşleştirme (guvenlik oneri/katalog) ve çok adımlı operasyon (guvenlik operasyon) eklendi; kapsam dışı istekler ağa çıkmadan reddedilir. 0.9 ile veri/hesap katmanı denetimi (`guvenlik veri`), yerel ayarlardan uzak varlık keşfi (`guvenlik varlik kesfet`) ve `oneri --uygula` eklendi; operasyon veri ve web adımlarını da kapsar. 0.10 ile ikili dosya, APK ve firmware denetimi (`guvenlik ikili`) eklendi: ELF korumaları, gömülü sır, manifest/kaynak ve firmware imza taraması (rizin/binwalk/jadx isteğe bağlı). 0.11 ile kanıt toplama (`guvenlik kanit`) eklendi: açık bulunan hedefin gerçekten erişilebilir olduğu dosyayla gösterilir (anonim kamera karesi, VNC ekran görüntüsü, FTP/SMB dosya örneği, açık HTTP sayfası, USB Android yama/APK kanıtı); ev/usb/operasyon raporlarına Kanıtlar bölümü. 0.12 ile saldırı ve onarım eklendi: süreli parola-dene ve cihaz-komut yetkileri, sabit kısa varsayılan parola denemesi (`guvenlik parola`), SSH/Telnet ile cihazda komut oturumu (`guvenlik komut`) ve yedekle-uygula-geri al onarım/yeni amaç planları (`guvenlik onar`: sikilastir, openwrt, ev-sunucusu, sunucu). 0.13 ile ARTEX/PentAGI incelemesinden gelen hafif parçalar: deterministik enjeksiyon oracle'ları (`guvenlik deney`), allow/deny/ask komut kural motoru ve güvenilmeyen çıktı çerçevesi, negatif kontrollü yeniden test (`guvenlik yeniden-test`), gürültü profili (`guvenlik gurultu`), kanıt rolleri/alıntı/istek ve çevrimdışı ZIP kanıt paketi (`guvenlik kanit paketle|paket-dogrula`), bulguda kanıt gücü/doğrulama alanları.",
@@ -257,7 +257,7 @@
   },
   {
    "ad": "ses",
-   "surum": "1.0.1",
+   "surum": "1.0.2",
    "yol": "paketler/ses",
    "ozet": {
     "tr": "Türkçe metni yerelde EMA Lightning ile seslendirir; OpenChamber'ın sesli okuması ve ajanların seslendirme işleri için OpenAI uyumlu sunucu.",

@@ -97,7 +97,7 @@ _BILINEN_SIRLAR = [
     re.compile(r"\bsk_live_[0-9A-Za-z]{20,}\b"),                        # Stripe
     re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}\b"),            # LLM API
     re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b"),                   # Telegram bot
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
 ]
 

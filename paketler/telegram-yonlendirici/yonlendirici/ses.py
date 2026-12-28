@@ -637,7 +637,7 @@ _SESLI_POZITIF_RELER = (
     # 7) Kısa başlık biçiminde yalın istek (soru işareti olmadan): "sesli özet", "günün sesli özeti", "sesli yanıt"
     re.compile(
         r"^\s*(?:(?:bana|bize|bir|bi|kisa|kisaca|hizli|bugunun|gunun|bunun|sunun|onun|"
-        r"durumun|sonucun|raporun|islerin|hepsinin|de|da|lutfen|ama|bir\s+de)\s+)*"
+        r"durumun|sonucun|raporun|islerin|hepsinin|de|da|lutfen|ama)\s+)*"
         r"(?:sesli\s+(?:ozet|ozeti|yanit|cevap|mesaj|anlatim|bilgi|kayit|olarak|lutfen)|"
         r"ses\s+(?:kaydi|mesaji|ozeti))(?:\s+lutfen)?[.!\s]*$"
     ),

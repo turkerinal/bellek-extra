@@ -92,12 +92,15 @@ export async function readUsage(credentials, fetchImpl = fetch) {
   const failed = [];
   await Promise.all(keyed.map(async ([account, key]) => {
     try { Object.assign(windows, await readAccount(account, key, fetchImpl)); }
-    catch (error) { failed.push(`${account}: ${String(error?.name === 'TimeoutError' ? 'zaman aşımı' : error?.message ?? error).slice(0, 80)}`); }
+    catch (error) { failed.push([account, String(error?.name === 'TimeoutError' ? 'zaman aşımı' : error?.message ?? error).slice(0, 80)]); }
   }));
-  if (Object.keys(windows).length === 0) return { ok: false, configured: true, error: `Kota okunamadı — ${failed.join('; ')}`, usage: null };
-  for (const line of failed) windows[`${line.split(':')[0]} · okunamadı`] = { usedPercent: null, valueLabel: line.slice(line.indexOf(':') + 2) };
+  if (Object.keys(windows).length === 0) return { ok: false, configured: true, error: `Kota okunamadı — ${failed.map(([a, m]) => `${a}: ${m}`).join('; ')}`, usage: null };
+  for (const [account, msg] of failed) windows[`${account} · okunamadı`] = { usedPercent: null, valueLabel: msg };
   // Hesap sırası sabit; her hesapta önce günlük kota, sonra kısa pencere.
-  const rank = (name) => accounts.indexOf(name.split(' ')[0]) * 2 + (name.endsWith('günlük') ? 0 : 1);
+  const rank = (name) => {
+    const idx = accounts.findIndex((a) => name === a || name.startsWith(`${a} `));
+    return (idx >= 0 ? idx : accounts.length) * 2 + (name.endsWith('günlük') ? 0 : 1);
+  };
   const ordered = Object.fromEntries(Object.entries(windows).sort(([a], [b]) => rank(a) - rank(b)));
   return { ok: true, configured: true, planLabel: 'Günlük token kotası', usage: { windows: ordered } };
 }

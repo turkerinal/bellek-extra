@@ -32,7 +32,12 @@ def _yetkiler(bilgi: dict) -> set[str]:
 
 def _parametre(bilgi: dict) -> str | None:
     komut = bilgi.get("komut") or []
-    return komut[komut.index("--parametre") + 1] if "--parametre" in komut[:-1] else None
+    for i, a in enumerate(komut):
+        if a == "--parametre" and i + 1 < len(komut):
+            return komut[i + 1]
+        if isinstance(a, str) and a.startswith("--parametre="):
+            return a.split("=", 1)[1]
+    return None
 
 
 def _ag(eski: dict, yeni: dict, b: dict, tamam: set[str], yeni_ip: str | None = None) -> bool:

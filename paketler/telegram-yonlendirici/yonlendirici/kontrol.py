@@ -124,8 +124,8 @@ def _arka_uclar(r: Rapor, ayar: dict, which) -> list[str]:
     if eksik:
         r.ekle(HATA, "Ayarda açık ama PATH'te yok: " + ", ".join(eksik),
                "CLI'yi kurun ya da \"arka_uclar\" listesinden çıkarın.")
-    m = ayar.get("asistan_model") or {}
-    if m.get("providerID") == "agy" and ayar.get("agy_asistan_onay") is not True:
+    m = ayar.get("asistan_model")
+    if isinstance(m, dict) and m.get("providerID") == "agy" and ayar.get("agy_asistan_onay") is not True:
         r.ekle(UYARI, "asistan_model agy ama agy_asistan_onay yok: asistan başka modele düşer",
                "README'deki agy uyarısını okuyun; riski kabul ediyorsanız ayara \"agy_asistan_onay\": true yazın.")
     return etkin

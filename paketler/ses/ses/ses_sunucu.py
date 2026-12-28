@@ -451,7 +451,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": {"message": "geçersiz JSON"}})
             if not isinstance(req, dict):
                 return self._json(400, {"error": {"message": "JSON nesnesi bekleniyordu"}})
-            text = str(req.get("input", "")).strip()[:MAX_CHARS]
+            ham = req.get("input")
+            text = (ham if isinstance(ham, str) else "").strip()[:MAX_CHARS]
             if not text:
                 return self._json(400, {"error": {"message": "input boş"}})
             text = telaffuz(text)

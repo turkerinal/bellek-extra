@@ -380,6 +380,13 @@ buna dahildir. Her iş numaralı ayrı bir bloktur: durum simgesi (▶️ çalı
 çalışıyor), kısa başlık, model, klasör, cihaz ve turun başından bu yana geçen süre. Aynı oturum kimliği iki kez yazılmaz, botun izlediği oturumlar `📌 bot işi` ile işaretlenir.
 Botun eşleşmiş asistan oturumu (ve alt ajanları) listede hiç görünmez.
 
+Eşleşmiş cihazlarda bellek 0.141.0 ile doğrudan açılan OpenCode, Claude Code, Codex ve agy
+oturumlarının kanca özetleri `/calisan` ve `asistan-oc liste` içinde cihaz adıyla görünür.
+`asistan-oc durum ot-…` salt okunur. Konu etiketleri ve varsa tanınan kısa sonuç gösterilir.
+Bilgi mevcut kutu yayını ve yoklamasıyla normalde 5 dk 30 sn içinde gelir. Kapanış bildirimi
+gelirse hemen, aksi halde 10 dk etkinlik görülmeyince çalışıyor sayılmaz. Kancası kapalı oturumlar
+ve kurulumdan önceki turlar kapsama girmez.
+
 Çalışıyor sayılmanın şartı: `busy` damgası 10 dakikadan yeni (`CALISAN_BAYAT_SN`), tur bitmemiş (`idle` busy'den
 yeni değil), aktif liste türü çalışıyor ve OpenChamber durumu "bitti/boşta" demiyor. Bayat damgalı oturumlar
 gösterilmez; emin olunamayan hiç gösterilmez. Bir sayfada en çok 5 iş vardır (`CALISAN_AZAMI`); ◀️ / ▶️ düğmeleri

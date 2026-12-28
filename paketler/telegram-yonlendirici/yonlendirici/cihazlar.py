@@ -49,15 +49,15 @@ def iki_cihaz(ayar: dict) -> dict | None:
         s = c.get("sohbet")
         if not isinstance(s, dict) or not A._tam_sayi(s.get("chat_id")) or not A._tam_sayi(s.get("user_id")):
             raise ValueError("ayar: iki_cihaz.sohbet {chat_id, user_id} olmalı (yedek kendisi eşleşemez)")
-    kasa = ayar.get("bellek_vault") or (ayar.get("dizinler") or [""])[0]
-    return {**c, "ajan": c.get("ajan", "claude"), "bellek": os.path.join(str(kasa), "bellek")}
+    kasa = os.path.expanduser(str(ayar.get("bellek_vault") or (ayar.get("dizinler") or [""])[0]))
+    return {**c, "ajan": c.get("ajan", "claude"), "bellek": os.path.join(kasa, "bellek")}
 
 
 def kutu_cihazi(ayar: dict) -> dict | None:
     """`iki_cihaz` ayarı olmadan (tek bot) iş verilebilecek cihazlar: `bellek kutu`da eşleşmiş olanlar. Yoksa None.
     Nöbeti açmaz; yalnız iş vermeye ve izlemeye yarar."""
-    kasa = ayar.get("bellek_vault") or (ayar.get("dizinler") or [""])[0]
-    c = {"rol": "tek", "ajan": "claude", "bellek": os.path.join(str(kasa), "bellek")}
+    kasa = os.path.expanduser(str(ayar.get("bellek_vault") or (ayar.get("dizinler") or [""])[0]))
+    c = {"rol": "tek", "ajan": "claude", "bellek": os.path.join(kasa, "bellek")}
     if not kasa or not os.path.isfile(c["bellek"]):
         return None
     d = durum(c)
@@ -67,6 +67,38 @@ def kutu_cihazi(ayar: dict) -> dict | None:
 
 def es_adlari(cihaz: dict) -> list[str]:
     return cihaz.get("esler") or [cihaz["es_ad"]]
+
+
+OTURUM = re.compile(r"ot-([A-Za-z0-9][A-Za-z0-9._-]{0,31})-([a-f0-9]{12})")
+ARAC = {"opencode": "OpenCode", "claude": "Claude Code", "codex": "Codex", "agy": "agy"}
+
+
+def okuma_adlari(c, d):
+    """Nöbetin tek eşini değiştirmeden diğer eşlerin de özetlerini oku."""
+    return list(dict.fromkeys([*es_adlari(c), *(e["ad"] for e in d.get("esler", [])
+                                                  if _AD.fullmatch(e.get("ad") or ""))]))
+
+
+def sure(sn):
+    return f"{sn} sn" if sn < 60 else f"{sn // 60} dk" if sn < 3600 else f"{sn // 3600} sa {sn % 3600 // 60} dk"
+
+
+def oturumlar(d, ad):
+    es = next((e for e in d.get("esler", []) if e.get("ad") == ad), {})
+    yas = es.get("oturum_sn")
+    if type(yas) is not int or yas < 0:
+        return "oturum özeti yok", []
+    taze = es.get("acik") and yas < 660
+    rows = []
+    for r in es.get("oturumlar") or []:
+        if not isinstance(r, dict) or r.get("arac") not in ARAC or not re.fullmatch("[a-f0-9]{12}", r.get("id") or ""):
+            continue
+        durum = r["durum"]
+        if durum == "çalışıyor" and (not taze or r["son_sn"] >= 600):
+            durum = "bilinmiyor"
+        rows.append({**r, "id": f"ot-{ad}-{r['id']}", "arac": ARAC[r["arac"]], "durum": durum,
+                     "zaman": f"son etkinlik {sure(r['son_sn'])} önce", "sure": sure(r["sure"])})
+    return f"özet {sure(yas)} önce" + ("" if taze else " (bayat)"), rows
 
 
 def ad_bul(cihaz: dict, ad: str) -> str | None:

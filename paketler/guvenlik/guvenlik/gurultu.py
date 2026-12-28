@@ -70,7 +70,10 @@ def arac_bayraklari(arac: str, profil="dengeli") -> list[str]:
     ad = str(arac or "").strip().lower()
     p = _profil_coz(profil)
     rps = float(p["rps"])
-    eszamanli = int(p["eszamanli"])
+    if rps <= 0:
+        raise ValueError("rps pozitif olmalı")
+    eszamanli = max(1, int(p["eszamanli"]))
+    rps_int = max(1, int(rps))
 
     if ad == "nmap":
         secim = _profil_adi(p)
@@ -84,17 +87,17 @@ def arac_bayraklari(arac: str, profil="dengeli") -> list[str]:
     if ad == "gobuster":
         return ["--threads", str(eszamanli), "--delay", f"{int(1000 / rps)}ms"]
     if ad == "ffuf":
-        return ["-rate", str(int(rps)), "-t", str(eszamanli)]
+        return ["-rate", str(rps_int), "-t", str(eszamanli)]
     if ad == "nuclei":
-        return ["-rl", str(int(rps)), "-c", str(eszamanli)]
+        return ["-rl", str(rps_int), "-c", str(eszamanli)]
     if ad == "httpx":
-        return ["-rl", str(int(rps)), "-t", str(eszamanli)]
+        return ["-rl", str(rps_int), "-t", str(eszamanli)]
     if ad == "katana":
-        return ["-rl", str(int(rps)), "-c", str(eszamanli)]
+        return ["-rl", str(rps_int), "-c", str(eszamanli)]
     if ad == "nikto":
         return ["-Pause", str(max(1, int(round(1 / rps))))]
     if ad == "dalfox":
-        return ["--rate-limit", str(int(rps)), "--workers", str(eszamanli)]
+        return ["--rate-limit", str(rps_int), "--workers", str(eszamanli)]
     return []
 
 

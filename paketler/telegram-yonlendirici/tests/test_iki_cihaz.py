@@ -44,7 +44,7 @@ class SahteKutu:
                              "anahtar": sec.get("anahtar"), "devam": sec.get("devam")}
             return json.dumps({"id": i, "baslik": self.isler[i]["baslik"]})
         if a[0] == "durum":
-            return json.dumps({"bu": {"ad": c.get("ad", "laptop")}, "esler": [{"ad": ad, "acik": self.acik, "gorulme_sn": 5 if self.acik else 7200}
+            return json.dumps({"bu": {"ad": c.get("ad", "laptop")}, "esler": [{**getattr(self, "ozetler", {}).get(ad, {}), "ad": ad, "acik": self.acik, "gorulme_sn": 5 if self.acik else 7200}
                                          for ad in self.esler or [c["es_ad"]]],
                                "isler": [{**r, "yon": "verilen" if r["veren"] == c.get("ad", "laptop") else "alinan"}
                                          for r in self.isler.values()], "hata": "", "izle": []})
@@ -742,6 +742,28 @@ class TekBotTest(unittest.TestCase):
         self.assertIn("🖥 yedek-pc", self.tg.giden[-1]["metin"])
         self.dokun(f"ki|d|{list(self.k.isler)[0][-6:]}")
         self.assertEqual(list(self.k.isler.values())[0]["durum"], "iptal")
+
+    def test_ucuncu_cihaz_ozeti_salt_okunur(self):
+        r = dict(id="123456abcdef", arac="codex", durum="çalışıyor", baslik="bot · test",
+                 sure=130, son_sn=61, yanit="")
+        self.k.ozetler = {"Sunucu": {"oturum_sn": 50, "oturumlar": [r]}}
+        sid = "ot-Sunucu-123456abcdef"
+        self.assertIn(sid, self.cli("liste", "--calisan")[1])
+        self.assertNotIn(sid, self.cli("liste", "--ara", "olmayan")[1])
+        m = self.bot._calisan_sayfasi()[0]
+        for text in ("Sunucu", "Codex", "bot · test", "2 dk", "1 dk önce", "50 sn önce"):
+            self.assertIn(text, m)
+        self.assertIn("çalışıyor", self.cli("durum", sid)[1])
+        self.assertEqual(self.cli("durdur", sid)[0], 1)
+        self.assertEqual(self.cli("gonder", sid, "--metin", "devam")[0], 1)
+        self.assertFalse(self.k.isler)
+        self.k.acik = False
+        self.assertNotIn("bot · test", self.bot._calisan_sayfasi()[0])
+        self.assertNotIn("çalışıyor", self.cli("durum", sid)[1])
+        self.k.acik = True
+        r.update(durum="boşta", yanit="Testler geçti")
+        self.assertIn("Testler geçti", self.cli("durum", sid)[1])
+        self.assertNotIn(sid, self.cli("liste", "--calisan")[1])
 
     def test_eslesme_yoksa_tek_cihaz(self):
         self.ayar["bellek_vault"] = "/yok"

@@ -545,7 +545,7 @@ class FormIletici:
                 self.bot._cevapla(cq["id"], "Gönderilemedi")
             self._yenile(r)
             self.bot._yaz_sessiz(f"⚠️ Yanıt gönderilemedi: {_kisa(str(e), 200)}\nYeniden deneyebilirsiniz.",
-                                 mid or r["mid"], r["sid"])
+                                 mid or r["mid"], self._oturum(r))
             return
         if cq:
             self.bot._cevapla(cq["id"], "Yanıtınız iletildi")

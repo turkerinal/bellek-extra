@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import errno
+import http.client
 import json
 import os
 import re
@@ -56,7 +57,7 @@ def _http_json(url: str, parola: str, yol: str, zaman_asimi: float) -> dict:
         acici = urllib.request.build_opener(_YonlendirmeYok)
         with acici.open(istek, timeout=zaman_asimi) as y:
             ham = y.read(2_000_000)
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
         raise ServisHata(f"servis isteği başarısız ({type(e).__name__})") from None
     try:
         v = json.loads(ham.decode("utf-8", "replace"))
