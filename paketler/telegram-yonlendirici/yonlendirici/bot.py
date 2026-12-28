@@ -35,6 +35,7 @@ from .arka_uc import (Bilesik, arka_uc_adi, asistan_modeli, calisan_oturumlar, e
 from .opencode import (OpenCode, OpenCodeHata, ServisHata, _maskele, efor_duzelt, hata_ozeti, is_durumu,
                        oturum_calisiyor_mu, son_etkinlik, son_metin, ucretsiz_model)
 from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, telegram_duz
+from .bitince import Bitince
 from .form_ilet import FormIletici
 from .uzak_onay import TARAMA_ARALIK_SN, UzakOnay
 
@@ -669,6 +670,7 @@ class Bot:
         if self.cihaz and self.cihaz["rol"] == "yedek" and not self.chat:  # yedek dinlemediği için /start ile eşleşemez
             self.durum.v.update(self.cihaz["sohbet"])
         self.form_ilet = FormIletici(self)
+        self.bitince = Bitince(self)  # süren iş bitince gönderilecek ek işler (asistan-oc gonder --bitince)
         self.uzak_onay = UzakOnay(self)  # bellek'in onaylarını Telegram'dan düğmeyle (gerekirse PIN tuş takımıyla) yanıtlama
 
     def _bekle(self, sn: float) -> None:
@@ -1635,6 +1637,7 @@ class Bot:
                         if not self._asistan_mi(sid):
                             self._is_bitir(sid, takip=True)  # kesilen turun sonucu asistana iletilmez
                         self.yaz(f"⏹ Durduruldu: {self.baslik(sid)}", yanitla=mid, oturum=sid)
+                        self.bitince.durdur(sid, "iş durduruldu")
                 except OpenCodeHata as e:
                     self.yaz(f"⚠️ Durdurulamadı: {_kisalt(str(e), 200)}", yanitla=mid, oturum=sid)
         elif ad == "/kota":
@@ -2433,7 +2436,7 @@ class Bot:
         son = veri.rfind(b"\n")
         if son < 0:
             return 0
-        n = 0
+        n, bildirimler, durdurulan = 0, [], []
         with self.durum.kilit:
             isler = self.durum.v.setdefault("isler", {})
             takip = self.durum.v.get("takip") if isinstance(self.durum.v.get("takip"), dict) else {}
@@ -2441,6 +2444,10 @@ class Bot:
                 try:
                     k = json.loads(satir)
                 except ValueError:
+                    continue
+                bitince = self.bitince.kuyruk_satiri(k)
+                if bitince is not None:
+                    bildirimler += bitince
                     continue
                 if isinstance(k, dict) and k.get("tur") == "cihaz" and isinstance(k.get("is"), str):
                     self.is_izle({"id": k["is"]})  # öteki cihaza verilen iş: durumunu _kutu_dongusu bildirir
@@ -2450,6 +2457,7 @@ class Bot:
                 if k.get("tur") == "durdur":  # asistan-oc durdur: kesilen işin sonucu asistana iletilmez (B6)
                     isler.pop(k["sid"], None)
                     takip.pop(k["sid"], None)
+                    durdurulan.append(k["sid"])
                     continue
                 if not isinstance(k.get("mesaj_id"), str):
                     continue
@@ -2471,10 +2479,15 @@ class Bot:
                     isler[k["sid"]] = yeni
                 n += 1
             yeni_ofset = ofset + son + 1
-            if yeni_ofset == boyut and self._kuyrugu_bosalt(yol, boyut):
-                yeni_ofset = 0
             self.durum.v["isler_ofset"] = yeni_ofset
-            self.durum.kaydet()
+            self.durum.kaydet()  # önce durum diske: kuyruk boşaltılıp çökülürse okunan işler kaybolmasın
+            if yeni_ofset == boyut and self._kuyrugu_bosalt(yol, boyut):
+                self.durum.v["isler_ofset"] = 0
+                self.durum.kaydet()
+        for metin, kayit in bildirimler:
+            self._yaz_sessiz(metin, kayit.get("mid"))
+        for sid in durdurulan:
+            self.bitince.durdur(sid, "iş durduruldu")
         return n
 
     @staticmethod
@@ -2628,6 +2641,7 @@ class Bot:
         if e.etiket == "SessionNotFoundError":
             self._is_bitir(sid)
             self._yaz_sessiz(f"🗑 '{iz.get('baslik')}' oturumu artık yok (silinmiş); izleme bırakıldı.", iz.get("mid"))
+            self.bitince.durdur(sid, "oturum artık yok")
         else:
             gunluk("iş yoklaması:", sid, e)
 
@@ -2654,6 +2668,7 @@ class Bot:
                 if iz.get("evre") != "takip" and simdi - float(iz.get("basla") or simdi) > float(self.ayar["izleme_azami_sn"]):
                     self._yaz_sessiz(f"⌛ '{iz.get('baslik')}' için izleme süresi doldu; sonucu `asistan-oc durum` ile okuyun.", mid)
                     self._is_bitir(sid)
+                    self.bitince.durdur(sid, "izleme süresi doldu")
                     continue
                 for p in self.oc.izinler(sid) or []:
                     if self._ilk_kez(sid, p["id"]):
@@ -2706,6 +2721,8 @@ class Bot:
             except OpenCodeHata as e:  # bir iş oturumunun hatası öteki işleri kilitlemesin
                 self._is_yoklama_hatasi(sid, iz, e)
                 continue
+        self._isler_oku()  # az önce gelen iptal, gönderimden önce işlensin
+        self.bitince.tik()
 
     def _isler_dongusu(self) -> None:
         hata = 0
@@ -2760,6 +2777,10 @@ class Bot:
             return
         if tur == "sm":  # /ses menüsü: kayıt tutmaz, istenen durumu taşır
             self._ses_dugmesi(cq, secim)
+            return
+        if tur == "bi":  # /calisan: bekleyen ek işi iptal; düğme kaydın kimliğini taşır
+            self._cevapla(cq["id"], self.bitince.iptal(bid))
+            self._tekil_arka_planda("w", self._calisan_gonder, None, mesaj.get("message_id"), 0)
             return
         if tur in ("w", "q"):  # çalışan sohbetler / kota mesajındaki Yenile: kayıt tutmaz, aynı anda bir tane
             if tur == "w":  # secim: sayfa (eski iletilerde "y")
@@ -3830,7 +3851,8 @@ class Bot:
         ust = f"⚙️ Çalışan işler{f' ({len(isler)})' if isler else ''} · {lt.tm_hour:02d}:{lt.tm_min:02d}"
         ilk = sayfa * CALISAN_AZAMI
         bloklar = [self._calisan_blogu(n, i) for n, i in enumerate(isler[ilk:ilk + CALISAN_AZAMI], ilk + 1)]
-        metin = "\n\n".join([ust] + (bloklar or ["Şu an çalışan sohbet yok."]) + (["\n".join(uyarilar)] if uyarilar else []))
+        ek_metin, ek_dugme = self.bitince.panel()
+        metin = "\n\n".join([ust] + (bloklar or ["Şu an çalışan sohbet yok."]) + ([ek_metin] if ek_metin else []) + (["\n".join(uyarilar)] if uyarilar else []))
         dugmeler = [[{"text": "🔄 Yenile", "callback_data": f"w|0|{sayfa}"}]]
         if sayfa_sayisi > 1:
             gez = [{"text": f"{sayfa + 1}/{sayfa_sayisi}", "callback_data": f"w|0|{sayfa}"}]
@@ -3839,7 +3861,7 @@ class Bot:
             if sayfa < sayfa_sayisi - 1:
                 gez.append({"text": "Sonraki ▶️", "callback_data": f"w|0|{sayfa + 1}"})
             dugmeler.insert(0, gez)
-        return metin, dugmeler
+        return metin, ek_dugme + dugmeler
 
     def _calisan_gonder(self, yanitla: int | None, duzenlenecek: int | None, sayfa: int = 0) -> None:
         try:

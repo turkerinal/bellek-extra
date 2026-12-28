@@ -162,8 +162,9 @@ class Bilesik:
     def baslik_ver(self, sid: str, baslik: str) -> None:
         self._hedef(sid).baslik_ver(sid, baslik)
 
-    def gonder(self, sid: str, metin: str, mesaj_id: str | None = None) -> dict:
-        return self._hedef(sid).gonder(sid, metin, mesaj_id)
+    def gonder(self, sid: str, metin: str, mesaj_id: str | None = None, teslim: str | None = None) -> dict:
+        h = self._hedef(sid)
+        return h.gonder(sid, metin, mesaj_id, teslim=teslim) if teslim else h.gonder(sid, metin, mesaj_id)
 
     def mesajlar(self, sid: str, sinir: int = 40, tur: str | None = None, sira: str = "desc") -> list[dict]:
         return self._hedef(sid).mesajlar(sid, sinir, tur, sira)

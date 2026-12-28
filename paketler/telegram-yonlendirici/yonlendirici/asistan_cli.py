@@ -22,6 +22,7 @@ import time
 
 from . import ayar as A
 from .arka_uc import calisan_oturumlar
+from . import bitince as B
 from .cli_oturum import saglayici
 from .opencode import OpenCode, OpenCodeHata, hata_ozeti, is_durumu, oturum_calisiyor_mu, ozet, son_etkinlik, son_metin
 
@@ -354,6 +355,7 @@ def k_durum(oc: OpenCode, ayar: dict, args) -> int:
     if formlar:
         print(f"bekleyen form: {len(formlar)} (yalnız kullanıcı yanıtlar: Telegram işlerinde bot Telegram'a sorar, "
               "kullanıcının OpenChamber'da yazdığı sohbette orada; sen yanıtlama)")
+    _bekleyen_yaz(args.sid)
     msjlar = oc.mesajlar(args.sid, 30)
     for m in msjlar:
         if m.get("type") == "assistant" and son_metin(m):
@@ -518,9 +520,10 @@ def k_durdur(oc: OpenCode, ayar: dict, args) -> int:
     return 0
 
 
-def _isi_kaydet(oc: OpenCode, sid: str, baslik: str, metin: str, onceki_idle: str | None, tur: str) -> dict:
+def _isi_kaydet(oc: OpenCode, sid: str, baslik: str, metin: str, onceki_idle: str | None, tur: str,
+                 teslim: str | None = None) -> dict:
     gonderim_ms = time.time() * 1000
-    mesaj = oc.gonder(sid, metin)
+    mesaj = oc.gonder(sid, metin, teslim=teslim) if teslim else oc.gonder(sid, metin)
     # İşi isteyen Telegram iletisi: asistanın şu an işlediği tur (bot asistana yeni ileti yazsa da değişmez).
     su_tur = su_anki_tur() or {}
     kayit = {"t": int(time.time()), "tur": tur, "sid": sid, "baslik": baslik, "mesaj_id": mesaj["id"],
@@ -568,6 +571,70 @@ def k_ac(oc: OpenCode, ayar: dict, args) -> int:
     return 0
 
 
+def _oturum_calisiyor(oc: OpenCode, sid: str) -> bool:
+    return bool(oc.calisiyor(sid) if hasattr(oc, "calisiyor") else sid in oc.calisanlar())
+
+
+def _bekleyenler() -> tuple[list[dict], set[str]]:
+    return B.gorunum(_durum_oku(), kuyruk_yolu())
+
+
+def _izlenecek(oc: OpenCode, sid: str) -> dict | None:
+    """Süren turun izleme bilgisi: bot o turu izlemiyorsa (OpenChamber'da başlamış) sonucunu yine önce bildirsin."""
+    son = next((m for m in oc.mesajlar(sid, 100) if m.get("type") in ("user", "idle")), None)
+    if son is None:
+        return None
+    if son["type"] == "idle":  # kullanıcı mesajı olmadan açılan arka plan turu
+        return {"evre": "takip", "bakilan_idle": son.get("id")}
+    return {"mesaj_id": son.get("id"), "metin": son.get("text") or "",
+            "gonderim_ms": (son.get("time") or {}).get("created") or 0}
+
+
+def _sirala(sid: str, baslik: str, metin: str, kendi: list[dict], izle: dict | None = None, cihaz: str | None = None) -> int:
+    tur = su_anki_tur() or {}
+    kid = B.kimlik(sid, tur.get("mid"), metin)
+    if any(k["id"] == kid for k in kendi):
+        print(f"zaten bekliyor: {kid} | {sid} | {baslik}")
+        return 0
+    if len(kendi) >= B.AZAMI:
+        raise ValueError(f"bu oturumda zaten {len(kendi)} ek iş bekliyor; yenisi eklenmedi")
+    kayit = {"t": int(time.time()), "tur": "bitince", "id": kid, "sid": sid, "baslik": baslik, "metin": metin,
+             "mid": tur.get("mid")}
+    kayit.update({a: d for a, d in (("izle", izle), ("cihaz", cihaz), ("sesli_istek", tur.get("sesli_istek"))) if d})
+    try:
+        kuyruga_ekle(kayit)
+    except OSError as e:
+        raise ValueError(f"ek iş sıraya yazılamadı, gönderilmedi: {e}") from e
+    print(f"sırada (süren iş bitip sonucu bildirilince gönderilecek): {kid} | {sid} | {baslik}")
+    print(f"iptal: asistan-oc sira iptal {kid}. İş hata verir ya da durdurulursa gönderilmez, bot kullanıcıya bildirir.")
+    return 0
+
+
+def k_sira(args) -> int:
+    """Bekleyen ek işler: listele, iptal et ya da (durmuş olanı) gönder. Değişikliği bot birkaç saniyede uygular."""
+    liste = _bekleyenler()[0]
+    if args.eylem == "liste":
+        print("\n".join(f"{B.satir(k)} | {k['sid']}" for k in liste) or "bekleyen ek iş yok")
+        return 0
+    k = next((k for k in liste if k["id"] == args.id), None)
+    if not k:
+        raise ValueError(f"böyle bir bekleyen ek iş yok (gönderilmiş olabilir): {args.id}")
+    if k["evre"] == "gidiyor":
+        raise ValueError(f"ek iş şu an gönderiliyor, değiştirilemez: {args.id}")
+    if args.eylem == "gonder" and k["evre"] != "durdu":
+        raise ValueError(f"ek iş zaten sırada, iş bitince gidecek: {args.id}")
+    kuyruga_ekle({"t": int(time.time()), "tur": f"bitince-{args.eylem}", "id": k["id"], "mid": (su_anki_tur() or {}).get("mid")})
+    print(f"{'iptal istendi' if args.eylem == 'iptal' else 'oturum boşalınca gönderilecek'}: {B.satir(k)}")
+    print("bot birkaç saniye içinde uygular ve kullanıcıya bildirir.")
+    return 0
+
+
+def _bekleyen_yaz(sid: str) -> None:
+    for k in _bekleyenler()[0]:
+        if k["sid"] == sid:
+            print(f"bekleyen ek iş: {B.satir(k)}")
+
+
 def k_gonder(oc: OpenCode, ayar: dict, args) -> int:
     if args.sid in asistan_sidleri():
         raise ValueError("asistan oturumunun kendisine yazılamaz")
@@ -576,8 +643,25 @@ def k_gonder(oc: OpenCode, ayar: dict, args) -> int:
     if (s.get("time") or {}).get("archived"):
         raise ValueError("oturum arşivlenmiş")
     baslik = s.get("title") or "(başlıksız)"
-    _isi_kaydet(oc, args.sid, baslik, metin, _son_idle(oc, args.sid), "gonder")
-    print(f"gönderildi: {args.sid} | {baslik}")
+    araya_girer = not saglayici(args.sid)
+    calisiyor = _oturum_calisiyor(oc, args.sid) if args.hemen or args.bitince or not araya_girer else False
+    if args.hemen and calisiyor and not araya_girer:
+        raise ValueError(f"mesaj GÖNDERİLMEDİ: {saglayici(args.sid)} oturumu çalışırken araya girilemez; iş durdurulmadı, "
+                         "sürüyor. Kullanıcıya söyle: ya --bitince ile iş bitince gitsin ya da o isterse önce "
+                         f"asistan-oc durdur {args.sid}, sonra --hemen")
+    if args.bitince:
+        bekleyenler, sonuc_yolda = _bekleyenler()
+        kendi = [k for k in bekleyenler if k["sid"] == args.sid and k["evre"] != "durdu"]
+        if (calisiyor or kendi or args.sid in sonuc_yolda or oc.izinler(args.sid) or oc.formlar(args.sid)
+                or args.sid in _calisan_kokler(oc, set(oc.calisanlar()))):
+            return _sirala(args.sid, baslik, metin, kendi, _izlenecek(oc, args.sid) if calisiyor else None)
+    _isi_kaydet(oc, args.sid, baslik, metin, _son_idle(oc, args.sid), "gonder", "steer" if args.hemen else None)
+    if calisiyor and args.hemen:
+        print(f"gönderildi (süren işin arasına girdi): {args.sid} | {baslik}")
+    elif calisiyor:
+        print(f"sıraya girdi (bu arka uçta araya girilemez; süren tur bitince okunur): {args.sid} | {baslik}")
+    else:
+        print(f"gönderildi: {args.sid} | {baslik}")
     print("iş bitince sonucu sana iletilecek; beklemek için döngü kurma, turunu bitir.")
     return 0
 
@@ -619,6 +703,14 @@ def ayristirici() -> argparse.ArgumentParser:
     a.add_argument("--metin", help="mesaj (yoksa standart girdi)")
     a.add_argument("--kullanici-mesaji", action="store_true",
                    help="kullanıcının bu turdaki mesajını değiştirmeden ilet (--metin varsa önüne yazılır)")
+    g = a.add_mutually_exclusive_group()
+    g.add_argument("--hemen", action="store_true", help="müdahale: süren işin arasına girer (giremeyen arka uçta hata)")
+    g.add_argument("--bitince", action="store_true", help="bağımsız ek iş: süren iş bitip sonucu bildirilince gönderilir")
+    a = alt.add_parser("sira", help="iş bitince gönderilecek ek işler: liste, iptal, durmuş olanı gönder")
+    e = a.add_subparsers(dest="eylem", required=True)
+    e.add_parser("liste")
+    for ad in ("iptal", "gonder"):
+        e.add_parser(ad).add_argument("id")
     for ad in ("ac", "liste", "durum", "durdur", "gonder"):  # --cihaz alt komuttan sonra da yazılabilir
         alt.choices[ad].add_argument("--cihaz", default=argparse.SUPPRESS,
                                      help="cihaz adı; ac'ta yalnız bu iş için (verilmezse varsayılan cihaz)")
@@ -774,11 +866,20 @@ def _uzakta(cihaz: dict, args) -> int:
     r = C.is_bul(d, args.sid)
     if k == "durum":
         print(C.is_satiri(r) + (f"\n\n{r['ozet'][:args.uzunluk]}" if r.get("ozet") else ""))
+        _bekleyen_yaz(r["id"])
     elif k == "durdur":
         C.is_durdur(cihaz, r["id"])
         print(f"durdurma istendi: {r['id']}")
     else:
-        j = C.surdur(cihaz, r, _metin_al(args))
+        metin, suruyor = _metin_al(args), r["durum"] not in C.SON_DURUMLAR
+        if args.bitince:
+            kendi = [x for x in _bekleyenler()[0] if x["sid"] == r["id"] and x["evre"] != "durdu"]
+            if suruyor or kendi:
+                return _sirala(r["id"], r["baslik"], metin, kendi, cihaz=r["yapan_ad"])
+        elif suruyor:
+            raise ValueError(f"mesaj GÖNDERİLMEDİ: {r['yapan_ad']} cihazındaki süren işin arasına girilemez; iş durdurulmadı, "
+                             "sürüyor. Henüz bitmedi: --bitince ile bitince gönder ya da kullanıcı isterse durdur")
+        j = C.surdur(cihaz, r, metin)
         _uzak_izle(j)
         print(f"# cihaz: {r['yapan_ad']}\nverildi: {j['id']}")
     return 0
@@ -801,6 +902,12 @@ def ana(argv: list[str] | None = None, oc: OpenCode | None = None) -> int:
         return 1
     if args.komut == "bellek":
         return k_bellek(ayar, args)
+    if args.komut == "sira":
+        try:
+            return k_sira(args)
+        except (OSError, ValueError) as e:
+            print(f"hata: {e}", file=sys.stderr)
+            return 1
     if oc is None:
         from .arka_uc import Bilesik
         oc = Bilesik(ayar)

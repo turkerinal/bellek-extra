@@ -252,8 +252,12 @@ class OpenCode:
     def baslik_ver(self, sid: str, baslik: str) -> None:
         self.api("patch", f"/api/session/{_q(sid)}", {"title": baslik})
 
-    def gonder(self, sid: str, metin: str, mesaj_id: str | None = None) -> dict:
+    def gonder(self, sid: str, metin: str, mesaj_id: str | None = None, teslim: str | None = None) -> dict:
+        """teslim: "steer" süren turun sonraki model çağrısından önce araya girer (sunucu varsayılanı), "queue" turun
+        bitmesini bekler. Aynı `mesaj_id` ile yineleme ikinci mesaj eklemez."""
         govde = {"text": metin}
+        if teslim:
+            govde["delivery"] = teslim
         if mesaj_id:
             govde["id"] = mesaj_id
         d = _veri(self.api("post", f"/api/session/{_q(sid)}/prompt", govde), f"/api/session/{_q(sid)}/prompt")

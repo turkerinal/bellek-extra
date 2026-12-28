@@ -105,7 +105,21 @@ Asistan ajanı kabukta yalnız `asistan-oc` aracını (`yonlendirici/asistan_cli
   `asistan` olamaz, dizin ayardaki `dizinler`den biri olmalıdır.
 - `asistan-oc ac --cihaz <ad> … [--cli <ajan>] [--proje <ad>]` — işi yalnız bu kez seçilen cihazda açar; `--cihaz` yoksa
   `/cihaz` menüsündeki varsayılan cihaz geçerlidir. `durum`, `gonder`, `durdur` öteki cihazdaki işi kimliğinden tanır.
-- `asistan-oc gonder <oturum> --metin "<mesaj>"` — süren bir oturuma sizin adınıza yazar.
+- `asistan-oc gonder <oturum> --metin "<mesaj>"` — süren bir oturuma sizin adınıza yazar. Oturum boştaysa
+  mesaj her durumda hemen gider; çalışıyorsa:
+
+  | | `--hemen` (müdahale) | `--bitince` (bağımsız ek iş) | seçeneksiz |
+  |---|---|---|---|
+  | OpenCode | araya girer (`delivery: steer`): sonraki model çağrısından önce okunur | iş bitince | `--hemen` gibi (sunucu varsayılanı) |
+  | Claude Code, agy | reddedilir, iş durmaz | iş bitince | CLI kuyruğuna girer, tur bitince sonucuna bakılmadan okunur |
+  | öteki cihaz | reddedilir, iş durmaz | iş bitince devam işi açılır | reddedilir |
+
+  `--bitince` mesajını bot `durum.json`da tutar (yeniden başlatmada kaybolmaz, sıra korunur, aynı kimlikle yinelendiği
+  için iki kez gitmez). Süren iş ve alt ajanları bitip sonucu size yazılmadan gönderilmez; ek işler birer birer gider.
+  İş hata verir, durdurulur, yarıda kalır ya da sonucunda onay isterse ek iş gönderilmez, bot bildirir. Form ya da izin
+  beklenirken de gitmez. OpenCode'un kendi sırası (`delivery: queue`) bu koşullara bakmadığından tek başına kullanılmaz.
+- `asistan-oc sira liste | iptal <kimlik> | gonder <kimlik>` — bekleyen ek işler: listeler, siler ya da durmuş olanı
+  gönderir. `asistan-oc durum` ve `/calisan` da gösterir; `/calisan` iletisinde iptal düğmesi vardır.
 - `--kullanici-mesaji` (`ac`, `gonder`): kullanıcının asistanın o anki turundaki mesajı (botun `izlenen` kaydındaki
   `ham` alanı) kabuk tırnağından geçmeden, değiştirilmeden iletilir; `--metin` verilirse önüne bağlam notu olarak
   yazılır. `$`, ters tırnak, `<`/`>` (ajan izinlerinde yasak) ve çok satırlı metinler böyle taşınır.
