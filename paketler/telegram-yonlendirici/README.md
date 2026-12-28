@@ -319,6 +319,10 @@ Bot iki yönlü yerel sesli mesajı destekler (yalnız stdlib kalır):
   temizlenir; metin `tts_azami_karakter` sınırında cümle sonundan kesilir. TTS hata verirse metin yanıtı her
   zaman korunur: sesli başlayan otomatik akışta gürültülü hata mesajı atılmaz, yazılı mesajda açıkça sesli yanıt
   istendiyse kısa bir hata notu da gönderilir.
+  Kalıcı sesli yanıt açıkken (`/ses`) botun kendi yazdığı, okunması gereken iletiler de seslendirilir: iş oturumunun
+  soruları (ses kaydına "Yanıtla" ile yazmak da soruyu yanıtlar), izin istekleri, "hâlâ çalışıyor"
+  bildirimi ve öteki cihazdaki işin sonucu. Menüler, düğme sonuçları ve kısa onay iletileri yazılı kalır.
+  Kod ya da PIN olabilecek ileti ve komut geçen satır hiçbirinde okunmaz.
 - Fotoğraf, belge gibi diğer ekler eski davranışını korur.
 
 ### Gölge STT kıyası (`ses.golge`)

@@ -1077,6 +1077,8 @@ class Bot:
                 if kay:
                     self._duzenle_sessiz(kay["mid"], metin)
                 mid = self.yaz(f"{metin}\n\n{r.get('ozet') or ''}".strip(), yanitla=(kay or {}).get("mid"), dugmeler=dugme)[0]
+                sonuc = CIHAZ.DURUM_ADI.get(r["durum"], r["durum"]).partition(" ")[2] or r["durum"]
+                self.bot_sesi(None, f"{r['yapan_ad']} cihazındaki '{r['baslik']}' işi: {sonuc}.\n{r.get('ozet') or ''}", mid)
                 if r.get("sorular") and r["yon"] == "verilen":
                     self.form_ilet.is_sor(r, mid)
                 kay = kay or {"mid": mid}
@@ -1474,7 +1476,14 @@ class Bot:
         # Transkript "/" ile başlasa bile bot komutu sayılmaz: doğrudan yonlendir() yoluna gider.
         self.yonlendir(metin, mid, yanit_oturumu, sesli=True)
 
-    def _sesli_yanit_gonder(self, sid: str, cevap: str, mid: int, hata_bildir: bool = False) -> None:
+    def bot_sesi(self, sid: str | None, metin: str, mid: int | None, gonderildi=None) -> None:
+        """Kalıcı sesli modda botun kendi yazdığı, okunması gereken iletiler (soru, izin isteği, uzun süren iş, öteki
+        cihazın sonucu) da seslendirilir. Bunlar asistan turundan geçmez; `_yanit_teslim` onları görmez."""
+        if (metin or "").strip() and self.kalici_sesli_mod() and self.ayar.get("sesli_yanit", True):
+            self._arka_planda(self._sesli_yanit_gonder, sid, SES.bot_metni(metin), mid, False, gonderildi)
+
+    def _sesli_yanit_gonder(self, sid: str | None, cevap: str, mid: int | None, hata_bildir: bool = False,
+                            gonderildi=None) -> None:
         """Metin yanıtını ek olarak Telegram sesli mesajı (sendVoice) olarak yollar.
         `hata_bildir=True` (yazılı mesajda açıkça sesli yanıt istendiğinde) ise TTS/gönderim hatasında kısa bir
         hata mesajı da iletilir; sesli mesajla başlayan otomatik akışta (`False`) gürültü yapılmaz."""
@@ -1505,7 +1514,11 @@ class Bot:
                 self._yaz_sessiz(f"⚠️ Sesli yanıt gönderilemedi: {_kisalt(str(e), 160)}", mid, sid)
             return
         if ses_mid:
-            self.durum.esle([ses_mid], sid)
+            gunluk("sesli ileti gönderildi:", ses_mid, "yanıtladığı:", mid)
+            if sid:
+                self.durum.esle([ses_mid], sid)
+            if gonderildi:
+                gonderildi(ses_mid)
 
     def _yetkili(self, kim) -> bool:
         if not isinstance(kim, dict):
@@ -2655,7 +2668,9 @@ class Bot:
                 if (iz.get("evre") != "takip" and not iz.get("uyarildi")
                         and simdi - float(iz.get("basla") or simdi) > float(self.ayar["bekleme_uyari_sn"])):
                     self._is_guncelle(sid, uyarildi=True)  # önce işaretle: Telegram hatasında uyarı yağmasın
-                    self._yaz_sessiz(f"⏳ '{iz.get('baslik')}' hâlâ çalışıyor; bitince sonucu ileteceğim.", mid, sid)
+                    uyari = f"⏳ '{iz.get('baslik')}' hâlâ çalışıyor; bitince sonucu ileteceğim."
+                    self._yaz_sessiz(uyari, mid, sid)
+                    self.bot_sesi(sid, uyari, mid)
                 son_idle = self.oc.mesajlar(sid, 1, tur="idle")
                 iid = son_idle[0].get("id") if son_idle else None
                 if not iid or iid == iz.get("bakilan_idle"):
@@ -2978,7 +2993,9 @@ class Bot:
                     self.durum.kaydet()
                     uyar = True
             if uyar:
-                self._yaz_sessiz(f"⏳ '{self.baslik(sid)}' hâlâ çalışıyor; bitince yanıtı göndereceğim.", mid, sid)
+                uyari = f"⏳ '{self.baslik(sid)}' hâlâ çalışıyor; bitince yanıtı göndereceğim."
+                self._yaz_sessiz(uyari, mid, sid)
+                self.bot_sesi(sid, uyari, mid)
             # İlk dakikadan sonra daha seyrek yokla: her yoklama birkaç `opencode api` süreci başlatır.
             self.uyku(self.izleme_aralik if gecen < 60 else self.izleme_aralik * 3)
             if self.dur_istegi.is_set():
@@ -3926,7 +3943,9 @@ class Bot:
                      {"text": "⛔ Reddet", "callback_data": f"p|{bid}|reject"}],
                     [{"text": f"🔓 İzin ver + bu sohbete tam yetki ({self._tam_yetki_saat():g} sa)",
                       "callback_data": f"p|{bid}|tam"}]]
-        self.yaz(metin, yanitla=mid, dugmeler=dugmeler, oturum=sid, bidler=[bid])
+        ileti = self.yaz(metin, yanitla=mid, dugmeler=dugmeler, oturum=sid, bidler=[bid])[-1]
+        # Komut ya da yol okunmaz: seste anlaşılmaz, gizli bilgi taşıyabilir.
+        self.bot_sesi(sid, f"'{self.baslik(sid)}' izninizi bekliyor. Ayrıntı ve düğmeler iletide.", ileti)
 
 
 def _izin_kaynagi(iz: dict) -> str:

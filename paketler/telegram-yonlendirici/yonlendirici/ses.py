@@ -379,6 +379,36 @@ def tts_metin_temizle(metin: str, azami: int = 1500) -> str:
     return temiz
 
 
+_BOT_KOD_RE = re.compile(r"(?<!\w)(?:kod(?:u|un|unu|unuz|unuzu|a|la|lar|lari)?|pin|sifre\w*|parola\w*|otp)(?!\w)")
+_BOT_RAKAM_RE = re.compile(r"(?<!\w)\d(?:[ -]?\d){3,11}(?!\w)")
+_BOT_YALIN_RAKAM_RE = re.compile(r"^\s*(?:secenek \d+:)?\s*\d(?:[ -]?\d){3,11}\s*\.?\s*$", re.M)
+_BOT_KOMUT_RE = re.compile(
+    r"^\s*[$#>]\s*\S|&&|\|\||\s\|\s|(?<!\S)--?[A-Za-z][\w-]*|(?<!\S)\.{0,2}/[\w.-]+|`[^`\n]*\s[^`\n]*`"
+    r"|(?<![\w./-])(?:sudo|rm|mv|cp|chmod|chown|curl|wget|ssh|scp|rsync|cat|bash|sh|python3?|node|npx|dd|psql)\s+[\w~./$\"'-]+"
+    r"|(?<![\w./-])(?:git|gh|docker|systemctl|pacman|apt|pip3?|npm|cargo|kubectl|bellek)\s+[a-z][a-z-]*\s+[\w~./-]+"
+    r"|(?<![\w./-])git\s+(?:push|pull|commit|merge|rebase|reset|clean|checkout)(?!\w)")
+
+
+def bot_metni(metin: str) -> str:
+    """Botun kendi yazdığı iletinin seslendirilecek hâli. Kod ya da PIN olabilecek ileti hiç okunmaz, komut geçen satır
+    okunmaz. Şüphede susar: ayrıntı yazılı iletide zaten vardır."""
+    katli = metin.replace("\u0307", "").translate(_TR_SES_KATLA).lower()
+    if (pin_iceriyor(metin) or _BOT_YALIN_RAKAM_RE.search(katli)
+            or (_BOT_KOD_RE.search(katli) and _BOT_RAKAM_RE.search(katli))):
+        return "Yeni bir ileti var. Ayrıntı yazılı iletide."
+    cikti: list[str] = []
+    cit = False
+    for s in metin.split("\n"):
+        isaret = s.strip().startswith("```")
+        if isaret or cit or _BOT_KOMUT_RE.search(s):
+            cit = cit != isaret
+            s = "Komut yazılı iletide."
+            if cikti and cikti[-1] == s:
+                continue
+        cikti.append(s)
+    return "\n".join(cikti)
+
+
 # ------------------------------------------------------------------ TTS istemci + OGG/Opus
 def _yerel_url_dogrula(url: str) -> None:
     u = urllib.parse.urlparse(url)

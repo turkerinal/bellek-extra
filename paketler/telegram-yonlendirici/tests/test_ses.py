@@ -1089,6 +1089,97 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertEqual(self.tg.sesler, [])
         self.assertTrue(any("son durumu yaz" in m for _, m in self.oc.gonderilen))
 
+    def _is_sorusu(self):
+        """Telegram'dan açılmış işin (ses_mid) iki soruluk formu; bot iletiyi yazar."""
+        self.durum.v["tg_oturum"] = {"ses_mid": {"acan": True, "m": []}}
+        secenek = [{"value": "sil", "label": "Dalı sil"}, {"value": "koru", "label": "Dalı koru"}]
+        f = {"id": "frm_1", "sessionID": "ses_mid", "title": "Questions", "metadata": {"kind": "question"}, "fields": [
+            {"key": "q0", "title": "Gönderim", "description": "Nasıl ilerleyeyim?", "type": "string", "custom": True,
+             "options": secenek},
+            {"key": "q1", "title": "Bot", "description": "Yeniden başlatılsın mı?", "type": "string", "custom": True}]}
+        self.oc.bekleyen_formlar = lambda dizinler: [f]
+        self.oc.formlar = lambda sid: [f]
+        self.oc.form = lambda sid, fid: {"state": {"status": "pending"}}
+        self.bot.form_ilet.tik()
+        self.bekle_hepsi()
+
+    def test_kalici_modda_is_oturumunun_sorusu_da_sesli_gelir(self):
+        """2026-12-28: iş oturumunun sorusu (form) ses kaydı olmadan geldi; form iletisi yanıt yolundan geçmiyordu."""
+        self.durum.v["sesli_yanit_modu"] = True
+        self._is_sorusu()
+        [ses] = self.tg.sesler
+        r = self.durum.v["formlar"]["frm_1"]
+        self.assertEqual(ses["yanitla"], r["mid"])
+        for parca in ("Nasıl ilerleyeyim?", "Seçenek 1: Dalı sil.", "Seçenek 2: Dalı koru.", "Yeniden başlatılsın mı?"):
+            self.assertIn(parca, self.tts_cagrilar[0])
+        self.bot.form_ilet.tik()  # aynı soru ikinci kez seslendirilmez
+        self.bekle_hepsi()
+        self.assertEqual(len(self.tg.sesler), 1)
+        # Ses kaydına yazılan yanıt oturuma yeni mesaj olmaz, formu yanıtlar.
+        n = len(self.oc.gonderilen)
+        self.bot.isle(self.metin_guncelleme("önce yedek al", uid=230, mid=230, reply_to=ses["id"]))
+        self.assertEqual((self.durum.v["formlar"]["frm_1"]["yanit"], len(self.oc.gonderilen)), ({"q0": "önce yedek al"}, n))
+
+    def test_kalici_mod_kapaliyken_ve_ayar_kapaliyken_soru_yazili_kalir(self):
+        self._is_sorusu()
+        self.assertEqual((len(self.tg.giden), self.tg.sesler), (1, []))
+        self.durum.v["sesli_yanit_modu"] = True
+        self.ayar["sesli_yanit"] = False
+        self.bot.bot_sesi("ses_mid", "metin", 1)
+        self.bekle_hepsi()
+        self.assertEqual(self.tts_cagrilar, [])
+
+    def test_soru_seslendirilemezse_yazili_soru_yine_gelir(self):
+        self.durum.v["sesli_yanit_modu"] = True
+        self.tts_hatasi = SES.SesHatasi("kapalı")
+        self._is_sorusu()
+        self.assertEqual((len(self.tg.giden), self.tg.sesler), (1, []))
+        self.assertEqual(self.durum.v["formlar"]["frm_1"]["durum"], "acik")
+
+    def test_bot_sesi_kod_ve_komut_okumaz(self):
+        """Soru metnindeki onay kodu ve çitsiz komut da seslendirilmez; yazılı iletide zaten görünür."""
+        self.durum.v["sesli_yanit_modu"] = True
+        for metin in ("Kod: 4821", "4821 kodunu yazın", "Kodu yazın: 4 8 2 1", "PIN'i girin (4821)", "Şifre 482193",
+                      "Hangisi?\nSeçenek 1: 4821.", "Onaylıyor musunuz?\nKod\n4821"):
+            self.tts_cagrilar.clear()
+            self.bot.bot_sesi("ses_mid", metin, 1)
+            self.bekle_hepsi()
+            self.assertEqual(self.tts_cagrilar, ["Yeni bir ileti var. Ayrıntı yazılı iletide."], metin)
+        for komut in ("git push origin main çalıştırılsın mı?", "$ pacman -Syu", "Komut: sudo systemctl restart foo",
+                      "rm -rf /srv/x/y/z", "`git push origin main` olsun mu?", "Seçenek 1: npm install foo.",
+                      "ls gizli && cat gizli", "./bellek yetki tam", "python3 betik.py", "rm gizli.txt"):
+            self.tts_cagrilar.clear()
+            self.bot.bot_sesi("ses_mid", f"Onaylıyor musunuz?\n{komut}\nSeçenek 2: Hayır.", 1)
+            self.bekle_hepsi()
+            self.assertEqual(self.tts_cagrilar, ["Onaylıyor musunuz?\nKomut yazılı iletide.\nSeçenek 2: Hayır."], komut)
+        for duz in ("Git deposu temiz, 1500 kayıt var.", "Seçenek 1: Dalı sil, gönder.", "2026 raporu hazır - bakın."):
+            self.tts_cagrilar.clear()
+            self.bot.bot_sesi("ses_mid", duz, 1)
+            self.bekle_hepsi()
+            self.assertEqual(self.tts_cagrilar, [duz])
+
+    def test_kalici_modda_izin_uzun_is_ve_oteki_cihaz_sonucu_sesli(self):
+        self.durum.v["sesli_yanit_modu"] = True
+        self.bot._izin_sor("ses_mid", {"id": "p1", "action": "bash", "resources": ["rm -r /gizli/yol"]}, 5)
+        self.bekle_hepsi()
+        self.assertIn("izninizi bekliyor", self.tts_cagrilar[-1])
+        self.assertNotIn("gizli", self.tts_cagrilar[-1])  # komut okunmaz
+
+        self.ayar["izleme_azami_sn"] = 86400
+        self.durum.v["isler"] = {"ses_mid": {"sid": "ses_mid", "baslik": "Midas", "mesaj_id": "m", "metin": "x", "mid": 5,
+                                             "gonderim_ms": 0, "basla": time.time() - 5000, "evre": "bekliyor"}}
+        self.bot._isleri_yokla()
+        self.bot._isleri_yokla()
+        self.bekle_hepsi()
+        self.assertEqual(sum("hâlâ çalışıyor" in m for m in self.tts_cagrilar), 1)
+
+        with mock.patch("yonlendirici.cihazlar.soylendi"), mock.patch.object(self.bot, "kutu_gerek", return_value={}):
+            self.bot._is_bildir({"id": "2026-12-28-1200-is-abcdef", "baslik": "derle", "ajan": "agy", "yapan_ad": "yedek-pc",
+                                 "durum": "bitti", "yon": "verilen", "ozet": "Derleme temiz."})
+        self.bekle_hepsi()
+        self.assertIn("yedek-pc cihazındaki 'derle' işi: bitti.\nDerleme temiz.", self.tts_cagrilar[-1])
+        self.assertEqual(len(self.tg.sesler), 3)
+
     def test_kalici_modda_is_sonucu_ozeti_ve_takip_sesli_gelir(self):
         self.oc = _CokTurSessizOC([oturum("ses_cat", "🤖 Telegram Asistanı", 1), oturum("ses_mid", "#34 Midas API", 1)])
         self.bot = self.yeni_bot()

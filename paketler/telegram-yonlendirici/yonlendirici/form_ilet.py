@@ -272,6 +272,24 @@ class FormIletici:
             with self.durum.kilit:
                 self._kayitlar()[fid] = r
             self._kaydet()
+        self.bot.bot_sesi(oturum, self._ses_metni(r), r["mid"], lambda m: self._ses_eklendi(fid, m))
+
+    def _ses_metni(self, r: dict) -> str:
+        """Seslendirilecek metin: ilk iletide görünen bütün sorular ve seçenek adları (sonraki adımlar aynı iletide)."""
+        satirlar = [f"{self._ust(r)}."]
+        for a in r["alanlar"] if r.get("bilgi") else _gorunur(r["alanlar"], r["yanit"]):
+            satirlar += [_metin(a[k]) for k in ("title", "description") if a.get(k)]
+            if a.get("type") in ("string", "multiselect"):
+                satirlar += [f"Seçenek {i}: {_metin(s.get('label') or s['value'])}." for i, s in enumerate(_secenekler(a), 1)]
+        return "\n".join(satirlar)
+
+    def _ses_eklendi(self, fid: str, ses_mid: int) -> None:
+        """Ses kaydına "Yanıtla" ile yazılan metin de formu yanıtlasın."""
+        with self.kilit:
+            r = self._kayitlar().get(fid)
+            if r and r.get("durum") != "kapandi":
+                r["ek"][str(ses_mid)] = 0
+                self._kaydet()
 
     # ------------------------------------------------------------------ çizim
     def _sira(self, r: dict) -> tuple[list[dict], dict | None]:
