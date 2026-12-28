@@ -155,7 +155,8 @@ def _kanit_paketi(url: str, payload: str, yanit: dict, arac: str, aciklama: str,
 
 def _sql_imzasi(yanit: dict, temel: dict | None = None) -> bool:
     metin = (yanit.get("govde", "") + " " + yanit.get("basliklar", "")).casefold()
-    return any(imza in metin for imza in _SQL_IMZALARI)
+    temel_metin = ((temel.get("govde", "") + " " + temel.get("basliklar", "")).casefold()) if temel else ""
+    return any(imza in metin and imza not in temel_metin for imza in _SQL_IMZALARI)
 
 
 def _kacisli_bicimler(deger: str) -> list[str]:

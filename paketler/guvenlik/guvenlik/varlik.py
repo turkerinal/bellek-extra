@@ -30,6 +30,8 @@ def _yerel_mi(host: str) -> bool:
             oktetler = [int(x) for x in h.split(".")]
         except ValueError:
             return True
+        if any(o < 0 or o > 255 for o in oktetler):
+            return True
         return (oktetler[0] in (10, 127) or (oktetler[0] == 192 and oktetler[1] == 168)
                 or (oktetler[0] == 172 and 16 <= oktetler[1] <= 31) or oktetler[0] == 169 and oktetler[1] == 254)
     return False

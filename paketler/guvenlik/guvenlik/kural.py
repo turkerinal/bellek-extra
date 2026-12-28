@@ -26,13 +26,13 @@ class KuralHata(ValueError):
 # ---------------------------------------------------------------------------
 
 _YASAK_RM_KOK = re.compile(
-    r"\brm\s+(?:(?:-[rfRF]+|--recursive|--force)\s+)+/\*?(?:\s|$|[;&|])")
+    r"\brm\s+(?:(?:-[a-zA-Z]*[rfRF][a-zA-Z]*|--recursive|--force|--no-preserve-root)\s+)+/\*?(?:\s|$|[;&|])")
 _YASAK_MKFS = re.compile(r"\bmkfs(?:\.[a-z0-9]+)?\b")
 _YASAK_DD = re.compile(r"\bdd\b[^\n]*\bof=/dev/")
 _YASAK_FORK = re.compile(r":\s*\(\s*\)\s*\{")
 _YASAK_PASSWD = re.compile(r"(?<![\w-])passwd(?![\w-])")
 _YASAK_BORU = re.compile(
-    r"\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:/\S*/)?(?:sh|bash)\b")
+    r"\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:/\S*/)?(?:sh|bash|zsh|dash|ksh)\b")
 _YASAK_SQL_DROP = re.compile(r"\bdrop\s+(?:database|table|schema|index|view)\b")
 _YASAK_SQL_TRUNCATE = re.compile(r"\btruncate\s+table\b")
 _YASAK_REDIS = re.compile(r"\bflush(?:all|db)\b")
@@ -62,7 +62,7 @@ YASAK_REGEX = [
 # ---------------------------------------------------------------------------
 
 _GUCLU_YENIDEN_BASLAT = re.compile(
-    r"(?:^|[;&|]\s*)(?:sudo\s+)?(?:reboot|shutdown|poweroff|halt)\b")
+    r"(?:^|[;&|])\s*(?:sudo\s+)?(?:/\S*/)?(?:reboot|shutdown|poweroff|halt)\b")
 _GUCLU_FIRMWARE = re.compile(r"\bsysupgrade\b|\bmtd\s+write\b")
 _GUCLU_GUVENLIK_DUVARI = re.compile(
     r"\biptables\b[^\n]*\s-F(?:\s|$)|\bnft\s+flush\s+ruleset\b")

@@ -91,6 +91,8 @@ def hedef_coz(hedef: str) -> dict:
             raise KapsamHata(f"geçersiz URL: {h}") from None
         if p.scheme not in ("http", "https") or not p.hostname:
             raise KapsamHata(f"geçersiz URL (yalnız http/https): {h}")
+        if p.username is not None or p.password is not None or "@" in p.netloc or "\\" in p.netloc:
+            raise KapsamHata(f"geçersiz URL (kullanıcı bilgisi ya da ters eğik çizgi yasak): {h}")
         try:
             port = p.port if p.port is not None else (443 if p.scheme == "https" else 80)
         except ValueError:

@@ -1003,7 +1003,7 @@ class Tarayici:
             if metin is None:
                 with self._izin("click"):
                     self._calis("click", hedef)
-            elif oge["rol"] == "combobox" and all(d.ad == "select" for d in self._cozumle(oge["ref"])[1]):
+            elif oge["rol"] == "combobox" and (dug := self._cozumle(oge["ref"])[1]) and all(d.ad == "select" for d in dug):
                 with self._izin("select"):
                     self._calis("select", hedef, metin)
             else:

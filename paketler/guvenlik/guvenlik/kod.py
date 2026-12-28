@@ -65,7 +65,10 @@ def yoksay_desenleri(kok: Path) -> list[str]:
 
 def yoksayilan(goreli_yol: str, desenler: list[str]) -> bool:
     """Göreli yol desenlerden birine uyuyor mu? `tests/` dizin öneki, `**` her derinlik, `*` tek parça."""
-    yol = str(goreli_yol or "").replace("\\", "/").lstrip("./")
+    yol = str(goreli_yol or "").replace("\\", "/")
+    while yol.startswith("./"):
+        yol = yol[2:]
+    yol = yol.lstrip("/")
     for desen in desenler:
         if desen.endswith("/"):
             if yol == desen.rstrip("/") or yol.startswith(desen):

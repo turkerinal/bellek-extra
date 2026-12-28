@@ -140,7 +140,7 @@ def tcp_yokla(host: str, port: int, seviye: str = "kesif", zaman: float = 0.5) -
 
 def http_istek(url: str, seviye: str = "pasif", yontem: str = "GET",
                basliklar: dict | None = None, zaman: float = 10.0, azami_govde: int = 1_000_000,
-               toplam: float | None = None) -> dict:
+               govde: bytes | None = None, toplam: float | None = None) -> dict:
     """Tek HTTP isteği; yönlendirme izlenmez. Dönüş: {"durum", "basliklar" (liste), "govde", "url"}.
 
     `zaman` tek okumanın, `toplam` bütün isteğin süresidir (saniye; verilmezse en az 20 ve `zaman`ın iki katı).
@@ -165,8 +165,8 @@ def http_istek(url: str, seviye: str = "pasif", yontem: str = "GET",
     try:
         baglanti.connect()
         with sureli(baglanti.sock, bitis):
-            durum, gelen, govde = yanit_al(baglanti, yontem, yol, b, azami_govde)
-        return {"durum": durum, "basliklar": gelen, "govde": govde, "url": url}
+            durum, gelen, yanit_govde = yanit_al(baglanti, yontem, yol, b, azami_govde, govde=govde)
+        return {"durum": durum, "basliklar": gelen, "govde": yanit_govde, "url": url}
     finally:
         baglanti.close()
 

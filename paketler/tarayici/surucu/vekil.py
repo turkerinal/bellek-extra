@@ -134,6 +134,8 @@ class Vekil:
                 tampon += parca
             bas, _, govde = tampon.partition(b"\r\n\r\n")
             satirlar = bas.decode("latin-1").split("\r\n")
+            if any("\r" in x or "\n" in x for x in satirlar):
+                return self._yanit(s, 400, "istek anlasilmadi")
             parcalar = satirlar[0].split(" ")
             if len(parcalar) != 3:
                 return self._yanit(s, 400, "istek anlasilmadi")
@@ -176,7 +178,8 @@ class Vekil:
             else:
                 # Tarayıcı düz http'de vekil bağlantısını BAŞKA siteler için de yeniden kullanır. Bağlantı bu tek istekle
                 # sınırlanır, yoksa sonraki istek süzgeçten geçmeden bu siteye giderdi.
-                basliklar = [x for x in satirlar[1:] if not x.lower().startswith((*_BAGLANTI_BASLIK, "host:"))]
+                basliklar = [x for x in satirlar[1:]
+                             if not (x.partition(":")[0].strip().lower() + ":").startswith((*_BAGLANTI_BASLIK, "host:"))]
                 ust.sendall((f"{yontem} {yol} HTTP/1.1\r\nHost: {u.netloc}\r\n" + "".join(x + "\r\n" for x in basliklar)
                              + "Connection: close\r\n\r\n").encode("latin-1") + govde[:boy])
                 return self._tek_istek(s, ust, boy - len(govde))

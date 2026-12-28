@@ -231,7 +231,7 @@ class SiteListesi:
 
     def alt_kume(self, oteki: "SiteListesi") -> bool:
         """Bu listedeki her kayıt `oteki` listenin içinde mi?"""
-        if "*" in self._kayit or "*" in oteki._kayit:
+        if "*" in self._kayit:
             return "*" in oteki._kayit
         return all(oteki.izinli(ad, p) for ad, kapilar in self._kayit.items() for p in kapilar)
 

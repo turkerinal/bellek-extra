@@ -131,12 +131,20 @@ export function createServer(token, run = runAgy) {
   return http.createServer((req, res) => {
     const send = (status, data) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
     if (!token || req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
-    const route = new URL(req.url ?? '/', 'http://x').pathname;
+    let route;
+    try { route = new URL(req.url ?? '/', 'http://x').pathname; } catch { send(400, {}); return; }
     if (route === '/health') { send(200, {}); return; }
     if (route !== '/quota' || req.method !== 'POST') { send(404, {}); return; }
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; if (body.length > 1_000_000) req.destroy(); });
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buf.length;
+      if (size > 1_000_000) { req.destroy(); return; }
+      chunks.push(buf);
+    });
     req.on('end', () => {
+      const body = Buffer.concat(chunks).toString('utf8');
       handleQuota(body, run).then(([status, data]) => send(status, data), () => send(500, { ok: false, error: { message: 'Servis hatası' } }));
     });
   });

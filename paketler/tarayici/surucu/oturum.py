@@ -319,8 +319,10 @@ def _oturum_ac(sinif, ad: str, siteler, *, finans: bool = False, sure_siniri: fl
     (p / "profil").mkdir(parents=True, exist_ok=True)
     os.chmod(p, 0o700)
     tamam = False
+    kilitli = False
     try:
         with _oturum_kilidi(p):
+            kilitli = True
             try:
                 r, gecen = t.pencere(p, max(5.0, float(sure_siniri)))
             finally:
@@ -338,6 +340,6 @@ def _oturum_ac(sinif, ad: str, siteler, *, finans: bool = False, sure_siniri: fl
             os.replace(gecici, p / "oturum.json")
             tamam = True
     finally:
-        if yeni and not tamam:
+        if kilitli and yeni and not tamam:
             shutil.rmtree(p, ignore_errors=True)
     return {"ad": ad, "siteler": kayit["siteler"], "engellenen": t.engellenen}

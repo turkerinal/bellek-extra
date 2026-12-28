@@ -124,9 +124,15 @@ def _http_taban(servis: str) -> str:
     return f"{sema}://{netloc}"
 
 
-def _http_sonuc(servis: str, _host: str, _port: int, kullanici: str, parola: str,
+def _http_sonuc(servis: str, host: str, port: int, kullanici: str, parola: str,
                 zaman_asimi: float, kaynak: str) -> dict:
-    taban = _http_taban(servis)
+    if host:
+        p = urlsplit(servis)
+        sema = p.scheme if p.scheme in ("http", "https") else ("https" if int(port) in (443, 8443) else "http")
+        h = f"[{host}]" if ":" in host and not host.startswith("[") else host
+        taban = f"{sema}://{h}:{int(port)}"
+    else:
+        taban = _http_taban(servis)
     auth = base64.b64encode(f"{kullanici}:{parola}".encode("utf-8")).decode("ascii")
     basic = {"Authorization": f"Basic {auth}"}
     form = urlencode({"username": kullanici, "password": parola}).encode("utf-8")
@@ -136,7 +142,7 @@ def _http_sonuc(servis: str, _host: str, _port: int, kullanici: str, parola: str
         for yontem, basliklar, govde in (("GET", basic, None), ("POST", form_b, form)):
             try:
                 r = bekci.http_istek(url, seviye="kesif", yontem=yontem, basliklar=basliklar,
-                                     zaman=zaman_asimi, azami_govde=8192)
+                                     zaman=zaman_asimi, azami_govde=8192, govde=govde)
             except OSError as e:
                 return {"durum": "ag_hatasi", "kanit": None, "yanit": str(e)}
             durum = r.get("durum")

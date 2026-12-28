@@ -32,7 +32,7 @@ def temizle(metin: str, tavan: int | None = None, *, satir: bool = True) -> str:
 
 # --- sayfa HTML'inden öğe bağlamı -----------------------------------------------------------------------------------------
 
-_BOS_ETIKET = frozenset("area base br col embed hr img input link meta param source track wbr".split())
+_BOS_ETIKET = frozenset("area base basefont bgsound br col embed frame hr img input keygen link meta param source track wbr".split())
 
 
 class _Dugum:
@@ -71,7 +71,7 @@ class _Belge(HTMLParser):
     kapanışlar tamdır; gölge DOM ve iç çerçeveler dökümde yoktur (oradaki öğeler bulunamaz ve eylem reddedilir)."""
 
     # Tarayıcı bunların içini düz metin olarak verir; etiket sanılırsa içteki `</form>` asıl formu kapatırdı.
-    CDATA_CONTENT_ELEMENTS = ("script", "style", "xmp", "iframe", "noembed", "noframes", "noscript")
+    CDATA_CONTENT_ELEMENTS = ("script", "style", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext")
 
     def __init__(self, html: str):
         super().__init__(convert_charrefs=True)
