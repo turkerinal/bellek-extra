@@ -3518,15 +3518,21 @@ class Bot:
         return bitis
 
     def _bekleyen_izinleri_onayla(self, sid: str) -> None:
-        """Yetki verilmeden önce sorulmuş, hâlâ yanıt bekleyen izinler de onaylanır (oturum takılı kalmasın)."""
+        """Yetki verilmeden önce sorulmuş, hassas olmayan ve hâlâ bekleyen izinleri tek tek onaylar."""
         with self.durum.kilit:
             b = self.durum.v["bekleyen"]
-            kayitlar = [(k, v) for k, v in b.items() if v.get("tur") == "izin" and v.get("oturum") == sid]
-            for k, _ in kayitlar:
-                del b[k]
-            if kayitlar:
+            adaylar = [k for k, v in b.items()
+                       if v.get("tur") == "izin" and v.get("oturum") == sid and v.get("hassas") is False]
+        for k in adaylar:
+            with self.durum.kilit:
+                # Her yanıttan önce yetki ve kayıt yeniden doğrulanır; kayıt toptan değil tek tek silinir.
+                if not self.tam_yetki_bitis(sid):
+                    break
+                v = self.durum.v["bekleyen"].get(k)
+                if not v or v.get("tur") != "izin" or v.get("oturum") != sid or v.get("hassas") is not False:
+                    continue
+                del self.durum.v["bekleyen"][k]
                 self.durum.kaydet()
-        for _, v in kayitlar:
             try:
                 self.oc.izin_yanitla(sid, v["izin"], "once")
             except OpenCodeHata as e:
@@ -3590,7 +3596,7 @@ class Bot:
     def _izin_otomatik(self, sid: str, iz: dict, mid: int) -> None:
         """Tam yetkili oturumun izin isteği: sormadan bir kez onaylanır, kullanıcıya kısa bilgi gider. Botun kendi
         dosyalarına ve kimlik bilgilerine dokunan istek tam yetkide de kullanıcıya sorulur."""
-        if _TAM_YETKI_HARIC_RE.search(_izin_kaynagi(iz) + " " + str(iz.get("message") or "")):
+        if _hassas_izin(iz):
             gunluk(f"otomatik izin verilmedi ({sid[-8:]}): hassas yol, kullanıcıya soruluyor")
             self._izin_sor(sid, iz, mid, otomatik_dene=False)
             return
@@ -4000,7 +4006,8 @@ class Bot:
             metin += f"\n{_kisalt(kaynak, 600)}"
         if iz.get("message"):
             metin += f"\n{_kisalt(_maskele(str(iz['message'])), 400)}"
-        bid = self.bekleyen_ekle({"tur": "izin", "oturum": sid, "izin": iz["id"], "metin": metin})
+        bid = self.bekleyen_ekle({"tur": "izin", "oturum": sid, "izin": iz["id"], "metin": metin,
+                                  "hassas": _hassas_izin(iz)})
         # Yarış: soru hazırlanırken tam yetki verildiyse (verme anındaki tarama bu kaydı görmemiş olabilir) sorma.
         if otomatik_dene and self.tam_yetki_bitis(sid):
             with self.durum.kilit:
@@ -4025,6 +4032,11 @@ def _izin_kaynagi(iz: dict) -> str:
     if isinstance(liste, str):
         liste = [liste]
     return ", ".join(str(x) for x in liste) if isinstance(liste, list) else str(liste)
+
+
+def _hassas_izin(iz: dict) -> bool:
+    """Botun kendi dosyalarına ya da kimlik bilgilerine dokunan izin isteği mi?"""
+    return bool(_TAM_YETKI_HARIC_RE.search(_izin_kaynagi(iz) + " " + str(iz.get("message") or "")))
 
 
 def oneri_metni(o: dict) -> str:

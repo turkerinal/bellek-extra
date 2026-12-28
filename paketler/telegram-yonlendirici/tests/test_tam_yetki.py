@@ -172,6 +172,53 @@ class BekleyenIzinTest(Ortam):
         bekle(self.bot)
         self.assertEqual(self.oc.izin_yanit, [])
 
+    def test_hassas_askidaki_izin_onaylanmaz_ve_soru_acik_kalir(self):
+        # Hassas yol 600 karakterden sonra da gelse yakalanmalı; ham kaynak kayda yazılmamalı.
+        uzun_hassas = "a" * 650 + " /srv/u/.ssh/id_ed25519"
+        self.bot._izin_sor("ses_cat", {"id": "per_hassas", "action": "read", "resources": [uzun_hassas]}, 5)
+        hassas_soru = self.tg.giden[-1]
+        self.bot._izin_sor("ses_cat", {"id": "per_normal", "action": "bash", "resources": ["pytest"]}, 5)
+        hassas_kayit = next(v for v in self.durum.v["bekleyen"].values() if v.get("izin") == "per_hassas")
+        self.assertIs(hassas_kayit.get("hassas"), True)
+        self.assertNotIn("a" * 650, str(hassas_kayit))
+        self.bot.tam_yetki_ver("ses_cat")
+        bekle(self.bot)
+        self.assertEqual(self.oc.izin_yanit, [("ses_cat", "per_normal", "once")])
+        kalan = [v for v in self.durum.v["bekleyen"].values() if v.get("izin") == "per_hassas"]
+        self.assertEqual(len(kalan), 1)
+        self.assertFalse(any(m == hassas_soru["id"] for m, _, _ in self.tg.duzenlenen))
+        # Kullanıcı hassas soruya düğmeyle tek başına karar verebilmeli.
+        self.tg.cevapla = lambda cid, metin=None: None
+        ret = next(d["callback_data"] for s in hassas_soru["dugmeler"] for d in s if d["callback_data"].endswith("|reject"))
+        self.bot.geri_cagri({"id": "c", "data": ret, "from": {"id": 7},
+                             "message": {"message_id": hassas_soru["id"], "chat": {"id": 42}}})
+        self.assertEqual(self.oc.izin_yanit[-1], ("ses_cat", "per_hassas", "reject"))
+
+    def test_hassas_alani_olmayan_eski_kayit_onaylanmaz(self):
+        bid = self.bot.bekleyen_ekle({"tur": "izin", "oturum": "ses_cat", "izin": "per_eski", "metin": "🔐 eski"})
+        self.bot.tam_yetki_ver("ses_cat")
+        bekle(self.bot)
+        self.assertEqual(self.oc.izin_yanit, [])
+        self.assertIn(bid, self.durum.v["bekleyen"])
+
+    def test_yanitlarken_yetki_geri_alinirsa_kalan_onaylanmaz(self):
+        self.bot._izin_sor("ses_cat", {"id": "per_1", "action": "bash"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_2", "action": "edit"}, 5)
+        asil = self.oc.izin_yanitla
+
+        def ilkinde_geri_al(sid, izin_id, yanit):
+            asil(sid, izin_id, yanit)
+            self.bot.tam_yetki_al(sid)
+
+        self.oc.izin_yanitla = ilkinde_geri_al
+        self.bot.tam_yetki_ver("ses_cat")
+        bekle(self.bot)
+        self.assertEqual(len(self.oc.izin_yanit), 1)
+        onaylanan = self.oc.izin_yanit[0][1]
+        digeri = "per_2" if onaylanan == "per_1" else "per_1"
+        kalan = [v for v in self.durum.v["bekleyen"].values() if v.get("izin") == digeri]
+        self.assertEqual(len(kalan), 1)
+
 
 class DugmeGolgeTest(test_komut.DugmeTest):
     test_komutla_biten_yanitta_calistir_dugmesi = test_komutsuz_yanitta_dugme_yok = None
@@ -327,6 +374,23 @@ class YetkiSenaryoTest(Ortam):
         bekle(self.bot)
         self.assertEqual(sorted(self.oc.izin_yanit), [("ses_cat", "per_a", "once"), ("ses_cat", "per_b", "once")])
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_baska"))
+
+    def test_tam_dugmesi_hassas_askidaki_izni_onaylamaz(self):
+        self.bot._izin_sor("ses_cat", {"id": "per_a", "action": "bash"}, 5)
+        ilk = self.tg.giden[-1]
+        self.bot._izin_sor("ses_cat", {"id": "per_b", "action": "edit"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_s", "action": "read",
+                                       "patterns": ["/srv/u/.config/telegram-yonlendirici/token"]}, 5)
+        hassas_soru = self.tg.giden[-1]
+        tam = next(d["callback_data"] for s in ilk["dugmeler"] for d in s if d["callback_data"].endswith("|tam"))
+        self.guncelle({"data": tam, "message": {"message_id": ilk["id"]}})
+        bekle(self.bot)
+        self.assertEqual(sorted(self.oc.izin_yanit), [("ses_cat", "per_a", "once"), ("ses_cat", "per_b", "once")])
+        self.assertTrue(any(v.get("izin") == "per_s" for v in self.durum.v["bekleyen"].values()))
+        # Hassas sorunun kendi düğmesi hâlâ çalışır.
+        bir_kez = next(d["callback_data"] for s in hassas_soru["dugmeler"] for d in s if d["callback_data"].endswith("|once"))
+        self.guncelle({"data": bir_kez, "message": {"message_id": hassas_soru["id"]}})
+        self.assertIn(("ses_cat", "per_s", "once"), self.oc.izin_yanit)
 
     def test_bozuk_sure_ayarlari(self):
         for kotu in (float("nan"), float("inf"), True, 0, -1, "x"):
