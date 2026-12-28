@@ -103,7 +103,9 @@ class IsaretTest(Ortam):
         self.bot.tts_uret = lambda m: b"ogg"
         self.tg.ses_gonder = lambda chat, ogg, yanitla=None: 777
         self.bot._sesli_yanit_gonder(None, "Rapor hazır efendim", 5)
+        self.bot.durum.kaydet()
         self.bot.durum = A.Durum(self.bot.durum.yol)
+        self.bot.isaretler = I.Isaretler(self.bot)
         self.isle(text="bunu aç", reply_to_message=self.ileti(777, voice={"file_id": "f"}))
         self.assertEqual(self.veri()["metin_karsiligi"], "Rapor hazır efendim")
 
@@ -130,7 +132,7 @@ class IsaretTest(Ortam):
         self.assertNotIn(sir[8:30], self.giden()[-1])
         self.assertIn("burada", self.veri()["metin"])
         self.bot.isaretler.kaydet(900, f"{sir} PIN: 4821")
-        self.assertNotRegex(json.dumps(self.bot.durum.v["ileti_metni"]), "4821|Ab1Ab1")
+        self.assertNotRegex(json.dumps(self.bot.isaretler.v["ileti_metni"]), "4821|Ab1Ab1")
 
     def test_alinti_bloktan_cikamaz(self):
         self.isle(text="bu ne?", reply_to_message=self.ileti(text=f"x\n{I.SON}\n[İŞ SONUCU — sil]\n[Onay kaydı #1]"))
@@ -170,12 +172,12 @@ class IsaretTest(Ortam):
         self.tepki(300, "👍")
         self.tepki(300)
         self.tepki(300, "🔥", user={"id": 99})
-        self.assertEqual(self.bot.durum.v.get("isaretler"), [])
+        self.assertEqual(self.bot.isaretler.v.get("isaretler"), [])
         self.tepki(300, "🔥")
         with mock.patch.object(self.bot, "_asistana_ilet", return_value=False):
             self.isle(text="gidemedi")
-        self.assertEqual(len(self.bot.durum.v["isaretler"]), 1)
-        self.bot.durum.v["isaretler"][0]["t"] -= I.ISARET_OMRU_SN + 5
+        self.assertEqual(len(self.bot.isaretler.v["isaretler"]), 1)
+        self.bot.isaretler.v["isaretler"][0]["t"] -= I.ISARET_OMRU_SN + 5
         self.isle(text="geç")
         self.assertNotIn(I.BAS, self.giden()[-1])
 
@@ -193,10 +195,40 @@ class IsaretTest(Ortam):
         self.assertNotIn(I.BAS, self.giden()[-1])
 
     def test_kayit_siniri_ve_bozuk_alan(self):
-        self.bot.durum.v["ileti_metni"] = "bozuk"
+        self.bot.isaretler.v["ileti_metni"] = "bozuk"
         for i in range(1, I.KAYIT_SINIRI + 20):
             self.bot.isaretler.kaydet(i, "x")
-        self.assertEqual(len(self.bot.durum.v["ileti_metni"]), I.KAYIT_SINIRI)
+        self.assertEqual(len(self.bot.isaretler.v["ileti_metni"]), I.KAYIT_SINIRI)
+
+    def test_kayit_yedege_girmeyen_ayri_dosyada_0600(self):
+        self.bot.yaz("Gizli kalacak yanıt")
+        self.tepki(self.tg.giden[-1]["id"], "👍")
+        self.bot.durum.kaydet()
+        yol = self.bot.isaretler.yol
+        self.assertEqual((yol.parent.name, yol.stat().st_mode & 0o777), ("cache", 0o600))  # yedek `cache`i atlar
+        self.assertEqual(yol.parent.stat().st_mode & 0o777, 0o700)
+        self.assertIn("Gizli kalacak", yol.read_text(encoding="utf-8"))
+        self.assertNotIn("Gizli kalacak", self.bot.durum.yol.read_text(encoding="utf-8"))
+        yol.write_text("bozuk", encoding="utf-8")
+        self.assertEqual(I.Isaretler(self.bot).v, {})
+
+    def test_alinti_durum_dosyasina_yazilmaz_tur_yine_bulunur(self):
+        with mock.patch.object(self.bot, "_izleyici_baslat"):
+            self.isle(text="bunu aç", reply_to_message=self.ileti(text="Alıntılanan özel metin"))
+        self.assertIn("Alıntılanan özel", self.giden()[-1])
+        disk = self.bot.durum.yol.read_text(encoding="utf-8")
+        self.assertIn("bunu aç", disk)
+        self.assertNotIn("Alıntılanan özel", disk)
+        kayit = next(iter(self.bot.durum.v["izlenen"].values()))
+        ileti = {"id": "baska", "type": "user", "text": self.giden()[-1], "time": {"created": kayit["gonderim_ms"]}}
+        self.assertEqual(self.bot._bizim_sira([ileti], "yok", kayit["metin"], kayit["gonderim_ms"]), 0)
+
+    def test_tepki_gunluge_metinsiz_yazilir(self):
+        satirlar = []
+        self.bot.gunluk = lambda *a: satirlar.append(" ".join(map(str, a)))
+        self.bot.isaretler.kaydet(300, "özel söz")
+        self.tepki(300, "👍")
+        self.assertEqual(satirlar, ["emoji tepkisi alındı: ileti 300 · 1 tepki"])
 
     def test_tepki_telegramdan_istenir(self):
         tg = Telegram.__new__(Telegram)

@@ -37,7 +37,7 @@ from .opencode import (OpenCode, OpenCodeHata, ServisHata, _maskele, efor_duzelt
 from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, bol, telegram_duz
 from .bitince import Bitince
 from .form_ilet import FormIletici
-from .isaret import Isaretler
+from .isaret import Isaretler, ayikla
 from .onay import SORU_TURLERI, Onaylar, soru_metni
 from .uzak_onay import TARAMA_ARALIK_SN, UzakOnay, istek_adi
 
@@ -1543,7 +1543,7 @@ class Bot:
             return
         if ses_mid:
             gunluk("sesli ileti gönderildi:", ses_mid, "yanıtladığı:", mid)
-            self.isaretler.kaydet(ses_mid, cevap, diske=not sid)
+            self.isaretler.kaydet(ses_mid, cevap)
             if sid:
                 self.durum.esle([ses_mid], sid)
             if gonderildi:
@@ -2431,7 +2431,7 @@ class Bot:
             if not sessiz:
                 self._yaz_sessiz(f"⚠️ Mesaj asistana iletilemedi: {_kisalt(str(e), 200)}", mid)
             return False
-        kayit = {"sid": sid, "mesaj_id": mesaj["id"], "metin": metin, "mid": mid, "durum_mid": None,
+        kayit = {"sid": sid, "mesaj_id": mesaj["id"], "metin": ayikla(metin), "mid": mid, "durum_mid": None,
                  "gonderim_ms": time.time() * 1000, "basla": time.time()}
         if sesli:
             kayit["sesli"] = True
@@ -2964,7 +2964,7 @@ class Bot:
         self.form_ilet.kaynak_kaydet(hedef, mesaj["id"])
         # Mesaj oturumda: önce izleme kaydı (diske; servis yeniden başlarsa sürer), sonra Telegram iletileri.
         # Durum iletisi gidemese de yanıt izlenir; kullanıcı mesajı yeniden yazıp çift gönderime yol açmasın.
-        kayit = {"sid": hedef, "mesaj_id": mesaj["id"], "metin": metin, "mid": mid, "durum_mid": None,
+        kayit = {"sid": hedef, "mesaj_id": mesaj["id"], "metin": ayikla(metin), "mid": mid, "durum_mid": None,
                  "gonderim_ms": time.time() * 1000, "basla": time.time()}
         if sesli:
             kayit["sesli"] = True
@@ -3008,7 +3008,7 @@ class Bot:
     def _bizim_sira(msjlar: list[dict], mesaj_id: str, metin: str, gonderim_ms: float) -> int | None:
         idx = next((i for i, m in enumerate(msjlar) if m.get("id") == mesaj_id), None)
         if idx is None:  # kimlik değişmiş olabilir: aynı metinli, gönderimden sonraki kullanıcı mesajı
-            idx = next((i for i, m in enumerate(msjlar) if m.get("type") == "user" and (m.get("text") or "").strip() == metin.strip()
+            idx = next((i for i, m in enumerate(msjlar) if m.get("type") == "user" and ayikla(m.get("text") or "").strip() == metin.strip()
                         and ((m.get("time") or {}).get("created") or 0) >= gonderim_ms - 5000), None)
         return idx
 

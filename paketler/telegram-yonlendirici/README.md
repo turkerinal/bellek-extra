@@ -283,7 +283,9 @@ Yetki `durum.json`da bitiş zamanıyla tutulur; süresi dolan ya da geçersiz ka
 - **Emoji tepkisi ve sabitleme:** tek başına tur açmaz, hiçbir soruyu yanıtlamaz; 6 saat içindeki sonraki mesaja bağlam
   olarak eklenir. Telegram belgesi tepki için botun yönetici olmasını şart koşar; özel sohbette gelmezse özellik susar.
 - Metin alıntı veri olarak ayrılır; sırlar, PIN ve onay kodları gizlenir. Tepkide ve sesli iletide Telegram metni
-  vermediği için son 150 iletinin kısaltılmış, maskelenmiş metni `durum.json`da (0600) tutulur.
+  vermediği için son 150 iletinin kısaltılmış, maskelenmiş metni durum dizinindeki `cache/isaret.json`da (0600) tutulur;
+  bellek'in cihaz yedeği `cache` dizinini atlar, bu kayıt kasaya ve GitHub'a gitmez.
+- Tepki gelince günlüğe `emoji tepkisi alındı: ileti <kimlik>` yazılır (metin yazılmaz).
 
 ## Hangi onay hangi soruya ait?
 
