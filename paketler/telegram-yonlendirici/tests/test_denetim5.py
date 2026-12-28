@@ -89,7 +89,8 @@ class GeriCagriAgHatasiTest(Ortam):
         self.tg.dugme_kaldir = lambda chat, mid: None
         bid = self.bot.bekleyen_ekle({"tur": "evet", "oturum": "ses_cat"})
         dokun(self.bot, f"v|{bid}|e", 50)  # ✅ Onayla
-        self.assertEqual(self.oc.gonderilen[-1], ("ses_cat", "Evet, onaylıyorum; devam et."))
+        self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
+        self.assertTrue(self.oc.gonderilen[-1][1].startswith("Evet, onaylıyorum; devam et."))
 
     def test_izin_duzenlemesi_hatasi_izni_dusurmez(self):
         def bozuk_duzenle(*a, **k):

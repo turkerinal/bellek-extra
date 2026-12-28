@@ -225,8 +225,11 @@ class FormTest(unittest.TestCase):
     def test_bekleyen_listesinde_gorunur(self):
         self.iletildi()
         self.bot.bekleyen_komutu(9)
-        self.assertIn("Soru", self.tg.giden[-1]["metin"])
-        self.assertEqual(self.tg.giden[-1]["yanitla"], self.ileti)
+        yeni = self.tg.giden[-1]
+        self.assertIn("Hangi renk?", yeni["metin"])
+        self.assertEqual(yeni["yanitla"], self.ileti)
+        self.assertTrue(yeni["dugmeler"])  # aynı form, çalışan düğmeleriyle aşağıya taşınır
+        self.assertEqual([k["mesaj_id"] for _, k in self.bot.form_ilet.acik_sorular()], [yeni["id"]])
 
 
 class TurSonuSorusuTest(unittest.TestCase):

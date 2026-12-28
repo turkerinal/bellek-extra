@@ -166,6 +166,35 @@ class FormIletici:
         with self.durum.kilit:
             return [dict(r) for r in (self.durum.v.get("formlar") or {}).values() if r.get("durum") != "kapandi"]
 
+    def acik_sorular(self) -> list[tuple[None, dict]]:
+        """Açık formlar, bot'un öteki açık sorularıyla aynı biçimde."""
+        with self.durum.kilit:
+            return [(None, {"tur": "form", "fid": f, "oturum": r["sid"], "is_baslik": r.get("baslik"), "mesaj_id": r["mid"],
+                            "t": r.get("t", time.time()), "soru": "; ".join(_ad(a) for a in r.get("alanlar") or [])})
+                    for f, r in (self.durum.v.get("formlar") or {}).items() if r.get("durum") != "kapandi" and r.get("mid")]
+
+    def yeniden_goster(self, fid: str) -> bool:
+        """Açık formu güncel adımı ve düğmeleriyle sohbetin sonuna taşır; eski ileti düğmesiz kalır, ona yazılan yanıt da
+        geçerlidir."""
+        with self.kilit:
+            r = self._kayitlar().get(fid)
+            if not r or r.get("durum") != "acik" or not r.get("mid"):
+                return False
+            eski, (metin, dugmeler) = r["mid"], self._ciz(r)
+            try:
+                if len(metin) > MESAJ_AZAMI:
+                    for i in self.bot.yaz(metin, yanitla=eski, oturum=self._oturum(r)):
+                        r["ek"][str(i)] = r["adim"]
+                    metin = self._kisa_metin(r)
+                r["mid"] = self.bot.yaz(metin, yanitla=eski, dugmeler=dugmeler, oturum=self._oturum(r))[-1]
+            except TelegramHata as e:
+                self.bot.gunluk("form yeniden gösterilemedi:", e)
+                return False
+            r["ek"][str(eski)] = r["adim"]
+            self._kaydet()
+        self.bot._duzenle_sessiz(eski, f"{_kisa(self._ust(r), 500)}\n\n⬇️ Bu soru aşağıda yeniden açıldı.")
+        return True
+
     def _kaydet(self) -> None:
         with self.durum.kilit:
             k = self._kayitlar()
@@ -384,7 +413,7 @@ class FormIletici:
         mid = r.get("mid")
         metin = _kisa(f"{self._ust(r)}{ozet}", MESAJ_AZAMI - 200) + f"\n\n{sonuc}"
         with self.durum.kilit:
-            self._kayitlar()[fid] = {"sid": r["sid"], "durum": "kapandi", "mid": mid}
+            self._kayitlar()[fid] = {"sid": r["sid"], "durum": "kapandi", "mid": mid, "sonuc": sonuc}
         self._kaydet()
         if mid:
             self.bot._duzenle_sessiz(mid, metin)
@@ -397,7 +426,8 @@ class FormIletici:
         with self.kilit:
             fid, r = self._bul(a=anahtar)
             if not r or r.get("mid") != mid:
-                self.bot._cevapla(cq["id"], "Bu soru artık geçerli değil.")
+                kapanan = self._bul(mid=mid, durum="kapandi")[1]
+                self.bot._cevapla(cq["id"], _kisa(f"Bu soru artık geçerli değil. {(kapanan or {}).get('sonuc') or ''}".strip(), 190))
                 return
             if r["durum"] != "acik" or adim != str(r["adim"]):
                 self.bot._cevapla(cq["id"], "Bu seçim artık geçerli değil.")
@@ -527,7 +557,7 @@ class FormIletici:
         if not (r.get("is") or fid.startswith(CLI_FORM)):
             self.bot.oc.form_yanitla(r["sid"], fid, yanit)
             return
-        metin = "Sorularının yanıtı:\n" + "\n".join(f"- {a['title']}: {_etiket(a, yanit[a['key']])}"
+        metin = f"Sorularının yanıtı (soruluş {time.strftime('%Y-%m-%d %H:%M', time.localtime(r.get('t')))}, iş '{r['baslik']}'):\n" + "\n".join(f"- {a['title']}: {_etiket(a, yanit[a['key']])}"
                                                      for a in r["alanlar"] if a["key"] in yanit)
         if r.get("is"):
             c = self.bot.kutu_gerek()

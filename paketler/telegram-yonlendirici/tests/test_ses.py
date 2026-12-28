@@ -21,7 +21,7 @@ from yonlendirici import asistan_cli as C
 from yonlendirici import ayar as A
 from yonlendirici import ses as SES
 from yonlendirici import stt_isci
-from yonlendirici.bot import SES_NOTU, SESLI_ISTEK_NOTU, YARDIM_KONULARI, Bot
+from yonlendirici.bot import SES_NOTU, YARDIM_KONULARI, Bot
 from yonlendirici.telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, multipart_kodla
 
 
@@ -813,11 +813,12 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.bot.isle(self.metin_guncelleme("bugünkü işleri sesli özetle", uid=101, mid=101))
         self.bekle_hepsi()
 
-        # Asistana SES_NOTU değil, SESLI_ISTEK_NOTU gider
+        # Ses kararı koddadır: asistana sesle ilgili hiçbir not gitmez
         giden_metin = self.oc.gonderilen[-1][1]
         self.assertIn("bugünkü işleri sesli özetle", giden_metin)
         self.assertNotIn(SES_NOTU.strip(), giden_metin)
-        self.assertIn(SESLI_ISTEK_NOTU.strip(), giden_metin)
+        self.assertNotIn("TTS", giden_metin)
+        self.assertNotIn("sesli yanıt", giden_metin)
 
         # Hem metin yanıtı hem sendVoice gelir
         self.assertTrue(any(g["metin"].startswith("yanıt:") for g in self.tg.giden))
@@ -843,7 +844,7 @@ class YaziliSesliYanitAkisTest(Ortam):
             self.bekle_hepsi()
             self.assertEqual(self.tg.sesler, [], metin)
             self.assertEqual(self.tts_cagrilar, [], metin)
-            self.assertNotIn(SESLI_ISTEK_NOTU.strip(), self.oc.gonderilen[-1][1], metin)
+            self.assertNotIn("TTS", self.oc.gonderilen[-1][1], metin)
 
     def test_yazili_sesli_istekte_tts_hatasinda_metin_ulasir_ve_kisa_hata_gorunur(self):
         self.tts_hatasi = SES.SesHatasi("TTS bağlantı hatası (ConnectionRefusedError)")
@@ -945,7 +946,7 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertEqual(rc, 0)
         is_sid = self.oc.liste[0]["id"]
         self.assertIn("depoyu incele ve sesli özetle", self.oc.gonderilen[-1][1])
-        self.assertNotIn(SESLI_ISTEK_NOTU.strip(), self.oc.gonderilen[-1][1])
+        self.assertNotIn("TTS", self.oc.gonderilen[-1][1])
 
         # Asistan başlangıç yanıtını verir
         self.oc.yanitla("ses_cat", 1, "Depo özeti oturumunu açtım.")
@@ -959,9 +960,9 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertTrue(self.durum.v["isler"][is_sid].get("sesli_istek"))
         self.oc.yanitla(is_sid, 1, "Depoda 3 dosya değişti, tüm testler yeşil.")
         self.bot._isleri_yokla()
-        # Asistana iletilen [İŞ SONUCU] mesajında sesli özet notu bulunur
+        # Asistana iletilen [İŞ SONUCU] mesajında ses notu yoktur; sesi bot kendi üretir
         self.assertIn("[İŞ SONUCU", self.oc.gonderilen[-1][1])
-        self.assertIn("yerel TTS", self.oc.gonderilen[-1][1])
+        self.assertNotIn("TTS", self.oc.gonderilen[-1][1])
 
         self.oc.yanitla("ses_cat", 1, "Depoda üç dosya değişmiş ve tüm testler geçmiş.")
         self.bekle_hepsi()
@@ -1011,9 +1012,9 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertIn("/ses ac", YARDIM_KONULARI["ses"])
         self.assertIn("/ses kapat", YARDIM_KONULARI["ses"])
         sablon = (Path(__file__).resolve().parent.parent / "sablon" / "asistan.md").read_text(encoding="utf-8")
-        self.assertIn("yerel TTS", sablon)
-        self.assertIn("sesli özetle", sablon)
-        self.assertIn("/ses ac", sablon)
+        self.assertNotIn("TTS", sablon)  # ses kararı koddadır; yönergede yalnız sabit kural var
+        self.assertIn("Ses senin işin değil", sablon)
+        self.assertIn("/ses", sablon)
 
     def test_komutla_acma_durum_aktif_ve_yeniden_baslatma_kaliciligi(self):
         # Başlangıçta kapalı
@@ -1207,7 +1208,7 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.bot._isler_oku()
         self.oc.yanitla(is_sid, 1, "Depo temiz, sorun yok.")
         self.bot._isleri_yokla()
-        self.assertIn("yerel TTS", self.oc.gonderilen[-1][1])
+        self.assertNotIn("TTS", self.oc.gonderilen[-1][1])
         self.oc.yanitla("ses_cat", 1, "Depo kontrolü bitti, her şey temiz.")
         self.bekle_hepsi()
         self.assertEqual(len(self.tg.sesler), 1)

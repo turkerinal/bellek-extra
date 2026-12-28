@@ -90,7 +90,7 @@ class DugmeTest(Ortam):
                             for g in self.tg.giden), self.tg.giden)
         self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
         self.assertIn("Everything up-to-date", self.oc.gonderilen[-1][1])
-        self.assertIn(m["id"], self.kaldirilan)
+        self.assertTrue(any(x[0] == m["id"] and "→ ▶ Çalıştır seçildi" in x[1] and not x[2] for x in self.tg.duzenlenen))
         # Oturumun bu çıktıya verdiği yanıt da Telegram'a gelir (normal izleme).
         self.assertTrue(any(g["metin"].startswith("💬") and "Everything up-to-date" in g["metin"]
                             for g in self.tg.giden[-3:]), self.tg.giden[-3:])
@@ -105,7 +105,7 @@ class DugmeTest(Ortam):
         m = self.yanit_al("```bash\ngit push\n```")
         self.bas(m, "x")
         self.assertEqual(self.calisan, [])
-        self.assertIn(m["id"], self.kaldirilan)
+        self.assertTrue(any(x[0] == m["id"] and "→ ✖ Vazgeçildi" in x[1] and not x[2] for x in self.tg.duzenlenen))
 
 
 if __name__ == "__main__":

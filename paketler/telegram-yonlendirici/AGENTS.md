@@ -177,7 +177,8 @@ Kullanıcı isterse:
   (`tts_url`, varsayılan `http://127.0.0.1:8890/v1/audio/speech`; WAV döndürmeli) ve `ffmpeg` (`ffmpeg` alanı)
   gerekir. Sesli başlayan turların ve yazılı mesajda açıkça sesli yanıt istenen turların yanıtı (iş oturumuna
   iletilirse iş sonucu özeti de) metne ek olarak sesli mesajla da gelir. Sunucu kapalıysa metin yanıtı korunur
-  (yazılı ses isteğinde kısa hata bildirilir). İstemiyorsa `sesli_yanit: false`.
+  (yazılı ses isteğinde kısa hata bildirilir). Ses kararını yalnız bot verir (`/ses`, sesli mesaj, açık istek);
+  asistana ses notu gitmez. İstemiyorsa `sesli_yanit: false`.
 
 Bu kurulumlar ağdan paket ve model indirir, disk ve bellek kullanır; başlamadan önce kullanıcıya söyle ve onay al.
 

@@ -36,7 +36,8 @@ from .opencode import (OpenCode, OpenCodeHata, ServisHata, _maskele, efor_duzelt
                        oturum_calisiyor_mu, son_etkinlik, son_metin, ucretsiz_model)
 from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, telegram_duz
 from .form_ilet import FormIletici
-from .uzak_onay import TARAMA_ARALIK_SN, UzakOnay
+from .onay import SORU_TURLERI, Onaylar, soru_metni
+from .uzak_onay import TARAMA_ARALIK_SN, UzakOnay, istek_adi
 
 YARDIM = """Mesajlarınızı asistan alır. Sizin adınıza bir iş oturumu açar ya da süren bir oturuma yazar, iş bitince sonucu kısaca bildirir.
 
@@ -228,7 +229,8 @@ def eslestirme_kodu_olustur(durum: A.Durum, gecerlilik_sn: int = 900) -> str:
 
 
 _GERI_CAGRI_TURU = {"p": "izin", "mp": "mp", "mm": "mm", "me": "me", "ma": "ma", "c": "komut", "o": "oneri",
-                    "y": "onay", "v": "evet", "ty": "tam_yetki", "cd": "komut_dur"}
+                    "y": "onay", "v": "evet", "ty": "tam_yetki", "cd": "komut_dur",
+                    "h": "hangi"}
 # Ajan yanıtının sonunda tam yetki istiyorsa (ör. "tam yetki verir misiniz?") düğme çıkar. Yalnız son kısma bakılır:
 # yanıtın ortasında geçen "tam yetki" sözü (ör. bir özelliği anlatırken) düğme açmaz.
 _TAM_YETKI_RE = re.compile(r"(?<!\w)tam\s+yetki")
@@ -541,15 +543,12 @@ def komut_calistir(komut: str, dizin: str, sure: float,
 
 # Bu türlerin düğmesi yalnız bağlı olduğu mesajdan çalışır; mesaj kimliği kayda yazılmadıysa da çalışmaz (fail-closed):
 # komut çalıştırır, kasa onayı verir, tam yetki açar, OpenCode izni verir ya da bellek önerisini karara bağlar.
-FAIL_CLOSED_TURLER = ("komut", "onay", "tam_yetki", "izin", "oneri", "komut_dur", "ma")
+FAIL_CLOSED_TURLER = ("komut", "onay", "tam_yetki", "izin", "oneri", "komut_dur", "ma", "hangi")
 _GERI_CAGRI_LISTESI = {"mp": "saglayicilar", "mm": "modeller", "me": "secenekler"}
 _SES_ALANLARI = ("voice", "audio", "video_note")
 _EK_ALANLARI = ("photo", "document", "video", "animation", "sticker", "location", "contact", "poll", "venue")
 EK_NOTU = "\n\n[Not: kullanıcı Telegram'dan bir ek (fotoğraf/dosya) gönderdi; ek aktarılamadı, yalnız açıklaması bu.]"
 SES_NOTU = "\n\n[Sesli mesajdan çevrildi; yazım hataları olabilir.]"
-SESLI_ISTEK_NOTU = ("\n\n[Not: kullanıcı sesli yanıt istedi; bu turun metin yanıtı bot tarafından yerel TTS ile "
-                    "sesli mesaj olarak da gönderilecek. Ses gönderemediğini söyleme ve ses üretmek için ayrı "
-                    "iş açma; doğrudan okunur düz Türkçe yanıt ver.]")
 DUGME_AZAMI = 100  # Telegram'ın tek satır içi klavyedeki düğme sınırı
 GRUP_SAYFA, MODEL_SAYFA = 10, 20  # /model menüsünde sayfa başına grup ve model düğmesi (kesilmez, sayfalanır)
 UCRETSIZ_GRUP = "__ucretsiz__"  # /model menüsünde en üstteki sanal "Ücretsiz" bölümü
@@ -580,6 +579,8 @@ def _secim_gecerli(tur: str, kayit: dict, secim: str) -> bool:
         return secim == "s"
     if ktur == "ma":
         return secim in ("e", "x")
+    if ktur == "hangi":
+        return secim in ("a", "x") or (secim.isdigit() and int(secim) < len(kayit.get("adaylar") or []))
     if (ktur in ("mp", "mm", "me") and secim == "x") or (ktur == "me" and secim == "d"):
         return True
     if ktur in ("mp", "mm") and (secim == "g" or re.fullmatch(r"s\d{1,3}", secim)):
@@ -669,6 +670,7 @@ class Bot:
         if self.cihaz and self.cihaz["rol"] == "yedek" and not self.chat:  # yedek dinlemediği için /start ile eşleşemez
             self.durum.v.update(self.cihaz["sohbet"])
         self.form_ilet = FormIletici(self)
+        self.onaylar = Onaylar(self)  # hangi karar hangi soruya ait (onay.py)
         self.uzak_onay = UzakOnay(self)  # bellek'in onaylarını Telegram'dan düğmeyle (gerekirse PIN tuş takımıyla) yanıtlama
 
     def _bekle(self, sn: float) -> None:
@@ -704,6 +706,7 @@ class Bot:
                 for b in bidler:
                     if b in self.durum.v["bekleyen"] and idler:
                         self.durum.v["bekleyen"][b]["mesaj_id"] = idler[-1]
+                        self.onaylar.ileti_bagla(self.durum.v["bekleyen"][b], idler, metin, dugmeler)
                 if oturum:
                     for i in idler:
                         self.durum.v["mesaj_oturum"][str(i)] = oturum
@@ -711,7 +714,12 @@ class Bot:
         return idler
 
     def _cevapla(self, cq_id, metin: str | None = None) -> None:
-        """answerCallbackQuery yalnız bildirimdir: "query is too old" ya da ağ hatası seçimin kendisini düşürmesin."""
+        """answerCallbackQuery yalnız bildirimdir: "query is too old" ya da ağ hatası seçimin kendisini düşürmesin.
+        Yazıyla verilen kararda (`("yazi", ileti)`) düğme yoktur: sonuç o iletiye yanıt olarak yazılır."""
+        if isinstance(cq_id, tuple):
+            if metin:
+                self._yaz_sessiz(metin, cq_id[1])
+            return
         try:
             self.tg.cevapla(cq_id, metin)
         except TelegramHata as e:
@@ -1375,7 +1383,7 @@ class Bot:
             if rt:
                 yanit_oturumu = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id")))
             self._arka_planda(self._ses_isle, msg[ses_alani], msg["message_id"], msg.get("caption"), yanit_oturumu,
-                              (rt or {}).get("message_id"))
+                              rt, (msg.get("from") or {}).get("id"))
             return
         metin = msg.get("text")
         ek_var = any(k in msg for k in _EK_ALANLARI)
@@ -1405,7 +1413,11 @@ class Bot:
         yanit_oturumu = None
         if rt:
             yanit_oturumu = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id")))
-        self.yonlendir(metin, msg["message_id"], yanit_oturumu, sesli_istek=SES.sesli_yanit_istegi(ham_metin))
+        baglam = "" if ek_var else self.onaylar.yazili(ham_metin, msg["message_id"], rt, (msg.get("from") or {}).get("id"))
+        if baglam is None:
+            return
+        self.yonlendir(metin, msg["message_id"], yanit_oturumu, sesli_istek=SES.sesli_yanit_istegi(ham_metin),
+                       onay_baglami=baglam)
 
     def _eylem(self, ad: str = "typing") -> None:
         try:
@@ -1417,7 +1429,7 @@ class Bot:
             pass
 
     def _ses_isle(self, ses_obj: dict, mid: int, aciklama: str | None, yanit_oturumu: str | None,
-                  yanitlanan: int | None = None) -> None:
+                  rt: dict | None = None, kim: int | None = None) -> None:
         """Gelen voice/audio/video_note mesajını indirir, STT ile çözer, yankılar ve normal mesaj gibi yönlendirir."""
         boyut = ses_obj.get("file_size")
         if isinstance(boyut, int) and not isinstance(boyut, bool) and boyut > DOSYA_AZAMI_BAYT:
@@ -1471,10 +1483,13 @@ class Bot:
         aciklama_temiz = (aciklama or "").strip()
         if aciklama_temiz:
             metin = f"{transkript}\n\n{aciklama_temiz}"
-        if yanitlanan and self.form_ilet.metin_yaniti(yanitlanan, metin, mid):
+        if rt and self.form_ilet.metin_yaniti(rt.get("message_id"), metin, mid):
+            return
+        baglam = self.onaylar.yazili(metin, mid, rt, kim, sesli=True)
+        if baglam is None:
             return
         # Transkript "/" ile başlasa bile bot komutu sayılmaz: doğrudan yonlendir() yoluna gider.
-        self.yonlendir(metin, mid, yanit_oturumu, sesli=True)
+        self.yonlendir(metin, mid, yanit_oturumu, sesli=True, onay_baglami=baglam)
 
     def bot_sesi(self, sid: str | None, metin: str, mid: int | None, gonderildi=None) -> None:
         """Kalıcı sesli modda botun kendi yazdığı, okunması gereken iletiler (soru, izin isteği, uzun süren iş, öteki
@@ -1681,14 +1696,16 @@ class Bot:
                          "form": "❓ Soru"}
     BEKLEYEN_AZAMI = 8
 
-    def bekleyen_komutu(self, mid: int) -> None:
-        """Düğmesine henüz dokunulmamış soruların her birinin altına kısa bir not düşer: Telegram'da nota dokununca
-        özgün soru (ve düğmeleri) açılır. OpenCode'da artık beklemeyen izin soruları ayıklanır."""
+    def soru_turu(self, k: dict) -> str:
+        return self._BEKLEYEN_TURLERI[k["tur"]]
+
+    def acik_sorular(self) -> list[tuple[str | None, dict]]:
+        """Yanıt bekleyen sorular, eskiden yeniye (form: kimlik None). OpenCode'da artık beklemeyen izinler ayıklanır."""
         simdi = time.time()
         with self.durum.kilit:
-            adaylar = sorted(((bid, dict(k)) for bid, k in self.durum.v["bekleyen"].items()
-                              if k.get("tur") in self._BEKLEYEN_TURLERI and A._tam_sayi(k.get("mesaj_id"))
-                              and simdi - k.get("t", 0) <= BEKLEYEN_OMUR_SN), key=lambda x: x[1].get("t", 0))
+            adaylar = [(bid, dict(k)) for bid, k in self.durum.v["bekleyen"].items()
+                       if k.get("tur") in SORU_TURLERI and A._tam_sayi(k.get("mesaj_id"))
+                       and simdi - k.get("t", 0) <= BEKLEYEN_OMUR_SN]
         bayat, izin_onbellek = [], {}
         for bid, k in adaylar:
             if k["tur"] != "izin" or not isinstance(k.get("oturum"), str):
@@ -1706,32 +1723,45 @@ class Bot:
                 for bid in bayat:
                     self.durum.v["bekleyen"].pop(bid, None)
                 self.durum.kaydet()
-        kalan = [(bid, k) for bid, k in adaylar if bid not in bayat]
-        kalan += [(None, {"tur": "form", "oturum": f["sid"], "mesaj_id": f["mid"], "t": f.get("t", simdi)})
-                  for f in self.form_ilet.acik() if f.get("mid")]
-        kalan.sort(key=lambda x: x[1].get("t", 0))
+        kalan = [(bid, k) for bid, k in adaylar if bid not in bayat] + self.form_ilet.acik_sorular()
+        return sorted(kalan, key=lambda x: x[1].get("t", 0))
+
+    def bekleyen_komutu(self, mid: int) -> None:
+        """Yanıt bekleyen her soruyu metni ve çalışan düğmeleriyle, özgün iletiye yanıt olarak yeniden gösterir."""
+        simdi = time.time()
+        kalan = self.acik_sorular()
+        motor = [f"🔐 bellek onayı: {istek_adi(v)}" for v in self.uzak_onay.acik_istekler()]
+        if motor:
+            self._yaz_sessiz("\n".join(motor) + "\nDüğmesi yalnız bellek'in kendi iletisindedir.", mid)
         if not kalan:
-            self._yaz_sessiz("✓ Yanıt bekleyen soru yok.", mid)
+            if not motor:
+                self._yaz_sessiz("✓ Yanıt bekleyen soru yok.", mid)
             return
         gosterilen = kalan[-self.BEKLEYEN_AZAMI:]
         ust = f"⏳ {len(kalan)} soru yanıt bekliyor."
         if len(kalan) > len(gosterilen):
             ust += f" En yeni {len(gosterilen)} tanesini gösteriyorum."
-        self._yaz_sessiz(ust + " Her birinin altına bir not düştüm; nottaki alıntıya dokunarak soruya gidebilirsiniz.", mid)
+        self._yaz_sessiz(ust + " Her düğme yalnız üstündeki soruyu yanıtlar.", mid)
         for bid, k in gosterilen:
-            ne = self._BEKLEYEN_TURLERI[k["tur"]]
-            if k["tur"] == "oneri":
-                kim = str(k.get("id") or "")
-            elif isinstance(k.get("oturum"), str):
-                kim = _kisalt(self.baslik(k["oturum"]), 40)
-            else:
-                kim = ""
+            if not bid:
+                self.form_ilet.yeniden_goster(k["fid"])
+                continue
+            kim = _kisalt(self.onaylar.is_adi(k), 40)
             dk = max(0, int((simdi - k.get("t", simdi)) // 60))
             ne_zaman = f"{dk} dk önce" if dk < 60 else f"{dk // 60} sa önce"
+            metin = f"⬆️ {self.soru_turu(k)}{' · ' + kim if kim else ''} · {ne_zaman}"
+            soru = self.onaylar.soru(k)
+            if soru:
+                metin += "\n\n" + soru[-1500:]
             try:
-                self.tg.gonder(self.chat, f"⬆️ {ne}{' · ' + kim if kim else ''} · {ne_zaman}", yanitla=k["mesaj_id"])
+                idler = self.tg.gonder(self.chat, metin, yanitla=k["mesaj_id"], dugmeler=k.get("dugmeler"))
             except TelegramHata as e:
                 gunluk("bekleyen notu gönderilemedi:", e)
+                continue
+            if idler:
+                self.onaylar.not_eklendi(bid, idler[-1], metin)
+                if isinstance(k.get("oturum"), str):
+                    self.durum.esle(idler, k["oturum"])
 
     # ------------------------------------------------------------------ model / efor
     def _mevcut_ref(self, hedef: str) -> dict | None:
@@ -2261,7 +2291,7 @@ class Bot:
 
     # ------------------------------------------------------------------ yönlendirme
     def yonlendir(self, metin: str, mid: int, yanit_oturumu: str | None = None, sesli: bool = False,
-                  sesli_istek: bool | None = None) -> None:
+                  sesli_istek: bool | None = None, onay_baglami: str = "") -> None:
         """Her mesaj tek asistan oturumuna gider; hangi işe/oturuma gideceğine asistan karar verir."""
         ham = metin
         kalici_istek = SES.kalici_sesli_mod_istegi(ham)
@@ -2282,11 +2312,13 @@ class Bot:
         if sesli_istek is None:
             sesli_istek = SES.sesli_yanit_istegi(ham)
         sesli_engelle = (kalici_istek is None) and (not sesli_istek) and SES.sesli_yanit_reddi(ham)
-        if yanit_oturumu and not self._asistan_mi(yanit_oturumu):
+        metin += onay_baglami
+        ilgili_is = yanit_oturumu if yanit_oturumu and not self._asistan_mi(yanit_oturumu) else None
+        if ilgili_is:
             metin += (f"\n\n[Kullanıcı bu mesajı '{self.baslik(yanit_oturumu)}' ({yanit_oturumu}) oturumuyla ilgili "
                       "bir Telegram iletisine yanıt olarak yazdı.]")
         self._asistana_ilet(metin, mid, sesli=sesli, ham=ham, sesli_istek=bool(sesli_istek),
-                            sesli_engelle=sesli_engelle)
+                            sesli_engelle=sesli_engelle, ilgili_is=ilgili_is)
 
     # ------------------------------------------------------------------ asistan kipi
     def _asistan_oturumu(self, mid: int | None = None, ac: bool = True, uyar: bool = True) -> str | None:
@@ -2361,20 +2393,19 @@ class Bot:
 
     def _asistana_ilet(self, metin: str, mid: int | None, sesli: bool = False, sessiz: bool = False,
                        ham: str | None = None, kaynak_is: str | None = None,
-                       sesli_istek: bool = False, sesli_engelle: bool = False) -> bool:
+                       sesli_istek: bool = False, sesli_engelle: bool = False, ilgili_is: str | None = None) -> bool:
         """Metni asistan oturumuna yollar ve yanıtını izler (yanıt Telegram'a gelir). Gidemezse False.
         ham: kullanıcının değiştirilmemiş metni (asistan-oc --kullanici-mesaji bunu taşır; C6).
         kaynak_is: iş sonucu iletiliyorsa işin oturumu; yanıttaki düğmeler ve Telegram yanıt eşlemesi ona bağlanır.
-        sesli_istek: kullanıcı bu turda açıkça sesli yanıt istedi (metne ek olarak yerel TTS ile ses gönderilir).
+        ilgili_is: kullanıcının sözünün ait olduğu iş; yanıttaki evet/hayır sorusuna yalnız bağlam olarak yazılır.
+        sesli_istek: kullanıcı bu turda açıkça sesli yanıt istedi (metne ek olarak yerel TTS ile ses gönderilir). Ses
+        kararı yalnız koddadır (ayar, sesli mesaj, açık istek); modele sesle ilgili not gitmez.
         sesli_engelle: kullanıcı yalnız bu turda sesli yanıt istemedi (kalıcı modu kapatmadan bu turu susturur)."""
         sid = self._asistan_oturumu(mid, uyar=not sessiz)
         if not sid:
             return False
         if sesli:
             metin += SES_NOTU
-        kalici_aktif = self.kalici_sesli_mod() and bool(self.ayar.get("sesli_yanit", True))
-        if (sesli_istek or kalici_aktif) and not sesli_engelle and not kaynak_is:
-            metin += SESLI_ISTEK_NOTU
         try:
             mesaj = self.oc.gonder(sid, metin)
         except OpenCodeHata as e:
@@ -2394,6 +2425,8 @@ class Bot:
             kayit["ham"] = ham
         if kaynak_is:
             kayit["kaynak_is"] = kaynak_is
+        if ilgili_is:
+            kayit["ilgili_is"] = ilgili_is
         with self.durum.kilit:
             self.durum.v.setdefault("izlenen", {})[kayit["mesaj_id"]] = kayit
             if mid is not None and not sessiz:
@@ -2614,12 +2647,9 @@ class Bot:
         if len(govde) > azami:
             govde = govde[:azami] + f"\n…(kısaltıldı; tamamı: asistan-oc durum {iz['sid']} --uzunluk 20000)"
         sesli_istek = bool(iz.get("sesli_istek"))
-        kalici_ses = self.kalici_sesli_mod() and bool(self.ayar.get("sesli_yanit", True))
-        ses_notu = (" Kullanıcı özeti sesli istedi; yazdığın metin bot tarafından yerel TTS ile sesli mesaj olarak "
-                    "da gönderilecek, okunur düz Türkçe yaz." if (sesli_istek or kalici_ses) else "")
         metin = (f"[İŞ SONUCU — bunu bot iletti, kullanıcı yazmadı]\nOturum: {iz.get('baslik') or '?'} ({iz['sid']})\n"
                  f"Tur sonucu: {sonu or 'succeeded'}\n\n{govde}\n\n[Kullanıcıya kısa özetle bildir; kullanıcıdan "
-                 f"beklenen bir şey varsa açıkça söyle.{ses_notu}]")
+                 f"beklenen bir şey varsa açıkça söyle.]")
         return self._asistana_ilet(metin, iz.get("mid"), sessiz=True, kaynak_is=iz["sid"], sesli_istek=sesli_istek)
 
     def _is_yoklama_hatasi(self, sid: str, iz: dict, e: OpenCodeHata) -> None:
@@ -2780,6 +2810,8 @@ class Bot:
                 red = "Geçersiz seçim."
             elif kayit:
                 beklenen_mid = kayit.get("mesaj_id") or kayit.get("tg_mesaj")  # tg_mesaj: eski öneri kayıtları
+                if beklenen_mid and self.onaylar.not_mu(kayit, mesaj.get("message_id")):
+                    mesaj = {**mesaj, "message_id": beklenen_mid}  # /bekleyen notundaki aynı düğme
                 if kayit.get("tur") in FAIL_CLOSED_TURLER:
                     if beklenen_mid is None:
                         # Düğmeli mesaj gitti ama kimliği henüz kayda yazılmadı: kayıt silinmez, yeniden denenir.
@@ -2789,26 +2821,26 @@ class Bot:
                 elif beklenen_mid and mesaj.get("message_id") != beklenen_mid:
                     red = "Geçersiz seçim."
                 if red is None:
-                    del self.durum.v["bekleyen"][bid]
+                    self.onaylar.kapat(bid, kayit, secim)
                     self.durum.kaydet()
         if red:
             self._cevapla(cq["id"], red)
             return
         if not kayit:
-            if tur == "c" and mesaj.get("message_id"):
+            if _GERI_CAGRI_TURU.get(tur) in SORU_TURLERI and mesaj.get("message_id"):
                 try:
                     self.tg.dugme_kaldir(self.chat, mesaj["message_id"])
                 except TelegramHata:
                     pass
-            self._cevapla(cq["id"], "Bu seçim artık geçerli değil.")
+            self._cevapla(cq["id"], self.onaylar.karar_notu(bid) or
+                          "Bu soru artık geçerli değil (süresi dolmuş ya da kapanmış); bir şey yapılmadı.")
             return
+        self.onaylar.isaretle(kayit, secim)
         if tur in ("mp", "mm", "me", "ma"):
             self._model_geri_cagri(tur, kayit, secim, cq)
+        elif tur == "h":
+            self.onaylar.hangi_secildi(kayit, secim, mesaj, cq)
         elif tur == "c":
-            try:  # düğmeler kalkar: seçim bir kez işlenir
-                self.tg.dugme_kaldir(self.chat, mesaj["message_id"])
-            except TelegramHata:
-                pass
             komut, hedef = kayit.get("komut"), kayit.get("oturum")
             if not isinstance(komut, str) or not komut.strip() or not isinstance(hedef, str) or not hedef:
                 self._cevapla(cq["id"], "Bu seçim artık geçerli değil.")
@@ -2831,24 +2863,23 @@ class Bot:
             if evet:
                 metin = f"Kullanıcı onay verdi: şu komutu kendin çalıştır:\n```bash\n{komut}\n```"
             else:
-                metin = "Kullanıcı reddetti, çalıştırma."
-            self.teslim(hedef, metin, mesaj["message_id"], Karar(hedef, 1.0, "komut"))
+                metin = f"Kullanıcı reddetti, çalıştırma:\n```bash\n{komut}\n```"
+            metin += self.onaylar.baglam(bid, kayit, "onay" if evet else "ret")
+            self.onaylar.iletildi(bid, self.teslim(hedef, metin, mesaj["message_id"], Karar(hedef, 1.0, "komut")))
         elif tur == "v":
-            try:
-                self.tg.dugme_kaldir(self.chat, mesaj["message_id"])
-            except TelegramHata:
-                pass
             evet = secim == "e"
             self._cevapla(cq["id"], "Onaylandı" if evet else "Reddedildi")
-            self.teslim(kayit["oturum"], "Evet, onaylıyorum; devam et." if evet else "Hayır, reddediyorum; yapma.",
-                        mesaj["message_id"], Karar(kayit["oturum"], 1.0, "onay"))
+            metin = ("Evet, onaylıyorum; devam et." if evet else "Hayır, reddediyorum; yapma.") + self.onaylar.baglam(
+                bid, kayit, "onay" if evet else "ret")
+            self.onaylar.iletildi(bid, self.teslim(kayit["oturum"], metin, mesaj["message_id"],
+                                                   Karar(kayit["oturum"], 1.0, "onay"), ilgili_is=kayit.get("is_sid")))
         elif tur == "y":
             self._onay_secildi(kayit, secim, mesaj, cq)
         elif tur == "o":
             self._cevapla(cq["id"], "İşleniyor…")
             self._arka_planda(self._oneri_karar, kayit, secim, cq["from"]["id"], mesaj.get("message_id"))
         elif tur == "ty":
-            self._tam_yetki_secildi(kayit, secim, mesaj, cq)
+            self._tam_yetki_secildi(kayit, secim, mesaj, cq, bid)
         elif tur == "cd":
             olay = self._komut_iptal.get(bid)
             if olay is not None:
@@ -2875,12 +2906,13 @@ class Bot:
         else:
             self._cevapla(cq["id"])
 
-    def teslim(self, hedef: str, metin: str, mid: int, k: Karar, sesli: bool = False) -> bool:
+    def teslim(self, hedef: str, metin: str, mid: int, k: Karar, sesli: bool = False,
+               ilgili_is: str | None = None) -> bool:
         """Botun kendi ürettiği mesajı (Çalıştır çıktısı, onay/tam yetki yanıtı) belli bir oturuma yollar ve yanıt
         izlemesini başlatır; oturuma ulaşılamazsa kullanıcıya söyler, False. Asistan oturumuna giden mesaj
         `_asistana_ilet` yolundan gider. `k.kaynak` yalnız günlük içindir."""
         if self._asistan_mi(hedef):
-            return self._asistana_ilet(metin, mid, sesli=sesli)
+            return self._asistana_ilet(metin, mid, sesli=sesli, ilgili_is=ilgili_is)
         baslik = self.baslik(hedef)
         if sesli:
             metin += SES_NOTU
@@ -3169,7 +3201,7 @@ class Bot:
                 self._teslimde.add((sid, anahtar))
                 kilidi_aldi = True
         b = self.baslik(sid)
-        bid = None
+        bid = ty_bid = None
         sesli_gonder = False
         sesli_kapali_uyari = False
         sesli_istek = bool(kayit.get("sesli_istek"))
@@ -3192,7 +3224,8 @@ class Bot:
                             dizin = ham_dizin.strip()
                     except OpenCodeHata:
                         dizin = None
-                    bid = self.bekleyen_ekle({"tur": "komut", "oturum": hedef, "komut": komut, "dizin": dizin})
+                    bid = self.bekleyen_ekle({"tur": "komut", "oturum": hedef, "komut": komut, "dizin": dizin,
+                                              "soru": soru_metni(cevap)})
                     if self._komut_dogrudan():  # eski yol: düğme komutu botun kabuğunda çalıştırır
                         dizin_adi = (os.path.basename(dizin.rstrip("/\\")) or dizin) if dizin else ""
                         dugme_etiket = f"▶ Çalıştır ({_kisalt(dizin_adi, 24)})" if dizin_adi else "▶ Çalıştır"
@@ -3201,26 +3234,29 @@ class Bot:
                     else:  # yeni yol: onay/red oturuma iletilir, komutu oturum çalıştırır
                         dugmeler = [[{"text": "✅ Onayla", "callback_data": f"c|{bid}|e"},
                                      {"text": "❌ Reddet", "callback_data": f"c|{bid}|h"}]]
-                ty_bid = None
                 # Komutla biten yanıtta komut düğmesi önceliklidir (dokunuş mesajdaki tüm düğmeleri kaldırır).
                 if dugme_izinli and not komut and tam_yetki_istegi(cevap) and not self.tam_yetki_bitis(hedef):
-                    ty_bid = self.bekleyen_ekle({"tur": "tam_yetki", "oturum": hedef, "kaynak": "istek"})
+                    ty_bid = self.bekleyen_ekle({"tur": "tam_yetki", "oturum": hedef, "kaynak": "istek",
+                                                 "soru": soru_metni(cevap)})
                     dugmeler = [[
                         {"text": f"🔓 Tam yetki ver ({self._tam_yetki_saat():g} sa)", "callback_data": f"ty|{ty_bid}|v"},
                         {"text": "✖ Verme", "callback_data": f"ty|{ty_bid}|x"}]]
                 elif not komut and onay_sorusu(cevap):  # "Onaylıyor musun?" gibi evet/hayır sorusu: düğme
-                    bid = self.bekleyen_ekle({"tur": "evet", "oturum": sid})
+                    bag = self.onaylar.is_bagi(kaynak or kayit.get("ilgili_is") or sid)
+                    bid = self.bekleyen_ekle({"tur": "evet", "oturum": sid, "soru": soru_metni(cevap), **bag})
                     dugmeler = [[{"text": "✅ Onayla", "callback_data": f"v|{bid}|e"},
                                  {"text": "❌ Reddet", "callback_data": f"v|{bid}|h"}]]
                 bidler = [x for x in (bid, ty_bid) if x]
                 try:
                     bas = "" if self._asistan_mi(sid) else f"💬 {b}\n\n"
-                    self.yaz(f"{bas}{telegram_duz(_cevap_govdesi(cevap, hata))}{ek}",
-                             yanitla=kayit["mid"], dugmeler=dugmeler, oturum=hedef, bidler=bidler)
+                    idler = self.yaz(f"{bas}{telegram_duz(_cevap_govdesi(cevap, hata))}{ek}",
+                                     yanitla=kayit["mid"], dugmeler=dugmeler, oturum=hedef, bidler=bidler)
                 except TelegramHata as e:
                     gunluk("yanıt Telegram'a gönderilemedi:", e)
                     return False
                 with self.durum.kilit:
+                    if idler:
+                        self.durum.v["son_yanit_ileti"] = idler[-1]  # düz "evet" daha eski bir soruya kaymasın
                     if anahtar:
                         son = self.durum.v.setdefault("son_yanit", {})
                         yeni_gecmis = [x for x in self._son_yanit_listesi(son, sid) if x != anahtar] + [anahtar]
@@ -3245,7 +3281,8 @@ class Bot:
                 pass
         self._izleme_bitti(kayit)
         if sesli_gonder:
-            self._arka_planda(self._sesli_yanit_gonder, hedef, cevap, kayit["mid"], sesli_istek)
+            self._arka_planda(self._sesli_yanit_gonder, hedef, cevap, kayit["mid"], sesli_istek,
+                              lambda m: self.onaylar.ses_eklendi(bid or ty_bid, m))
         elif sesli_kapali_uyari:
             self._yaz_sessiz("⚠️ Sesli yanıt ayarı (sesli_yanit) kapalı.", kayit["mid"], hedef)
         return True
@@ -3372,10 +3409,6 @@ class Bot:
 
     def _onay_secildi(self, kayit: dict, secim: str, mesaj: dict, cq: dict) -> None:
         mid = mesaj.get("message_id")
-        try:
-            self.tg.dugme_kaldir(self.chat, mid)
-        except TelegramHata:
-            pass
         komut = kayit.get("komut", "")
         if secim == "x" or not onay_adayi(komut):
             self._cevapla(cq["id"], "Vazgeçildi.")
@@ -3595,12 +3628,8 @@ class Bot:
         satirlar = [f"• {_kisalt(self.baslik(k), 40)} — kalan {self._sure_metni(v)}" for k, v in diger.items()]
         return "\n\nDiğer tam yetkili sohbetler (/yetki hepsini kapat):\n" + "\n".join(satirlar)
 
-    def _tam_yetki_secildi(self, kayit: dict, secim: str, mesaj: dict, cq: dict) -> None:
+    def _tam_yetki_secildi(self, kayit: dict, secim: str, mesaj: dict, cq: dict, bid: str) -> None:
         mid = mesaj.get("message_id")
-        try:
-            self.tg.dugme_kaldir(self.chat, mid)
-        except TelegramHata:
-            pass
         sid = kayit["oturum"]
         istek = kayit.get("kaynak") == "istek"  # ajan yanıtında istedi: oturum kararı bekliyor, ona bildirilir
         if secim == "k":
@@ -3611,17 +3640,19 @@ class Bot:
         if secim == "x":
             self._cevapla(cq["id"], "Tam yetki verilmedi")
             if istek:
-                self.teslim(sid, "Tam yetki vermiyorum. Yetki gerektirmeyen kısımla devam et; gerekirse dur ve sor.",
-                            mid, Karar(sid, 1.0, "onay"))
+                self.onaylar.iletildi(bid, self.teslim(
+                    sid, "Tam yetki vermiyorum. Yetki gerektirmeyen kısımla devam et; gerekirse dur ve sor."
+                    + self.onaylar.baglam(bid, kayit, "ret"), mid, Karar(sid, 1.0, "onay")))
             return
         bitis = self.tam_yetki_ver(sid, kayit.get("saat"))
         sure = self._sure_metni(bitis)
         self._cevapla(cq["id"], f"Tam yetki: {sure}")
         if istek:
-            self.teslim(sid, f"Telegram düğmesiyle bu sohbete {sure} tam yetki verdim: izin istekleri sormadan "
+            self.onaylar.iletildi(bid, self.teslim(
+                        sid, f"Telegram'dan bu sohbete {sure} tam yetki verdim: izin istekleri sormadan "
                              "onaylanır, işe onay sormadan devam et. Geri alınamaz ya da dışa dönük işler (git push, "
-                             "yayın, kalıcı silme, ödeme) için yine sor.",
-                        mid, Karar(sid, 1.0, "onay"))
+                             "yayın, kalıcı silme, ödeme) için yine sor." + self.onaylar.baglam(bid, kayit, "onay"),
+                        mid, Karar(sid, 1.0, "onay")))
         else:
             self._yaz_sessiz(f"🔓 '{self.baslik(sid)}': {sure} tam yetki verildi. Geri almak için /yetki kapat.",
                              mid, sid)
@@ -3945,7 +3976,8 @@ class Bot:
                       "callback_data": f"p|{bid}|tam"}]]
         ileti = self.yaz(metin, yanitla=mid, dugmeler=dugmeler, oturum=sid, bidler=[bid])[-1]
         # Komut ya da yol okunmaz: seste anlaşılmaz, gizli bilgi taşıyabilir.
-        self.bot_sesi(sid, f"'{self.baslik(sid)}' izninizi bekliyor. Ayrıntı ve düğmeler iletide.", ileti)
+        self.bot_sesi(sid, f"'{self.baslik(sid)}' izninizi bekliyor. Ayrıntı ve düğmeler iletide.", ileti,
+                      lambda m: self.onaylar.ses_eklendi(bid, m))
 
 
 def _izin_kaynagi(iz: dict) -> str:

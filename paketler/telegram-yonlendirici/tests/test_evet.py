@@ -38,15 +38,17 @@ class EvetDugmeTest(DugmeTest):
     def test_onayla_oturuma_evet_gonderir(self):
         m = self.yanit_al("Servisi yeniden başlatayım mı?")
         self.bas(m, "e")
-        self.assertEqual(self.oc.gonderilen[-1], ("ses_cat", "Evet, onaylıyorum; devam et."))
+        self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
+        self.assertTrue(self.oc.gonderilen[-1][1].startswith("Evet, onaylıyorum; devam et."))
         self.assertIn("Onaylandı", self.cevaplar)
 
     def test_reddet_oturuma_hayir_gonderir_ve_dugme_bir_kez_calisir(self):
         m = self.yanit_al("Servisi yeniden başlatayım mı?")
         self.bas(m, "h")
-        self.assertEqual(self.oc.gonderilen[-1], ("ses_cat", "Hayır, reddediyorum; yapma."))
+        self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
+        self.assertTrue(self.oc.gonderilen[-1][1].startswith("Hayır, reddediyorum; yapma."))
         n = len(self.oc.gonderilen)
-        self.bas(m, "e")  # ikinci dokunuş: kayıt silindi, bir şey gönderilmez
+        self.bas(m, "e")  # ikinci dokunuş: soru yanıtlandı, bir şey gönderilmez
         self.assertEqual(len(self.oc.gonderilen), n)
 
     def test_komutlu_yanitta_calistir_onceliklidir(self):

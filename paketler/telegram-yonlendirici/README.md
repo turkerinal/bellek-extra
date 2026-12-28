@@ -261,6 +261,18 @@ için yine sorması söylenir, ama bu bir davranış kuralıdır, teknik engel d
 geçen son cümle bir istekse (istek fiili ya da soru) ve olumsuz değilse düğme açar.
 Yetki `durum.json`da bitiş zamanıyla tutulur; süresi dolan ya da geçersiz kayıt kendiliğinden silinir.
 
+## Hangi onay hangi soruya ait?
+
+Her onay sorusunun kalıcı bir kimliği vardır; `durum.json`da soru metni, saati ve ilgili işle durur, bot yeniden
+başlasa da kaybolmaz (24 saat). Birden çok iş aynı anda onay bekleyebilir:
+
+- Düğmeye basınca oturuma giden metin sorunun kendisini, soruluş saatini, işin başlığını ve oturum kimliğini taşır.
+- Yanıtlanan iletide karar görünür (`→ ✅ Onaylandı · 14:05`). İkinci basış bir şey başlatmaz, verilmiş kararı söyler.
+- Soruya "Yanıtla" ile yazılan "evet" / "hayır" düğmeye basmak gibidir. Sesle söylenen evet yalnız evet/hayır sorusunda
+  doğrudan sayılır; komut, izin ve yetkide düğmeyle doğrulatılır.
+- Düz yazılan "evet" yalnız tek açık soru varsa ve ondan sonra başka yanıt gelmediyse kendiliğinden bağlanır. Öteki
+  durumlarda bot hangisi olduğunu düğmeyle sorar; seçilene dek hiçbir yere uygulanmaz.
+
 ## Uzak onay (bellek, tek dokunuş / rastgele 4 haneli kod)
 
 bellek hassas bir işlem için onay istediğinde, bilgisayar başında değilseniz aynı isteği Telegram'dan
@@ -286,6 +298,9 @@ sayılır. Dosya yoksa, `surum` 2 değilse ya da `etkin` true değilse hiçbir �
   `/iptal` adımdan karar vermeden çıkar. Hızlı basışlar sırayla ve eksiksiz iletilir. Bot yeniden başlayıp adımı
   unutsa bile açık bir `kod` isteği varken yazılan 4 rakam silinir ve hiçbir yere iletilmez (canlı kod asistana
   sızmasın); ✅ Onayla'ya yeniden basılır.
+- **Birden çok açık istek:** bot her kod adımında kodun hangi iş ve işlem için olduğunu yazar. Kodu o iletiye (ya da
+  bellek'in kendi iletisine) "Yanıtla" ile yazın veya isteğin kendi tuş takımından girin; düz yazılan kod silinir ve
+  hiçbirine iletilmez.
 - **bellek 0.93.x ile:** PIN tuş takımı (PIN `bellek pin kur` ile kurulur); yazılan 6-12 rakamlık mesaj silinir. Bu
   yönlendirici sürümü hâlâ okur, ama 0.94.0'dan sonra bellek bu akışı kullanmaz.
 - Eski sürümden (PIN'li v1) kalan bir düğmeye basılırsa bot yalnız "bellek'i güncelleyin" der.
@@ -319,6 +334,8 @@ Bot iki yönlü yerel sesli mesajı destekler (yalnız stdlib kalır):
   temizlenir; metin `tts_azami_karakter` sınırında cümle sonundan kesilir. TTS hata verirse metin yanıtı her
   zaman korunur: sesli başlayan otomatik akışta gürültülü hata mesajı atılmaz, yazılı mesajda açıkça sesli yanıt
   istendiyse kısa bir hata notu da gönderilir.
+  Sesi açıp kapatan ve üreten yalnız koddur; "sesli yanıt vermeyi kes" gibi sözler `/ses` ile aynı ayarı değiştirir,
+  asistana ses notu gitmez.
   Kalıcı sesli yanıt açıkken (`/ses`) botun kendi yazdığı, okunması gereken iletiler de seslendirilir: iş oturumunun
   soruları (ses kaydına "Yanıtla" ile yazmak da soruyu yanıtlar), izin istekleri, "hâlâ çalışıyor"
   bildirimi ve öteki cihazdaki işin sonucu. Menüler, düğme sonuçları ve kısa onay iletileri yazılı kalır.
@@ -506,10 +523,9 @@ o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum aç
 
 - `/yardim` kısa bir özet ve komut listesidir; `/yardim izin`, `/yardim komut`, `/yardim yetki`, `/yardim ses`, `/yardim uzak`, `/yardim pano`
   o konuyu ayrıca anlatır. Eşleşince kısa bir karşılama ve bu özet gelir.
-- `/bekleyen` düğmesine henüz dokunulmamış soruların (izin, komut onayı, kasa onayı, evet/hayır, tam yetki, bellek
-  önerisi; en yeni 8 tanesi) her birinin altına yanıt olarak kısa bir not düşer: Telegram'da nottaki alıntıya
-  dokununca özgün soru ve düğmeleri açılır. OpenCode'da artık beklemeyen izin soruları listeden ayıklanır. Model
-  seçimi düğmeleri sayılmaz.
+- `/bekleyen` yanıt bekleyen soruları (izin, komut onayı, kasa onayı, evet/hayır, tam yetki, bellek önerisi, form; en
+  yeni 8 tanesi) metni, işi ve **çalışan düğmeleriyle** yeniden gösterir. OpenCode'da artık beklemeyen izin soruları
+  ayıklanır; model seçimi sayılmaz. bellek'in kendi onayları yalnız adıyla yazılır, düğmesi kendi iletisindedir.
 - Komutlar Türkçe harfle de yazılabilir (`/yardım`, `/çalışan`, `/öneriler`); `/help`, `/durdur`, `/oneri`,
   `/bekleyenler` eş addır.
 - Argümansız ve bilinen tek bir komuta çok yakın bir yazım hatası (`/kot`, `/yardm`, `/calsan`) asistana gitmez;

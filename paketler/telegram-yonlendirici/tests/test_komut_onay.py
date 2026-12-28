@@ -55,13 +55,15 @@ class KomutOnayAkisiTest(Ortam):
         self.assertIn("Kullanıcı onay verdi", metin)
         self.assertIn(KOMUT, metin)
         self.assertIn("Onaylandı", self.cevaplar)
-        self.assertIn(m["id"], self.kaldirilan)
+        self.assertTrue(any(x[0] == m["id"] and "→ ✅ Onaylandı" in x[1] and not x[2] for x in self.tg.duzenlenen))
 
     def test_red_bot_calistirmaz_oturuma_iletir(self):
         m = self.yanit_al(f"Push sizde.\n\n```bash\n{KOMUT}\n```")
         self.bas(m, "h")
         self.assertEqual(self.calisan, [])
-        self.assertEqual(self.oc.gonderilen[-1], ("ses_cat", "Kullanıcı reddetti, çalıştırma."))
+        self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
+        self.assertTrue(self.oc.gonderilen[-1][1].startswith("Kullanıcı reddetti, çalıştırma:"))
+        self.assertIn("kararı: ret", self.oc.gonderilen[-1][1])
         self.assertIn("Reddedildi", self.cevaplar)
 
     def test_ikinci_dokunus_yeniden_iletmez(self):
@@ -70,7 +72,7 @@ class KomutOnayAkisiTest(Ortam):
         n = len(self.oc.gonderilen)
         self.bas(m, "e")
         self.assertEqual(len(self.oc.gonderilen), n)
-        self.assertIn("artık geçerli değil", self.cevaplar[-1])
+        self.assertIn("zaten yanıtladınız: ✅ Onaylandı", self.cevaplar[-1])
 
     def test_eski_calistir_dugmesi_cokmez_ve_yeni_akisa_uyar(self):
         # Önceki sürümün bıraktığı kayıt ve eski düğme verisi (c|bid|r): bot komutu çalıştırmaz, oturuma iletir.
@@ -90,7 +92,9 @@ class KomutOnayAkisiTest(Ortam):
                              "message": {"message_id": 78, "chat": {"id": 42}}})
         self.bekle()
         self.assertEqual(self.calisan, [])
-        self.assertEqual(self.oc.gonderilen[-1], ("ses_cat", "Kullanıcı reddetti, çalıştırma."))
+        self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
+        self.assertTrue(self.oc.gonderilen[-1][1].startswith("Kullanıcı reddetti, çalıştırma:"))
+        self.assertIn("kararı: ret", self.oc.gonderilen[-1][1])
 
     def test_bozuk_eski_kayit_cokmez(self):
         bid = self.bot.bekleyen_ekle({"tur": "komut", "oturum": "ses_cat", "mesaj_id": 79})  # komut alanı yok
