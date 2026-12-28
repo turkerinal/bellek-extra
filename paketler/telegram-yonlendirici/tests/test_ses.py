@@ -1152,6 +1152,40 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertEqual(self.tg.sesler, [])
         self.assertFalse(any("Sesli yanıt üretilemedi" in g["metin"] for g in self.tg.giden))
 
+    def _ses_dugmesi(self, veri, uid, kim=7):
+        self.bot.isle({"update_id": uid, "callback_query": {"id": "q", "data": veri, "from": {"id": kim},
+                                                            "message": {"message_id": 55, "chat": {"id": 42}}}})
+
+    def test_dugmeli_menu_ayni_iletide_acar_kapatir(self):
+        self.bot.isle(self.metin_guncelleme("/ses", uid=250, mid=250))
+        m = self.tg.giden[-1]
+        self.assertIn("kapalı", m["metin"])
+        ac = m["dugmeler"][0][0]["callback_data"]
+        giden = len(self.tg.giden)
+        self._ses_dugmesi(ac, 251)
+        self._ses_dugmesi(ac, 252)  # çift dokunuş geri almaz
+        self.assertTrue(self.bot.kalici_sesli_mod())
+        self.assertTrue(A.Durum(self.yol).v["sesli_yanit_modu"])
+        mid, metin, dugmeler = self.tg.duzenlenen[-1]
+        self.assertEqual(mid, 55)
+        self.assertIn("Kalıcı sesli yanıt: açık", metin)
+        self._ses_dugmesi(dugmeler[0][0]["callback_data"], 253)
+        self.assertFalse(self.bot.kalici_sesli_mod())
+        self._ses_dugmesi(ac, 254, kim=8)  # yabancı
+        self._ses_dugmesi("sm|0|z", 255)
+        self.assertFalse(self.bot.kalici_sesli_mod())
+        self._ses_dugmesi("sm|0|x", 256)
+        self.assertIsNone(self.tg.duzenlenen[-1][2])
+        self.assertEqual(len(self.tg.giden), giden)  # yeni ileti yok
+
+    def test_menu_ayar_kapaliyken_acmaz(self):
+        self.ayar["sesli_yanit"] = False
+        self.bot.isle(self.metin_guncelleme("/ses", uid=260, mid=260))
+        self.assertEqual(len(self.tg.giden[-1]["dugmeler"]), 1)
+        self._ses_dugmesi("sm|0|1", 261)
+        self.assertFalse(self.bot.kalici_sesli_mod())
+        self.assertIn("⚠️", self.tg.duzenlenen[-1][1])
+
     def test_ayar_sesli_yanit_kapaliysa_kalici_mod_acilmaz_ve_durum_dogrulanir(self):
         self.ayar["sesli_yanit"] = False
         self.bot.isle(self.metin_guncelleme("/ses ac", uid=240, mid=240))

@@ -56,7 +56,7 @@ Komutlar:
 /model [sağlayıcı/model [efor]] — asistanın modelini değiştirir
 /efor [seviye] — asistanın düşünme seviyesini değiştirir
 /yetki [süre | kapat | hepsini kapat] — süreli tam yetki (ör. /yetki 30dk) ya da geri alma
-/ses [ac | kapat] — kalıcı sesli yanıt modu
+/ses [ac | kapat] — kalıcı sesli yanıt modu (düğmeli menü)
 /kota — Kota göstergesi
 /pano — güncel bellek durumu (model çağırmaz)
 /oneriler — bellek'in açık önerileri (Onayla / Reddet)
@@ -100,7 +100,7 @@ Sesli mesaj gönderdiğinizde bu makinede metne çevrilir, 🎤 ile size yankıl
 
 Yazılı mesajda açıkça sesli yanıt isterseniz ("sesli özetle", "sesli olarak anlat", "sesli oku", "ses at" gibi) o turun yanıtı — iş oturumuna iletilirse iş sonucu özeti de — metne ek olarak yerel TTS ile sesli gelir.
 
-Kalıcı sesli yanıt modu: /ses ac (ya da "bundan sonra hep sesli yanıt ver") ile siz kapatana kadar asistanın her yanıtı ve iş sonucu özetleri sesli de gelir; /ses kapat (ya da "sesli yanıt vermeyi kes") ile kapanır, /ses durumu gösterir. Kod, uzun adres, anahtar, parmak izi okunmaz; PIN sesle gönderilmez.
+Kalıcı sesli yanıt modu: /ses ac (ya da "bundan sonra hep sesli yanıt ver") ile siz kapatana kadar asistanın her yanıtı ve iş sonucu özetleri sesli de gelir; /ses kapat (ya da "sesli yanıt vermeyi kes") ile kapanır, /ses durumu ve aç/kapat düğmesini gösterir. Kod, uzun adres, anahtar, parmak izi okunmaz; PIN sesle gönderilmez.
 
 Fotoğraf ve dosyalar aktarılmaz; açıklaması varsa yalnız açıklama gider.""",
     "uzak": """📲 Uzak onay (bellek)
@@ -2030,14 +2030,50 @@ class Bot:
         with self.durum.kilit:
             return bool(self.durum.v.get("sesli_yanit_modu"))
 
-    def _kalici_sesli_mod_ayarla(self, acik: bool, mid: int) -> bool:
-        if acik and not self.ayar.get("sesli_yanit", True):
-            self.yaz("⚠️ Ayar dosyasında sesli_yanit kapalı olduğu için kalıcı sesli yanıt açılamadı.", yanitla=mid)
-            return False
+    def _sesli_mod_yaz(self, acik: bool) -> None:
         with self.durum.kilit:
             self.durum.v["sesli_yanit_modu"] = bool(acik)
             self.durum.kaydet()
         gunluk("kalıcı sesli yanıt:", "açık" if acik else "kapalı")
+
+    def _ses_menusu(self) -> tuple[str, list]:
+        """/ses: durum ve tek dokunuşla aç/kapat. Düğme istenen durumu taşır (ters çevirmez): çift dokunuş ya da eski
+        bir menü durumu yanlışlıkla geri almaz."""
+        acik, izinli = self.kalici_sesli_mod(), bool(self.ayar.get("sesli_yanit", True))
+        metin = (f"{'🔊' if acik else '🔇'} Kalıcı sesli yanıt: {'açık' if acik else 'kapalı'}\n\n"
+                 + ("Her yanıt metnin yanında sesli de gelir." if acik else
+                    "Yanıtlar yalnız sesli mesajınızda ya da siz istediğinizde sesli gelir."))
+        if not izinli:
+            metin += "\n⚠️ Ayar dosyasında sesli_yanit kapalı; sesli yanıt gönderilmez."
+        metin += "\n\nMetinle: /ses ac · /ses kapat"
+        dugmeler = []
+        if acik or izinli:
+            dugmeler.append([{"text": "🔇 Sesi kapat" if acik else "🔊 Sesi aç", "callback_data": f"sm|0|{0 if acik else 1}"}])
+        return metin, dugmeler + [[{"text": "✖ Menüyü kapat", "callback_data": "sm|0|x"}]]
+
+    def _ses_dugmesi(self, cq: dict, secim: str) -> None:
+        mesaj_id = (cq.get("message") or {}).get("message_id")
+        if secim == "x":
+            self._cevapla(cq["id"])
+            self._duzenle_sessiz(mesaj_id, f"Kalıcı sesli yanıt: {'açık' if self.kalici_sesli_mod() else 'kapalı'} (/ses)")
+            return
+        if secim not in ("0", "1"):
+            self._cevapla(cq["id"], "Geçersiz seçim.")
+            return
+        acik = secim == "1"
+        if acik and not self.ayar.get("sesli_yanit", True):
+            self._cevapla(cq["id"], "Ayar dosyasında sesli_yanit kapalı; açılamadı.")
+        else:
+            if acik != self.kalici_sesli_mod():
+                self._sesli_mod_yaz(acik)
+            self._cevapla(cq["id"], "Sesli yanıt açıldı" if acik else "Sesli yanıt kapatıldı")
+        self._duzenle_sessiz(mesaj_id, *self._ses_menusu())
+
+    def _kalici_sesli_mod_ayarla(self, acik: bool, mid: int) -> bool:
+        if acik and not self.ayar.get("sesli_yanit", True):
+            self.yaz("⚠️ Ayar dosyasında sesli_yanit kapalı olduğu için kalıcı sesli yanıt açılamadı.", yanitla=mid)
+            return False
+        self._sesli_mod_yaz(acik)
         if acik:
             self.yaz("🔊 Kalıcı sesli yanıt açıldı. Siz kapatana kadar her yanıt sesli de gelecek. (/ses kapat)", yanitla=mid)
         else:
@@ -2048,11 +2084,8 @@ class Bot:
     def ses_komutu(self, arg: str, mid: int) -> None:
         a = tr_katla(arg).strip()
         if not a or a == "durum":
-            if self.kalici_sesli_mod():
-                ek = " (uyarı: ayarda sesli_yanit kapalı)" if not self.ayar.get("sesli_yanit", True) else ""
-                self.yaz(f"🔊 Kalıcı sesli yanıt: açık (/ses kapat){ek}", yanitla=mid)
-            else:
-                self.yaz("🔇 Kalıcı sesli yanıt: kapalı (/ses ac)", yanitla=mid)
+            metin, dugmeler = self._ses_menusu()
+            self.yaz(metin, yanitla=mid, dugmeler=dugmeler)
         elif a in ("ac", "on", "1", "evet", "baslat", "kalici"):
             self._kalici_sesli_mod_ayarla(True, mid)
         elif a in ("kapat", "off", "0", "hayir", "kes", "dur", "durdur"):
@@ -2550,6 +2583,9 @@ class Bot:
         mesaj = cq.get("message") or {}
         if tur == "f":  # form düğmeleri: kendi kayıtları (çok adımlı, aynı ileti düzenlenir)
             self.form_ilet.geri_cagri(cq)
+            return
+        if tur == "sm":  # /ses menüsü: kayıt tutmaz, istenen durumu taşır
+            self._ses_dugmesi(cq, secim)
             return
         if tur in ("w", "q"):  # çalışan sohbetler / kota mesajındaki Yenile: kayıt tutmaz, aynı anda bir tane
             hedef = self._calisan_gonder if tur == "w" else self._kota_gonder
