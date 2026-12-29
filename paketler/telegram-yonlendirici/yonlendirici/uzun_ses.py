@@ -471,7 +471,23 @@ def eski_isleri_temizle(durum_dizini: Path, simdi: float | None = None,
 
 
 # ------------------------------------------------------------------ Whisper kalıcı parça işçisi
-def whisper_parcalar_komutu(ayar: dict, systemd_var: bool | None = None) -> list[str]:
+def _systemd_birim_adi() -> str:
+    return f"tg-stt-{os.getpid()}-{secrets.token_hex(4)}"
+
+
+def _systemd_birim_durdur(birim: str) -> None:
+    try:
+        subprocess.run(
+            ["systemctl", "--user", "stop", birim],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=5, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def whisper_parcalar_komutu(ayar: dict, systemd_var: bool | None = None,
+                            birim: str | None = None) -> list[str]:
     py = os.path.expanduser(str(ayar.get("stt_python") or A.VARSAYILAN["stt_python"]))
     cmd = [py, "-I", str(SES.STT_ISCI), "--parcalar"]
     model = ayar.get("stt_model")
@@ -483,9 +499,10 @@ def whisper_parcalar_komutu(ayar: dict, systemd_var: bool | None = None) -> list
     if systemd_var is None:
         systemd_var = bool(shutil.which("systemd-run"))
     if ayar.get("stt_systemd_run", True) and systemd_var:
+        u = birim or _systemd_birim_adi()
         return [
             "systemd-run", "--user", "--quiet", "--wait", "--pipe", "--collect",
-            "-p", "MemoryMax=4G", "-p", "Nice=10", "-p", "CPUWeight=20", *cmd,
+            f"--unit={u}", "-p", "MemoryMax=4G", "-p", "Nice=10", "-p", "CPUWeight=20", *cmd,
         ]
     return cmd
 
@@ -493,26 +510,37 @@ def whisper_parcalar_komutu(ayar: dict, systemd_var: bool | None = None) -> list
 class WhisperParcaIscisi:
     """`stt_isci.py --parcalar` sürecini tek model yüklemesiyle açık tutar; çökmede yeniden başlar."""
 
-    def __init__(self, ayar: dict, systemd_var: bool | None = None, cmd: list[str] | None = None):
+    def __init__(self, ayar: dict, systemd_var: bool | None = None, cmd: list[str] | None = None,
+                 birim_durdur=None):
         self._ayar = ayar
         self._systemd_var = systemd_var
         self._cmd = cmd
+        self._birim_durdur = birim_durdur or _systemd_birim_durdur
+        self._birim: str | None = None
         self._p: subprocess.Popen | None = None
 
     def _baslat(self) -> None:
         if self._p is not None and self._p.poll() is None:
             return
         self.kapat()
-        cmd = self._cmd or whisper_parcalar_komutu(self._ayar, systemd_var=self._systemd_var)
+        self._birim = None
+        if self._cmd:
+            cmd = self._cmd
+        else:
+            sv = self._systemd_var if self._systemd_var is not None else bool(shutil.which("systemd-run"))
+            if self._ayar.get("stt_systemd_run", True) and sv:
+                self._birim = _systemd_birim_adi()
+            cmd = whisper_parcalar_komutu(self._ayar, systemd_var=sv, birim=self._birim)
         try:
             self._p = subprocess.Popen(
                 cmd,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
         except OSError as e:
+            self._birim = None
             raise SES.SesHatasi(f"işçi başlatılamadı ({type(e).__name__})") from None
 
     def coz(self, dosya: Path, sure: float, dur_istegi: threading.Event | None = None) -> dict:
@@ -560,9 +588,12 @@ class WhisperParcaIscisi:
 
     def kapat(self, zorla: bool = False) -> None:
         p = self._p
+        birim = self._birim
         self._p = None
+        self._birim = None
         if p is None:
             return
+        durdur_gerekli = zorla
         if not zorla:
             try:
                 if p.stdin:
@@ -572,10 +603,12 @@ class WhisperParcaIscisi:
             try:
                 p.wait(timeout=5.0)
             except subprocess.TimeoutExpired:
-                SES._surec_durdur(p)
-        else:
+                durdur_gerekli = True
+        if durdur_gerekli:
             SES._surec_durdur(p)
-        for b in (p.stdin, p.stdout, p.stderr):
+            if birim:
+                self._birim_durdur(birim)
+        for b in (p.stdin, p.stdout):
             if b:
                 try:
                     b.close()
@@ -671,13 +704,13 @@ def uzun_stt_calistir(
             parca_zaman_asimi = max(stt_azami, parca_sure * 3.0)
             wav_yol = is_dizini / f"parca_{no:04d}.wav"
             try:
-                cikar(ozgun, bas, son, wav_yol)
                 basarili = False
                 son_hata = ""
                 for _deneme in range(PARCA_AZAMI_DENEME):
                     if dur_istegi is not None and dur_istegi.is_set():
                         raise SES.SesHatasi("işlem durduruldu")
                     try:
+                        cikar(ozgun, bas, son, wav_yol)
                         if model == "tinyasr":
                             g = dict(t_ayar or {})
                             g["zaman_asimi_sn"] = max(float(g.get("zaman_asimi_sn", 15)), parca_sure * 2.0)
@@ -694,10 +727,10 @@ def uzun_stt_calistir(
                         sonuclar[no] = kayit
                         basarili = True
                         break
-                    except SES.SesHatasi as e:
-                        if "durduruldu" in str(e) and dur_istegi is not None and dur_istegi.is_set():
-                            raise
-                        son_hata = str(e)
+                    except (SES.SesHatasi, OSError, subprocess.TimeoutExpired) as e:
+                        if dur_istegi is not None and dur_istegi.is_set():
+                            raise SES.SesHatasi("işlem durduruldu") from None
+                        son_hata = f"{type(e).__name__}: {e}" if not isinstance(e, SES.SesHatasi) else str(e)
                         if isci is not None:
                             isci.kapat(zorla=True)
                 if not basarili:
@@ -960,40 +993,48 @@ def uzun_tts_calistir(
     birlestir = birlestir_fn or (lambda xs, dst: ogg_birlestir(xs, dst, ffmpeg=ffmpeg))
 
     sonuclar = sonuclari_oku(is_dizini)
-    kismi_hata: tuple[int, str] | None = None
+    kayitli_kismi = bilgi.get("kismi_hata")
+    kismi_hata: tuple[int, str] | None = (
+        (int(kayitli_kismi[0]), str(kayitli_kismi[1]))
+        if isinstance(kayitli_kismi, list) and len(kayitli_kismi) == 2
+        else None
+    )
 
-    for i, metin in enumerate(parcalar):
-        mevcut = sonuclar.get(i)
-        if mevcut and (is_dizini / str(mevcut.get("dosya") or "")).is_file():
-            continue
-        if dur_istegi is not None and dur_istegi.is_set():
-            raise SES.SesHatasi("işlem durduruldu")
-        hedef_ogg = is_dizini / f"p_{i:04d}.ogg"
-        basarili = False
-        son_hata = ""
-        for _deneme in range(PARCA_AZAMI_DENEME):
+    if kismi_hata is None:
+        for i, metin in enumerate(parcalar):
+            mevcut = sonuclar.get(i)
+            if mevcut and (is_dizini / str(mevcut.get("dosya") or "")).is_file():
+                continue
             if dur_istegi is not None and dur_istegi.is_set():
                 raise SES.SesHatasi("işlem durduruldu")
-            try:
-                if oncelik_kilidi is not None:
-                    with oncelik_kilidi.uzun():
+            hedef_ogg = is_dizini / f"p_{i:04d}.ogg"
+            basarili = False
+            son_hata = ""
+            for _deneme in range(PARCA_AZAMI_DENEME):
+                if dur_istegi is not None and dur_istegi.is_set():
+                    raise SES.SesHatasi("işlem durduruldu")
+                try:
+                    if oncelik_kilidi is not None:
+                        with oncelik_kilidi.uzun():
+                            wav = wav_al(metin)
+                    else:
                         wav = wav_al(metin)
-                else:
-                    wav = wav_al(metin)
-                sure_sn = wav_suresi(wav)
-                opus_yap(wav, hedef_ogg)
-                del wav
-                boyut = hedef_ogg.stat().st_size
-                kayit = {"no": i, "dosya": hedef_ogg.name, "bayt": boyut, "sure_sn": round(sure_sn, 2)}
-                sonuc_ekle(is_dizini, kayit)
-                sonuclar[i] = kayit
-                basarili = True
+                    sure_sn = wav_suresi(wav)
+                    opus_yap(wav, hedef_ogg)
+                    del wav
+                    boyut = hedef_ogg.stat().st_size
+                    kayit = {"no": i, "dosya": hedef_ogg.name, "bayt": boyut, "sure_sn": round(sure_sn, 2)}
+                    sonuc_ekle(is_dizini, kayit)
+                    sonuclar[i] = kayit
+                    basarili = True
+                    break
+                except Exception as e:  # noqa: BLE001
+                    son_hata = str(e)[:160]
+            if not basarili:
+                kismi_hata = (i + 1, son_hata)
+                bilgi["kismi_hata"] = [i + 1, son_hata]
+                is_yaz(is_dizini, bilgi)
                 break
-            except Exception as e:  # noqa: BLE001
-                son_hata = str(e)[:160]
-        if not basarili:
-            kismi_hata = (i + 1, son_hata)
-            break
 
     tamamlanan = [sonuclar[i] for i in range(len(parcalar)) if i in sonuclar]
     if not tamamlanan:
@@ -1001,7 +1042,15 @@ def uzun_tts_calistir(
 
     hedef_kok = cikti_dizini or is_dizini
     hedef_kok.mkdir(parents=True, exist_ok=True)
-    gruplar = tts_dosyalari_grupla(tamamlanan, azami_bayt=azami_bayt, azami_sn=azami_sn)
+    kayitli_gruplar = bilgi.get("cikti_gruplari")
+    if isinstance(kayitli_gruplar, list) and kayitli_gruplar:
+        gruplar = [[sonuclar[no] for no in g if no in sonuclar] for g in kayitli_gruplar]
+        gruplar = [g for g in gruplar if g]
+    else:
+        gruplar = tts_dosyalari_grupla(tamamlanan, azami_bayt=azami_bayt, azami_sn=azami_sn)
+        bilgi["cikti_gruplari"] = [[int(k["no"]) for k in g] for g in gruplar]
+        is_yaz(is_dizini, bilgi)
+
     ciktilar: list[dict] = []
     for idx, grup in enumerate(gruplar, 1):
         cikti_yol = hedef_kok / f"cikti_{idx:03d}.ogg"
@@ -1009,7 +1058,11 @@ def uzun_tts_calistir(
             kaynaklar = [is_dizini / k["dosya"] for k in grup]
             birlestir(kaynaklar, cikti_yol)
         sure_toplam = round(sum(float(k.get("sure_sn") or 0.0) for k in grup), 2)
-        ciktilar.append({"yol": cikti_yol, "sure_sn": sure_toplam, "bayt": cikti_yol.stat().st_size})
+        grup_metin = " ".join(parcalar[int(k["no"])] for k in grup if int(k["no"]) < len(parcalar))
+        ciktilar.append({
+            "yol": cikti_yol, "sure_sn": sure_toplam, "bayt": cikti_yol.stat().st_size,
+            "metin": grup_metin[:2000],
+        })
     return {
         "dosyalar": ciktilar,
         "sure_sn": round(sum(c["sure_sn"] for c in ciktilar), 2),
@@ -1040,6 +1093,9 @@ class UzunSesYoneticisi:
         self.opus_cevir_fn = None
         self.birlestir_fn = None
         self.systemd_var: bool | None = None
+        self._stt_hata_bekleme = (2.0, 5.0)
+        self._yanki_bekleme = (1.0, 2.0)
+        self._tts_gonder_bekleme = (30.0, 120.0, 300.0)
 
     @property
     def _durum_dizini(self) -> Path:
@@ -1135,8 +1191,8 @@ class UzunSesYoneticisi:
         return is_dizini
 
     def _stt_isci_baslat(self) -> None:
-        self._uyandir.set()
         with self._kilit:
+            self._uyandir.set()
             if self._calisan_t is not None and self._calisan_t.is_alive():
                 return
             t = threading.Thread(target=self._stt_dongusu, daemon=True, name="uzun-stt")
@@ -1146,24 +1202,58 @@ class UzunSesYoneticisi:
 
     def _stt_dongusu(self) -> None:
         while not self.bot.dur_istegi.is_set():
-            isler = self._isleri_listele("stt")
-            if not isler:
-                self._uyandir.clear()
-                if not self._isleri_listele("stt"):
-                    self._golge_tetikle()
-                    return
-                continue
-            is_dizini, _bilgi = isler[0]
             with self._kilit:
-                self._stt_aktif = True
+                isler = self._isleri_listele("stt")
+                if not isler:
+                    self._calisan_t = None
+                    self._uyandir.clear()
+                    break
+                simdi = time.time()
+                hazir = [(d, b) for d, b in isler if float(b.get("sonraki_deneme_ts") or 0) <= simdi]
+                if not hazir:
+                    en_yakin = min(float(b.get("sonraki_deneme_ts") or simdi) for _, b in isler)
+                    bekle = max(0.05, en_yakin - simdi)
+                    self._uyandir.clear()
+                else:
+                    is_dizini, _bilgi = hazir[0]
+                    self._stt_aktif = True
+                    bekle = 0.0
+            if bekle > 0.0:
+                son = time.monotonic() + bekle
+                while not self.bot.dur_istegi.is_set() and not self._uyandir.is_set():
+                    kalan = son - time.monotonic()
+                    if kalan <= 0:
+                        break
+                    self.bot.dur_istegi.wait(min(kalan, 0.25))
+                continue
             try:
                 self._stt_isi_isle(is_dizini)
             except Exception as e:  # noqa: BLE001
                 if not self.bot.dur_istegi.is_set():
                     self.bot.gunluk("uzun STT hatası:", type(e).__name__, str(e)[:160])
+                    b = is_oku(is_dizini)
+                    if b is not None:
+                        n = int(b.get("hata_sayisi") or 0) + 1
+                        b["hata_sayisi"] = n
+                        b["son_hata"] = f"{type(e).__name__}: {str(e)[:120]}"
+                        if n >= 3:
+                            self.bot._yaz_sessiz(
+                                f"⚠️ Uzun ses işi art arda {n} kez başarısız oldu ve kaldırıldı ({type(e).__name__}).",
+                                b.get("mid"),
+                            )
+                            shutil.rmtree(is_dizini, ignore_errors=True)
+                        else:
+                            aralik = self._stt_hata_bekleme[min(n - 1, len(self._stt_hata_bekleme) - 1)]
+                            b["sonraki_deneme_ts"] = time.time() + float(aralik)
+                            is_yaz(is_dizini, b)
             finally:
                 with self._kilit:
                     self._stt_aktif = False
+        with self._kilit:
+            if self._calisan_t is threading.current_thread():
+                self._calisan_t = None
+        if not self.bot.dur_istegi.is_set():
+            self._golge_tetikle()
 
     def _stt_isi_isle(self, is_dizini: Path) -> None:
         bilgi = is_oku(is_dizini)
@@ -1196,6 +1286,19 @@ class UzunSesYoneticisi:
 
         bilgi = is_oku(is_dizini) or bilgi
         teslim = bilgi.setdefault("teslim", {"yanki": False, "arsiv": False, "yonlendir": False, "transkript_yol": None})
+        if teslim.get("yonlendir") == "basladi":
+            self.bot._yaz_sessiz(
+                "⚠️ Yazıya dökülen metin yukarıda; asistana ulaştığı doğrulanamadı, gerekirse yineleyin.",
+                mid,
+            )
+            shutil.rmtree(is_dizini, ignore_errors=True)
+            return
+
+        if sonuc.get("parca_sayisi", 0) > 0 and sonuc.get("hatali_parca") == sonuc.get("parca_sayisi"):
+            self.bot._yaz_sessiz("⚠️ Uzun ses çözülemedi; lütfen tekrar deneyin.", mid)
+            shutil.rmtree(is_dizini, ignore_errors=True)
+            return
+
         transkript = (sonuc.get("text") or "").strip()
         sure_sn = float(sonuc.get("duration") or bilgi.get("sure_sn") or 0.0)
         if not transkript:
@@ -1217,23 +1320,32 @@ class UzunSesYoneticisi:
                 teslim["transkript_yol"] = str(transkript_yol)
                 is_yaz(is_dizini, bilgi)
 
-        # 1) Telegram yankısı / .txt belge teslimi
+        # 1) Telegram yankısı / .txt belge teslimi (en çok 3 deneme, artan bekleme)
+        yanki_basarisiz = False
         if not teslim.get("yanki"):
-            try:
-                if uzun_metin and transkript_yol is not None and hasattr(self.bot.tg, "belge_gonder"):
-                    ozet = f"🎤 Uzun ses çözüldü ({sure_txt}, {sozcuk_sayisi} sözcük)."
-                    self.bot.tg.belge_gonder(
-                        self.bot.chat, transkript_yol,
-                        dosya_adi=f"transkript_{mid}.txt", aciklama=ozet, yanitla=mid,
-                    )
-                else:
-                    self.bot.yaz(f"🎤 {transkript}", yanitla=mid)
-                teslim["yanki"] = True
-                is_yaz(is_dizini, bilgi)
-            except TelegramHata as e:
-                self.bot.gunluk("uzun ses yankısı gönderilemedi:", e)
-                if self.bot.dur_istegi.is_set():
-                    return
+            for deneme in range(3):
+                try:
+                    if uzun_metin and transkript_yol is not None and hasattr(self.bot.tg, "belge_gonder"):
+                        ozet = f"🎤 Uzun ses çözüldü ({sure_txt}, {sozcuk_sayisi} sözcük)."
+                        self.bot.tg.belge_gonder(
+                            self.bot.chat, transkript_yol,
+                            dosya_adi=f"transkript_{mid}.txt", aciklama=ozet, yanitla=mid,
+                        )
+                    else:
+                        self.bot.yaz(f"🎤 {transkript}", yanitla=mid)
+                    teslim["yanki"] = True
+                    is_yaz(is_dizini, bilgi)
+                    break
+                except TelegramHata as e:
+                    self.bot.gunluk("uzun ses yankısı gönderilemedi:", e)
+                    if self.bot.dur_istegi.is_set():
+                        return
+                    if deneme < 2:
+                        aralik = self._yanki_bekleme[min(deneme, len(self._yanki_bekleme) - 1)]
+                        if self.bot.dur_istegi.wait(float(aralik)):
+                            return
+                    else:
+                        yanki_basarisiz = True
 
         # 2) Arşiv + gölge (birleşik metinde PIN/kod denetimi)
         ozgun_yol = is_dizini / str(bilgi.get("dosya") or "ozgun.bin")
@@ -1291,14 +1403,28 @@ class UzunSesYoneticisi:
                 metin = transkript
             if aciklama_temiz:
                 metin = f"{metin}\n\n{aciklama_temiz}"
-            rt = bilgi.get("rt")
-            if not (rt and self.bot.form_ilet.metin_yaniti(rt.get("message_id"), metin, mid)):
-                self.bot.yonlendir(
-                    metin, mid, bilgi.get("oturum"),
-                    sesli=True, onay_baglami="", isaret=str(bilgi.get("isaret") or ""),
-                )
+            teslim["yonlendir"] = "basladi"
+            is_yaz(is_dizini, bilgi)
+            try:
+                rt = bilgi.get("rt")
+                if not (rt and self.bot.form_ilet.metin_yaniti(rt.get("message_id"), metin, mid)):
+                    self.bot.yonlendir(
+                        metin, mid, bilgi.get("oturum"),
+                        sesli=True, onay_baglami="", isaret=str(bilgi.get("isaret") or ""),
+                    )
+            except Exception as e:  # noqa: BLE001
+                self.bot.gunluk("uzun ses yönlendirilemedi:", type(e).__name__, str(e)[:120])
+                if not self.bot.dur_istegi.is_set():
+                    self.bot._yaz_sessiz(
+                        "⚠️ Yazıya dökülen metin yukarıda; asistana ulaştığı doğrulanamadı, gerekirse yineleyin.",
+                        mid,
+                    )
+                    shutil.rmtree(is_dizini, ignore_errors=True)
+                return
             teslim["yonlendir"] = True
             is_yaz(is_dizini, bilgi)
+            if yanki_basarisiz:
+                self.bot._yaz_sessiz("⚠️ Transkript yankısı gönderilemedi; metin asistana iletildi.", mid)
 
         # Teslim tamam: iş dizinini sil
         shutil.rmtree(is_dizini, ignore_errors=True)
@@ -1328,11 +1454,12 @@ class UzunSesYoneticisi:
             sonuclar: dict[int, dict] = {}
             tepe_mb = None
             hatali = False
+            kesildi = False
             try:
                 with tempfile.TemporaryDirectory(dir=SES.gecici_dizin_hazirla(self._durum_dizini), prefix="ugolge-") as td:
                     for p in parcalar:
                         if self.bot.dur_istegi.is_set() or self._bekleyen_is_var_mi("stt"):
-                            hatali = True
+                            kesildi = True
                             break
                         wav_yol = Path(td) / f"p_{p['no']:04d}.wav"
                         try:
@@ -1348,6 +1475,11 @@ class UzunSesYoneticisi:
                                 hatali = True
                         finally:
                             wav_yol.unlink(missing_ok=True)
+                if kesildi:
+                    if not self.bot.dur_istegi.is_set():
+                        with self._kilit:
+                            self._golge_kuyruk.insert(0, paket)
+                    return
                 birlesik = parca_metinlerini_birlestir(parcalar, sonuclar) if sonuclar else None
                 arsiv = paket.get("arsiv")
                 if isinstance(arsiv, dict) and arsiv.get("dizin") and arsiv.get("sha256"):
@@ -1360,7 +1492,7 @@ class UzunSesYoneticisi:
             except Exception as e:  # noqa: BLE001
                 self.bot.gunluk("uzun gölge STT hatası:", type(e).__name__)
             finally:
-                if paket.get("sil_sonra"):
+                if not kesildi and paket.get("sil_sonra"):
                     try:
                         dosya.unlink(missing_ok=True)
                     except OSError:
@@ -1462,10 +1594,10 @@ class UzunSesYoneticisi:
                 opus_cevir_fn=self.opus_cevir_fn,
                 birlestir_fn=self.birlestir_fn,
             )
-        except SES.SesHatasi as e:
+        except Exception as e:  # noqa: BLE001
             if self.bot.dur_istegi.is_set():
                 return  # kalıcı iş diskte kalır, açılışta sürer
-            self.bot.gunluk("uzun seslendirme üretilemedi:", e)
+            self.bot.gunluk("uzun seslendirme üretilemedi:", type(e).__name__, str(e)[:120])
             if hata_bildir:
                 self.bot._yaz_sessiz(f"⚠️ Sesli yanıt üretilemedi: {str(e)[:160]}", mid, sid)
             if kalici:
@@ -1475,12 +1607,16 @@ class UzunSesYoneticisi:
         if self.bot.dur_istegi.is_set():
             return
 
+        bilgi = is_oku(is_dizini) or bilgi
         dosyalar = sonuc["dosyalar"]
         kismi = sonuc["kismi_hata"]
-        if kismi is not None:
+        if kismi is not None and not bilgi.get("kismi_bildirildi"):
             no, hata = kismi
             ek = " O ana dek üretilen bölüm gönderiliyor." if dosyalar else ""
             self.bot._yaz_sessiz(f"⚠️ Seslendirme {no}. parçada durdu ({hata[:100]}).{ek}", mid, sid)
+            bilgi["kismi_bildirildi"] = True
+            if kalici:
+                is_yaz(is_dizini, bilgi)
         if not dosyalar:
             if kalici:
                 shutil.rmtree(is_dizini, ignore_errors=True)
@@ -1494,21 +1630,45 @@ class UzunSesYoneticisi:
                 return
             d = dosyalar[idx]
             aciklama = f"{idx + 1}/{toplam}" if toplam > 1 else None
-            try:
-                ses_mid = self.bot.tg.ses_gonder(
-                    self.bot.chat, d["yol"], yanitla=mid,
-                    sure=int(round(d["sure_sn"])) if d["sure_sn"] > 0 else None,
-                    dosya_adi=f"yanit_{idx + 1}.ogg" if toplam > 1 else "yanit.ogg",
-                    aciklama=aciklama,
-                )
-            except TelegramHata as e:
-                self.bot.gunluk("uzun sesli yanıt gönderilemedi:", e)
-                if hata_bildir:
-                    self.bot._yaz_sessiz(f"⚠️ Sesli yanıt gönderilemedi ({idx + 1}/{toplam}): {str(e)[:140]}", mid, sid)
+            ses_mid = None
+            son_hata: TelegramHata | None = None
+            deneme_sayisi = 1 + len(self._tts_gonder_bekleme) if kalici else 1
+            for deneme in range(deneme_sayisi):
+                if self.bot.dur_istegi.is_set():
+                    return
+                try:
+                    ses_mid = self.bot.tg.ses_gonder(
+                        self.bot.chat, d["yol"], yanitla=mid,
+                        sure=int(round(d["sure_sn"])) if d["sure_sn"] > 0 else None,
+                        dosya_adi=f"yanit_{idx + 1}.ogg" if toplam > 1 else "yanit.ogg",
+                        aciklama=aciklama,
+                    )
+                    son_hata = None
+                    break
+                except TelegramHata as e:
+                    son_hata = e
+                    self.bot.gunluk("uzun sesli yanıt gönderilemedi:", e)
+                    if getattr(e, "zaman_asimi", False) or "TimeoutError" in str(e):
+                        break  # sonuç belirsiz: çift gönderim olmaması için yineleme yok
+                    if deneme < deneme_sayisi - 1:
+                        bekle = float(self._tts_gonder_bekleme[deneme])
+                        if self.bot.dur_istegi.wait(bekle):
+                            return
+            if son_hata is not None:
+                if hata_bildir and not self.bot.dur_istegi.is_set():
+                    self.bot._yaz_sessiz(
+                        f"⚠️ Sesli yanıt gönderilemedi ({idx}/{toplam} dosya gönderildi): {str(son_hata)[:140]}",
+                        mid, sid,
+                    )
+                if kalici and not self.bot.dur_istegi.is_set():
+                    shutil.rmtree(is_dizini, ignore_errors=True)
                 return
             son_mid = ses_mid
-            if ses_mid and sid:
-                self.bot.durum.esle([ses_mid], sid)
+            if ses_mid:
+                self.bot.gunluk("sesli ileti gönderildi:", ses_mid, "yanıtladığı:", mid, f"({idx + 1}/{toplam})")
+                self.bot.isaretler.kaydet(ses_mid, str(d.get("metin") or "")[:2000])
+                if sid:
+                    self.bot.durum.esle([ses_mid], sid)
             bilgi["gonderilen"] = idx + 1
             if kalici:
                 is_yaz(is_dizini, bilgi)

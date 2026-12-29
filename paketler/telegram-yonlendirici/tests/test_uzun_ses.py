@@ -730,5 +730,362 @@ class DenetciCliTest(unittest.TestCase):
             self.assertEqual(len(v2["dosyalar"]), 1)
 
 
+class DenetimTur2Test(unittest.TestCase):
+    def setUp(self):
+        self._botlar = []
+
+    def tearDown(self):
+        for b in self._botlar:
+            b.dur_istegi.set()
+            if b.uzun_ses._calisan_t is not None:
+                b.uzun_ses._calisan_t.join(timeout=2.0)
+
+    def _bot_kur(self, td: str, ek_ayar: dict | None = None):
+        tg = SahteUzunTG()
+        oc = SessizOC([])
+        ay = ayar()
+        if ek_ayar:
+            ay.update(ek_ayar)
+        durum = A.Durum(Path(td) / "durum" / "durum.json")
+        durum.v["chat_id"] = 42
+        durum.v["user_id"] = 7
+        bot = Bot(tg, oc, ay, durum, uyku=lambda s: None, izleme_aralik=0.01)
+        bot.uzun_ses._stt_hata_bekleme = (0.05, 0.05)
+        bot.uzun_ses._yanki_bekleme = (0.01, 0.01)
+        bot.uzun_ses._tts_gonder_bekleme = (0.01, 0.01, 0.01)
+        self._botlar.append(bot)
+        return bot, tg, oc
+
+    def test_1_stt_dongusu_sonsuz_dongu_olmaz_ve_siradaki_isi_tutmaz(self):
+        with tempfile.TemporaryDirectory() as td:
+            bot, tg, oc = self._bot_kur(td)
+            _, d1 = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
+            (d1 / "ozgun.ogg").write_bytes(b"1")
+            UZUN.is_yaz(d1, {"tur": "stt", "kimlik": d1.name, "olusturma_ts": 1.0, "mid": 101,
+                             "model": "whisper", "dosya": "ozgun.ogg", "sure_sn": 150.0, "parcalar": []})
+            _, d2 = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
+            (d2 / "ozgun.ogg").write_bytes(b"2")
+            UZUN.is_yaz(d2, {"tur": "stt", "kimlik": d2.name, "olusturma_ts": 2.0, "mid": 102,
+                             "model": "whisper", "dosya": "ozgun.ogg", "sure_sn": 150.0,
+                             "parcalar": [{"no": 0, "bas": 0.0, "son": 150.0, "ortusme": False}]})
+            UZUN.sonuc_ekle(d2, {"no": 0, "bas": 0.0, "son": 150.0, "metin": "ikinci iş bitti", "hata": None})
+
+            olaylar = []
+            orijinal = bot.uzun_ses._stt_isi_isle
+
+            def sahte_isle(is_d: Path):
+                olaylar.append(is_d.name)
+                if is_d == d1:
+                    raise OSError("disk dolu")
+                orijinal(is_d)
+
+            bot.uzun_ses._stt_isi_isle = sahte_isle
+            bot.uzun_ses._stt_isci_baslat()
+            son = time.monotonic() + 5.0
+            while (d1.exists() or d2.exists()) and time.monotonic() < son:
+                time.sleep(0.02)
+
+            self.assertFalse(d1.exists())
+            self.assertFalse(d2.exists())
+            self.assertEqual(olaylar.count(d1.name), 3)
+            # d1 ilk hatada beklerken d2 hemen işlendi (d1'in 3. denemesinden önce)
+            self.assertLess(olaylar.index(d2.name), len(olaylar) - 1)
+            self.assertTrue(any("3 kez başarısız" in g["metin"] for g in tg.giden))
+            self.assertTrue(any("ikinci iş bitti" in m[1] for m in oc.gonderilen))
+
+    def test_2_uyandirma_yarisi_kilit_altinda(self):
+        with tempfile.TemporaryDirectory() as td:
+            bot, _, oc = self._bot_kur(td)
+            # İşçi boş döngüden çıkarken aynı kilit altında _calisan_t=None yapılır;
+            # hemen ardından eklenen iş yeni işçi başlatır ve tamamlanır.
+            bot.uzun_ses._stt_isci_baslat()
+            if bot.uzun_ses._calisan_t is not None:
+                bot.uzun_ses._calisan_t.join(timeout=2.0)
+            self.assertIsNone(bot.uzun_ses._calisan_t)
+
+            _, d = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
+            (d / "ozgun.ogg").write_bytes(b"X")
+            UZUN.is_yaz(d, {"tur": "stt", "kimlik": d.name, "olusturma_ts": time.time(), "mid": 201,
+                            "model": "whisper", "dosya": "ozgun.ogg", "sure_sn": 150.0,
+                            "parcalar": [{"no": 0, "bas": 0.0, "son": 150.0, "ortusme": False}]})
+            UZUN.sonuc_ekle(d, {"no": 0, "bas": 0.0, "son": 150.0, "metin": "yarış yok", "hata": None})
+            bot.uzun_ses._stt_isci_baslat()
+            son = time.monotonic() + 3.0
+            while d.exists() and time.monotonic() < son:
+                time.sleep(0.02)
+            self.assertFalse(d.exists())
+            self.assertTrue(any("yarış yok" in m[1] for m in oc.gonderilen))
+
+    def test_3_parca_cikar_hatasi_yalniz_o_parcayi_etkiler_ve_tumu_hataliysa_asistana_gitmez(self):
+        with tempfile.TemporaryDirectory() as td:
+            is_d = Path(td) / "stt_cikar"
+            is_d.mkdir(mode=0o700)
+            (is_d / "ozgun.ogg").write_bytes(b"OggS")
+            parcalar = [
+                {"no": 0, "bas": 0.0, "son": 90.0, "ortusme": False},
+                {"no": 1, "bas": 90.0, "son": 180.0, "ortusme": False},
+            ]
+            UZUN.is_yaz(is_d, {"tur": "stt", "kimlik": "stt_cikar", "olusturma_ts": time.time(),
+                               "model": "whisper", "dosya": "ozgun.ogg", "sure_sn": 180.0, "parcalar": parcalar})
+
+            class SahteIsci:
+                def coz(self, dosya, sure, dur_istegi=None):
+                    return {"text": "sağlam parça", "duration": 90.0}
+
+                def kapat(self, zorla=False):
+                    pass
+
+            def cikar_birinci_bozuk(src, b, s, dst):
+                if b >= 90.0:
+                    raise OSError("ffmpeg bozuk")
+                Path(dst).write_bytes(b"W")
+                return Path(dst)
+
+            res = UZUN.uzun_stt_calistir(is_d, ayar(), whisper_isci_ac=SahteIsci, parca_cikar_fn=cikar_birinci_bozuk)
+            self.assertIn("sağlam parça", res["text"])
+            self.assertIn("çözülemedi", res["text"])
+            self.assertEqual(res["hatali_parca"], 1)
+
+            # Bütün parçalar hatalıysa asistana gitmez, "çözülemedi" iletisi verilir
+            bot, tg, oc = self._bot_kur(td)
+            _, d_tum = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
+            (d_tum / "ozgun.ogg").write_bytes(b"OggS")
+            UZUN.is_yaz(d_tum, {"tur": "stt", "kimlik": d_tum.name, "olusturma_ts": time.time(), "mid": 301,
+                                "model": "whisper", "dosya": "ozgun.ogg", "sure_sn": 180.0, "parcalar": parcalar})
+            bot.uzun_ses.whisper_isci_ac = SahteIsci
+            bot.uzun_ses.parca_cikar_fn = lambda src, b, s, dst: (_ for _ in ()).throw(OSError("bozuk"))
+            bot.uzun_ses._stt_isi_isle(d_tum)
+            self.assertEqual(oc.gonderilen, [])
+            self.assertTrue(any("çözülemedi" in g["metin"] for g in tg.giden))
+            self.assertFalse(d_tum.exists())
+
+    def test_4_ve_5_whisper_isci_stderr_devnull_ve_systemd_unit_stop(self):
+        import subprocess as sp
+
+        cmd = UZUN.whisper_parcalar_komutu(ayar(), systemd_var=True)
+        unit_arg = [a for a in cmd if a.startswith("--unit=")]
+        self.assertEqual(len(unit_arg), 1)
+
+        yakalanan = {}
+        durdurulan = []
+
+        class SahtePopen:
+            pid = 99999
+            stdin = io.BytesIO()
+            stdout = io.BytesIO()
+
+            def poll(self):
+                return None
+
+            def terminate(self):
+                pass
+
+            def wait(self, timeout=None):
+                return 0
+
+        def sahte_popen(c, **kw):
+            yakalanan["cmd"] = c
+            yakalanan["kw"] = kw
+            return SahtePopen()
+
+        isci = UZUN.WhisperParcaIscisi(ayar(), systemd_var=True, birim_durdur=lambda u: durdurulan.append(u))
+        with mock.patch.object(sp, "Popen", side_effect=sahte_popen):
+            isci._baslat()
+        self.assertEqual(yakalanan["kw"]["stderr"], sp.DEVNULL)
+        birim = isci._birim
+        self.assertIsNotNone(birim)
+        self.assertIn(f"--unit={birim}", yakalanan["cmd"])
+
+        # Zorla kapatmada systemctl stop çağrılır
+        isci.kapat(zorla=True)
+        self.assertEqual(durdurulan, [birim])
+
+    def test_6_yonlendir_basladi_kurtarma_ve_yanki_yeniden_deneme(self):
+        with tempfile.TemporaryDirectory() as td:
+            bot, tg, oc = self._bot_kur(td)
+            # A) Açılışta teslim.yonlendir=="basladi" → yeniden iletme, kullanıcıya bildir, işi kapat
+            _, d1 = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
+            (d1 / "ozgun.ogg").write_bytes(b"O")
+            UZUN.is_yaz(d1, {
+                "tur": "stt", "kimlik": d1.name, "olusturma_ts": time.time(), "mid": 601,
+                "model": "whisper", "dosya": "ozgun.ogg", "sure_sn": 150.0,
+                "parcalar": [{"no": 0, "bas": 0.0, "son": 150.0, "ortusme": False}],
+                "teslim": {"yanki": True, "arsiv": True, "yonlendir": "basladi", "transkript_yol": None},
+            })
+            UZUN.sonuc_ekle(d1, {"no": 0, "bas": 0.0, "son": 150.0, "metin": "önceki metin", "hata": None})
+            bot.uzun_ses._stt_isi_isle(d1)
+            self.assertEqual(oc.gonderilen, [])
+            self.assertTrue(any("doğrulanamadı" in g["metin"] for g in tg.giden))
+            self.assertFalse(d1.exists())
+
+            # B) Yankı 3 kez başarısız olursa yine de asistana iletir ve kısa uyarı yazar
+            _, d2 = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
+            (d2 / "ozgun.ogg").write_bytes(b"O")
+            UZUN.is_yaz(d2, {
+                "tur": "stt", "kimlik": d2.name, "olusturma_ts": time.time(), "mid": 602,
+                "model": "whisper", "dosya": "ozgun.ogg", "sure_sn": 150.0,
+                "parcalar": [{"no": 0, "bas": 0.0, "son": 150.0, "ortusme": False}],
+                "teslim": {"yanki": False, "arsiv": True, "yonlendir": False, "transkript_yol": None},
+            })
+            UZUN.sonuc_ekle(d2, {"no": 0, "bas": 0.0, "son": 150.0, "metin": "yankısız metin", "hata": None})
+            yanki_deneme = {"n": 0}
+            orijinal_yaz = bot.yaz
+
+            def bozuk_yanki(metin, *a, **k):
+                if metin.startswith("🎤"):
+                    yanki_deneme["n"] += 1
+                    raise TelegramHata("sendMessage: 502")
+                return orijinal_yaz(metin, *a, **k)
+
+            bot.yaz = bozuk_yanki
+            bot.uzun_ses._stt_isi_isle(d2)
+            self.assertEqual(yanki_deneme["n"], 3)
+            self.assertTrue(any("yankısız metin" in m[1] for m in oc.gonderilen))
+            self.assertTrue(any("yankısı gönderilemedi" in g["metin"] for g in tg.giden))
+
+    def test_7_golge_kesilince_paket_basa_doner_eksik_yazilmaz_dosya_silinmez(self):
+        with tempfile.TemporaryDirectory() as td:
+            bot, _, _ = self._bot_kur(td)
+            gecici_ses = Path(td) / "golge_kayit.ogg"
+            gecici_ses.write_bytes(b"OggS")
+            arsiv_eklendi = []
+
+            # Yeni uzun STT işi varmış gibi kesinti yarat
+            _, yeni_stt = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
+            UZUN.is_yaz(yeni_stt, {"tur": "stt", "kimlik": yeni_stt.name, "olusturma_ts": time.time(), "dosya": "a.ogg"})
+
+            paket = {
+                "cfg": {"acik": True, "zaman_asimi_sn": 15},
+                "dosya": gecici_ses,
+                "sil_sonra": True,
+                "parcalar": [{"no": 0, "bas": 0.0, "son": 90.0, "ortusme": False}],
+                "arsiv": {"dizin": Path(td), "sha256": "abc"},
+            }
+            bot.uzun_ses._golge_kuyruk.append(paket)
+            # İlk kontrolden geçip döngü içinde yeni iş geldiğini simüle et
+            sayac = {"n": 0}
+            orijinal_bekleyen = bot.uzun_ses._bekleyen_is_var_mi
+
+            def kesen_bekleyen(tur):
+                sayac["n"] += 1
+                return sayac["n"] >= 2
+
+            bot.uzun_ses._bekleyen_is_var_mi = kesen_bekleyen
+            with mock.patch.object(UZUN.ARSIV, "arsiv_metin_ekle", side_effect=lambda *a, **k: arsiv_eklendi.append(a)):
+                bot.uzun_ses._golge_dongusu()
+
+            self.assertEqual(arsiv_eklendi, [])  # eksik metin yazılmadı
+            self.assertEqual(len(bot.uzun_ses._golge_kuyruk), 1)  # paket kuyruğun başına geri kondu
+            self.assertTrue(gecici_ses.is_file())  # sil_sonra dosyası silinmedi
+
+    def test_8_akisli_multipart_kilit_almaz_ve_timeout_yeniden_denenmez(self):
+        # 1) _gonder_kilit başka thread'de tutulurken dosya yolundan akışlı gönderim beklemez
+        tg = Telegram("123:TOKEN", opener=lambda req, timeout=30: SahteYanit(b'{"ok": true, "result": {"message_id": 9}}'),
+                      uyku=lambda s: None)
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "buyuk.ogg"
+            p.write_bytes(b"OggS12345")
+            kilit_tutuldu = threading.Event()
+            birak = threading.Event()
+
+            def tut():
+                with tg._gonder_kilit:
+                    kilit_tutuldu.set()
+                    birak.wait(timeout=3.0)
+
+            t = threading.Thread(target=tut)
+            t.start()
+            self.assertTrue(kilit_tutuldu.wait(timeout=2.0))
+            try:
+                mid = tg.ses_gonder(42, p)
+                self.assertEqual(mid, 9)
+            finally:
+                birak.set()
+                t.join(timeout=2.0)
+
+        # 2) Kısa sesli yanıtta (bytes) 5xx/ağ hatasında yeniden denenmez (main'deki gibi)
+        cagri_kisa = {"n": 0}
+
+        def hep_502(req, timeout=30):
+            cagri_kisa["n"] += 1
+            raise urllib.error.HTTPError(req.full_url, 502, "Bad Gateway", hdrs={}, fp=io.BytesIO(b""))
+
+        tg_k = Telegram("123:TOKEN", opener=hep_502, uyku=lambda s: None)
+        with self.assertRaises(TelegramHata):
+            tg_k.ses_gonder(42, b"OggS")
+        self.assertEqual(cagri_kisa["n"], 1)
+
+        # 3) Akışlıda TimeoutError'da YENİDEN DENENMEZ ve zaman_asimi=True olur
+        cagri_to = {"n": 0}
+
+        def hep_timeout(req, timeout=30):
+            cagri_to["n"] += 1
+            raise TimeoutError("okuma zaman aşımı")
+
+        tg_to = Telegram("123:TOKEN", opener=hep_timeout, uyku=lambda s: None)
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "b.ogg"
+            p.write_bytes(b"OggS")
+            with self.assertRaises(TelegramHata) as ctx:
+                tg_to.ses_gonder(42, p)
+            self.assertEqual(cagri_to["n"], 1)
+            self.assertTrue(ctx.exception.zaman_asimi)
+
+    def test_9_ve_10_tts_gonderim_yeniden_deneme_timeout_isaretler_ve_gunluk(self):
+        with tempfile.TemporaryDirectory() as td:
+            bot, tg, _ = self._bot_kur(td)
+            wav = _sahte_wav(1.0)
+            bot.uzun_ses.wav_uret_fn = lambda m: wav
+            bot.uzun_ses.opus_cevir_fn = lambda w, dst: (Path(dst).write_bytes(b"OggS123456"), Path(dst))[1]
+            bot.uzun_ses.birlestir_fn = lambda xs, dst: (Path(dst).write_bytes(b"".join(Path(x).read_bytes() for x in xs)), Path(dst))[1]
+
+            # A) Başarılı gönderimde her dosya için isaretler.kaydet ve günlük satırı
+            gunlukler = []
+            isaret_kayitlari = []
+            bot.gunluk = lambda *a: gunlukler.append(" ".join(str(x) for x in a))
+            orijinal_kaydet = bot.isaretler.kaydet
+            bot.isaretler.kaydet = lambda mid_, metin_, *a, **k: (isaret_kayitlari.append((mid_, metin_)), orijinal_kaydet(mid_, metin_, *a, **k))[1]
+            _, is_ok = UZUN.is_dizini_olustur(bot.durum.yol.parent, "tts")
+            b_ok = {"tur": "tts", "kimlik": is_ok.name, "olusturma_ts": time.time(), "sid": "s1",
+                    "mid": 901, "hata_bildir": True, "parcalar": ["Birinci metin.", "İkinci metin."], "gonderilen": 0}
+            UZUN.is_yaz(is_ok, b_ok)
+            bot.uzun_ses._tts_isi_kos(is_ok, b_ok)
+            self.assertFalse(is_ok.exists())
+            self.assertEqual(len(tg.sesler), 1)
+            ses_mid = tg.sesler[0]["id"]
+            self.assertTrue(any(m == ses_mid and "Birinci metin." in t for m, t in isaret_kayitlari))
+            self.assertTrue(any("sesli ileti gönderildi:" in g for g in gunlukler))
+
+            # B) Gönderim hatasında 1 + 3 deneme, kaç dosya gittiğini bildirir ve klasörü siler
+            tg.ses_hatasi = TelegramHata("sendVoice: HTTP 502", kod=502)
+            deneme = {"n": 0}
+            orijinal_sg = tg.ses_gonder
+
+            def sayan_sg(*a, **k):
+                deneme["n"] += 1
+                return orijinal_sg(*a, **k)
+
+            tg.ses_gonder = sayan_sg
+            _, is_err = UZUN.is_dizini_olustur(bot.durum.yol.parent, "tts")
+            b_err = {"tur": "tts", "kimlik": is_err.name, "olusturma_ts": time.time(), "sid": "s1",
+                     "mid": 902, "hata_bildir": True, "parcalar": ["A.", "B."], "gonderilen": 0}
+            UZUN.is_yaz(is_err, b_err)
+            bot.uzun_ses._tts_isi_kos(is_err, b_err)
+            self.assertEqual(deneme["n"], 4)  # ilk deneme + 3 aralıklı yineleme
+            self.assertFalse(is_err.exists())
+            self.assertTrue(any("0/1 dosya gönderildi" in g["metin"] for g in tg.giden))
+
+            # C) TimeoutError'da yineleme YOK, hemen bildirip siler
+            deneme["n"] = 0
+            tg.ses_hatasi = TelegramHata("sendVoice: ağ hatası (TimeoutError)", zaman_asimi=True)
+            _, is_to = UZUN.is_dizini_olustur(bot.durum.yol.parent, "tts")
+            b_to = {"tur": "tts", "kimlik": is_to.name, "olusturma_ts": time.time(), "sid": "s1",
+                    "mid": 903, "hata_bildir": True, "parcalar": ["A.", "B."], "gonderilen": 0}
+            UZUN.is_yaz(is_to, b_to)
+            bot.uzun_ses._tts_isi_kos(is_to, b_to)
+            self.assertEqual(deneme["n"], 1)
+            self.assertFalse(is_to.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

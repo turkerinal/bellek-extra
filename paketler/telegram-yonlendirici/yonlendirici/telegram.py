@@ -33,10 +33,12 @@ DOSYA_AZAMI_BAYT = 20 * 1024 * 1024  # Telegram Bot API getFile indirme sınır�
 
 
 class TelegramHata(Exception):
-    def __init__(self, mesaj: str, retry_after: float | None = None, kod: int | None = None):
+    def __init__(self, mesaj: str, retry_after: float | None = None, kod: int | None = None,
+                 zaman_asimi: bool = False):
         super().__init__(mesaj)
         self.retry_after = retry_after
         self.kod = kod
+        self.zaman_asimi = zaman_asimi
 
 
 class DosyaCokBuyuk(TelegramHata):
@@ -410,12 +412,15 @@ class Telegram:
                 raise TelegramHata(f"{yontem}: HTTP {e.code} {aciklama}".strip(),
                                    retry_after=ra, kod=e.code) from None
             except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException, ValueError) as e:
-                if yeniden_dene and deneme < 2:
+                zaman_asimi_mi = isinstance(e, TimeoutError) or (
+                    isinstance(e, urllib.error.URLError) and isinstance(getattr(e, "reason", None), TimeoutError)
+                )
+                if yeniden_dene and not zaman_asimi_mi and deneme < 2:
                     if self._bekle(min(1.0 * (2 ** deneme), _KIRK_IKIDOKUZ_AZAMI_BEKLEME)):
                         continue
                 # Yalnız tür adı: InvalidURL gibi iletiler URL'yi, yani token'ı içerir. HTTPException (IncompleteRead,
                 # RemoteDisconnected) ve ValueError (200 ile gelen HTML) da ağ hatası sayılır; ana döngü düşmez.
-                raise TelegramHata(f"{yontem}: ağ hatası ({type(e).__name__})") from None
+                raise TelegramHata(f"{yontem}: ağ hatası ({type(e).__name__})", zaman_asimi=zaman_asimi_mi) from None
             finally:
                 if hasattr(veri, "close"):
                     try:
@@ -458,15 +463,15 @@ class Telegram:
         akistan = any(isinstance(v[1], (os.PathLike, str)) for v in dosyalar.values())
         if akistan:
             govde, icerik_turu, boy = multipart_akis(duz, dosyalar)
-        else:
-            govde, icerik_turu = multipart_kodla(duz, dosyalar)
-            boy = None
+            return self._istek_yap(yontem, govde, icerik_turu, zaman_asimi=zaman_asimi,
+                                   icerik_boyu=boy, yeniden_dene=yeniden_dene)
+        govde, icerik_turu = multipart_kodla(duz, dosyalar)
         if yontem in ("sendVoice", "sendAudio", "sendDocument"):
             with self._gonder_kilit:
                 return self._istek_yap(yontem, govde, icerik_turu, zaman_asimi=zaman_asimi,
-                                       icerik_boyu=boy, yeniden_dene=yeniden_dene)
+                                       yeniden_dene=yeniden_dene)
         return self._istek_yap(yontem, govde, icerik_turu, zaman_asimi=zaman_asimi,
-                               icerik_boyu=boy, yeniden_dene=yeniden_dene)
+                               yeniden_dene=yeniden_dene)
 
     def _dosya_url_al(self, file_id: str, azami_bayt: int, zaman_asimi: float) -> str:
         bilgi = self.cagir("getFile", zaman_asimi=min(30.0, zaman_asimi), file_id=file_id)
@@ -588,9 +593,10 @@ class Telegram:
             alanlar["duration"] = int(round(sure))
         if aciklama:
             alanlar["caption"] = aciklama
+        akistan = isinstance(ogg, (os.PathLike, str))
         m = self.cagir_multipart("sendVoice", alanlar, {"voice": (dosya_adi, ogg, "audio/ogg")},
-                                 zaman_asimi=120 if isinstance(ogg, (os.PathLike, str)) else 60,
-                                 yeniden_dene=True)
+                                 zaman_asimi=120 if akistan else 60,
+                                 yeniden_dene=akistan)
         return m["message_id"]
 
     def belge_gonder(self, chat_id: int, dosya: bytes | Path, dosya_adi: str = "transkript.txt",
