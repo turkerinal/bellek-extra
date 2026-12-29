@@ -24,6 +24,7 @@ from pathlib import Path
 from . import ayar as A
 from . import golge as GOLGE
 from . import cihazlar as CIHAZ
+from . import kademe as KD
 from . import kota as KOTA
 from . import nobet as NOBET
 from . import pano as PANO
@@ -64,6 +65,7 @@ Komutlar:
 /kota — Kota göstergesi
 /pano — güncel bellek durumu (model çağırmaz)
 /oneriler — bellek'in açık önerileri (Onayla / Reddet)
+/kademe — iş modelleri: hafif, orta, güçlü; öneriler
 /yardim [konu] — bu yardım
 
 Ayrıntı için: /yardim izin · /yardim komut · /yardim yetki · /yardim ses · /yardim uzak · /yardim pano"""
@@ -141,6 +143,7 @@ KOMUTLAR = [
     ("kota", "Kota göstergesi"),
     ("pano", "Güncel bellek panosu"),
     ("oneriler", "Bellek önerileri: onayla / reddet"),
+    ("kademe", "İş modelleri: hafif, orta, güçlü; öneriler"),
     ("yardim", "Yardım"),
 ]
 
@@ -233,7 +236,7 @@ def eslestirme_kodu_olustur(durum: A.Durum, gecerlilik_sn: int = 900) -> str:
 
 _GERI_CAGRI_TURU = {"p": "izin", "mp": "mp", "mm": "mm", "me": "me", "ma": "ma", "c": "komut", "o": "oneri",
                     "y": "onay", "v": "evet", "ty": "tam_yetki", "cd": "komut_dur",
-                    "h": "hangi"}
+                    "h": "hangi", "km": "kademe"}
 # Ajan yanıtının sonunda tam yetki istiyorsa (ör. "tam yetki verir misiniz?") düğme çıkar. Yalnız son kısma bakılır:
 # yanıtın ortasında geçen "tam yetki" sözü (ör. bir özelliği anlatırken) düğme açmaz.
 _TAM_YETKI_RE = re.compile(r"(?<!\w)tam\s+yetki")
@@ -583,7 +586,7 @@ def komut_calistir(komut: str, dizin: str, sure: float,
 
 # Bu türlerin düğmesi yalnız bağlı olduğu mesajdan çalışır; mesaj kimliği kayda yazılmadıysa da çalışmaz (fail-closed):
 # komut çalıştırır, kasa onayı verir, tam yetki açar, OpenCode izni verir ya da bellek önerisini karara bağlar.
-FAIL_CLOSED_TURLER = ("komut", "onay", "tam_yetki", "izin", "oneri", "komut_dur", "ma", "hangi")
+FAIL_CLOSED_TURLER = ("komut", "onay", "tam_yetki", "izin", "oneri", "komut_dur", "ma", "hangi", "kademe")
 _GERI_CAGRI_LISTESI = {"mp": "saglayicilar", "mm": "modeller", "me": "secenekler"}
 _SES_ALANLARI = ("voice", "audio", "video_note")
 _EK_ALANLARI = ("photo", "document", "video", "animation", "sticker", "location", "contact", "poll", "venue")
@@ -619,6 +622,10 @@ def _secim_gecerli(tur: str, kayit: dict, secim: str) -> bool:
         return secim == "s"
     if ktur == "ma":
         return secim in ("e", "x")
+    if ktur == "kademe":
+        return secim in (kayit.get("secimler") or ())
+    if ktur == "mp" and secim == "k":
+        return True
     if ktur == "hangi":
         return secim in ("a", "x") or (secim.isdigit() and int(secim) < len(kayit.get("adaylar") or []))
     if (ktur in ("mp", "mm", "me") and secim == "x") or (ktur == "me" and secim == "d"):
@@ -637,6 +644,11 @@ def _son_kisim(s: str, n: int) -> str:
 def _kisalt(s: str, n: int) -> str:
     s = " ".join((s or "").split())
     return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def _kisalt_satirli(s: str, n: int) -> str:
+    """_kisalt'ın satır sonlarını koruyan hali."""
+    return s if len(s) <= n else s[:n - 1] + "…"
 
 
 def _cevap_govdesi(cevap: str, hata: str = "") -> str:
@@ -1684,6 +1696,11 @@ class Bot:
             self._arka_planda(self._calisan_gonder, mid, None)
         elif ad in ("/oneriler", "/oneri"):
             self._arka_planda(self._oneriler_gonder, mid)
+        elif ad == "/kademe":
+            if arg:
+                self._yaz_sessiz("Kullanım: /kademe", mid)
+            elif not self._tekil_arka_planda("kademe", self._kademe_gonder, mid, None):
+                self._yaz_sessiz("⏳ İş modelleri hazırlanıyor.", mid)
         elif ad == "/yetki":
             self.yetki_komutu(arg, mid)
         elif ad == "/ses":
@@ -2049,6 +2066,8 @@ class Bot:
                 satir = []
         if satir:
             dugmeler.append(satir)
+        if self.ayar.get("bellek_vault"):
+            dugmeler.append([{"text": "⚙️ İş modelleri", "callback_data": f"mp|{bid}|k"}])
         dugmeler += self._sayfa_dugmeleri("mp", bid, sayfa, sayfa_sayisi)
         tur = "asistan oturumu" if self._asistan_mi(hedef) else "iş oturumu"
         satirlar = [f"'{self.baslik(hedef)}' ({tur})", f"Şu an: {ref_metni(mevcut)}"]
@@ -2166,6 +2185,10 @@ class Bot:
         if secim == "x":
             self._cevapla(cq["id"])
             self._duzenle_sessiz(mesaj_id, "Kapatıldı; değişiklik yok.")
+            return
+        if tur == "mp" and secim == "k":
+            self._cevapla(cq["id"])
+            self._arka_planda(self._kademe_gonder, None, mesaj_id)
             return
         try:
             if tur in ("mp", "mm") and secim == "g":
@@ -2807,6 +2830,10 @@ class Bot:
                 if hata in (1, 30):
                     gunluk("iş yoklaması:", e if isinstance(e, (OpenCodeHata, TelegramHata))
                            else "\n" + traceback.format_exc(limit=5))
+            try:
+                self.kademe_bildirim_tik()
+            except Exception as e:  # noqa: BLE001 — bildirim yardımcıdır; yoklama sürsün
+                gunluk("iş modeli bildirimi:", type(e).__name__)
 
     def _form_dongusu(self) -> None:
         hata = 0
@@ -2941,6 +2968,8 @@ class Bot:
         elif tur == "o":
             self._cevapla(cq["id"], "İşleniyor…")
             self._arka_planda(self._oneri_karar, kayit, secim, cq["from"]["id"], mesaj.get("message_id"))
+        elif tur == "km":
+            self._kademe_secildi(kayit, secim, mesaj, cq)
         elif tur == "ty":
             self._tam_yetki_secildi(kayit, secim, mesaj, cq, bid)
         elif tur == "cd":
@@ -4082,6 +4111,133 @@ class Bot:
     def _pano_gonder(self, mid: int) -> None:
         # _bellek_dizini() ilk projeye düşebilir; panoda yalnız açık kasa ayarına güvenilir.
         self._yaz_sessiz(PANO.pano_metni(self.ayar.get("bellek_vault")), mid)
+
+    # ------------------------------------------------------------------ iş kademeleri (kademe.py)
+    def _kademe_yaz(self, metin: str, dugmeler, yanitla: int | None, mesaj_id: int | None, bid: str | None) -> None:
+        metin = _kisalt_satirli(metin, 3900)
+        try:
+            if mesaj_id:
+                self.tg.duzenle(self.chat, mesaj_id, metin, dugmeler=dugmeler)
+            else:
+                self.yaz(metin, yanitla=yanitla, dugmeler=dugmeler, bidler=[bid])
+        except TelegramHata as e:
+            gunluk("iş modelleri mesajı gönderilemedi:", e)
+
+    def _kademe_kaydi(self, mesaj_id: int | None, **alanlar) -> str:
+        return self.bekleyen_ekle({"tur": "kademe", **alanlar, **({"mesaj_id": mesaj_id} if mesaj_id else {})})
+
+    def _kademe_gonder(self, yanitla: int | None, mesaj_id: int | None, sonuc: str = "") -> None:
+        """/kademe sayfası; `sonuc` az önceki değişikliğin satırıdır."""
+        ust = sonuc + "\n\n" if sonuc else ""
+        try:
+            d = KD.durum(self.ayar.get("bellek_vault"))
+        except KD.Hata as e:
+            self._kademe_yaz(ust + str(e), None, yanitla, mesaj_id, None)
+            return
+        secimler = ["g", "t", "x"] if d["geri_var"] else ["t", "x"]
+        secimler += ["d" + k for k in KD.KADEMELER] + [f"{h}{i}" for h in "ur" for i in range(len(d["oneriler"]))]
+        bid = self._kademe_kaydi(mesaj_id, oneriler=[o["id"] for o in d["oneriler"]], secimler=secimler)
+        self._kademe_yaz(ust + KD.sayfa_metni(d), KD.sayfa_dugmeleri(bid, d), yanitla, mesaj_id, bid)
+
+    def _kademe_listesi(self, mesaj_id: int, kademe: str, sayfa: int = 0, hepsi: bool = False) -> None:
+        try:
+            ms = KD.modeller(self.ayar.get("bellek_vault"), None if hepsi else kademe)
+        except KD.Hata as e:
+            self._kademe_gonder(None, mesaj_id, str(e))
+            return
+        sayfa_sayisi = max(1, math.ceil(len(ms) / MODEL_SAYFA))
+        sayfa = min(max(0, sayfa), sayfa_sayisi - 1)
+        parca = ms[sayfa * MODEL_SAYFA:(sayfa + 1) * MODEL_SAYFA]
+        secimler = ([f"m{i}" for i in range(len(parca))] + [f"s{n}" for n in (sayfa - 1, sayfa + 1)
+                    if 0 <= n < sayfa_sayisi] + ["o", "x"] + ([] if hepsi else ["a"]))
+        bid = self._kademe_kaydi(mesaj_id, kademe=kademe, hepsi=hepsi, refs=[m["ref"] for m in parca],
+                                 secimler=secimler)
+        dugmeler = [[{"text": _kisalt(f"{'⭐ ' if m['onerilir'] else ''}{m['ad']} ({m['cli']})"
+                                      + (f" · {m['efor']}" if m["efor"] else ""), 60),
+                      "callback_data": f"km|{bid}|m{i}"}] for i, m in enumerate(parca)]
+        alt = [] if hepsi else [{"text": "Tüm modeller", "callback_data": f"km|{bid}|a"}]
+        dugmeler.append(alt + [{"text": "◀ Geri", "callback_data": f"km|{bid}|o"}])
+        dugmeler += self._sayfa_dugmeleri("km", bid, sayfa, sayfa_sayisi)
+        metin = (f"{KD.KADEMELER[kademe]} için model seçin ({'tüm modeller' if hepsi else 'bu işe uygunlar'}, {len(ms)})"
+                 + (f" · sayfa {sayfa + 1}/{sayfa_sayisi}" if sayfa_sayisi > 1 else "")
+                 + ". Öncekiler yedek kalır.")
+        self._kademe_yaz(metin, dugmeler, None, mesaj_id, bid)
+
+    def _kademe_secildi(self, kayit: dict, secim: str, mesaj: dict, cq: dict) -> None:
+        mesaj_id = mesaj.get("message_id")
+        self._cevapla(cq["id"], None if secim == "x" else "Taranıyor…" if secim == "t" else "İşleniyor…")
+        if secim == "t":
+            self._duzenle_sessiz(mesaj_id, "🔄 Taranıyor… (bir dakika sürebilir)")
+        else:
+            try:
+                self.tg.dugme_kaldir(self.chat, mesaj_id)
+            except TelegramHata as e:
+                gunluk("düğmeler kaldırılamadı:", e)
+        if secim != "x":
+            self._arka_planda(self._kademe_isle, kayit, secim, mesaj_id)
+
+    def _kademe_isle(self, kayit: dict, secim: str, mesaj_id: int) -> None:
+        kademe, no = kayit.get("kademe"), int(secim[1:]) if secim[1:].isdigit() else 0
+        if secim[0] == "d":
+            self._kademe_listesi(mesaj_id, secim[1:])
+            return
+        if secim[0] in "sa":
+            self._kademe_listesi(mesaj_id, kademe, no, hepsi=secim == "a" or kayit["hepsi"])
+            return
+        if secim == "o":
+            self._kademe_gonder(None, mesaj_id)
+            return
+        if secim[0] == "m":
+            arglar = ["sec", kademe, kayit["refs"][no]]
+        elif secim[0] in "ur":
+            arglar = ["onayla" if secim[0] == "u" else "reddet", kayit["oneriler"][no]]
+        else:
+            arglar = ["geri" if secim == "g" else "tara"]
+        try:
+            sonuc = KD.degistir(self.ayar.get("bellek_vault"), *arglar)
+        except KD.Hata as e:
+            sonuc = str(e)
+        gunluk(f"iş modeli: {arglar[0]} → {'tamam' if sonuc.startswith('✓') else 'uygulanamadı'}")
+        self._kademe_gonder(None, mesaj_id, sonuc)
+
+    def kademe_bildirim_tik(self, simdi: float | None = None) -> None:
+        """Günde bir, 09:00-22:00 arasında: daha önce duyurulmamış bir öneri varsa açık önerileri bir kez bildirir."""
+        simdi = time.time() if simdi is None else simdi
+        if (not self.ayar.get("kademe_bildirim", True) or not self.chat or (self.nobet and not self.nobet.etkin)
+                or not 9 <= time.localtime(simdi).tm_hour < 22):
+            return
+        with self.durum.kilit:
+            son = self.durum.v.get("kademe_yoklama")
+        if isinstance(son, (int, float)) and 0 <= simdi - son < KD.YOKLAMA_SN:
+            return
+        try:
+            KD.kasa_bul(self.ayar.get("bellek_vault"))
+        except KD.Hata:
+            return
+        with self.durum.kilit:
+            self.durum.v["kademe_yoklama"] = simdi
+            self.durum.kaydet()
+        self._tekil_arka_planda("kademe_bildirim", self._kademe_bildir)  # ilk çağrı tarama yapabilir, yoklamayı tutmasın
+
+    def _kademe_bildir(self) -> None:
+        try:
+            oneriler = KD.durum(self.ayar.get("bellek_vault"))["oneriler"]
+        except KD.Hata as e:
+            gunluk("iş modeli önerileri okunamadı:", e)
+            return
+        with self.durum.kilit:
+            duyurulan = list(self.durum.v.get("kademe_duyurulan") or [])
+        yeni = [o["id"] for o in oneriler if o["id"] not in duyurulan]
+        if not yeni:
+            return
+        secimler = ["x"] + [f"{h}{i}" for h in "ur" for i in range(len(oneriler))]
+        bid = self._kademe_kaydi(None, oneriler=[o["id"] for o in oneriler], secimler=secimler)
+        dugmeler = KD.oneri_dugmeleri(bid, len(oneriler)) + [[{"text": "✖ Kapat", "callback_data": f"km|{bid}|x"}]]
+        self.yaz(_kisalt_satirli(KD.oneri_metni(oneriler) + "\n\nAyrıntı: /kademe", 3900),
+                 dugmeler=dugmeler, bidler=[bid])
+        with self.durum.kilit:
+            self.durum.v["kademe_duyurulan"] = (duyurulan + yeni)[-200:]
+            self.durum.kaydet()
 
     # ------------------------------------------------------------------ bellek önerileri
     def _bellek_dizini(self) -> str:

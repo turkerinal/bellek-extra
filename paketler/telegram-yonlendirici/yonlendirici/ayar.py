@@ -70,6 +70,8 @@ VARSAYILAN: dict = {
     "stt_model": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
     "tts_url": "http://127.0.0.1:8890/v1/audio/speech",
     "sesli_yanit": True,
+    # İş kademeleri (hafif/orta/güçlü): yeni öneri çıkınca günde en çok bir kez (09:00-22:00) haber ver.
+    "kademe_bildirim": True,
     "tts_azami_karakter": 1500,
     "tts_azami_sn": 120,
     "ffmpeg": "/usr/bin/ffmpeg",

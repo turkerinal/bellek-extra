@@ -105,6 +105,7 @@ Asistan ajanı kabukta yalnız `asistan-oc` aracını (`yonlendirici/asistan_cli
 - `asistan-oc ac --baslik "<başlık>" --model <sağlayıcı/model[#efor]> --metin "<iş>"` — sizin adınıza yeni oturum
   açar ve işi başlatır. Model ve efor oturum açılmadan doğrulanır (geçersizse seçenekler hata iletisinde); ajan
   `asistan` olamaz, dizin ayardaki `dizinler`den biri olmalıdır.
+  `--model` yerine `--kademe hafif|orta|guclu` verilebilir (bkz. "İş modelleri").
 - `asistan-oc ac --cihaz <ad> … [--cli <ajan>] [--proje <ad>]` — işi yalnız bu kez seçilen cihazda açar; `--cihaz` yoksa
   `/cihaz` menüsündeki varsayılan cihaz geçerlidir. `durum`, `gonder`, `durdur` öteki cihazdaki işi kimliğinden tanır.
 - `asistan-oc gonder <oturum> --metin "<mesaj>"` — süren bir oturuma sizin adınıza yazar. Oturum boştaysa
@@ -228,6 +229,24 @@ komutunu ajan ortam değişkenleri temizlenmiş olarak çalıştırır ve mesaj�
 yalnız eşleştirilmiş hesap dokunabilir. Ajan bu kanalı kullanamaz: bellek ajan ortamında reddeder, kabuk kapısı ajanın
 kararı çalıştırmasını engeller; doğrudan çalıştırma açıkken botun koştuğu komutlara `BELLEK_AGENT=1` eklenir (ajanın önerdiği komut
 öneri kanalını açamaz).
+
+## İş modelleri (/kademe)
+
+bellek işleri üç kademeye ayırır: **hafif** (özet, tarama, listeleme), **orta** (kod, hata düzeltme, araştırma) ve
+**güçlü** (mimari karar, inatçı hata, güvenlik incelemesi). Her kademe sıralı bir `cli:model#efor` zinciridir.
+`/kademe` (ya da `/model` menüsündeki **⚙️ İş modelleri**) her kademenin ilk modelini ve yedeklerini, hazır olmayan
+halkaların nedenini, %80'i geçen kotaları ve açık önerileri gösterir. Düğmeler: öneri için **✅ Uygula** / **✖ Reddet**,
+kademe için **… değiştir** (önce o işe uygun modeller, istenirse tümü; seçilen başa geçer, öncekiler yedek kalır),
+**↩ Geri al**, **🔄 Tara** ve **✖ Kapat**. Hiçbir öneri siz dokunmadan uygulanmaz; her değişiklik geri alınabilir,
+bu yüzden ek onay ya da PIN istenmez.
+
+Bot yeni bir öneri çıkınca günde en çok bir kez, 09:00-22:00 arasında haber verir; aynı öneri yeniden duyurulmaz
+(`kademe_bildirim: false` kapatır). Komut da `/pano` gibi yalnız güvenilir `bellek_vault` kasasında çalışır, model
+çağırmaz; `bellek model` komutu olmayan eski motorda güncelleme önerilir.
+
+`asistan-oc ac --kademe hafif|orta|guclu` kademe zincirindeki, botun açabildiği ilk modelle iş açar (`--model` ile
+birlikte verilmez). codex halkaları atlanır (botta codex oturumu yoktur), atlananların adı çıktıda yazar; uygun halka yoksa iş varsayılan modelle
+açılır ve çıktı bunu söyler. Kullanıcının adını verdiği model her zaman kademeden önce gelir.
 
 ## Komut çalıştırma (Onayla / Reddet)
 
@@ -581,7 +600,7 @@ dönerse ya da son tam listede olan bir grup gelmezse menü ⚠️ ile söyler; 
 asistan oturumunu yeniden kullanır; bir iş iletisine yanıt olarak yazılan `/model` ve `/efor` o işin modelini
 değiştirir ve iş oturumu yalnız kendi arka ucundaki modellere geçer, ötekiler 🚫 ile nedeni ve modelleriyle görünür), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır (bir iş iletisine yanıt olarak yazılan `/dur`
 o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum açmaz); `/kota`,
-`/calisan`, `/bekleyen`, `/pano`, `/oneriler`, `/yardim [konu]`.
+`/calisan`, `/bekleyen`, `/pano`, `/oneriler`, `/kademe`, `/yardim [konu]`.
 
 - `/yardim` kısa bir özet ve komut listesidir; `/yardim izin`, `/yardim komut`, `/yardim yetki`, `/yardim ses`, `/yardim uzak`, `/yardim pano`
   o konuyu ayrıca anlatır. Eşleşince kısa bir karşılama ve bu özet gelir.
@@ -608,6 +627,7 @@ o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum aç
 | `tam_yetki_saat`, `komut_azami_sn`, `komut_dogrudan_calistir` | tam yetki süresi (6 sa), botun çalıştırdığı komutun süre sınırı (300 sn; yalnız doğrudan çalıştırma açıkken) ve eski doğrudan çalıştırma yolu (varsayılan `false`) |
 | `uzak_onay` | `true` (varsayılan): bellek'in uzak onay ayarını izler (bellek'te `bellek uzak-onay kur` ile açılmadıysa yine kapalı); `false`: bot uzak onaya hiç bakmaz |
 | `kota_kaynaklari` | `/kota`da gösterilen kaynaklar ve sırası |
+| `kademe_bildirim` | `true` (varsayılan): yeni iş modeli önerisini günde en çok bir kez bildirir |
 | `evren_base` | `/kota`daki EvrenLLM kotasının adresi (kuruma özgü). Anahtar yalnız bu sunucuyu gösteren sağlayıcılardan alınır |
 | `stt_python` | `stt_isci.py` için `faster-whisper` yüklü Python yolu (varsayılan `~/bellek-projects/video-yap/.venv/bin/python`) |
 | `stt_systemd_run` | `true` ise STT işçisini `systemd-run --user` (`MemoryMax=4G`) geçici biriminde çalıştırır |

@@ -21,8 +21,9 @@ import sys
 import time
 
 from . import ayar as A
-from .arka_uc import calisan_oturumlar
+from .arka_uc import asistan_modeli, calisan_oturumlar
 from . import bitince as B
+from . import kademe as KD
 from .cli_oturum import saglayici
 from .opencode import OpenCode, OpenCodeHata, hata_ozeti, is_durumu, oturum_calisiyor_mu, ozet, son_etkinlik, son_metin
 
@@ -552,6 +553,31 @@ def _isi_kaydet(oc: OpenCode, sid: str, baslik: str, metin: str, onceki_idle: st
 YASAK_AJANLAR = frozenset({"asistan"})  # iş oturumu asistanın kopyası olamaz (özyineleme)
 
 
+def _kademe_modeli(oc: OpenCode, ayar: dict, kademe: str) -> tuple[str | None, dict | None, str]:
+    """Kademe zincirinin botun açabildiği ilk halkası: (model metni, başvuru, açıklama satırı). Atlananlar söylenir."""
+    try:
+        zincir = KD.coz(ayar.get("bellek_vault"), kademe)
+    except KD.Hata as e:
+        return None, None, f"kademe {kademe}: {e} Varsayılan modelle açıldı."
+    atlanan = []
+
+    def not_(s: str) -> str:
+        return f"kademe {kademe}: {s}" + (f" (buradan açılamayan: {', '.join(atlanan)})" if atlanan else "")
+
+    for h in zincir:
+        if h["cli"] == "codex":
+            atlanan.append(h["ad"])
+            continue
+        metin = {"claude": "claude-code/", "agy": "agy/", "opencode": ""}[h["cli"]] + h["model"]
+        if h["efor"] and h["cli"] != "agy":
+            metin += "#" + h["efor"]
+        try:
+            return metin, model_dogrula(oc, ayar, metin), not_(f"{h['ad']} seçildi")
+        except ValueError:
+            atlanan.append(h["ad"])
+    return None, None, not_("kullanılabilir model yok; varsayılan modelle açıldı")
+
+
 def k_ac(oc: OpenCode, ayar: dict, args) -> int:
     if args.cli or args.proje:
         raise ValueError("--cli ve --proje yalnız öteki cihazda (--cihaz) kullanılır")
@@ -564,7 +590,14 @@ def k_ac(oc: OpenCode, ayar: dict, args) -> int:
         raise ValueError("ayarda dizin yok")
     if dizin not in dizinler:
         raise ValueError(f"dizin ayardaki dizinlerden biri olmalı: {dizin}")
-    ref = model_dogrula(oc, ayar, args.model) if args.model else None
+    model, not_ = args.model, ""
+    if args.kademe:
+        model, ref, not_ = _kademe_modeli(oc, ayar, args.kademe)
+        if ref is None and getattr(oc, "oc", True) is None:  # OpenCode yok: varsayılan, açık CLI'nin modelidir
+            ref = asistan_modeli({}, oc.etkin)
+            model = f"{ref['providerID']}/{ref['id']}" if ref else None
+    else:
+        ref = model_dogrula(oc, ayar, args.model) if args.model else None
     s = oc.oturum_ac(dizin, ref, args.ajan)
     baslik = _kisa(args.baslik, 80)
     try:
@@ -576,7 +609,9 @@ def k_ac(oc: OpenCode, ayar: dict, args) -> int:
     except OpenCodeHata as e:
         raise ValueError(f"oturum açıldı ama iş gönderilemedi: {s['id']} | {baslik}: {e} "
                          f"(yeniden denemek için: asistan-oc gonder {s['id']})") from e
-    print(f"açıldı: {s['id']} | {baslik} | model: {args.model or 'varsayılan'} | ajan: {args.ajan}")
+    print(f"açıldı: {s['id']} | {baslik} | model: {model or 'varsayılan'} | ajan: {args.ajan}")
+    if not_:
+        print(not_)
     print("iş bitince sonucu sana iletilecek; beklemek için döngü kurma, turunu bitir.")
     return 0
 
@@ -700,7 +735,9 @@ def ayristirici() -> argparse.ArgumentParser:
     a.add_argument("sid", nargs="?", help="yalnız bu oturum")
     a = alt.add_parser("ac", help="kullanıcı adına yeni oturum aç ve işi başlat")
     a.add_argument("--baslik", required=True)
-    a.add_argument("--model", help="sağlayıcı/model[#efor]")
+    m = a.add_mutually_exclusive_group()
+    m.add_argument("--model", help="sağlayıcı/model[#efor]")
+    m.add_argument("--kademe", choices=tuple(KD.KADEMELER), help="bellek'teki iş kademesinin modeli (hafif/orta/guclu)")
     a.add_argument("--ajan", default="build")
     a.add_argument("--dizin", help=argparse.SUPPRESS)
     a.add_argument("--cli", choices=("claude", "codex", "opencode", "agy"), help="yalnız --cihaz ile: işi yapacak ajan")
@@ -733,7 +770,8 @@ def ayristirici() -> argparse.ArgumentParser:
 # öneri onayı/reddi ve öteki komutlar kapalıdır.
 BELLEK_IZINLI = {"recall": None, "show": None, "write": None, "recap": None, "dispute": None,
                  "task": {"add", "done", "list"}, "konu": {"", "listele"}, "projects": {"list"},
-                 "proposals": {"list", "show"}}
+                 "proposals": {"list", "show"},
+                 "model": {"", "durum", "liste", "coz", "sec", "onayla", "reddet", "geri", "tara"}}
 BELLEK_YASAK_SECENEK = ("--body-file", "--vault")
 
 
@@ -745,7 +783,10 @@ def k_bellek(ayar: dict, args) -> int:
         print(f"hata: izinli bellek komutları: {', '.join(sorted(BELLEK_IZINLI))}", file=sys.stderr)
         return 1
     alt = BELLEK_IZINLI[arglar[0]]
-    if alt is not None and (arglar[1] if len(arglar) > 1 else "") not in alt:
+    ilk = arglar[1] if len(arglar) > 1 else ""
+    if arglar[0] == "model" and all(a.startswith("-") for a in arglar[1:]):
+        ilk = ""  # `bellek model --json` alt komutsuzdur
+    if alt is not None and ilk not in alt:
         secenek = ", ".join(sorted(x or "(alt komutsuz)" for x in alt))
         print(f"hata: bellek {arglar[0]} için izinli alt komutlar: {secenek}", file=sys.stderr)
         return 1
@@ -826,8 +867,8 @@ def _uzakta(cihaz: dict, args) -> int:
     from . import cihazlar as C
     k, es = args.komut, cihaz["es_ad"]
     if k == "ac":
-        if args.model or args.dizin:
-            raise ValueError(f"iş {es} cihazına gidiyor: orada --model ve --dizin verilmez; --cli ve --proje kullan "
+        if args.model or args.kademe or args.dizin:
+            raise ValueError(f"iş {es} cihazına gidiyor: orada --model, --kademe ve --dizin verilmez; --cli ve --proje kullan "
                              f"(bu cihazda açmak için: ac --cihaz {cihaz['ad']})")
         tur = su_anki_tur() or {}
         metin = _metin_al(args)
