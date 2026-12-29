@@ -99,7 +99,9 @@ Asistan ajanı kabukta yalnız `asistan-oc` aracını (`yonlendirici/asistan_cli
 - `asistan-oc modeller [--ara KELİME] [--ham]` — açık sohbet modelleri hesap gruplarıyla, dağıtım sırasıyla
   (1 Claude, 2 OpenCode Go, 3 agy, 4 Evren — `evren_hesaplari` ayarı ya da `/kota` ile aynı kural, 5 diğer) ve işe
   göre önerilerle (`← …`). agy bir OpenCode sağlayıcısı değildir: bölümünde izinli modeller (`agy_modelleri` ayarı)
-  ve `./bellek devret --to agy` ile nasıl kullanılacağı yazar. `--ham` gruplamasız düz liste.
+  ve `./bellek devret --to agy` ile nasıl kullanılacağı yazar. Sunulan bir agy modeli `agy models` çıktısında
+  yoksa adıyla bildirilir ve seçilemez. Model adları `asistan_cli.py` içindeki `AGY_ONERI`'dedir.
+  `--ham` gruplamasız düz liste.
 - `asistan-oc ac --baslik "<başlık>" --model <sağlayıcı/model[#efor]> --metin "<iş>"` — sizin adınıza yeni oturum
   açar ve işi başlatır. Model ve efor oturum açılmadan doğrulanır (geçersizse seçenekler hata iletisinde); ajan
   `asistan` olamaz, dizin ayardaki `dizinler`den biri olmalıdır.

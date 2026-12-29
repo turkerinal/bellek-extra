@@ -108,6 +108,11 @@ def _katalog(oc: OpenCode, ayar: dict) -> tuple[list[dict], list[str]]:
         liste, uyarilar = oc.modeller_ayrintili(dizin)
     else:
         liste, uyarilar = oc.modeller(dizin), []
+    yok = oc.agy_listede_yok() if hasattr(oc, "agy_listede_yok") else []
+    if yok:  # agy'nin artık vermediği model seçilemez; sessizce de düşmez
+        liste = [m for m in liste if not (m.get("providerID") == "agy" and m.get("id") in yok)]
+        uyarilar = [*uyarilar, f"agy'nin model listesinde yok, seçilemez: {', '.join(yok)} "
+                               "(`agy models` ile bakıp ayardaki `agy_modelleri` ya da AGY_ONERI güncellenmeli)."]
     return [m for m in liste if sohbet_modeli(m)], uyarilar
 
 
@@ -390,14 +395,16 @@ MODEL_ONERI = {
     f"{CLAUDE}/opus": "zor plan, inatçı hata, büyük tasarım",
     f"{GO}/deepseek-v4.1-flash": "basit/kısa iş, özet, durum bakma (ucuz, hızlı)",
 }
-# Tur 3 sınavında 100 alanlar (bellek @h5a6) + sınav şartı aranmadan kalıcı izinli neon-high/xhigh (@cppv).
-AGY_MODELLERI = ("gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-argon-medium", "gemini-4-hydrogen-high",
-                 "gemini-3.8-flash-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh")
-AGY_ONERI = {"gemini-4-neon-low": "varsayılan (dengeli)", "gemini-3.8-flash-medium": "kısa/hızlı iş",
-             "gemini-4-neon-medium": "genel iş", "gemini-4-argon-medium": "genel iş",
-             "gemini-4-hydrogen-high": "zor iş (yüksek efor)",
+# agy modellerinin adı yalnız burada yazılır (liste bu sözlükten çıkar). Tur 3 sınavında 100 alanlar (bellek @h5a6),
+# sınavsız kalıcı izinli neon-high/xhigh (@cppv) ve hydrogen-high yerine helium-high (kullanıcı kararı 2026-12-29).
+AGY_ONERI = {"gemini-4-neon-low": "varsayılan (dengeli)",
+             "gemini-4-neon-medium": "genel iş",
+             "gemini-4-argon-medium": "genel iş",
+             "gemini-helium-high": "zor iş (yüksek efor)",
+             "gemini-3.8-flash-medium": "kısa/hızlı iş",
              "gemini-4-neon-high": "indirme işleri (kalıcı izinli)",
              "gemini-4-neon-xhigh": "geliştirme ve deney (kalıcı izinli)"}
+AGY_MODELLERI = tuple(AGY_ONERI)
 
 
 def evren_saglayicilari(ayar: dict) -> set[str]:
