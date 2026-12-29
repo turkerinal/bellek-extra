@@ -2543,7 +2543,8 @@ class Bot:
                 if not (isinstance(k, dict) and isinstance(k.get("sid"), str)):
                     continue
                 if k.get("tur") == "ac" and not k.get("cihaz"):  # yazılan (`gonder`) oturum kullanıcının olabilir: kapsanmaz
-                    self._kapsama_al(k["sid"], k.get("t"))
+                    if self._yeni_oturum(k["sid"]):
+                        self._kapsama_al(k["sid"], k.get("t"))
                 if k.get("tur") == "durdur":  # asistan-oc durdur: kesilen işin sonucu asistana iletilmez (B6)
                     isler.pop(k["sid"], None)
                     takip.pop(k["sid"], None)
@@ -3650,6 +3651,17 @@ class Bot:
             adaylar = [sid] + ([asil] if asil and asil == self.durum.v.get("asistan_sid") else [])
             adaylar = [a for a in adaylar if isinstance(ty.get(a), (int, float)) and ty[a] > time.time()]
             return max(adaylar, key=lambda a: ty[a]) if adaylar else None
+
+    def _yeni_oturum(self, sid: str) -> bool:
+        """Kuyruk kaydı tek başına yetmez: oturum da süren yetkiden sonra açılmış olmalı (eski oturum kapsanmasın)."""
+        bas = (self.durum.v.get("yetki_bas") or {}).get(self.durum.v.get("asistan_sid")) or 0
+        if not bas:
+            return False
+        try:
+            acilis = (self.oc.oturum(sid).get("time") or {}).get("created")
+        except OpenCodeHata:
+            return False
+        return isinstance(acilis, (int, float)) and acilis >= int(bas * 1000)
 
     def _kapsama_al(self, sid: str, t=None) -> None:
         """durum.kilit altında: asistanın yetki açıkken açtığı iş, asistan sohbetinin o yetkisine bağlanır. Yetkiden

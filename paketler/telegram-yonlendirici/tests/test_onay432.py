@@ -39,6 +39,17 @@ for _sinif in (E.EkranTest,):
 
 
 class CliTest(U.Ortam):
+    def test_dur_isareti_varken_surec_baslamaz(self):
+        s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, "build")
+        (self.depo.dizin(s["id"]) / "durdur").write_text("{}", encoding="utf-8")
+        with U.mock.patch.object(U.CO.subprocess, "Popen", side_effect=AssertionError("başlamamalı")):
+            self.assertEqual(U.CO._surec(["x"], str(self.proje), {}, 5, self.depo, s["id"])[0], 130)
+
+    def test_cli_oturumu_acilis_zamani_verir(self):
+        once = int(time.time() * 1000)
+        s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, "build")
+        self.assertGreaterEqual(self.cli.oturum(s["id"])["time"]["created"], once)
+
     def test_dur_bekleyen_iletiyi_de_keser(self):
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, "build")
         self.cli.gonder(s["id"], "bir")

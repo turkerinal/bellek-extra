@@ -863,7 +863,8 @@ def _dis_kaynak(arg: list[str]) -> bool:
     cikti = False
     for a in arg:
         if a.startswith("-"):
-            cikti = bool(_CIKTI_SEC.match(a.partition("=")[0]))
+            ad = a.partition("=")[0]  # "--reporters=" çıktı değil, yüklenen koddur
+            cikti = bool(_CIKTI_SEC.match(ad)) and "reporters" not in ad
             if not cikti and _disarida(_gomulu(a)):
                 return True
             cikti = cikti and "=" not in a
@@ -872,6 +873,10 @@ def _dis_kaynak(arg: list[str]) -> bool:
             return True
         cikti = False
     return False
+
+
+# Proje betiği, kurulum ya da derleme kancası çalıştırabilen araçlar.
+_KOD_ARACI = frozenset("pip pip3 npm pnpm yarn bun uv cargo go node npx make".split())
 
 
 def kabuk_siradan(komut: str) -> bool:
@@ -891,12 +896,16 @@ def kabuk_siradan(komut: str) -> bool:
             ad, arg, betik_mi = _komut(sozcukler)
             yazan_yon = any(isl not in (">&", "<&", "<") and h != "/dev/null" for isl, h in yonler)
             yazan_proje = any(isl not in (">&", "<&", "<") and h != "/dev/null" and not h.startswith("/tmp/") for isl, h in yonler)
-            if dosya_yazdi and betik_mi:
-                return False  # aynı satırda dosya yazıp hemen betik/kod çalıştırma
-            if betik_mi and _dis_kaynak(arg):
+            kod = betik_mi or ad in _KOD_ARACI
+            if dosya_yazdi and kod:
+                return False  # aynı satırda dosya yazıp (ya da depo indirip) hemen betik/kod çalıştırma
+            if kod and _dis_kaynak(arg):
+                return False
+            if any((m := re.match(r"PYTHONPATH=(.*)", s, re.S)) and any(map(_disarida, filter(None, m[1].split(":"))))
+                   for s in sozcukler):
                 return False
             yazar = yazan_proje or ad in ("tee", "cp", "mv", "touch", "chmod", "mkdir") or (ad == "git" and not _git_salt_okur(arg))
-            if disari and (betik_mi or yazar):
+            if disari and (kod or yazar):
                 return False  # proje dışı klasöre girildikten sonra yazma ve kod çalıştırma sorulur
             if yukari:  # üst klasörde (ev dizini olabilir) yalnız güvenli listeleme / salt okur git
                 if yazan_proje or not (ad in ("ls", "pwd", "true", "false") or (ad == "git" and _git_salt_okur(arg))):

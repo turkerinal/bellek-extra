@@ -241,6 +241,9 @@ class KapsamTest(test_komut.DugmeTest):
 
     def kuyruk(self, **k):
         k.setdefault("t", time.time())  # asistan-oc her kayda açılış zamanını yazar
+        if k.get("tur") == "ac":  # asistan-oc'un şimdi açtığı oturum
+            self.oc.liste[:] = [s for s in self.oc.liste if s["id"] != k["sid"]]
+            self.oc.liste.append({"id": k["sid"], "time": {"created": int(time.time() * 1000) + 1}})
         yol = self.durum.yol.parent / B.KUYRUK_ADI
         with open(yol, "a", encoding="utf-8") as f:
             f.write(json.dumps(k) + "\n")

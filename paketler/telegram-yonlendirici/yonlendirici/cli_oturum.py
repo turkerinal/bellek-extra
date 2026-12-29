@@ -512,16 +512,18 @@ class CliArkaUc:
                 self.depo.mesaj_ekle(sid, x)
             self.depo.mesaj_ekle(sid, {"type": "idle", "outcome": "interrupted"})
             return True
-        _json_yaz(self.depo.dizin(sid) / "durdur", {"time": _ms()})
-        # Kuyrukta bekleyen (ör. kendiliğinden verilmiş onay) ileti durdurmadan sonra yeni tur başlatmasın.
-        for x in self.depo.kuyruktan_al(sid):
-            self.depo.mesaj_ekle(sid, x)
-        pgid = (m.get("_cli") or {}).get("pgid")
-        if isinstance(pgid, int) and pgid > 1:
-            try:
-                os.killpg(pgid, signal.SIGTERM)
-            except (ProcessLookupError, PermissionError):
-                pass
+        # "dur" kilidi: işçi kuyruğu alırken ve süreç başlatırken araya girilemez; ya işareti görür ya da pgid okunur.
+        with self.depo._kilit(sid, "dur"):
+            _json_yaz(self.depo.dizin(sid) / "durdur", {"time": _ms()})
+            # Kuyrukta bekleyen (ör. kendiliğinden verilmiş onay) ileti durdurmadan sonra yeni tur başlatmasın.
+            for x in self.depo.kuyruktan_al(sid):
+                self.depo.mesaj_ekle(sid, x)
+            pgid = (self.depo.meta(sid).get("_cli") or {}).get("pgid")
+            if isinstance(pgid, int) and pgid > 1:
+                try:
+                    os.killpg(pgid, signal.SIGTERM)
+                except (ProcessLookupError, PermissionError):
+                    pass
         return True
 
 
@@ -586,9 +588,9 @@ def isci(sid: str, depo: Depo | None = None, ayar: dict | None = None, calistir=
             with _DosyaKilidi(kilit_yolu, bloklama=False):
                 deneme = 0
                 while True:
-                    # Eski işaret kuyruk alınmadan silinir: alımdan sonra gelen /dur korunur.
-                    (depo.dizin(sid) / "durdur").unlink(missing_ok=True)
-                    bekleyen = depo.kuyruktan_al(sid)
+                    with depo._kilit(sid, "dur"):  # eski işaret ile yeni kuyruk arasına /dur giremez
+                        (depo.dizin(sid) / "durdur").unlink(missing_ok=True)
+                        bekleyen = depo.kuyruktan_al(sid)
                     if not bekleyen:
                         break
                     for m in bekleyen:
@@ -681,10 +683,12 @@ def _surec(cmd: list[str], cwd: str, ortam: dict, zaman_asimi: float, depo: Depo
     """Kendi süreç grubunda çalışır (durdur tüm ağacı keser); grup kimliği meta'ya yazılır."""
     p = None
     try:
-        with agy_kafes.sinyal_ertele():
+        with agy_kafes.sinyal_ertele(), depo._kilit(sid, "dur"):
+            if (depo.dizin(sid) / "durdur").exists():
+                return 130, "", "durduruldu"
             p = subprocess.Popen(cmd, cwd=cwd, env=ortam, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
-        depo.meta_guncelle(sid, _cli=dict(depo.meta(sid).get("_cli") or {}, pgid=p.pid))
+            depo.meta_guncelle(sid, _cli=dict(depo.meta(sid).get("_cli") or {}, pgid=p.pid))
         out, err = p.communicate(timeout=zaman_asimi)
     except subprocess.TimeoutExpired:
         try:
