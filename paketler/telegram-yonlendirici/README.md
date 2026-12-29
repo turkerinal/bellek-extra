@@ -232,7 +232,7 @@ kararı çalıştırmasını engeller; doğrudan çalıştırma açıkken botun 
 
 ## İş modelleri (/kademe)
 
-bellek 0.144.0 ve üstü gerekir. Daha eskisinde bot güncelleme önerir, diğer her şey eskisi gibi çalışır.
+bellek 0.145.0 ve üstü gerekir. Daha eskisinde bot güncelleme önerir, diğer her şey eskisi gibi çalışır.
 
 bellek işleri üç kademeye ayırır: **hafif** (özet, tarama, listeleme), **orta** (kod, hata düzeltme, araştırma) ve
 **güçlü** (mimari karar, inatçı hata, güvenlik incelemesi). Her kademe sıralı bir `cli:model#efor` zinciridir.
