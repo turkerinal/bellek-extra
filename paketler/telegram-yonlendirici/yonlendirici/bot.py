@@ -2479,6 +2479,8 @@ class Bot:
             kayit["ilgili_is"] = ilgili_is
         with self.durum.kilit:
             self.durum.v.setdefault("izlenen", {})[kayit["mesaj_id"]] = kayit
+            if kaynak_is:  # gönderim sürerken gelen kullanıcı iletisi kilidi kaldırmış olabilir
+                self.durum.v["is_sonucu_t"] = time.time()
             if mid is not None and not sessiz:
                 self.durum.v["asistan_mid"] = mid
             self.durum.kaydet()

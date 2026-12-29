@@ -307,6 +307,47 @@ _OKUYAN_YASAK = {  # okuyan komutu yazan ya da çalıştıran yapan seçenekler
 }
 
 
+_YOLA_BAKMA = frozenset("echo printf : true false test [ sed awk find curl ls du df stat which type dirname basename ps pgrep seq tr".split())
+_CIKTI_SEC = re.compile(r"-o|--?(?:out|junit|report|log-?file|html|xml|json|result|record|resultlog|(?:cover|cpu|mem|block|mutex)?profile|trace)"
+                        r"[\w.-]*\Z", re.I)
+
+
+def _gomulu(a: str) -> str:
+    """Seçeneğe bitişik yol: `--file=X`, `-f/X`, `-he../x`."""
+    ad, esit, v = a.partition("=")
+    if esit and a.startswith("-"):
+        return v
+    m = re.search(r"[~/]|\.\./", a)
+    return a[m.start():] if m else ""
+
+
+def _yol_denetle(arg: list[str], uygun) -> None:
+    """Seçenek değeri olarak ya da konumda verilen ev, sistem ve üst dizin yolları."""
+    for a in arg:
+        y = _gomulu(a) if a.startswith("-") else a if a.startswith(("/", "~", "../")) or "/../" in a else ""
+        if y == "/dev/null" or "://" in y:
+            continue
+        if y.startswith((".", "~")) or "/" in y:
+            _sart(uygun(y))
+
+
+def _cikti(y: str) -> bool:
+    return y == "/dev/null" or yazilir(y) and bool(
+        y.startswith("/tmp/") or re.match(r"(?:\./)?(?:bin|build|dist|out|target|coverage|reports?)/", y) or
+        re.search(r"[\w-]\.(?:xml|out|log|html|prof)\Z", y))
+
+
+def _yapi(arg: list[str]) -> None:
+    """Derleme ve sınama araçları: çıktı var olan dosyayı ezmesin, hiçbir yol ev ayarına ya da ~/bin'e gitmesin."""
+    _yol_denetle(arg, yazilir)
+    for i, a in enumerate(arg):
+        if a.startswith("-") and _CIKTI_SEC.match(a.split("=")[0]):
+            y = a.partition("=")[2] or (arg[i + 1] if "=" not in a and i + 1 < len(arg) and not arg[i + 1].startswith("-") else "")
+            _sart(not re.search(r"[/.~]", y) or _cikti(y))
+            _sart(y or a.split("=")[0] not in ("-o", "--output"))
+            _sart(a.split("=")[0] not in ("-o", "--output") or _cikti(y))
+
+
 def _okuyan(ad: str, arg: list[str]) -> None:
     for a in arg:
         _sart(not any(a.startswith(y) for y in _OKUYAN_YASAK.get(ad, ())))
@@ -321,7 +362,14 @@ def _okuyan(ad: str, arg: list[str]) -> None:
         _sart(all(a.startswith("+") or a.startswith("-") for a in arg))
     if ad in ("echo", "printf", "true", "false", ":", "sleep", "seq", "tr", "date", "test", "["):
         return
-    if ad in ("grep", "egrep", "fgrep", "rg", "jq") and konum:
+    if ad == "ps":  # BSD "e" süreçlerin ortam değişkenlerini döker
+        _sart(not any(re.fullmatch(r"[a-zA-Z]*e[a-zA-Z]*", a) and not (i and arg[i - 1].startswith("-")) for i, a in enumerate(arg)))
+    if ad == "jq":
+        _sart(not any(re.search(r"\benv\b|ENV", a) for a in arg))
+    if ad in ("grep", "egrep", "fgrep", "rg"):
+        _sart(not any(re.fullmatch(r"[./*]*\.\.[./*]*", k) for k in konum[1:]))  # üst klasörün tamamı ev dizini olabilir
+    kalipli = any(re.match(r"-[a-zA-Z0-9]*[ef]|--(?:reg|fil|from)", a) for a in arg)
+    if ad in ("grep", "egrep", "fgrep", "rg", "jq") and konum and not kalipli:
         konum = konum[1:]  # ilk konum argümanı kalıp/süzgeçtir (gizli söz denetimi hepsinde yapılır)
     if ad in ("ls", "du", "df", "stat", "which", "type", "dirname", "basename", "ps", "pgrep"):
         return  # içerik okumaz; gizli adlar genel denetimde yakalanır
@@ -507,8 +555,9 @@ _ARACLAR = frozenset("pytest unittest tox nox ruff black mypy flake8 pylint isor
 def _arac(ad: str, arg: list[str]) -> None:
     """Sınama ve biçimleme araçları: proje içinde çalışır; silen ya da dışa yazan seçenekleri sorulur."""
     _sart(not any(x.startswith(("--basetemp", "--rootdir", "-o", "--output", "--config-setting", "--resolve-plugin",
-                                "--init", "--globalSetup", "--cache-clear", "--install-types")) for x in arg))
+                                "--init", "--pastebin", "--globalSetup", "--cache-clear", "--install-types")) for x in arg))
     _sart(not (ad == "ruff" and arg[:1] == ["clean"]) and not (ad == "coverage" and arg[:1] == ["erase"]))
+    _yapi(arg)
     _oku_hepsi(x for x in arg if not x.startswith("-") and "::" not in x and "/" in x)
 
 
@@ -569,7 +618,7 @@ def _sed(arg: list[str]) -> None:
 
 def _awk(arg: list[str]) -> None:
     k = _bayrak(arg, "", "", "-F")
-    _sart(k and not re.search(r"system|getline|[|>@]", k[0]))
+    _sart(k and not re.search(r"system|getline|ENVIRON|[|>@]", k[0]))
     _oku_hepsi(k[1:])
 
 
@@ -598,9 +647,10 @@ _BELLEK = frozenset("recall show task write projects konu status doctor dispute 
 _CARGO = frozenset("build test check run clippy fmt tree metadata bench doc --version".split())
 _GO = frozenset("build test vet fmt run list version doc".split())
 _ATAMA_RE = re.compile(r"([A-Za-z_]\w*)=(.*)\Z", re.S)
-_ATAMA_YASAK = re.compile(r"PATH$|^LD_|^DYLD|^GIT_|^GH_|^PYTHON(?:START|HOME|INSPECT|BREAK|USER|WARN)|OPTIONS|OPTS$|FLAGS$|^BASH|"
-                          r"^ENV$|EDITOR|PAGER|SHELL|^XDG|^HOME$|^SSH|COMMAND|^PERL|^RUBY|^NPM|^IFS$|^PS\d|^PROMPT|^CLAUDE|"
-                          r"^OPENCODE|^BELLEK|^NODE_|BROWSER|WRAPPER|LAUNCHER|PROXY|^DOCKER|^KUBE|^AWS", re.I)
+# Yalnız zararsız değişkenler: LESSOPEN, RUSTC, CC gibi adlar komut çalıştırır.
+_ATAMA_OLUR = re.compile(r"(?:PYTHONPATH|PYTHONDONTWRITEBYTECODE|PYTHONUNBUFFERED|PYTHONUTF8|PYTHONHASHSEED|CI|DEBUG|VERBOSE|NO_COLOR|"
+                         r"FORCE_COLOR|LANG|LC_[A-Z]+|TZ|COLUMNS|LINES|RUST_LOG|RUST_BACKTRACE|CGO_ENABLED|GOOS|GOARCH|NODE_ENV|FOO|"
+                         r"[A-Z_]*TEST[A-Z_]*)\Z")
 _SISTEM_BIN = re.compile(r"/(?:usr/(?:local/)?)?bin/([\w.+-]+)\Z")
 _PROJE_BIN = re.compile(r"(?:\./)?(?:\.?venv/bin|node_modules/\.bin)/([\w.+-]+)\Z")
 
@@ -609,7 +659,8 @@ def _komut(s: list[str], derinlik: int = 0) -> None:
     """Tek komutu denetler; sıradan değilse _Suphe."""
     _sart(derinlik < 4)
     while s and (m := _ATAMA_RE.match(s[0])):
-        _sart((m[1] == "PYTHONPATH" or not _ATAMA_YASAK.search(m[1])) and "$" not in m[2])
+        _sart(_ATAMA_OLUR.match(m[1]) and "$" not in m[2])
+        _sart(all(okunur(x) for x in m[2].split(":") if x) if m[1] == "PYTHONPATH" else not re.search(r"[/|;`]", m[2]) or m[1] == "TZ")
         s = s[1:]
     if not s:
         return
@@ -642,6 +693,8 @@ def _komut(s: list[str], derinlik: int = 0) -> None:
     if ad == "set":
         _sart(arg and all(re.fullmatch(r"-[eux]+o?|pipefail", a) for a in arg))
         return None
+    if ad not in _YOLA_BAKMA:
+        _yol_denetle(arg, okunur)
     if ad in _OKUYAN:
         return _okuyan(ad, arg)
     if ad == "git":
@@ -675,9 +728,11 @@ def _komut(s: list[str], derinlik: int = 0) -> None:
         k = _bayrak(arg, "ksn#", "--silent --dry-run --keep-going", "-j -C")
         return _sart(not any(_ISTEMSIZ_BETIK.search(x) or "=" in x for x in k))
     if ad == "cargo":
+        _yapi(arg)
         return _sart(arg and arg[0] in _CARGO and not any(a.startswith("--config") for a in arg))
     if ad == "go":
-        return _sart(arg and arg[0] in _GO and not any("exec" in a for a in arg))
+        _yapi(arg)
+        return _sart(arg and arg[0] in _GO and not any(re.search(r"exec|flags|vettool|@", a) for a in arg))
     if ad in _ARACLAR:
         return _arac(ad, arg)
     if ad == "curl":
@@ -715,13 +770,16 @@ def kabuk_siradan(komut: str) -> bool:
         komutlar = _ayristir(komut)
         if not komutlar:
             return False
-        dizin_degisti = False
+        dizin_degisti = yukari = False
         for sozcukler, yonler in komutlar:
             if any(_gizli(s) for s in sozcukler) or any(_gizli(h) or not _yon_uygun(isl, h) for isl, h in yonler):
                 return False
             if not sozcukler:
                 return False  # yalnız yönlendirme: dosyayı sıfırlar
             _komut(sozcukler)
+            if yukari and any(x in ("grep", "egrep", "fgrep", "rg") for x in sozcukler):
+                return False  # `cd .. && grep -r` ev dizinini tarayabilir
+            yukari = yukari or sozcukler[0] in ("cd", "pushd") and sozcukler[-1].rstrip("/").endswith("..")
             if sozcukler[0] in ("cd", "pushd"):
                 if len(sozcukler) != 2 or sozcukler[1] == "-" or (dizin_degisti and ".." in sozcukler[1]):
                     return False
