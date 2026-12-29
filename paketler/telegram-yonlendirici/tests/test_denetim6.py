@@ -288,6 +288,126 @@ class DurTest(Ortam6):
             form_mock.assert_not_called()
         self.assertEqual(self.oc.durdurulan, [asid])
 
+    def test_bitmis_is_ozetine_dur_asistani_keser_ve_iletir(self):
+        asid = self.asistan_kur()
+        self.durum.esle([92], "ses_is")
+        self.oc.calisan = {asid}
+        cagrilar = []
+        self.oc.durdur = lambda sid: (cagrilar.append(sid), sid == asid)[1]
+        n_oc = len(self.oc.gonderilen)
+        self.dur(yanit=92, mid=93)
+        self.assertEqual(cagrilar, ["ses_is", asid])
+        self.assertTrue(any("çalışan tur yoktu" in g["metin"] for g in self.tg.giden))
+        self.assertTrue(any("Durduruldu" in g["metin"] for g in self.tg.giden))
+        self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+        hedef, giden = self.oc.gonderilen[-1]
+        self.assertEqual(hedef, asid)
+        self.assertIn("Yanıtlanan 'Uzun iş' (ses_is) oturumunda çalışan tur yoktu.", giden)
+        self.assertIn("çalışan asistan turunu durdurdu", giden)
+
+    def test_otomatik_onaylanmis_is_ozetine_dur(self):
+        asid = self.asistan_kur()
+        self.bot.tam_yetki_ver(asid)
+        self.durum.v["oto_onay_sayisi"] = 2
+        self.durum.esle([95], "ses_is")
+        self.oc.calisan = {asid}
+        cagrilar = []
+        self.oc.durdur = lambda sid: (cagrilar.append(sid), sid == asid)[1]
+        basla = time.time() - 5
+        self.dur(yanit=95, mid=96)
+        self.assertEqual(cagrilar, ["ses_is", asid])
+        self.assertEqual(self.durum.v["oto_onay_sayisi"], 0)
+        self.assertGreater(self.durum.v["son_ileti"], basla)
+        hedef, giden = self.oc.gonderilen[-1]
+        self.assertEqual(hedef, asid)
+        self.assertIn("[Bot notu — kullanıcı yazmadı]", giden)
+        self.assertIn("çalışan asistan turunu durdurdu", giden)
+        kayit = {"sid": asid, "mesaj_id": "m_oto_is", "metin": "x", "mid": 95, "durum_mid": None,
+                 "gonderim_ms": 0, "basla": basla}
+        n_tg = len(self.tg.giden)
+        self.assertTrue(self.bot._yanit_teslim(
+            kayit, "İşi başlatayım mı?\n\n[[onay:otomatik]]", "succeeded", "a_oto_is"))
+        self.assertTrue(self.tg.giden[n_tg]["dugmeler"])
+
+    def test_is_durdurma_hatasinda_asistan_kesilir_ve_ileti_kaybolmaz(self):
+        asid = self.asistan_kur()
+        self.durum.esle([97], "ses_is")
+        cagrilar = []
+
+        def durdur(sid):
+            cagrilar.append(sid)
+            if sid == "ses_is":
+                raise OpenCodeHata("bağlantı koptu")
+            return True
+
+        self.oc.durdur = durdur
+        n_oc = len(self.oc.gonderilen)
+        self.dur(yanit=97, mid=98)
+        self.assertEqual(cagrilar, ["ses_is", asid])
+        self.assertTrue(any("Durdurulamadı: bağlantı koptu" in g["metin"] for g in self.tg.giden))
+        self.assertTrue(any("Durduruldu" in g["metin"] for g in self.tg.giden))
+        self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+        hedef, giden = self.oc.gonderilen[-1]
+        self.assertEqual(hedef, asid)
+        self.assertIn("bağlantı koptu", giden)
+        self.assertIn("çalışan asistan turunu durdurdu", giden)
+
+    def test_eski_ve_etkin_asistan_birlikte_calisirken_dur(self):
+        asid = self.asistan_kur()
+        self.oc.oturum("ses_eski")["title"] = "Eski Asistan"
+        with self.durum.kilit:
+            self.durum.v.setdefault("asistan_oturumlari", {})["opencode"] = "ses_eski"
+            self.durum.v["asistan_oturumlari"]["claude-code"] = asid
+            self.durum.kaydet()
+        self.durum.esle([99], "ses_eski")
+        self.oc.calisan = {"ses_eski", asid}
+        self.dur(yanit=99, mid=100)
+        self.assertEqual(self.oc.durdurulan, ["ses_eski", asid])
+        hedef, giden = self.oc.gonderilen[-1]
+        self.assertEqual(hedef, asid)
+        self.assertIn("'Eski Asistan' (ses_eski)", giden)
+        self.assertIn(f"({asid})", giden)
+        self.assertIn("çalışan asistan turunu durdurdu", giden)
+
+    def test_bitmis_ve_hatali_uzak_ise_dur_asistani_keser_ve_iletir(self):
+        import unittest.mock as mock
+        asid = self.asistan_kur()
+        iid_bitti = "2026-12-30-0100-bit001"
+        iid_hata = "2026-12-30-0100-err002"
+        is_bitti = {"id": iid_bitti, "yapan_ad": "sunucu", "baslik": "Biten iş", "durum": "bitti"}
+        is_hata = {"id": iid_hata, "yapan_ad": "sunucu", "baslik": "Hatalı iş", "durum": "suruyor"}
+        durdurulan = []
+        self.oc.calisan = {asid}
+        with mock.patch.object(self.bot, "kutu_bul", return_value={"ad": "laptop", "rol": "tek", "es_ad": "sunucu"}), \
+             mock.patch.object(self.bot, "kutu_gerek", return_value={"ad": "laptop", "rol": "tek", "es_ad": "sunucu"}), \
+             mock.patch.object(CIHAZ, "durum", return_value={"isler": [is_bitti, is_hata]}), \
+             mock.patch.object(CIHAZ, "is_bul", side_effect=lambda d, i: is_bitti if i == iid_bitti else is_hata), \
+             mock.patch.object(CIHAZ, "is_durdur", side_effect=lambda c, i: (_ for _ in ()).throw(CIHAZ.CihazHata("kutu kapalı"))
+                               if i == iid_hata else durdurulan.append(i)):
+            # 1) Bitmiş uzak iş: is_durdur çağrılmaz, "durdurma isteği" denmez, asistan kesilir ve ileti ulaşır
+            n_tg, n_oc = len(self.tg.giden), len(self.oc.gonderilen)
+            m1 = {"message_id": 110, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, "text": "dur",
+                  "reply_to_message": {"message_id": 109, "from": {"is_bot": True},
+                                       "text": f"sunucu · Biten iş\nİş: {iid_bitti}"}}
+            self.bot.isle({"update_id": 110, "message": m1})
+            self.assertEqual(durdurulan, [])
+            self.assertFalse(any("durdurma isteği" in g["metin"] for g in self.tg.giden[n_tg:]))
+            self.assertTrue(any("zaten bitmiş" in g["metin"] for g in self.tg.giden[n_tg:]))
+            self.assertEqual(self.oc.durdurulan, [asid])
+            self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+            self.assertEqual(self.oc.gonderilen[-1][0], asid)
+            self.assertIn("[Bot notu — kullanıcı yazmadı]", self.oc.gonderilen[-1][1])
+            # 2) Uzak durdurma hatası: hata bildirilir, asistan kesilir ve ileti kaybolmaz
+            n_tg2, n_oc2 = len(self.tg.giden), len(self.oc.gonderilen)
+            m2 = {"message_id": 112, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, "text": "dur",
+                  "reply_to_message": {"message_id": 111, "from": {"is_bot": True},
+                                       "text": f"sunucu · Hatalı iş\nİş: {iid_hata}"}}
+            self.bot.isle({"update_id": 112, "message": m2})
+            self.assertTrue(any("Durdurulamadı: kutu kapalı" in g["metin"] for g in self.tg.giden[n_tg2:]))
+            self.assertEqual(self.oc.durdurulan, [asid, asid])
+            self.assertEqual(len(self.oc.gonderilen), n_oc2 + 1)
+            self.assertEqual(self.oc.gonderilen[-1][0], asid)
+
     def test_b6_son_izlenen_turda_yanit_gelecek_der(self):
         asid = self.asistan_kur()
         self.oc.calisan = {asid}
