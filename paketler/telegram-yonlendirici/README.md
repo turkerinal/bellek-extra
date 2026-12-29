@@ -232,6 +232,8 @@ kararı çalıştırmasını engeller; doğrudan çalıştırma açıkken botun 
 
 ## İş modelleri (/kademe)
 
+bellek 0.144.0 ve üstü gerekir. Daha eskisinde bot güncelleme önerir, diğer her şey eskisi gibi çalışır.
+
 bellek işleri üç kademeye ayırır: **hafif** (özet, tarama, listeleme), **orta** (kod, hata düzeltme, araştırma) ve
 **güçlü** (mimari karar, inatçı hata, güvenlik incelemesi). Her kademe sıralı bir `cli:model#efor` zinciridir.
 `/kademe` (ya da `/model` menüsündeki **⚙️ İş modelleri**) her kademenin ilk modelini ve yedeklerini, hazır olmayan
@@ -243,7 +245,7 @@ bu yüzden ek onay ya da PIN istenmez.
 
 Bot yeni bir öneri çıkınca günde en çok bir kez, 09:00-22:00 arasında haber verir; aynı öneri yeniden duyurulmaz
 (`kademe_bildirim: false` kapatır). Komut da `/pano` gibi yalnız güvenilir `bellek_vault` kasasında çalışır, model
-çağırmaz; `bellek model` komutu olmayan eski motorda güncelleme önerilir.
+çağırmaz.
 
 `asistan-oc ac --kademe hafif|orta|guclu` kademe zincirindeki, botun açabildiği ilk modelle iş açar (`--model` ile
 birlikte verilmez). codex halkaları atlanır (botta codex oturumu yoktur), atlananların adı çıktıda yazar; uygun halka yoksa iş varsayılan modelle
