@@ -253,7 +253,7 @@ TAM_YETKI_AZAMI_SAAT = 24
 _HASSAS_HEDEF_RE = re.compile(
     r"(?<![\w.-])(?:sudo|doas|pkexec|su|rm|rmdir|unlink|shred|truncate|mkfs[\w.]*|dd|wipefs|visudo|chown|setcap|usermod)(?![\w.-])|"
     r"\bgit\b[^\n;|&]*?(?:\bclean\b|\breset\b[^\n;|&]*?--hard\b|\brestore\b|\bbranch\s+-D\b|\bstash\s+(?:drop|clear)\b|"
-    r"\bcheckout\b[^\n;|&]*?\s(?:--(?![\w-])|\.(?![\w./-]))|\bpush\b[^\n;|&]*?(?:--force|\s-[a-z]*[fd][a-z]*\b|--delete|--mirror|--prune|\s\+|\s:\S))|\bgh\b[^\n;|&]*?\bdelete\b|"
+    r"\bcheckout\s+(?:--|\.)|\bcheckout\b[^\n;|&]*?\s(?:--(?![\w-])|--force\b|-f\b|\.(?![\w-]))|\bpush\b[^\n;|&]*?(?:--force|\s-[a-z]*[fd][a-z]*\b|--delete|--mirror|--prune|\s\+|\s:\S))|\bgh\b[^\n;|&]*?\bdelete\b|"
     r"(?<![\w-])\.(?:ssh|gnupg|netrc)(?![\w-])|\.config/gh\b|\.claude\.json|credentials|id_rsa|id_ed25519|(?<!\w)-delete\b|"
     r"(?<!process)(?<!meta)\.env(?:\.[\w-]+)?(?![\w-])|\.pem\b|\.key\b|\.aws/|\.kube/|kwallet|keyring|secret|\btoken\b|password|passwd|"
     r"\bprintenv\b|secret-tool|\bgh\s+auth\b|sudoers|authorized_keys|\bchmod\b[^\n;|&]*\+s|--dangerously|"
