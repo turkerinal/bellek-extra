@@ -62,14 +62,18 @@ Hedefte `SKILL.md` varsa önce kullanıcıya gösterin; kullanıcı düzenlemiş
 ## 5. Sunucu
 
 ```sh
-ses durum      # kurulu mu, çalışıyor mu, model RAM'de mi; OpenChamber'a girilecek 4 alan
+ses durum      # kurulu mu, çalışıyor mu, model RAM'de mi, STT durumu ve OpenChamber'a girilecek 4 alan
 ```
 
 Kurulu değilse:
 
 ```sh
-ses kur        # sanal ortam + CPU torch + ema-lightning + ema-tts.service (systemd --user)
+ses kur        # varsayılan (1.2.0): yalnız TTS kurar (sanal ortam + CPU torch + ema-lightning + ema-tts.service)
 ```
+
+`ses kur` varsayılanı şimdilik yalnız TTS'tir (`ses/stt.py` içindeki tek `VARSAYILAN_STT = None` sabitiyle değişir).
+STT de kurulacaksa `ses kur --stt` (ya da `VARSAYILAN_STT` doluysa kapatmak için `ses kur --sttsiz`) kullanılır;
+STT sırasında çıkan bir hata TTS kurulumunu bozmaz.
 
 `kur` sonunda yazdığı dört alanı (Sağlayıcı, Sunucu URL, TTS modeli, Ses) kullanıcı OpenChamber → Ayarlar → Ses'e elle
 girer; bu ayar arayüzün tarayıcı deposundadır, ajan yazamaz.
@@ -94,7 +98,8 @@ rm ~/.local/bin/ses; rm -r ~/.claude/skills/seslendirme ~/.config/opencode/skill
 ## İsteğe bağlı: Sesten metne (TinyASR STT)
 
 Kullanıcı yerel sesten metne (STT / transkript) de isterse `ses stt` komutlarını kullanın (veya TTS ile birlikte
-`ses kur --stt`). TinyASR **GPL-3.0-or-later** lisanslıdır; kaynak kodu bu depoda tutulmaz, kullanıcının makinesinde
+`ses kur --stt`; kapatmak için `ses kur --sttsiz`). Varsayılan henüz yalnız TTS'tir (`ses/stt.py` içindeki tek
+`VARSAYILAN_STT` sabitiyle değiştirilir). TinyASR **GPL-3.0-or-later** lisanslıdır; kaynak kodu bu depoda tutulmaz, kullanıcının makinesinde
 `cargo` (Rust 1.85+) ile derlenir ve bu paket MIT kalır. Arka plan servisi açmaz; `ses stt coz` kısa ömürlü alt
 süreçte çalışıp RAM'i geri verir (~95–155 MB tepe RSS, ~32 MB dil paketi, `ffmpeg` gerekir).
 
