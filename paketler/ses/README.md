@@ -1,6 +1,6 @@
 # Read aloud (optional): EMA Lightning for Turkish
 
-> A bellek-extra package (until bellek 0.106.0 it was the built-in `bellek ses` command). Türkçe: [README.tr.md](README.tr.md).
+> A bellek-extra package, v1.2.0 (until bellek 0.106.0 it was the built-in `bellek ses` command). Türkçe: [README.tr.md](README.tr.md).
 
 OpenChamber can read answers aloud (Settings → Voice). For Turkish, the recommended method is a locally running
 [EMA Lightning](https://huggingface.co/canberkkkkkk/ema-lightning) server; if the user asks for a voiceover, the agent
@@ -8,7 +8,7 @@ recommends it too (`seslendirme` skill). No cloud key is needed, and text never 
 
 ```bash
 ses kur      # downloads ~0.5 GB (CPU torch + model), separate virtual env, no root; systemd --user service (ema-tts.service)
-ses durum    # is it installed, is it running, the 4 fields to enter in OpenChamber
+ses durum    # is it installed, is it running, STT status, the 4 fields to enter in OpenChamber
 ses kaldir   # removes the service, the virtual env and the setting
 ```
 
@@ -55,7 +55,14 @@ ses stt durum                             # installed library, models and langua
 ses stt coz kayit.ogg --dil tr            # prints transcript to stdout (supports --is-parcacigi N, --json, --sozcukler)
 ses stt kaldir                            # removes STT data and config only (does not touch TTS)
 ses kur --stt                             # installs TTS first, then STT (default: tr)
+ses kur --sttsiz                          # installs TTS only even if a default STT engine is enabled
 ```
+
+- **Default (v1.2.0):** `ses kur` still installs **TTS only** by default. This is controlled by a single constant
+  (`VARSAYILAN_STT = None`) in `ses/stt.py`; setting it to a registered engine (such as `"tinyasr"`) makes `ses kur`
+  install TTS first and then STT (while `--sttsiz` skips STT). Any STT error during `ses kur` leaves TTS intact and
+  exits with code 1 (`--json` stays valid JSON with the STT error). `ses durum` also prints a one-line STT status
+  (and an `stt` field in `--json`).
 
 - **License separation:** TinyASR is licensed under **GPL-3.0-or-later**. Its source code is **not** included in this
   repository; during `ses stt kur` the pinned source files are fetched over HTTPS with SHA-256 verification, compiled

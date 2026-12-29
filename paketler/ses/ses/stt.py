@@ -35,6 +35,9 @@ VAD_GZ_AD = "silero_vad.onnx.gz"
 VAD_AD = "silero_vad.onnx"
 LIB_AD = "libtinyasr.so"
 
+# Tek varsayılan STT motoru sabiti: None -> `ses kur` yalnız TTS kurar; "tinyasr" -> TTS'ten sonra TinyASR kurar.
+VARSAYILAN_STT: str | None = None
+
 
 class SttHata(RuntimeError):
     """Kullanıcıya kısa gösterilecek STT kurulum/çözüm hatası."""
@@ -480,3 +483,50 @@ def stt_coz(
     if not isinstance(sonuc, dict) or "text" not in sonuc:
         raise SttHata("STT işçisi eksik yanıt döndürdü")
     return sonuc
+
+
+def _tinyasr_onkosul() -> list[str]:
+    uyarilar: list[str] = []
+    cfg = stt_load_config()
+    veri = stt_data_dir()
+    kilit = kilit_oku()
+    lib_yol = veri / LIB_AD
+    lib_tamam = (
+        cfg is not None
+        and cfg.get("commit") == kilit["commit"]
+        and lib_yol.is_file()
+        and isinstance(cfg.get("lib_sha256"), str)
+        and dosya_sha256(lib_yol) == cfg.get("lib_sha256")
+    )
+    if not lib_tamam and not shutil.which("cargo"):
+        uyarilar.append("cargo bulunamadı (Rust 1.85+ gerekir)")
+    if not shutil.which("ffmpeg"):
+        uyarilar.append("ffmpeg bulunamadı (ses stt coz için gerekir)")
+    return uyarilar
+
+
+STT_MOTORLARI: dict[str, dict[str, object]] = {
+    "tinyasr": {
+        "kur": stt_kur,
+        "coz": stt_coz,
+        "durum": stt_durum,
+        "kaldir": stt_kaldir,
+        "onkosul": _tinyasr_onkosul,
+    },
+}
+
+
+def stt_motoru(ad: str | None = None) -> dict[str, object]:
+    """Kayıtlı STT motorunu döndürür; `ad` verilmezse `VARSAYILAN_STT` (None ise 'tinyasr') kullanılır."""
+    hedef = ("tinyasr" if VARSAYILAN_STT is None else VARSAYILAN_STT) if ad is None else ad
+    motor = STT_MOTORLARI.get(hedef)
+    if motor is None:
+        kayitli = ", ".join(sorted(STT_MOTORLARI)) or "-"
+        raise SttHata(f"bilinmeyen STT motoru: '{hedef}' (kayıtlı: {kayitli})")
+    return motor
+
+
+def stt_onkosul_denetle(ad: str | None = None) -> list[str]:
+    motor = stt_motoru(ad)
+    fn = motor.get("onkosul")
+    return list(fn()) if callable(fn) else []

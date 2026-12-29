@@ -292,21 +292,170 @@ class SttKurulumVeCliTesti(unittest.TestCase):
             calls.append(cmd)
             return subprocess.CompletedProcess(cmd, 0)
 
+        m_stt = mock.MagicMock()
         with mock.patch("subprocess.run", fake_run), mock.patch("shutil.which", return_value=None), \
-                mock.patch.object(cli, "stt_kur") as m_stt:
+                mock.patch.object(stt, "stt_motoru", wraps=stt.stt_motoru) as m_motor, \
+                mock.patch.dict(stt.STT_MOTORLARI["tinyasr"], {"kur": m_stt}):
             self.assertEqual(cli.ana(["kur", "--json"]), 0)
         m_stt.assert_not_called()
+        m_motor.assert_not_called()
         out = json.loads(self.stdout.getvalue())
         self.assertNotIn("stt", out)
         self.assertEqual(set(out), {"enabled", "python", "server", "port", "installed"})
 
         self._temiz_cikti()
+        m_stt2 = mock.MagicMock(return_value={"enabled": True, "models": ["tr-az.tzf"], "languages": ["az", "tr"]})
         with mock.patch("subprocess.run", fake_run), mock.patch("shutil.which", return_value=None), \
-                mock.patch.object(cli, "stt_kur", return_value={"models": ["tr-az.tzf"], "languages": ["az", "tr"]}) as m_stt:
+                mock.patch.dict(stt.STT_MOTORLARI["tinyasr"], {"kur": m_stt2}):
             self.assertEqual(cli.ana(["kur", "--stt", "--json"]), 0)
-        m_stt.assert_called_once_with("tr")
+        m_stt2.assert_called_once_with("tr")
         out2 = json.loads(self.stdout.getvalue())
         self.assertIn("stt", out2)
+
+    def test_varsayilan_stt_kayit_ve_sabiti(self):
+        self.assertIsNone(stt.VARSAYILAN_STT)
+        self.assertEqual(list(stt.STT_MOTORLARI), ["tinyasr"])
+        for anahtar in ("kur", "coz", "durum", "kaldir"):
+            self.assertTrue(callable(stt.STT_MOTORLARI["tinyasr"][anahtar]))
+        with self.assertRaisesRegex(stt.SttHata, "bilinmeyen STT motoru"):
+            stt.stt_motoru("yok")
+
+    def test_varsayilan_tinyasr_ikisini_sirayla_kurar_ve_yeniden_indirmez(self):
+        sira = []
+
+        def fake_run(cmd, **kw):
+            sira.append("tts")
+            return subprocess.CompletedProcess(cmd, 0)
+
+        indir1, derle1 = [], []
+
+        def sahte_kur(dil="tr"):
+            # TTS ayarı ve sunucu dosyası STT başlamadan önce yazılmış olmalı
+            self.assertIsNotNone(ses.load_config())
+            self.assertTrue((ses.data_dir() / "ses_sunucu.py").is_file())
+            sira.append("stt")
+            return stt.stt_kur(dil, indirici=_sahte_indirici_yap(indir1), derleyici=_sahte_derleyici_yap(derle1))
+
+        def which_var(ad):
+            return f"/usr/bin/{ad}" if ad in ("cargo", "ffmpeg") else None
+
+        with mock.patch.object(stt, "VARSAYILAN_STT", "tinyasr"), \
+                mock.patch("subprocess.run", fake_run), \
+                mock.patch("shutil.which", side_effect=which_var), \
+                mock.patch.dict(stt.STT_MOTORLARI["tinyasr"], {"kur": sahte_kur}):
+            self.assertEqual(cli.ana(["kur", "--json"]), 0)
+
+        self.assertTrue(sira and sira[-1] == "stt" and "tts" in sira[:-1])
+        self.assertGreater(len(indir1), 0)
+        out = json.loads(self.stdout.getvalue())
+        self.assertTrue(out["enabled"])
+        self.assertTrue(out["stt"]["enabled"])
+        self.assertEqual(out["stt"]["models"], ["tr-az.tzf"])
+
+        # Yeniden `ses kur` kurulu STT'yi yeniden indirmez
+        self._temiz_cikti()
+        indir2, derle2 = [], []
+        with mock.patch.object(stt, "VARSAYILAN_STT", "tinyasr"), \
+                mock.patch("subprocess.run", fake_run), \
+                mock.patch("shutil.which", return_value=None), \
+                mock.patch.dict(
+                    stt.STT_MOTORLARI["tinyasr"],
+                    {"kur": lambda dil="tr": stt.stt_kur(dil, indirici=_sahte_indirici_yap(indir2),
+                                                         derleyici=_sahte_derleyici_yap(derle2))},
+                ):
+            self.assertEqual(cli.ana(["kur", "--json"]), 0)
+        self.assertEqual(indir2, [])
+        self.assertEqual(derle2, [])
+
+    def test_sttsiz_bayragi_ve_cakisma(self):
+        m_stt = mock.MagicMock()
+        with mock.patch.object(stt, "VARSAYILAN_STT", "tinyasr"), \
+                mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
+                mock.patch("shutil.which", return_value=None), \
+                mock.patch.dict(stt.STT_MOTORLARI["tinyasr"], {"kur": m_stt}):
+            self.assertEqual(cli.ana(["kur", "--sttsiz", "--json"]), 0)
+        m_stt.assert_not_called()
+        out = json.loads(self.stdout.getvalue())
+        self.assertNotIn("stt", out)
+
+        with self.assertRaises(SystemExit) as ctx:
+            cli.parser().parse_args(["kur", "--stt", "--sttsiz"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_cargo_yokken_tts_korunur_ve_json_gecerli_kalir(self):
+        with mock.patch.object(stt, "VARSAYILAN_STT", "tinyasr"), \
+                mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
+                mock.patch("shutil.which", return_value=None):
+            rc = cli.ana(["kur", "--json"])
+        self.assertEqual(rc, 1)
+        # TTS ayarı ve sunucu dosyası sağlam durur
+        cfg = ses.load_config()
+        self.assertIsNotNone(cfg)
+        self.assertTrue(Path(cfg["server"]).is_file())
+        # --json çıktısı geçerli JSON ve STT hatasını taşır
+        out = json.loads(self.stdout.getvalue())
+        self.assertTrue(out["enabled"])
+        self.assertFalse(out["stt"]["enabled"])
+        self.assertIn("cargo", out["stt"]["error"])
+        # stderr ön koşul uyarısı ve istenen hata biçimini içerir
+        err = self.stderr.getvalue()
+        self.assertIn("uyarı", err)
+        self.assertIn("seslendirme kuruldu ama STT kurulamadı:", err)
+        self.assertIn("; tekrar: ses stt kur; istemiyorsanız: ses kur --sttsiz", err)
+
+    def test_stt_oserror_tts_bozmaz(self):
+        with mock.patch.object(stt, "VARSAYILAN_STT", "tinyasr"), \
+                mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
+                mock.patch("shutil.which", return_value=None), \
+                mock.patch.dict(stt.STT_MOTORLARI["tinyasr"], {"kur": mock.MagicMock(side_effect=OSError("disk dolu"))}):
+            rc = cli.ana(["kur", "--json"])
+        self.assertEqual(rc, 1)
+        self.assertIsNotNone(ses.load_config())
+        out = json.loads(self.stdout.getvalue())
+        self.assertFalse(out["stt"]["enabled"])
+        self.assertIn("disk dolu", out["stt"]["error"])
+        self.assertIn("seslendirme kuruldu ama STT kurulamadı: disk dolu; tekrar: ses stt kur; istemiyorsanız: ses kur --sttsiz",
+                      self.stderr.getvalue())
+
+    def test_bilinmeyen_motor_hata_verir_ve_tts_korunur(self):
+        with mock.patch.object(stt, "VARSAYILAN_STT", "bilinmeyen"):
+            self.assertEqual(cli.ana(["stt", "durum"]), 1)
+            self.assertIn("bilinmeyen STT motoru", self.stderr.getvalue())
+
+            self._temiz_cikti()
+            with mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
+                    mock.patch("shutil.which", return_value=None):
+                rc = cli.ana(["kur", "--json"])
+            self.assertEqual(rc, 1)
+            self.assertIsNotNone(ses.load_config())
+            out = json.loads(self.stdout.getvalue())
+            self.assertFalse(out["stt"]["enabled"])
+            self.assertIn("bilinmeyen STT motoru", out["stt"]["error"])
+            self.assertIn("seslendirme kuruldu ama STT kurulamadı:", self.stderr.getvalue())
+
+    def test_ses_durum_stt_satiri_ve_json_alani(self):
+        self.assertEqual(cli.ana(["durum"]), 0)
+        self.assertIn("STT kurulu değil", self.stdout.getvalue())
+
+        self._temiz_cikti()
+        self.assertEqual(cli.ana(["durum", "--json"]), 0)
+        d1 = json.loads(self.stdout.getvalue())
+        self.assertIn("stt", d1)
+        self.assertFalse(d1["stt"]["enabled"])
+
+        with mock.patch("shutil.which", return_value="/usr/bin/cargo"):
+            stt.stt_kur("tr", indirici=_sahte_indirici_yap([]), derleyici=_sahte_derleyici_yap([]))
+
+        self._temiz_cikti()
+        self.assertEqual(cli.ana(["durum"]), 0)
+        self.assertIn("STT kurulu (hazır)", self.stdout.getvalue())
+
+        self._temiz_cikti()
+        self.assertEqual(cli.ana(["durum", "--json"]), 0)
+        d2 = json.loads(self.stdout.getvalue())
+        self.assertTrue(d2["stt"]["enabled"])
+        self.assertTrue(d2["stt"]["ready"])
+        self.assertEqual(d2["stt"]["models"], ["tr-az.tzf"])
 
     def test_coz_cikti_bicimi_ve_hata_durumlari(self):
         with mock.patch("shutil.which", return_value="/usr/bin/cargo"):

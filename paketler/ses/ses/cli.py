@@ -9,8 +9,7 @@ import sys
 from datetime import datetime, timezone
 
 from . import (PORT, SERVICE, __version__, config_path, data_dir, info, install_steps, load_config, openchamber_fields,
-               server_source, unit_path, unit_text)
-from .stt import SttHata, stt_coz, stt_durum, stt_kaldir, stt_kur
+               server_source, stt, unit_path, unit_text)
 
 
 def _utcnow() -> str:
@@ -25,6 +24,16 @@ def _alanlar(port: int) -> str:
     return "OpenChamber → Ayarlar → Ses: " + "; ".join(f"{k}: {v}" for k, v in openchamber_fields(port).items())
 
 
+def _stt_durum_satiri(d: dict) -> str:
+    if d.get("error"):
+        return f"STT hata: {d['error']}"
+    if not d.get("enabled"):
+        return "STT kurulu değil (kurmak için: ses stt kur)"
+    durum = "hazır" if d.get("ready") else "eksik/bozuk"
+    return (f"STT kurulu ({durum}); modeller: {', '.join(d.get('models') or []) or '-'}; "
+            f"diller: {', '.join(d.get('languages') or []) or '-'}")
+
+
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="ses",
@@ -36,8 +45,10 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--python", help="kur: sanal ortamın Python'u (varsayılan: bu Python; 3.11+)")
     ap.add_argument("--port", type=int, help=f"sunucu portu (varsayılan {PORT}; yalnız 127.0.0.1)")
     ap.add_argument("--servissiz", action="store_true", help="kur: systemd servisi kurma, yalnız ortamı ve ayarı hazırla")
-    ap.add_argument("--stt", action="store_true", help="kur: TTS kurulumundan sonra TinyASR STT de kur")
-    ap.add_argument("--dil", help="kur --stt: kurulacak STT dilleri (virgüllü, varsayılan: tr)")
+    stt_grp = ap.add_mutually_exclusive_group()
+    stt_grp.add_argument("--stt", action="store_true", help="kur: TTS kurulumundan sonra STT de kur")
+    stt_grp.add_argument("--sttsiz", action="store_true", help="kur: varsayılan STT açık olsa da STT kurma")
+    ap.add_argument("--dil", help="kur: kurulacak STT dilleri (virgüllü, varsayılan: tr)")
     ap.add_argument("--json", action="store_true")
     return ap
 
@@ -68,27 +79,22 @@ def stt_parser() -> argparse.ArgumentParser:
 def _stt_ana(argv: list[str]) -> int:
     args = stt_parser().parse_args(argv)
     try:
+        motor = stt.stt_motoru()
         if args.stt_op == "kur":
-            cfg = stt_kur(args.dil)
+            cfg = motor["kur"](args.dil)
             txt = f"STT kuruldu; modeller: {', '.join(cfg['models'])}; diller: {', '.join(cfg['languages'])}"
             _out(args, cfg, txt)
             return 0
         if args.stt_op == "durum":
-            d = stt_durum()
-            if not d["enabled"]:
-                txt = "STT kurulu değil (kurmak için: ses stt kur)"
-            else:
-                durum = "hazır" if d["ready"] else "eksik/bozuk"
-                txt = (f"STT kurulu ({durum}); modeller: {', '.join(d['models']) or '-'}; "
-                       f"diller: {', '.join(d['languages']) or '-'}")
-            _out(args, d, txt)
+            d = motor["durum"]()
+            _out(args, d, _stt_durum_satiri(d))
             return 0
         if args.stt_op == "kaldir":
-            removed = stt_kaldir()
+            removed = motor["kaldir"]()
             _out(args, {"removed": removed}, "kaldırıldı:\n" + "\n".join(removed) if removed else "STT kurulu değil")
             return 0
         if args.stt_op == "coz":
-            sonuc = stt_coz(
+            sonuc = motor["coz"](
                 args.dosya,
                 dil=args.dil,
                 is_parcacigi=args.is_parcacigi,
@@ -99,7 +105,7 @@ def _stt_ana(argv: list[str]) -> int:
             else:
                 print(sonuc["text"])
             return 0
-    except SttHata as exc:
+    except stt.SttHata as exc:
         print(f"ses stt: {exc}", file=sys.stderr)
         return 1
     return 1
@@ -135,6 +141,12 @@ def ana(argv: list[str] | None = None) -> int:
                 else:
                     txt += "\nmodel RAM'de değil; ilk ses isteğinde yüklenir"
             txt += "\n" + _alanlar(port)
+        try:
+            stt_st = stt.stt_motoru()["durum"]()
+        except Exception as exc:
+            stt_st = {"enabled": False, "ready": False, "error": str(exc)}
+        d["stt"] = stt_st
+        txt += "\n" + _stt_durum_satiri(stt_st)
         _out(args, d, txt)
         return 0
     if args.op == "kaldir":
@@ -156,6 +168,13 @@ def ana(argv: list[str] | None = None) -> int:
         _out(args, {"removed": removed}, "kaldırıldı:\n" + "\n".join(removed) if removed else "kurulu değil")
         return 0
     # kur: sanal ortam + torch (CPU) + ema-lightning + sunucu dosyası + ayar + servis. Sistem Python'una paket kurulmaz.
+    stt_acik = args.stt or (not args.sttsiz and stt.VARSAYILAN_STT is not None)
+    if stt_acik:
+        try:
+            for uyari in stt.stt_onkosul_denetle():
+                print(f"ses: uyarı: STT ön koşulu eksik — {uyari}; TTS yine de kurulacak", file=sys.stderr)
+        except Exception as exc:
+            print(f"ses: uyarı: STT ön koşulu denetlenemedi — {exc}; TTS yine de kurulacak", file=sys.stderr)
     py = args.python or sys.executable
     venv = data_dir() / "venv"
     vpy = venv / "bin" / "python"
@@ -189,12 +208,17 @@ def ana(argv: list[str] | None = None) -> int:
         txt = ("seslendirme kuruldu; servis açıldı (oturum açılışında kendiliğinden başlar)" if ok
                else f"seslendirme kuruldu ama servis başlatılamadı (systemctl --user status {SERVICE}); elle: {manual}")
     txt += "\n" + _alanlar(port)
-    if args.stt:
+    if stt_acik:
         try:
-            stt_cfg = stt_kur(args.dil or "tr")
-        except SttHata as exc:
+            stt_cfg = stt.stt_motoru()["kur"](args.dil or "tr")
+        except Exception as exc:
+            new = {**new, "stt": {"enabled": False, "error": str(exc)}}
             _out(args, new, txt)
-            print(f"seslendirme kuruldu ama STT kurulamadı: {exc}", file=sys.stderr)
+            print(
+                f"seslendirme kuruldu ama STT kurulamadı: {exc}; "
+                "tekrar: ses stt kur; istemiyorsanız: ses kur --sttsiz",
+                file=sys.stderr,
+            )
             return 1
         new = {**new, "stt": stt_cfg}
         txt += f"\nSTT kuruldu; modeller: {', '.join(stt_cfg['models'])}"

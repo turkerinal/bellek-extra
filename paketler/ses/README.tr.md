@@ -1,6 +1,6 @@
 # Sesli okuma (isteğe bağlı): Türkçe için EMA Lightning
 
-> bellek-extra ek paketi (bellek 0.106.0'a kadar yerleşik `bellek ses` komutuydu). English: [README.md](README.md).
+> bellek-extra ek paketi, 1.2.0 (bellek 0.106.0'a kadar yerleşik `bellek ses` komutuydu). English: [README.md](README.md).
 
 OpenChamber cevapları sesli okuyabilir (Ayarlar → Ses). Türkçe için önerilen yöntem, yerelde çalışan
 [EMA Lightning](https://huggingface.co/canberkkkkkk/ema-lightning) sunucusudur; kullanıcı bir seslendirme isterse ajan
@@ -8,7 +8,7 @@ da bunu önerir (`seslendirme` skill'i). Bulut anahtarı gerekmez, metin makined
 
 ```bash
 ses kur      # ~0,5 GB iner (CPU torch + model), ayrı sanal ortam, root yok; systemd --user servisi (ema-tts.service)
-ses durum    # kurulu mu, çalışıyor mu, OpenChamber'a girilecek 4 alan
+ses durum    # kurulu mu, çalışıyor mu, STT durumu ve OpenChamber'a girilecek 4 alan
 ses kaldir   # servisi, sanal ortamı ve ayarı siler
 ```
 
@@ -55,7 +55,14 @@ ses stt durum                             # kurulu kitaplık, modeller ve diller
 ses stt coz kayit.ogg --dil tr            # metni stdout'a yazar (--is-parcacigi N, --json, --sozcukler)
 ses stt kaldir                            # yalnız STT veri ve ayarını siler (TTS'e dokunmaz)
 ses kur --stt                             # önce TTS'i, ardından STT'yi (varsayılan: tr) kurar
+ses kur --sttsiz                          # varsayılan STT açık olsa da yalnız TTS kurar
 ```
+
+- **Varsayılan (1.2.0):** `ses kur` henüz varsayılan olarak **yalnız TTS** kurar. Bu davranış `ses/stt.py` içindeki
+  tek sabit (`VARSAYILAN_STT = None`) ile değişir; kayıtlı bir motor (ör. `"tinyasr"`) seçildiğinde `ses kur` önce
+  TTS'i, sonra STT'yi kurar (`--sttsiz` STT'yi kapatır). `ses kur` sırasındaki STT hataları TTS'i bozmaz, çıkış kodu
+  1 döner (`--json` geçerli JSON kalır ve STT hatasını taşır). `ses durum` STT durumunu da bir satırda gösterir
+  (`--json` çıktısında ek `stt` alanı).
 
 - **Lisans ayrımı:** TinyASR **GPL-3.0-or-later** lisanslıdır. Kaynak kodu bu depoya **konmaz**; `ses stt kur`
   sırasında sabitlenmiş commit'teki dosyalar HTTPS üzerinden SHA-256 doğrulamasıyla indirilir, kullanıcının makinesinde
