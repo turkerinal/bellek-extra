@@ -26,11 +26,14 @@ class OtoOnayTest(test_komut.DugmeTest):
 
     def yanit(self, cevap, **kayit_eki):
         self.n += 1
-        kayit = {"sid": "ses_cat", "mesaj_id": f"m{self.n}", "metin": "x", "mid": 5, "durum_mid": None,
+        kayit = {"sid": "ses_cat", "mesaj_id": f"m{self.n}", "metin": "x", "mid": 1000 + self.n, "durum_mid": None,
                  "gonderim_ms": 0, "basla": time.time(), **kayit_eki}
         once = len(self.tg.giden)
         self.assertTrue(self.bot._yanit_teslim(kayit, cevap, "succeeded", f"a{self.n}"))
-        return self.tg.giden[once]
+        # Önceki turun izleyicisi araya yazabilir. Bu turdaki ilk teslim sorudur, onu da izleyici yanıtı takip edebilir.
+        yanitlar = [m for m in self.tg.giden[once:] if m["yanitla"] == kayit["mid"]]
+        self.assertTrue(yanitlar)
+        return yanitlar[0]
 
     def onaylar(self):
         return [m for _, m in self.oc.gonderilen if "bot kendiliğinden" in m]
@@ -90,6 +93,19 @@ class OtoOnayTest(test_komut.DugmeTest):
         self.bot.tam_yetki_al("ses_cat")
         self.assertTrue(self.yanit(SORU + ISARET)["dugmeler"])
 
+    def test_izleyici_araya_girince_sorunun_dugmesi_kontrol_edilir(self):
+        gonder = self.tg.gonder
+
+        def araya_gir(chat_id, metin, **alanlar):
+            gonder(chat_id, "önceki turun yanıtı", yanitla=5)
+            return gonder(chat_id, metin, **alanlar)
+
+        self.tg.gonder = araya_gir
+        soru = self.yanit(SORU + ISARET)
+        self.assertTrue(soru["dugmeler"])
+        self.assertIn(SORU, soru["metin"])
+        self.assertEqual(self.onaylar(), [])
+
     def test_art_arda_sinir_ve_kullanici_iletisi_sifirlar(self):
         self.bot.tam_yetki_ver("ses_cat")
         for _ in range(B.OTO_ONAY_AZAMI):
@@ -97,8 +113,10 @@ class OtoOnayTest(test_komut.DugmeTest):
         m = self.yanit(SORU + ISARET)
         self.assertTrue(m["dugmeler"])
         self.assertIn("Art arda", m["metin"])
+        self.assertEqual(len(self.onaylar()), B.OTO_ONAY_AZAMI)
         self.bot._asistana_ilet("devam", 9, ham="devam")
         self.assertFalse(self.yanit(SORU + ISARET)["dugmeler"])
+        self.assertEqual(len(self.onaylar()), B.OTO_ONAY_AZAMI + 1)
 
     def test_bu_arada_yazan_kullanici_varsa_dugme(self):
         self.bot.tam_yetki_ver("ses_cat")
