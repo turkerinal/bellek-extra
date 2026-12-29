@@ -89,6 +89,11 @@ class Onaylar:
             if k:
                 k.setdefault("yanit_mid", []).append(ses_mid)
                 self.durum.kaydet()
+                return
+            r = (self.durum.v.get("kararlar") or {}).get(bid)
+            if isinstance(r, dict):
+                r.setdefault("iletiler", []).append(ses_mid)
+                self.durum.kaydet()
 
     def not_eklendi(self, bid: str, mid: int, metin: str) -> None:
         """/bekleyen notu: aynı düğmeler bu iletiden de çalışır."""

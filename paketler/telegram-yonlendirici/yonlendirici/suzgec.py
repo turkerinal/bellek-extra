@@ -17,12 +17,13 @@ SOZCUK_AZAMI = 400
 # Yalın sözcük eşlemesi (içinde sınırsız tekrar yok): tırnak ve ters bölü ayıklanmış metinde aranır.
 _GIZLI_RE = re.compile(
     r"\.(?:ssh|gnupg|netrc|aws|kube|npmrc|pypirc|pgpass|pem|key|p12|pfx|jks|kdbx|keystore|claude|gemini|codex|bellek|"
-    r"agents|git-credentials|password-store)(?![\w-])|"
+    r"git-credentials|password-store)(?![\w-])|"
+    r"(?<![\w-])(?:\.|_)agents?(?![\w-])|\.(?:antigravity|gemini|claude)-plugin(?![\w-])|"
     r"(?<!process)(?<!meta)\.env(?![a-z0-9_])|\.claude\.json|\.docker/config|\.config/(?:gh|opencode|rclone)|"
     r"credential|id_rsa|id_ed25519|id_ecdsa|kwallet|keyring|keychain|secret|(?<![a-z])tokens?(?![a-z])|password|passwd|"
     r"shadow(?![\w])|authorized_keys|known_hosts|sudoers|cookies|settings(?:\.local)?\.json|opencode\.jsonc?|hooks\.json|"
-    r"policy\.json|gate\.py|\.git/|/environ(?![\w])|telegram-yonlendirici|asistan-oc|local/share/opencode|/run/user|"
-    r"(?<![\w-])pin(?![\w-])|--dangerously|--yolo", re.I)
+    r"mcp_config\.json|plugins\.json|gemini-extension\.json|policy\.json|gate\.py|\.git/|/environ(?![\w])|"
+    r"telegram-yonlendirici|asistan-oc|local/share/opencode|/run/user|(?<![\w-])pin(?![\w-])|--dangerously|--yolo", re.I)
 # Ev dizini dışında yazılabilen kökler; sistem dizinleri yok.
 _YAZ_KOK = ("/tmp/", "/var/tmp/", "/mnt/", "/media/", "/run/media/", "/srv/")
 _NOKTALI_OKU = frozenset(
@@ -30,7 +31,7 @@ _NOKTALI_OKU = frozenset(
     ".python-version .pre-commit-config .gitlab-ci .coveragerc .flake8 .pylintrc .ruff .vscode .circleci .cache".split())
 _NOKTALI_YAZ = frozenset(". .. .github .gitignore .gitattributes .editorconfig .prettierrc .eslintrc .dockerignore .nvmrc "
                          ".python-version .coveragerc .flake8 .pylintrc .ruff".split())
-_EV_RE = re.compile(r"^(?:/home/[^/]+|/root|/var/home/[^/]+)(?=/|$)")
+_EV_RE = re.compile(r"^(?:/" + r"home/[^/]+|/root|/var/" + r"home/[^/]+)(?=/|$)")
 _KONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
 
 
@@ -50,7 +51,7 @@ def _parcalar(yol: str) -> tuple[str, list[str]] | None:
         return None  # ~başkası
     kok = "~" if yol.startswith("~") else "/" if yol.startswith("/") else ""
     ham = [p for p in yol[1 if kok else 0:].split("/") if p and p != "."]
-    if kok:  # mutlak yolda ".." çözülür: /home/x/proje/../.bashrc ev dizinidir
+    if kok:  # mutlak yolda ".." çözülür: ~/proje/../.bashrc ev dizinidir
         temiz: list[str] = []
         for p in ham:
             if p != "..":
@@ -314,7 +315,7 @@ def _oku_hepsi(yollar) -> None:
 _OKUYAN = frozenset("ls cat head tail wc grep egrep fgrep rg stat file du df cmp diff cut tr column nl realpath readlink "
                     "dirname basename pwd echo true false test [ whoami id uname which type sleep sha256sum sha1sum md5sum "
                     "cksum seq ps pgrep uptime free lsblk comm paste fold fmt strings od hexdump jq less more : printf nproc "
-                    "tree sort uniq date hostname cd pushd popd".split())
+                    "tree sort uniq date hostname cd".split())
 _OKUYAN_YASAK = {  # okuyan komutu yazan ya da çalıştıran yapan seçenekler
     "sort": ("-o", "--o", "--co", "-T", "--te"), "rg": ("--pre", "--hostname-bin"), "tree": ("-o",),
     "date": ("-s", "--s"), "printf": ("-v",), "file": ("-C", "--c"), "less": ("-o", "-O", "--log", "--LOG", "-k", "+"),
@@ -323,8 +324,8 @@ _OKUYAN_YASAK = {  # okuyan komutu yazan ya da çalıştıran yapan seçenekler
 
 
 _YOLA_BAKMA = frozenset("echo printf : true false test [ sed awk find curl ls du df stat which type dirname basename ps pgrep seq tr".split())
-_CIKTI_SEC = re.compile(r"-o|--?(?:out|junit|report|log-?file|html|xml|json|result|record|resultlog|(?:cover|cpu|mem|block|mutex)?profile|trace)"
-                        r"[\w.-]*\Z", re.I)
+_CIKTI_SEC = re.compile(r"-o|--?(?:out|junit|report|cov-?report|target-?dir|log-?file|html|xml|json|result|record|resultlog|"
+                        r"(?:cover|cpu|mem|block|mutex)?profile|trace)[\w.-]*\Z", re.I)
 
 
 def _gomulu(a: str) -> str:
@@ -337,13 +338,24 @@ def _gomulu(a: str) -> str:
 
 
 def _yol_denetle(arg: list[str], uygun) -> None:
-    """Seçenek değeri olarak ya da konumda verilen ev, sistem ve üst dizin yolları."""
+    """Seçenek değeri olarak ya da konumda verilen ev, sistem, noktalı ve üst dizin yolları."""
     for a in arg:
-        y = _gomulu(a) if a.startswith("-") else a if a.startswith(("/", "~", "../")) or "/../" in a else ""
+        if a.startswith("-"):
+            y = _gomulu(a)
+        elif a.startswith(("/", "~", "../")) or "/../" in a or (a.startswith(".") and a not in (".", "..")):
+            y = a
+        elif re.match(r"^[A-Za-z0-9_@^.-]+:(?:[~/]|\.\./)", a) and "://" not in a and "::" not in a:
+            y = a
+        else:
+            y = ""
         if y == "/dev/null" or "://" in y:
             continue
-        if y.startswith((".", "~")) or "/" in y:
-            _sart(uygun(y))
+        parcalar = [p for p in y.split(":") if p] if (":" in y and "::" not in y) else [y]
+        for p in parcalar:
+            if p == "/dev/null":
+                continue
+            if p.startswith((".", "~")) or "/" in p:
+                _sart(uygun(p))
 
 
 def _cikti(y: str) -> bool:
@@ -366,7 +378,11 @@ def _yapi(arg: list[str]) -> None:
 def _okuyan(ad: str, arg: list[str]) -> None:
     for a in arg:
         _sart(not any(a.startswith(y) for y in _OKUYAN_YASAK.get(ad, ())))
-    if ad in ("cd", "pushd") and arg == [".."]:
+    if ad == "cd":
+        _sart(len(arg) == 1 and arg[0] != "-")
+        if arg == [".."]:
+            return
+        _sart(okunur(arg[0]))
         return
     if ad in ("sort", "tree"):
         _sart(not any(re.match(r"-[a-zA-Z]*o", a) for a in arg))
@@ -402,28 +418,47 @@ _DAL_AD = re.compile(r"[A-Za-z0-9_][\w./-]*\Z")
 _ACIK_REF = re.compile(r"(?:main|master|develop|dev|trunk|HEAD|-|v?\d+(?:\.\d+)+(?:-[\w.]+)?|[0-9a-f]{7,40})\Z")
 
 
-def _git(arg: list[str]) -> None:
-    i = 0
+def _git_alt_komut(arg: list[str]) -> tuple[list[str], str, list[str]]:
+    """(-C dizinleri, alt komut, kalan argümanlar). Tanınmayan üst seçenek _Suphe."""
+    i, dizinler = 0, []
     while i < len(arg) and arg[i].startswith("-"):
         if arg[i] == "-C" and i + 1 < len(arg):
             _sart(arg[i + 1] == ".." or okunur(arg[i + 1]))
+            dizinler.append(arg[i + 1])
             i += 2
         elif arg[i] in ("--no-pager", "-P", "--version", "--no-optional-locks"):
             i += 1
         else:
             raise _Suphe  # -c takma ad/kanca tanımlayabilir; --git-dir, --exec-path…
+    _sart(sum(".." in d for d in dizinler) <= 1)
     if i >= len(arg):
+        return dizinler, "", []
+    return dizinler, arg[i], arg[i + 1:]
+
+
+def _git_salt_okur(arg: list[str]) -> bool:
+    try:
+        _, alt, _ = _git_alt_komut(arg)
+        return not alt or alt in _GIT_OKUYAN
+    except _Suphe:
+        return False
+
+
+def _git(arg: list[str]) -> None:
+    dizinler, alt, a = _git_alt_komut(arg)
+    if not alt:
         return
-    alt, a = arg[i], arg[i + 1:]
     if alt in _GIT_OKUYAN:
         _sart(not any(x.startswith(_GIT_OKUYAN_YASAK) for x in a))
         _sart(not any(x.startswith("-c") for x in a) or alt != "blame")
         _sart(alt != "diff" or "--no-index" not in a)
+        _sart(alt != "help" or not any(x.startswith(("-w", "--web", "-m", "--man", "-i", "--info")) for x in a))
         return
+    _sart(all(yazilir(d) for d in dizinler))
     if alt == "add":
         _bayrak(a, "AuNnv", "--all --update --intent-to-add --dry-run --verbose")
     elif alt == "commit":
-        _bayrak(a, "asqv", "--all --signoff --quiet --verbose --amend --no-edit --allow-empty --dry-run",
+        _bayrak(a, "asqv", "--all --signoff --quiet --verbose --no-edit --allow-empty --dry-run",
                 "-m --message -F --file")
     elif alt == "push":
         k = _bayrak(a, "uqv", "--set-upstream --tags --follow-tags --quiet --verbose --dry-run --progress --porcelain")
@@ -462,9 +497,13 @@ def _git(arg: list[str]) -> None:
     elif alt == "worktree":
         _sart(a and a[0] in ("list", "add"))
         if a[0] == "add":
-            k = _bayrak(a[1:], "bq", "--detach --quiet")
-            for x in k:
-                _sart(yazilir(x) or _DAL_AD.match(x))
+            k = _bayrak(a[1:], "q", "--detach --quiet", "-b")
+            _sart(1 <= len(k) <= 2 and yazilir(k[0]) and (len(k) < 2 or _DAL_AD.match(k[1])))
+            for idx, x in enumerate(a[1:]):
+                if x == "-b" and idx + 2 < len(a):
+                    _sart(_DAL_AD.match(a[idx + 2]))
+                elif x.startswith("-b") and len(x) > 2:
+                    _sart(_DAL_AD.match(x[2:]))
     elif alt == "remote":
         _sart(not a or a in (["-v"], ["--verbose"]) or a[0] in ("show", "get-url"))
     elif alt == "config":
@@ -515,7 +554,7 @@ def _npm(arg: list[str]) -> None:
     if alt == "audit":
         _sart(not any("fix" in x for x in a))
     elif alt in ("run", "run-script"):
-        _sart(a and not a[0].startswith("-") and not _ISTEMSIZ_BETIK.search(a[0]))
+        _sart(a and re.fullmatch(r"[A-Za-z0-9:_-]+", a[0]) and not _ISTEMSIZ_BETIK.search(a[0]))
     elif alt in ("ci", "install", "i", "add"):
         k = _bayrak(a, "DE", "--save-dev --save-exact --no-audit --no-fund --frozen-lockfile --prefer-offline --dev")
         _sart(all(re.match(r"@?[a-z0-9][\w.-]*(?:/[\w.-]+)?(?:@[\w.^~-]+)?\Z", x) for x in k))
@@ -539,7 +578,9 @@ def _python(arg: list[str]) -> None:
             if modul == "pip":
                 _pip(kalan)
             elif modul == "json.tool":
-                _sart(len(_bayrak(kalan, "", "--sort-keys --no-ensure-ascii --compact --json-lines", "--indent")) <= 1)
+                k = _bayrak(kalan, "", "--sort-keys --no-ensure-ascii --compact --json-lines", "--indent")
+                _sart(len(k) <= 1)
+                _oku_hepsi(k)
             elif modul == "venv":
                 for x in _bayrak(kalan, "", "--system-site-packages --without-pip --upgrade-deps"):
                     _sart(yazilir(x) or x in (".venv", "./.venv"))
@@ -553,7 +594,10 @@ def _python(arg: list[str]) -> None:
 
 
 def _betik(yol: str, sonlar: tuple[str, ...]) -> None:
-    _sart(yol.endswith(sonlar) and okunur(yol) and not _ISTEMSIZ_BETIK.search(yol.rsplit("/", 1)[-1]))
+    """Yalnız çalışma dizini altındaki göreli betik: /tmp, ~ ve .. dışarıdan gelen ya da yeni yazılmış betik olabilir."""
+    r = _parcalar(yol)
+    _sart(yol.endswith(sonlar) and not yol.startswith(("/", "~", "$")) and r is not None
+          and r[0] == "" and ".." not in r[1] and okunur(yol) and not _ISTEMSIZ_BETIK.search(yol.rsplit("/", 1)[-1]))
 
 
 def _pip(arg: list[str]) -> None:
@@ -669,20 +713,20 @@ _ATAMA_RE = re.compile(r"([A-Za-z_]\w*)=(.*)\Z", re.S)
 _ATAMA_OLUR = re.compile(r"(?:PYTHONPATH|PYTHONDONTWRITEBYTECODE|PYTHONUNBUFFERED|PYTHONUTF8|PYTHONHASHSEED|CI|DEBUG|VERBOSE|NO_COLOR|"
                          r"FORCE_COLOR|LANG|LC_[A-Z]+|TZ|COLUMNS|LINES|RUST_LOG|RUST_BACKTRACE|CGO_ENABLED|GOOS|GOARCH|NODE_ENV|FOO|"
                          r"[A-Z_]*TEST[A-Z_]*)\Z")
-_CD_YAZAN = frozenset("mkdir touch tee chmod cp mv go cargo curl clone init worktree".split())
 _SISTEM_BIN = re.compile(r"/(?:usr/(?:local/)?)?bin/([\w.+-]+)\Z")
 _PROJE_BIN = re.compile(r"(?:\./)?(?:\.?venv/bin|node_modules/\.bin)/([\w.+-]+)\Z")
 
 
-def _komut(s: list[str], derinlik: int = 0) -> None:
-    """Tek komutu denetler; sıradan değilse _Suphe."""
+def _komut(s: list[str], derinlik: int = 0, atama_vardi: bool = False) -> tuple[str, list[str], bool]:
+    """Tek komutu denetler; sıradan değilse _Suphe. Dönen: (çözülmüş ad, argümanlar, betik/kod çalıştırır mı)."""
     _sart(derinlik < 4)
     while s and (m := _ATAMA_RE.match(s[0])):
         _sart(_ATAMA_OLUR.match(m[1]) and "$" not in m[2])
         _sart(all(okunur(x) for x in m[2].split(":") if x) if m[1] == "PYTHONPATH" else not re.search(r"[/|;`]", m[2]) or m[1] == "TZ")
+        atama_vardi = True
         s = s[1:]
     if not s:
-        return
+        return "", [], False
     ad, arg = str(s[0]), [str(x) for x in s[1:]]
     for a in arg:  # tanınmayan değişken seçenek ya da yol gizleyebilir
         for d in re.finditer(r"\$(\{?)([A-Za-z_]\w*|.)?(\}?)", a):
@@ -700,84 +744,112 @@ def _komut(s: list[str], derinlik: int = 0) -> None:
         while k and _ATAMA_RE.match(k[0]):
             k.pop(0)
         _sart(k)  # yalnız `env` bütün ortamı döker
-        return _komut(arg, derinlik + 1)
+        return _komut(arg, derinlik + 1, True)
     if ad in ("nice", "nohup", "time", "command") and arg and not arg[0].startswith("-"):
-        return _komut(arg, derinlik + 1)
+        return _komut(arg, derinlik + 1, atama_vardi)
     if ad == "command":
         _sart(arg[:1] in (["-v"], ["-V"]))
-        return None
+        return "command", arg, False
     if ad == "timeout":
         _sart(len(arg) > 1 and re.fullmatch(r"\d+[smh]?", arg[0]))
-        return _komut(arg[1:], derinlik + 1)
+        return _komut(arg[1:], derinlik + 1, atama_vardi)
     if ad == "set":
         _sart(arg and all(re.fullmatch(r"-[eux]+o?|pipefail", a) for a in arg))
-        return None
+        return "set", arg, False
+    if ad == "cd":
+        _sart(derinlik == 0 and not atama_vardi)  # `command cd`, `FOO=1 cd`, `time cd` kabuk durumunu gizleyemesin
     if ad not in _YOLA_BAKMA:
         _yol_denetle(arg, okunur)
     if ad in _OKUYAN:
-        return _okuyan(ad, arg)
+        _okuyan(ad, arg)
+        return ad, arg, False
     if ad == "git":
-        return _git(arg)
+        _git(arg)
+        return ad, arg, False
     if ad == "gh":
-        return _gh(arg)
+        _gh(arg)
+        return ad, arg, False
     if ad in ("npm", "pnpm", "yarn", "bun"):
-        return _npm(arg)
+        _npm(arg)
+        return ad, arg, arg[:1] in (["run"], ["run-script"], ["test"], ["t"])
     if ad == "npx":
         _sart(arg and arg[0] in _ARACLAR)
-        return _arac(arg[0], arg[1:])
+        _arac(arg[0], arg[1:])
+        return arg[0], arg[1:], True
     if re.fullmatch(r"python(?:3(?:\.\d+)?)?", ad):
-        return _python(arg)
+        _python(arg)
+        return "python", arg, not (arg[:1] in (["--version"], ["-V"], ["-VV"]) or (len(arg) >= 2 and arg[0] == "-m" and arg[1] == "json.tool"))
     if ad in ("pip", "pip3"):
-        return _pip(arg)
+        _pip(arg)
+        return "pip", arg, False
     if ad == "uv":
         _sart(arg[:1] == ["run"] and len(arg) > 1 and not arg[1].startswith("-") or arg == ["sync"])
-        return _komut(arg[1:], derinlik + 1) if arg[0] == "run" else None
+        return _komut(arg[1:], derinlik + 1, atama_vardi) if arg[0] == "run" else ("uv", arg, False)
     if ad == "node":
         _sart(arg)
         if arg[0] in ("--version", "-v"):
-            return None
+            return "node", arg, False
         if arg[0] in ("--test", "--check", "-c"):
-            return _oku_hepsi(x for x in arg[1:] if not x.startswith("-"))
-        return _betik(arg[0], (".js", ".mjs", ".cjs", ".ts"))
+            _oku_hepsi(x for x in arg[1:] if not x.startswith("-"))
+            return "node", arg, arg[0] == "--test"
+        _betik(arg[0], (".js", ".mjs", ".cjs", ".ts"))
+        return "node", arg, True
     if ad in ("bash", "sh", "zsh"):
         k = arg[1:] if arg[:1] == ["-n"] else arg
         _sart(k)
-        return _betik(k[0], (".sh", ".bash"))
+        _betik(k[0], (".sh", ".bash"))
+        return ad, arg, arg[:1] != ["-n"]
     if ad == "make":
         k = _bayrak(arg, "ksn#", "--silent --dry-run --keep-going", "-j -C")
-        return _sart(not any(_ISTEMSIZ_BETIK.search(x) or "=" in x for x in k))
+        _sart(not any(_ISTEMSIZ_BETIK.search(x) or "=" in x for x in k))
+        return "make", arg, True
     if ad == "cargo":
         _yapi(arg)
-        return _sart(arg and arg[0] in _CARGO and not any(a.startswith("--config") for a in arg))
+        _sart(arg and arg[0] in _CARGO and not any(a.startswith("--config") for a in arg))
+        return "cargo", arg, arg[0] in ("run", "test", "bench", "build")
     if ad == "go":
         _yapi(arg)
-        return _sart(arg and arg[0] in _GO and not any(re.search(r"exec|flags|vettool|@", a) for a in arg))
+        _sart(arg and arg[0] in _GO and not any(re.search(r"exec|flags|vettool|@", a) for a in arg))
+        return "go", arg, arg[0] in ("run", "test", "build")
     if ad in _ARACLAR:
-        return _arac(ad, arg)
+        _arac(ad, arg)
+        return ad, arg, True
     if ad == "curl":
-        return _curl(arg)
+        _curl(arg)
+        return "curl", arg, False
     if ad == "systemctl":
-        return _systemctl(arg)
+        _systemctl(arg)
+        return "systemctl", arg, False
     if ad == "journalctl":
-        return _sart(not any(re.match(r"--(?:vac|rot|fl|sy|rel|sm|se|up|cu|dir|fi|ro|im|na)|-D", a) for a in arg))
+        _sart(not any(re.match(r"--(?:vac|rot|fl|sy|rel|sm|se|up|cu|dir|fi|ro|im|na)|-D", a) for a in arg))
+        return "journalctl", arg, False
     if ad == "crontab":
-        return _sart(arg == ["-l"])
+        _sart(arg == ["-l"])
+        return "crontab", arg, False
     if ad == "find":
-        return _find(arg)
+        _find(arg)
+        return "find", arg, False
     if ad == "sed":
-        return _sed(arg)
+        _sed(arg)
+        return "sed", arg, False
     if ad == "awk":
-        return _awk(arg)
+        _awk(arg)
+        return "awk", arg, False
     if ad in ("mkdir", "touch", "tee", "chmod", "cp", "mv"):
-        return _yazan(ad, arg)
+        _yazan(ad, arg)
+        return ad, arg, False
     if ad == "docker":
-        return _sart(arg and arg[0] in ("ps", "images", "version") or arg[:2] in (["compose", "ps"], ["compose", "logs"]))
+        _sart(arg and arg[0] in ("ps", "images", "version") or arg[:2] in (["compose", "ps"], ["compose", "logs"]))
+        return "docker", arg, False
     if ad == "pacman":
-        return _sart(arg and re.fullmatch(r"-(?:Q[a-z]*|Ss|Si)", arg[0]))
+        _sart(arg and re.fullmatch(r"-(?:Q[a-z]*|Ss|Si)", arg[0]))
+        return "pacman", arg, False
     if ad.rsplit("/", 1)[-1] == "bellek" and ad in ("bellek", "./bellek"):
-        return _sart(arg and arg[0] in _BELLEK)
+        _sart(arg and arg[0] in _BELLEK)
+        return "bellek", arg, False
     if ad.startswith("./") or (not ad.startswith(("/", "~", "$", ".")) and "/" in ad):
-        return _betik(ad, (".sh", ".py", ".js", ".bash"))
+        _betik(ad, (".sh", ".py", ".js", ".bash"))
+        return ad, arg, True
     raise _Suphe
 
 
@@ -789,27 +861,32 @@ def kabuk_siradan(komut: str) -> bool:
         komutlar = _ayristir(komut)
         if not komutlar:
             return False
-        dizin_degisti = yukari = kisitli = False
+        dizin_degisti = yukari = kisitli = dosya_yazdi = False
         for sozcukler, yonler in komutlar:
             if any(_gizli(s) for s in sozcukler) or any(_gizli(h) or not _yon_uygun(isl, h) for isl, h in yonler):
                 return False
             if not sozcukler:
                 return False  # yalnız yönlendirme: dosyayı sıfırlar
-            _komut(sozcukler)
-            if yukari and (any(x in ("grep", "egrep", "fgrep", "rg") for x in sozcukler) or
-                           sozcukler[0] not in ("ls", "git", "find", "du") and any(re.fullmatch(r"[./*]+", x) for x in sozcukler[1:])):
-                return False  # `cd .. && grep -r` ev dizinini tarayabilir
-            yukari = yukari or sozcukler[0] in ("cd", "pushd") and sozcukler[-1].rstrip("/").endswith("..")
-            yazan = any(isl not in (">&", "<&", "<") and h != "/dev/null" and not h.startswith("/tmp/") for isl, h in yonler)
-            if kisitli and (yazan or not (set(sozcukler) & _OKUYAN and sozcukler[0] in _OKUYAN or sozcukler[0] == "git")):
-                return False  # yazılmaması gereken klasöre girildi: göreli yol orayı gösterir
-            if yukari and (yazan or any(x in _CD_YAZAN for x in sozcukler)):
-                return False
-            if sozcukler[0] in ("cd", "pushd"):
-                kisitli = kisitli or not yazilir(sozcukler[-1])
-                if len(sozcukler) != 2 or sozcukler[1] == "-" or (dizin_degisti and ".." in sozcukler[1]):
+            ad, arg, betik_mi = _komut(sozcukler)
+            yazan_yon = any(isl not in (">&", "<&", "<") and h != "/dev/null" for isl, h in yonler)
+            yazan_proje = any(isl not in (">&", "<&", "<") and h != "/dev/null" and not h.startswith("/tmp/") for isl, h in yonler)
+            if dosya_yazdi and betik_mi:
+                return False  # aynı satırda dosya yazıp hemen betik/kod çalıştırma
+            if yukari:  # üst klasörde (ev dizini olabilir) yalnız güvenli listeleme / salt okur git
+                if yazan_proje or not (ad in ("ls", "pwd", "true", "false") or (ad == "git" and _git_salt_okur(arg))):
                     return False
+            if kisitli:  # yazılmaması gereken klasöre girildi: yalnız salt okunur komutlar
+                if yazan_proje or not ((ad in _OKUYAN and ad != "cd") or (ad == "git" and _git_salt_okur(arg))):
+                    return False
+            if ad == "cd":
+                if dizin_degisti and ".." in arg[0]:
+                    return False
+                r = _parcalar(arg[0])
+                yukari = yukari or bool(r and r[0] == "" and r[1] and r[1][-1] == "..")
+                kisitli = kisitli or not yazilir(arg[0])
                 dizin_degisti = True
+            if yazan_yon or ad in ("tee", "cp", "mv", "touch", "chmod", "curl") or (ad == "git" and not _git_salt_okur(arg)):
+                dosya_yazdi = True
         return True
     except (_Suphe, IndexError):
         return False

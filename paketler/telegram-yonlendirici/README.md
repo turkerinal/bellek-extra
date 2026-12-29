@@ -37,14 +37,17 @@ kullanılacağını modelin sağlayıcısı belirler:
   her seferinde yeniden sorulur. Kapsam Telegram iletisinde yazar. (İzin durumu oturum dizinindedir; Bash izni
   verilmiş bir iş aynı kullanıcı olarak çalıştığı için bunu değiştirebilir: Bash onayı zaten tam güven demektir.)
 - **agy yalıtımı (bubblewrap):** agy yalnız proje klasörünü, kendi girişini (`~/.gemini`) ve sistem programlarını görür;
-  ev dizininin kalanı ve öteki projeler yoktur. Git ayarı ve kancaları, agy ayarı ve projedeki ajan ayarları salt
-  okunurdur; worktree içinde Git çalışır. `bwrap` yoksa agy başlamaz ve nedenini yazar. Ev dizini, sistem ya da gizli
-  ayar klasörü proje olamaz. Anahtarlık yalıtımın dışındadır: agy kendi giriş dosyasını kullanır; o yoksa bir kez
-  `SSH_TTY=1 agy login` gerekir. Asistan agy'deyken bot durumu, kasa ve OpenCode servis bilgisi de görünür, bot anahtarı
-  (`token`) görünmez. **Kalan risk:** ağ açıktır (yerel ağ dahil); agy'nin girişi, MCP ayarı ve eski konuşmaları içeriden
-  okunabilir; projedeki betikler sonradan dışarıda çalıştırılırsa korumasızdır. İçeride yeni açılan ajan
-  ayarları iş bitince `.agy-karantina` ekiyle kenara alınır, yeni Git depolarının ayarı ve kancaları temizlenir; bot o
-  anda zorla kapatılırsa bu ayıklama yapılmaz. Sabit `agy models` ve `agy /usage` sorguları yalıtılmaz (model metin görmez).
+  ev dizininin kalanı ve öteki projeler yoktur. Git ayarı ve kancaları, agy ayarı ve projedeki ajan/eklenti ayar kökleri
+  (`.agents`, `.agent`, `_agents`, `_agent`, eklenti bildirimleri dahil) salt okunurdur; worktree içinde Git çalışır.
+  `bwrap` yoksa agy başlamaz ve nedenini yazar. Ev dizini, sistem ya da gizli ayar klasörü proje olamaz. Anahtarlık
+  yalıtımın dışındadır: agy kendi giriş dosyasını kullanır; o yoksa bir kez `SSH_TTY=1 agy login` gerekir. Asistan
+  agy'deyken bot durumu, kasa ve OpenCode servis bilgisi de görünür, bot anahtarı (`token`) görünmez. **Kalan risk:**
+  ağ açıktır (yerel ağ dahil); agy'nin girişi, MCP ayarı ve eski konuşmaları içeriden okunabilir; projedeki betikler
+  sonradan dışarıda çalıştırılırsa korumasızdır. İçeride yeni açılan ajan ayarları ve eklentileri iş bitince (zaman aşımı
+  ve `SIGTERM`/`SIGHUP` kesintisi dahil) `.agy-karantina` ekiyle kenara alınır, yeni Git depolarının ayarı ve kancaları
+  temizlenir; işçi zorla (`SIGKILL`) öldürülürse kurtarma kaydı sonraki bot yoklamasında ya da yeni kafes açılışında
+  kendiliğinden temizlenir (kurtarmadan önce o klasörde elle kafessiz agy açılırsa dar bir pencere kalır). Sabit
+  `agy models` ve `agy /usage` sorguları yalıtılmaz (model metin görmez).
 - **İzinler — agy iş oturumu:** `--sandbox` ve yıkıcı komut reddi (rm, sudo, git push/reset/clean, dd, mkfs, shred,
   chown) her zaman açıktır. Başsız agy onay soramaz: reddettiği ilk eylemde turu `denied_actions` ile bitirir.
   İşçi bunu bekleyen izin olarak yazar (`agy Bash`, `command(*)` gibi; agy hedefi bildirmez). Onaylanınca konuşma o

@@ -164,6 +164,13 @@ class OtoOnayTest(test_komut.DugmeTest):
             self.assertEqual(len(self.oc.gonderilen), n + 1, soz)
             self.assertIn("REDDETTİ", self.oc.gonderilen[-1][1])
             self.assertIn("yeniden başlatayım mı", self.oc.gonderilen[-1][1])
+        m = self.yanit(SORU + ISARET)
+        (bid,) = list(self.durum.v["kararlar"])[-1:]
+        self.bot.onaylar.ses_eklendi(bid, 888)
+        n = len(self.oc.gonderilen)
+        self.guncelle(text="hayır", reply_to_message={"message_id": 888, "text": ""})
+        self.assertEqual(len(self.oc.gonderilen), n + 1)
+        self.assertIn("REDDETTİ", self.oc.gonderilen[-1][1])
 
     def test_araya_giren_dur_ya_da_hayir_sonrasi_onaylanmaz(self):
         self.oc.durdur = lambda sid: True

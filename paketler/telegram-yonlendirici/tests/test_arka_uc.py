@@ -257,6 +257,16 @@ class AgyKafesTest(Ortam):
             with self.assertRaisesRegex(OpenCodeHata, "bubblewrap"):
                 self.tur("build", SahteCLI([]))
 
+    def test_yarim_kalan_isci_kapatilirken_kafes_temizlenir(self):
+        s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, "build")
+        self.depo.mesaj_ekle(s["id"], {"type": "user", "text": "x"})
+        with mock.patch.object(CO.agy_kafes, "yarim_temizle", return_value=["AYIKLANDI-1"]) as m:
+            self.cli._yarim_turu_kapat(s["id"])
+        m.assert_called_once()
+        msj = self.depo.tum_mesajlar(s["id"])
+        self.assertEqual(msj[-1]["type"], "idle")
+        self.assertIn("AYIKLANDI-1", msj[-2]["content"][0]["text"])
+
 
 class AgyIzinTest(Ortam):
     def test_reddedilen_eylem_sorulur_onaylaninca_izinle_surer(self):

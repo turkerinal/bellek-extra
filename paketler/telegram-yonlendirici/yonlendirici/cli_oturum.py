@@ -291,9 +291,11 @@ class CliArkaUc:
             if not son or son[0].get("type") != "user" or self.depo.kuyruk_var(sid):
                 return
             _izinleri_dusur(self.depo.dizin(sid), "işçi durdu")
+            notlar = agy_kafes.yarim_temizle() if saglayici(sid) == AGY_SAGLAYICI else []
+            ek = ("\n\n" + "\n".join(notlar)) if notlar else ""
             self.depo.mesaj_ekle(sid, {"type": "assistant", "content": [{"type": "text", "text":
                                  "(CLI işçisi tur bitmeden durdu: süreç öldürüldü ya da sistem yeniden başladı; "
-                                 "tur yarım kaldı. İsterseniz yeniden gönderin.)"}]})
+                                 "tur yarım kaldı. İsterseniz yeniden gönderin.)" + ek}]})
             self.depo.mesaj_ekle(sid, {"type": "idle", "outcome": "failed"})
             self.depo.meta_guncelle(sid, time={"idle": _ms()})
 
@@ -679,6 +681,16 @@ def _surec(cmd: list[str], cwd: str, ortam: dict, zaman_asimi: float, depo: Depo
             pass
         out, err = p.communicate()
         return 124, out or "", (err or "") + "\nzaman aşımı"
+    except BaseException:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            p.wait(timeout=5)
+        except subprocess.SubprocessError:
+            pass
+        raise
     return p.returncode, out or "", err or ""
 
 
@@ -873,11 +885,15 @@ class AgySurucu:
                     ortam = (agy_kafes.girisli_ortam(kafes, cmd[0], ortam) if self.calistir is _surec
                              else agy_kafes.ortam(ortam))
                     if ortam is None:
+                        kafes.iz_sil()
                         raise OpenCodeHata(agy_kafes.GIRIS_YOK)
                     try:
-                        return self.calistir(kafes.argv(cmd), cwd, ortam,
-                                             float(self.ayar.get("cli_tur_azami_sn") or TUR_AZAMI_SN) + 60,
-                                             self.depo, self.sid)
+                        with agy_kafes.kesinti_koru():
+                            return self.calistir(kafes.argv(cmd), cwd, ortam,
+                                                 float(self.ayar.get("cli_tur_azami_sn") or TUR_AZAMI_SN) + 60,
+                                                 self.depo, self.sid)
+                    except agy_kafes.Kesildi:
+                        return 130, "", "durduruldu"
                     finally:
                         self.notlar += kafes.bitir()
             except BlockingIOError:
@@ -900,7 +916,12 @@ class AgySurucu:
 
     def tur(self, metin: str) -> tuple[str, str]:
         self.notlar = []
-        yanit, sonuc = self._tur(metin)
+        try:
+            yanit, sonuc = self._tur(metin)
+        except OpenCodeHata as e:
+            if self.notlar:
+                raise OpenCodeHata(f"{e}\n\n" + "\n".join(self.notlar)) from None
+            raise
         return "\n\n".join([x for x in (yanit, "\n".join(self.notlar)) if x]), sonuc
 
     def _tur(self, metin: str) -> tuple[str, str]:

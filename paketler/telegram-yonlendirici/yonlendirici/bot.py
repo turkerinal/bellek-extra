@@ -36,6 +36,7 @@ from .arka_uc import (Bilesik, agy_suz, arka_uc_adi, asistan_modeli, calisan_otu
 from .opencode import (OpenCode, OpenCodeHata, ServisHata, _maskele, efor_duzelt, hata_ozeti, is_durumu,
                        oturum_calisiyor_mu, son_etkinlik, son_metin, ucretsiz_model)
 from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, IndirmeHatasi, Telegram, TelegramHata, bol, telegram_duz
+from . import agy_kafes
 from .bitince import Bitince
 from .form_ilet import FormIletici
 from .isaret import Isaretler, ayikla
@@ -3038,6 +3039,8 @@ class Bot:
         for k in kayitlar:
             self._izleyici_baslat(k)
         self._oto_yarim()
+        for n in agy_kafes.yarim_temizle():
+            gunluk("agy kafes temizliği:", n)
         for sid in self._tam_yetkililer():
             self._yetki_izleyici_baslat(sid)
         if kayitlar:
@@ -3867,6 +3870,11 @@ class Bot:
         mid = mesaj.get("message_id")
         sid = kayit["oturum"]
         if kayit.get("kaynak") == "komut" and secim == "v":  # 0.23.2'nin /yetki iletisi: yetki vermez, yeni ekrana döner
+            with self.durum.kilit:
+                r = (self.durum.v.get("kararlar") or {}).get(bid)
+                if isinstance(r, dict):
+                    r["karar"] = "✖ Eski ekran; yetki verilmedi"
+                    self.durum.kaydet()
             self._cevapla(cq["id"], "Bu ekran eskiydi; yetki verilmedi, ekran yenilendi")
             self.yetki_ekrani.yenile(mid, "Bu ekran eskiydi; yetki verilmedi, ekran yenilendi.")
             return

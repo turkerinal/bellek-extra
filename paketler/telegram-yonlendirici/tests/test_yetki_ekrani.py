@@ -134,6 +134,7 @@ class EkranTest(test_komut.DugmeTest):
         self.dokun({"id": 77}, f"ty|{bid}|v")
         self.assertEqual(self.bot._tam_yetkililer(), {})
         self.assertIn("KAPALI", self.son({"id": 77})["metin"])
+        self.assertIn("verilmedi", self.durum.v["kararlar"][bid]["karar"])
 
     def test_yazili_kapatma_surer(self):
         self.bot.tam_yetki_ver("ses_cat")
