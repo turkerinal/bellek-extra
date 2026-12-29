@@ -269,14 +269,14 @@ class AsistanKademeTest(KademeOrtami):
         self.oc.modeller = lambda dizin: [
             {"providerID": "claude-code", "id": "haiku", "variants": ["low", "medium"]},
             {"providerID": "agy", "id": "gem"},
-            {"providerID": "go", "id": "ds", "variants": [{"id": "high"}]}]
+            {"providerID": "opencode-go", "id": "ds", "variants": [{"id": "high"}]}]
 
     def tearDown(self):
         A.AYAR_DIZINI, A.DURUM_DIZINI = self._eski
         super().tearDown()
 
     def ac(self, *zincir):
-        self.yaz_yanit(coz=[0, {"kademe": "orta", "zincir": [halka(r, r) for r in zincir]}])
+        self.yaz_yanit(coz=[0, {"kademe": "orta", "zincir": [halka(r, r, abonelik=True) for r in zincir]}])
         cikti = io.StringIO()
         with contextlib.redirect_stdout(cikti), contextlib.redirect_stderr(cikti):
             kod = C.ana(["ac", "--baslik", "iş", "--metin", "yap", "--kademe", "orta"], oc=self.oc)
@@ -291,19 +291,18 @@ class AsistanKademeTest(KademeOrtami):
                       "claude:haiku#max)", cikti)
         self.assertEqual(self.cagrilar()[-1], ["coz", "orta"])
         self.assertEqual(self.ac("agy:gem#high")[0], {"providerID": "agy", "id": "gem"})
-        self.assertEqual(self.ac("opencode:go/ds#high")[0], {"providerID": "go", "id": "ds", "variant": "high"})
+        self.assertEqual(self.ac("opencode:opencode-go/ds#high")[0], {"providerID": "opencode-go", "id": "ds", "variant": "high"})
 
-    def test_kullanilabilir_yoksa_varsayilan(self):
-        for zincir in ((), ("codex:luna",)):
-            ref, cikti = self.ac(*zincir)
-            self.assertIsNone(ref)
-            self.assertIn("varsayılan modelle açıldı", cikti)
+    def test_guvenilmeyen_kasa_veya_motor_hatasi_varsayilana_dusmez(self):
         self.motor.chmod(0o777)
-        ref, cikti = self.ac("claude:haiku")
-        self.assertIsNone(ref)
-        self.assertIn("bellek_vault", cikti)
-        self.oc.oc, self.oc.etkin = None, ["claude-code"]  # OpenCode kurulu değil: açık CLI'nin varsayılanı
-        self.assertEqual(self.ac()[0], {"providerID": "claude-code", "id": "sonnet"})
+        self.oc.oc, self.oc.etkin = None, ["claude-code"]
+        with self.assertRaisesRegex(ValueError, "başlatılmadı"):
+            C._kademe_modeli(self.oc, self.ayar, "orta")
+        self.assertFalse(self.oc.acilan)
+        with mock.patch.object(KD, "coz", side_effect=KD.Hata("özel ayrıntı")):
+            with self.assertRaises(ValueError) as hata:
+                C._kademe_modeli(self.oc, self.ayar, "orta")
+            self.assertNotIn("özel ayrıntı", str(hata.exception))
 
     def test_model_ile_birlikte_verilmez(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -315,8 +314,39 @@ class AsistanKademeTest(KademeOrtami):
                 run.return_value = mock.Mock(stdout="", stderr="", returncode=0)
                 C.ana(["bellek", "model", *arg], oc=self.oc)
                 return run.called
-        for arg in ([], ["--json"], ["durum"], ["liste", "--kademe", "orta"], ["coz", "orta"], ["sec", "orta", "a:b"],
-                    ["onayla", "hepsi"], ["reddet", "x"], ["geri"], ["tara"]):
-            self.assertTrue(calistir(*arg), arg)
-        for arg in (["sil"], ["--vault", "/x"], ["--json", "sil"], ["liste", "--vault=/x"]):
+        for arg in ([], ["--json"], ["durum"], ["liste"], ["coz", "orta"], ["sil"], ["--vault", "/x"]):
             self.assertFalse(calistir(*arg), arg)
+
+    def test_asistan_tablo_degistiremez(self):
+        for args in (["sec", "orta", "claude:haiku"], ["onayla", "hepsi"], ["geri"], ["reddet", "a"], ["tara"]):
+            with self.subTest(args=args), mock.patch("subprocess.run") as run, contextlib.redirect_stderr(io.StringIO()):
+                run.return_value = mock.Mock(stdout="", stderr="", returncode=0)
+                self.assertNotEqual(C.ana(["bellek", "model", *args], oc=self.oc), 0)
+                run.assert_not_called()
+
+    def test_guvenli_halka_yoksa_is_acilmaz(self):
+        for zincir in ([], [halka("codex:luna", "Luna")], [halka("claude:haiku", "Haiku", durum="kota", abonelik=True)],
+                       [halka("opencode:go/ds", "DS", abonelik=False)], [halka("agy:yok", "Yok", abonelik=True)]):
+            with self.subTest(zincir=zincir), mock.patch.object(self.oc, "oturum_ac", wraps=self.oc.oturum_ac) as ac:
+                self.yaz_yanit(coz=[0, {"kademe": "orta", "zincir": zincir}])
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    kod = C.ana(["ac", "--baslik", "iş", "--metin", "özel içerik", "--kademe", "orta"], oc=self.oc)
+                ac.assert_not_called()
+                self.assertNotEqual(kod, 0)
+                self.assertIn("başlatılmadı", out.getvalue())
+                self.assertNotIn("özel içerik", out.getvalue())
+
+    def test_acik_secim_kademe_olmadan_korunur(self):
+        with mock.patch.object(KD, "coz") as coz, contextlib.redirect_stdout(io.StringIO()):
+            kod = C.ana(["ac", "--baslik", "iş", "--metin", "x", "--model", "claude-code/haiku#low"], oc=self.oc)
+        self.assertEqual(kod, 0)
+        coz.assert_not_called()
+        self.assertEqual(self.oc.acilan[-1][1], {"providerID": "claude-code", "id": "haiku", "variant": "low"})
+
+    def test_eski_motor_ve_yanlis_kademe_secim_izni_degil(self):
+        for k, h in (("orta", halka("claude:haiku", "Haiku")),
+                     ("hafif", halka("claude:haiku", "Haiku", abonelik=True))):
+            self.yaz_yanit(coz=[0, {"kademe": k, "zincir": [h]}])
+            with self.assertRaisesRegex(ValueError, "başlatılmadı"):
+                C._kademe_modeli(self.oc, self.ayar, "orta")

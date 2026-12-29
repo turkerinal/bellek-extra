@@ -248,8 +248,9 @@ Bot yeni bir öneri çıkınca günde en çok bir kez, 09:00-22:00 arasında hab
 çağırmaz.
 
 `asistan-oc ac --kademe hafif|orta|guclu` kademe zincirindeki, botun açabildiği ilk modelle iş açar (`--model` ile
-birlikte verilmez). codex halkaları atlanır (botta codex oturumu yoktur), atlananların adı çıktıda yazar; uygun halka yoksa iş varsayılan modelle
-açılır ve çıktı bunu söyler. Kullanıcının adını verdiği model her zaman kademeden önce gelir.
+birlikte verilmez). codex halkaları atlanır (botta codex oturumu yoktur), atlananların adı çıktıda yazar; uygun halka yoksa iş başlamaz ve komut hata döndürür.
+Model tablosunu yalnız eşleştirilmiş kullanıcı geçerli bir düğmeye dokunarak değiştirir.
+Asistanın `asistan-oc bellek` üzerinden model tablosuna erişimi yoktur. Kullanıcının adını verdiği model her zaman kademeden önce gelir.
 
 ## Komut çalıştırma (Onayla / Reddet)
 

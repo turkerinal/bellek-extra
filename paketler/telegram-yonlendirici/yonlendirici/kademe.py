@@ -96,7 +96,13 @@ def _halkalar(deger) -> list[dict]:
 
 
 def coz(bellek_vault, kademe: str) -> list[dict]:
-    return _halkalar(calistir(bellek_vault, "coz", kademe).get("zincir"))
+    veri = calistir(bellek_vault, "coz", kademe)
+    if veri.get("kademe") != kademe or not isinstance(veri.get("zincir"), list):
+        raise Hata(_OKUNAMADI)
+    # Eski/eksik motor çıktısı seçim izni sayılmaz.
+    return [h for x in _liste(veri["zincir"])
+            if x.get("abonelik") is True and x.get("durum") == "hazir" and (h := _halka(x))
+            and (h["cli"] != "opencode" or h["model"].startswith("opencode-go/"))]
 
 
 def modeller(bellek_vault, kademe: str | None) -> list[dict]:

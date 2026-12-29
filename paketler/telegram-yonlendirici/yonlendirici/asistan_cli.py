@@ -21,7 +21,7 @@ import sys
 import time
 
 from . import ayar as A
-from .arka_uc import asistan_modeli, calisan_oturumlar
+from .arka_uc import calisan_oturumlar
 from . import bitince as B
 from . import kademe as KD
 from .cli_oturum import saglayici
@@ -553,12 +553,12 @@ def _isi_kaydet(oc: OpenCode, sid: str, baslik: str, metin: str, onceki_idle: st
 YASAK_AJANLAR = frozenset({"asistan"})  # iş oturumu asistanın kopyası olamaz (özyineleme)
 
 
-def _kademe_modeli(oc: OpenCode, ayar: dict, kademe: str) -> tuple[str | None, dict | None, str]:
+def _kademe_modeli(oc: OpenCode, ayar: dict, kademe: str) -> tuple[str, dict, str]:
     """Kademe zincirinin botun açabildiği ilk halkası: (model metni, başvuru, açıklama satırı). Atlananlar söylenir."""
     try:
         zincir = KD.coz(ayar.get("bellek_vault"), kademe)
-    except KD.Hata as e:
-        return None, None, f"kademe {kademe}: {e} Varsayılan modelle açıldı."
+    except KD.Hata:
+        raise ValueError(f"kademe {kademe} okunamadı, iş başlatılmadı. /kademe ile kontrol edin.") from None
     atlanan = []
 
     def not_(s: str) -> str:
@@ -575,7 +575,7 @@ def _kademe_modeli(oc: OpenCode, ayar: dict, kademe: str) -> tuple[str | None, d
             return metin, model_dogrula(oc, ayar, metin), not_(f"{h['ad']} seçildi")
         except ValueError:
             atlanan.append(h["ad"])
-    return None, None, not_("kullanılabilir model yok; varsayılan modelle açıldı")
+    raise ValueError(not_("kullanılabilir model yok, iş başlatılmadı. /kademe ile kontrol edin."))
 
 
 def k_ac(oc: OpenCode, ayar: dict, args) -> int:
@@ -593,11 +593,8 @@ def k_ac(oc: OpenCode, ayar: dict, args) -> int:
     model, not_ = args.model, ""
     if args.kademe:
         model, ref, not_ = _kademe_modeli(oc, ayar, args.kademe)
-        if ref is None and getattr(oc, "oc", True) is None:  # OpenCode yok: varsayılan, açık CLI'nin modelidir
-            ref = asistan_modeli({}, oc.etkin)
-            model = f"{ref['providerID']}/{ref['id']}" if ref else None
     else:
-        ref = model_dogrula(oc, ayar, args.model) if args.model else None
+        ref = model_dogrula(oc, ayar, args.model) if args.model is not None else None
     s = oc.oturum_ac(dizin, ref, args.ajan)
     baslik = _kisa(args.baslik, 80)
     try:
@@ -770,8 +767,7 @@ def ayristirici() -> argparse.ArgumentParser:
 # öneri onayı/reddi ve öteki komutlar kapalıdır.
 BELLEK_IZINLI = {"recall": None, "show": None, "write": None, "recap": None, "dispute": None,
                  "task": {"add", "done", "list"}, "konu": {"", "listele"}, "projects": {"list"},
-                 "proposals": {"list", "show"},
-                 "model": {"", "durum", "liste", "coz", "sec", "onayla", "reddet", "geri", "tara"}}
+                 "proposals": {"list", "show"}}
 BELLEK_YASAK_SECENEK = ("--body-file", "--vault")
 
 
@@ -783,10 +779,7 @@ def k_bellek(ayar: dict, args) -> int:
         print(f"hata: izinli bellek komutları: {', '.join(sorted(BELLEK_IZINLI))}", file=sys.stderr)
         return 1
     alt = BELLEK_IZINLI[arglar[0]]
-    ilk = arglar[1] if len(arglar) > 1 else ""
-    if arglar[0] == "model" and all(a.startswith("-") for a in arglar[1:]):
-        ilk = ""  # `bellek model --json` alt komutsuzdur
-    if alt is not None and ilk not in alt:
+    if alt is not None and (arglar[1] if len(arglar) > 1 else "") not in alt:
         secenek = ", ".join(sorted(x or "(alt komutsuz)" for x in alt))
         print(f"hata: bellek {arglar[0]} için izinli alt komutlar: {secenek}", file=sys.stderr)
         return 1
