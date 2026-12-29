@@ -240,6 +240,7 @@ class KapsamTest(test_komut.DugmeTest):
     test_vazgec_calistirmaz = None
 
     def kuyruk(self, **k):
+        k.setdefault("t", time.time())  # asistan-oc her kayda açılış zamanını yazar
         yol = self.durum.yol.parent / B.KUYRUK_ADI
         with open(yol, "a", encoding="utf-8") as f:
             f.write(json.dumps(k) + "\n")
@@ -252,7 +253,7 @@ class KapsamTest(test_komut.DugmeTest):
     def test_yalniz_yetki_acikken_asistanin_actigi_is(self):
         self.kuyruk(tur="ac", sid="ses_once", mesaj_id="m0", metin="x")
         self.bot.tam_yetki_ver("ses_asistan", 1)
-        self.kuyruk(tur="ac", sid="ses_is", mesaj_id="m1", metin="x", t=int(time.time()))
+        self.kuyruk(tur="ac", sid="ses_is", mesaj_id="m1", metin="x")
         self.kuyruk(tur="ac", sid="ses_gec_okunan", mesaj_id="m5", metin="x", t=int(time.time()) - 60)
         self.kuyruk(tur="gonder", sid="ses_kullanicinin", mesaj_id="m2", metin="x")
         self.kuyruk(tur="bitince", sid="ses_kullanicinin2", id="e1", metin="x")

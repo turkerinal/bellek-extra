@@ -275,7 +275,6 @@ tree -L 2 src
 diff -r src ../kardes/src
 cat src/../README.md
 git stash show stash@{0}
-cd ../kardes && python3 -m pytest -q
 cd /usr/share && ls
 cd proje && echo x >> notlar.txt
 grep -e foo -e bar src/a.py
@@ -375,6 +374,21 @@ date +%F""".split("\n")
 
 def hassas(eylem, *hedef):
     return B._hassas_izin({"action": eylem, "resources": list(hedef)})
+
+
+class DisKapsamTest(unittest.TestCase):
+    """Onay #432: kapsamı ve hedefi kesin olmayan komut sorulur."""
+
+    def test_proje_disi_kod_ve_yazma_sorulur(self):
+        for k in ("cd /tmp/demo && python3 demo.py", "cd ~/demo && bash demo.sh", "node --test /tmp/demo.js",
+                  "go run /tmp/demo.go", "cd ../kardes && python3 -m pytest -q", "git init ~/bin/demo",
+                  "git init /etc/demo", "git init ~/bellek-vault/demo", "cd /tmp/demo && touch a"):
+            with self.subTest(k=k):
+                self.assertTrue(hassas("shell", k))
+
+    def test_kaynaklar_arasi_kabuk_durumu_tasinir(self):
+        self.assertTrue(hassas("shell", "cd /tmp/demo", "python3 demo.py"))
+        self.assertTrue(hassas("shell", "python3 demo.py", "cd /tmp/demo"))
 
 
 class KabukTest(unittest.TestCase):

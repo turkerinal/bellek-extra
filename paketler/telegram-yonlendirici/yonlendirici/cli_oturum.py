@@ -513,6 +513,9 @@ class CliArkaUc:
             self.depo.mesaj_ekle(sid, {"type": "idle", "outcome": "interrupted"})
             return True
         _json_yaz(self.depo.dizin(sid) / "durdur", {"time": _ms()})
+        # Kuyrukta bekleyen (ör. kendiliğinden verilmiş onay) ileti durdurmadan sonra yeni tur başlatmasın.
+        for x in self.depo.kuyruktan_al(sid):
+            self.depo.mesaj_ekle(sid, x)
         pgid = (m.get("_cli") or {}).get("pgid")
         if isinstance(pgid, int) and pgid > 1:
             try:
@@ -583,6 +586,8 @@ def isci(sid: str, depo: Depo | None = None, ayar: dict | None = None, calistir=
             with _DosyaKilidi(kilit_yolu, bloklama=False):
                 deneme = 0
                 while True:
+                    # Eski işaret kuyruk alınmadan silinir: alımdan sonra gelen /dur korunur.
+                    (depo.dizin(sid) / "durdur").unlink(missing_ok=True)
                     bekleyen = depo.kuyruktan_al(sid)
                     if not bekleyen:
                         break
@@ -624,7 +629,6 @@ def _bellek_soru(ayar: dict, islem: str, girdi: str = "") -> str | None:
 
 def tur_isle(sid: str, bekleyen: list[dict], depo: Depo, ayar: dict, calistir=None) -> None:
     meta = depo.meta(sid)
-    (depo.dizin(sid) / "durdur").unlink(missing_ok=True)
     depo.meta_guncelle(sid, time={"busy": _ms()})
     metin = "\n\n".join((m.get("text") or "").strip() for m in bekleyen if (m.get("text") or "").strip())
     sag = (meta.get("model") or {}).get("providerID")
@@ -632,11 +636,15 @@ def tur_isle(sid: str, bekleyen: list[dict], depo: Depo, ayar: dict, calistir=No
     yonerge = (_bellek_soru(ayar, "yonerge") or "").strip()
     if yonerge:
         metin = f"{metin}\n\n[bellek] {yonerge}"
+    surucu = None
     try:
-        if sag == CLAUDE_SAGLAYICI:
+        if (depo.dizin(sid) / "durdur").exists():
+            yanit, sonuc = "", "interrupted"
+        elif sag == CLAUDE_SAGLAYICI:
             yanit, sonuc = ClaudeSurucu(sid, depo, ayar, calistir).tur(metin)
         elif sag == AGY_SAGLAYICI:
-            yanit, sonuc = AgySurucu(sid, depo, ayar, calistir).tur(metin)
+            surucu = AgySurucu(sid, depo, ayar, calistir)
+            yanit, sonuc = surucu.tur(metin)
         else:
             yanit, sonuc = f"bilinmeyen sağlayıcı: {sag}", "failed"
     except Exception as e:  # noqa: BLE001 — işçi hiçbir koşulda turu açık bırakmasın
@@ -654,6 +662,8 @@ def tur_isle(sid: str, bekleyen: list[dict], depo: Depo, ayar: dict, calistir=No
             except ValueError:
                 pass
         depo.mesaj_ekle(sid, {"type": "assistant", "content": [{"type": "text", "text": yanit}], **ek})
+    elif sonuc == "interrupted" and surucu is not None and surucu.notlar:  # ayıklama uyarısı kesilen turda da ulaşsın
+        depo.mesaj_ekle(sid, {"type": "assistant", "content": [{"type": "text", "text": "\n".join(surucu.notlar)}]})
     # Yanıtlanmamış izin istekleri tur bitince geçersizdir: bot artık sormasın.
     _izinleri_dusur(depo.dizin(sid), "tur bitti")
     depo.mesaj_ekle(sid, {"type": "idle", "outcome": sonuc})
@@ -669,10 +679,12 @@ def _izinleri_dusur(d: Path, neden: str) -> None:
 
 def _surec(cmd: list[str], cwd: str, ortam: dict, zaman_asimi: float, depo: Depo, sid: str) -> tuple[int, str, str]:
     """Kendi süreç grubunda çalışır (durdur tüm ağacı keser); grup kimliği meta'ya yazılır."""
-    p = subprocess.Popen(cmd, cwd=cwd, env=ortam, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
-    depo.meta_guncelle(sid, _cli=dict(depo.meta(sid).get("_cli") or {}, pgid=p.pid))
+    p = None
     try:
+        with agy_kafes.sinyal_ertele():
+            p = subprocess.Popen(cmd, cwd=cwd, env=ortam, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
+        depo.meta_guncelle(sid, _cli=dict(depo.meta(sid).get("_cli") or {}, pgid=p.pid))
         out, err = p.communicate(timeout=zaman_asimi)
     except subprocess.TimeoutExpired:
         try:
@@ -682,6 +694,8 @@ def _surec(cmd: list[str], cwd: str, ortam: dict, zaman_asimi: float, depo: Depo
         out, err = p.communicate()
         return 124, out or "", (err or "") + "\nzaman aşımı"
     except BaseException:
+        if p is None:
+            raise
         try:
             os.killpg(p.pid, signal.SIGKILL)
         except ProcessLookupError:
@@ -859,9 +873,19 @@ class AgySurucu:
             # `token` bilerek yok: asistan-oc onu kullanmaz.
             oku = [x for x in (oc, paket, A.AYAR_DIZINI / "ayar.json", *OPENCODE_SERVIS) if x]
             kasa = self.ayar.get("bellek_vault") or (self.ayar.get("dizinler") or [None])[0]
-            yaz = [A.DURUM_DIZINI] + ([Path(str(kasa)).expanduser()] if kasa else [])
+            # Botun durum klasörü salt okunur (yetki ve eşleştirme kayıtları); yalnız asistan-oc'un yazdıkları açık.
+            durum = A.DURUM_DIZINI
+            acik = [self.depo.kok, *(durum / x for x in ("agy", "codex", "cache"))]
+            for d in acik:
+                d.mkdir(parents=True, exist_ok=True, mode=0o700)
+            kuyruk = durum / "asistan_isler.jsonl"
+            os.close(os.open(kuyruk, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600))
+            oku.append(durum)
+            yaz = [*acik, kuyruk] + ([Path(str(kasa)).expanduser()] if kasa else [])
         try:
             return agy_kafes.Kafes(cwd, ek_yaz=yaz, ek_oku=oku)
+        except agy_kafes.KafesMesgul:
+            raise BlockingIOError from None  # başka kafes (ör. bellek devri) sürüyor: kilit gibi beklenir
         except agy_kafes.KafesHatasi as e:
             raise OpenCodeHata(str(e)) from None
 
@@ -885,7 +909,7 @@ class AgySurucu:
                     ortam = (agy_kafes.girisli_ortam(kafes, cmd[0], ortam) if self.calistir is _surec
                              else agy_kafes.ortam(ortam))
                     if ortam is None:
-                        kafes.iz_sil()
+                        self.notlar += kafes.bitir()
                         raise OpenCodeHata(agy_kafes.GIRIS_YOK)
                     try:
                         with agy_kafes.kesinti_koru():

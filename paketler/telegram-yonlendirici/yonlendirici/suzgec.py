@@ -454,7 +454,7 @@ def _git(arg: list[str]) -> None:
         _sart(alt != "diff" or "--no-index" not in a)
         _sart(alt != "help" or not any(x.startswith(("-w", "--web", "-m", "--man", "-i", "--info")) for x in a))
         return
-    _sart(all(yazilir(d) for d in dizinler))
+    _sart(all(yazilir(d) and not _disarida(d) for d in dizinler))  # yazan git dış depoda kanca çalıştırabilir
     if alt == "add":
         _bayrak(a, "AuNnv", "--all --update --intent-to-add --dry-run --verbose")
     elif alt == "commit":
@@ -518,7 +518,7 @@ def _git(arg: list[str]) -> None:
     elif alt == "reset":
         _sart(len(_bayrak(a, "q", "--quiet --soft --mixed")) <= 1 or "--soft" not in a)
     elif alt == "init":
-        _oku_hepsi(_bayrak(a, "q", "--quiet", "-b --initial-branch"))
+        _sart(all(yazilir(x) for x in _bayrak(a, "q", "--quiet", "-b --initial-branch")))
     elif alt == "clone":
         k = _bayrak(a, "q", "--quiet --single-branch --no-tags", "--depth -b --branch")
         _sart(1 <= len(k) <= 2 and k[0].startswith("https://") and "@" not in k[0] and (len(k) == 1 or yazilir(k[1])))
@@ -853,6 +853,27 @@ def _komut(s: list[str], derinlik: int = 0, atama_vardi: bool = False) -> tuple[
     raise _Suphe
 
 
+def _disarida(yol: str) -> bool:
+    """Çalışma dizininin altında olduğu kesin olmayan yol."""
+    return yol.startswith(("/", "~", "$")) or ".." in yol.split("/")
+
+
+def _dis_kaynak(arg: list[str]) -> bool:
+    """Kod çalıştıran komuta proje dışından kaynak ya da dizin veriliyor mu? (çıktı seçeneklerinin değeri hariç)"""
+    cikti = False
+    for a in arg:
+        if a.startswith("-"):
+            cikti = bool(_CIKTI_SEC.match(a.partition("=")[0]))
+            if not cikti and _disarida(_gomulu(a)):
+                return True
+            cikti = cikti and "=" not in a
+            continue
+        if not cikti and _disarida(a) and a != "/dev/null":
+            return True
+        cikti = False
+    return False
+
+
 def kabuk_siradan(komut: str) -> bool:
     """Kabuk satırındaki HER komut tanınan, sıradan bir iş mi?"""
     if not komut.strip() or len(komut) > AZAMI or _KONTROL_RE.search(komut) or _gizli(komut):
@@ -861,7 +882,7 @@ def kabuk_siradan(komut: str) -> bool:
         komutlar = _ayristir(komut)
         if not komutlar:
             return False
-        dizin_degisti = yukari = kisitli = dosya_yazdi = False
+        dizin_degisti = yukari = kisitli = dosya_yazdi = disari = False
         for sozcukler, yonler in komutlar:
             if any(_gizli(s) for s in sozcukler) or any(_gizli(h) or not _yon_uygun(isl, h) for isl, h in yonler):
                 return False
@@ -872,6 +893,11 @@ def kabuk_siradan(komut: str) -> bool:
             yazan_proje = any(isl not in (">&", "<&", "<") and h != "/dev/null" and not h.startswith("/tmp/") for isl, h in yonler)
             if dosya_yazdi and betik_mi:
                 return False  # aynı satırda dosya yazıp hemen betik/kod çalıştırma
+            if betik_mi and _dis_kaynak(arg):
+                return False
+            yazar = yazan_proje or ad in ("tee", "cp", "mv", "touch", "chmod", "mkdir") or (ad == "git" and not _git_salt_okur(arg))
+            if disari and (betik_mi or yazar):
+                return False  # proje dışı klasöre girildikten sonra yazma ve kod çalıştırma sorulur
             if yukari:  # üst klasörde (ev dizini olabilir) yalnız güvenli listeleme / salt okur git
                 if yazan_proje or not (ad in ("ls", "pwd", "true", "false") or (ad == "git" and _git_salt_okur(arg))):
                     return False
@@ -884,6 +910,7 @@ def kabuk_siradan(komut: str) -> bool:
                 r = _parcalar(arg[0])
                 yukari = yukari or bool(r and r[0] == "" and r[1] and r[1][-1] == "..")
                 kisitli = kisitli or not yazilir(arg[0])
+                disari = disari or _disarida(arg[0])
                 dizin_degisti = True
             if yazan_yon or ad in ("tee", "cp", "mv", "touch", "chmod", "curl") or (ad == "git" and not _git_salt_okur(arg)):
                 dosya_yazdi = True
@@ -920,7 +947,9 @@ def hassas_izin(iz: dict) -> bool:
     if re.search(r"telegram-yonlendirici", str(iz.get("message") or "")[:AZAMI], re.I):
         return True
     if eylem in _KABUK:
-        return not all(kabuk_siradan(x) for x in liste)
+        # Kaynaklar ayrı ayrı ve birlikte: birinde yazılan ya da girilen klasör ötekine taşınır; sıra bilinmediğinden iki yön.
+        toplu = [] if len(liste) < 2 else ["\n".join(liste), "\n".join(reversed(liste))]
+        return not all(kabuk_siradan(x) for x in [*liste, *toplu])
     if any(_KONTROL_RE.search(x) for x in liste):
         return True
     if eylem in _YAZMA:

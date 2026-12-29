@@ -3659,7 +3659,7 @@ class Bot:
         if not asil or sid == asil or not self.tam_yetki_bitis(asil):
             return
         bas = (self.durum.v.get("yetki_bas") or {}).get(asil) or 0
-        if isinstance(t, (int, float)) and t < int(bas):
+        if not isinstance(t, (int, float)) or t <= bas:  # zamanı bilinmeyen iş kapsanmaz
             return
         kapsam = self.durum.v.setdefault("yetki_kapsami", {})
         kapsam.pop(sid, None)
@@ -3693,6 +3693,7 @@ class Bot:
             if not self.tam_yetki_bitis(sid):  # yenileme değil, yeni yetki
                 self._kapsam_sil(sid)
                 self.durum.v.setdefault("yetki_bas", {})[sid] = time.time()
+            self.durum.v["yetki_donem"] = int(self.durum.v.get("yetki_donem") or 0) + 1
             self.durum.v.setdefault("tam_yetki", {})[sid] = bitis
             self.durum.kaydet()
         gunluk(f"tam yetki verildi ({sid[-8:]}), {saat:g} sa")
@@ -3713,17 +3714,18 @@ class Bot:
                        if v.get("tur") == "izin" and v.get("oturum") == sid and v.get("hassas") is False
                        and v.get("suzgec") == IZIN_SUZGEC]
         for k in adaylar:
-            with self.durum.kilit:
-                # Her yanıttan önce yetki ve kayıt yeniden doğrulanır; kayıt toptan değil tek tek silinir.
-                if not self.tam_yetki_bitis(sid):
-                    break
-                v = self.durum.v["bekleyen"].get(k)
-                if not v or v.get("tur") != "izin" or v.get("oturum") != sid or v.get("hassas") is not False:
-                    continue
-                del self.durum.v["bekleyen"][k]
-                self.durum.kaydet()
             try:
-                self.oc.izin_yanitla(sid, v["izin"], "once")
+                with self._oto_kilit:  # yetki kapatma, gönderim bitmeden araya giremez
+                    with self.durum.kilit:
+                        # Her yanıttan önce yetki ve kayıt yeniden doğrulanır; kayıt toptan değil tek tek silinir.
+                        if not self.tam_yetki_bitis(sid):
+                            break
+                        v = self.durum.v["bekleyen"].get(k)
+                        if not v or v.get("tur") != "izin" or v.get("oturum") != sid or v.get("hassas") is not False:
+                            continue
+                        del self.durum.v["bekleyen"][k]
+                        self.durum.kaydet()
+                    self.oc.izin_yanitla(sid, v["izin"], "once")
             except OpenCodeHata as e:
                 gunluk(f"bekleyen izin onaylanamadı ({sid[-8:]}):", e)
                 self._ilk_kez(sid, v["izin"], unut=True)  # izleyici sonraki yoklamada yeniden ele alır
@@ -3773,14 +3775,14 @@ class Bot:
                 self._yetki_izlenen.discard(sid)
 
     def tam_yetki_al(self, sid: str) -> bool:
-        with self.durum.kilit:
+        with self._oto_kilit, self.durum.kilit:
+            self.durum.v["yetki_donem"] = int(self.durum.v.get("yetki_donem") or 0) + 1
             ty = self.durum.v.get("tam_yetki") or {}
             vardi = ty.pop(sid, None) is not None
             self._kapsam_sil(sid)
             asil = (self.durum.v.get("yetki_kapsami") or {}).pop(sid, None)
             vardi = vardi or bool(asil and ty.get(asil))
-            if vardi or asil:
-                self.durum.kaydet()
+            self.durum.kaydet()
         if vardi:
             gunluk(f"tam yetki geri alındı ({sid[-8:]})")
         return vardi
@@ -3820,7 +3822,13 @@ class Bot:
             self._izin_sor(sid, iz, mid, otomatik_dene=False)
             return
         try:
-            self.oc.izin_yanitla(sid, iz["id"], "once")
+            with self._oto_kilit:
+                acik = bool(self.tam_yetki_bitis(sid))
+                if acik:
+                    self.oc.izin_yanitla(sid, iz["id"], "once")
+            if not acik:  # denetimle gönderim arasında kapandı
+                self._izin_sor(sid, iz, mid, otomatik_dene=False)
+                return
         except OpenCodeHata as e:
             self._ilk_kez(sid, iz["id"], unut=True)  # yanıtlanamadı: sonraki yoklamada yeniden dene
             gunluk(f"otomatik izin yanıtlanamadı ({sid[-8:]}):", e)
@@ -3879,6 +3887,9 @@ class Bot:
             self.yetki_ekrani.yenile(mid, "Bu ekran eskiydi; yetki verilmedi, ekran yenilendi.")
             return
         istek = kayit.get("kaynak") == "istek"  # ajan yanıtında istedi: oturum kararı bekliyor, ona bildirilir
+        if secim == "v" and not istek:  # bildirim kaydı yalnız kapatır
+            self._cevapla(cq["id"], "Bu düğme yetki vermez; /yetki yazın")
+            return
         if secim == "k":
             is_sid = kayit.get("is_sid")
             is_vardi = bool(is_sid and is_sid != sid and self.tam_yetki_al(is_sid))  # işin kendi kaydı ve kapsamı

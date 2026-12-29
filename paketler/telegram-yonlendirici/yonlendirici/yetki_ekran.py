@@ -72,6 +72,7 @@ class YetkiEkrani:
         if len(diger) + bool(bitis) > 1:
             dugmeler.append([{"text": "🔒 Hepsini kapat", "callback_data": f"ye|{no}|h"}])
         return "\n".join(satirlar), dugmeler, {"no": no, "sid": sid, "t": time.time(), "acik": bool(bitis),
+                                               "donem": b.durum.v.get("yetki_donem") or 0,
                                                "diger": [k for k, _ in diger[:LISTE_AZAMI]],
                                                "sureler": sureler[:1] if bitis else sureler[:4]}
 
@@ -124,7 +125,8 @@ class YetkiEkrani:
                 uygun = (isinstance(e, dict) and e.get("no") == no and dk in (e.get("sureler") or [])
                          and 0 <= time.time() - float(e.get("t") or 0) <= TAZE_SN
                          and e.get("sid") == b.durum.v.get("asistan_sid")
-                         and bool(b.tam_yetki_bitis(e["sid"])) == e.get("acik"))
+                         and bool(b.tam_yetki_bitis(e["sid"])) == e.get("acik")
+                         and e.get("donem") == (b.durum.v.get("yetki_donem") or 0))
                 if uygun:
                     e["no"] = None
                     b.tam_yetki_ver(e["sid"], dk / 60)

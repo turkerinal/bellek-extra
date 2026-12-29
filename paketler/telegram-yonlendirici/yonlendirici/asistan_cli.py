@@ -531,12 +531,12 @@ def k_durdur(oc: OpenCode, ayar: dict, args) -> int:
 
 
 def _isi_kaydet(oc: OpenCode, sid: str, baslik: str, metin: str, onceki_idle: str | None, tur: str,
-                 teslim: str | None = None) -> dict:
+                 teslim: str | None = None, acilis: float | None = None) -> dict:
     gonderim_ms = time.time() * 1000
     mesaj = oc.gonder(sid, metin, teslim=teslim) if teslim else oc.gonder(sid, metin)
     # İşi isteyen Telegram iletisi: asistanın şu an işlediği tur (bot asistana yeni ileti yazsa da değişmez).
     su_tur = su_anki_tur() or {}
-    kayit = {"t": int(time.time()), "tur": tur, "sid": sid, "baslik": baslik, "mesaj_id": mesaj["id"],
+    kayit = {"t": acilis or gonderim_ms / 1000, "tur": tur, "sid": sid, "baslik": baslik, "mesaj_id": mesaj["id"],
              "metin": metin, "gonderim_ms": gonderim_ms, "onceki_idle": onceki_idle,
              "mid": su_tur.get("mid")}
     if su_tur.get("sesli_istek"):
@@ -565,6 +565,7 @@ def k_ac(oc: OpenCode, ayar: dict, args) -> int:
     if dizin not in dizinler:
         raise ValueError(f"dizin ayardaki dizinlerden biri olmalı: {dizin}")
     ref = model_dogrula(oc, ayar, args.model) if args.model else None
+    acilis = time.time()
     s = oc.oturum_ac(dizin, ref, args.ajan)
     baslik = _kisa(args.baslik, 80)
     try:
@@ -572,7 +573,7 @@ def k_ac(oc: OpenCode, ayar: dict, args) -> int:
     except OpenCodeHata:
         pass
     try:
-        _isi_kaydet(oc, s["id"], baslik, metin, None, "ac")
+        _isi_kaydet(oc, s["id"], baslik, metin, None, "ac", acilis=acilis)
     except OpenCodeHata as e:
         raise ValueError(f"oturum açıldı ama iş gönderilemedi: {s['id']} | {baslik}: {e} "
                          f"(yeniden denemek için: asistan-oc gonder {s['id']})") from e
