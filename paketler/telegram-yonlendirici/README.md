@@ -254,7 +254,7 @@ iki adımlı doğrulamayla koruyun.
 
 ## Tam yetki (/yetki)
 
-Asistan sohbetinde yetki açılınca, yenilenince ya da kapanınca (süre dolması dahil) bot bunu asistana gidecek\nsonraki mesajın sonuna kısa bir not olarak ekler; ayrı ileti gönderilmez.
+Asistan sohbetinde yetki açıkken her kullanıcı iletisine, ayrıca açılınca, yenilenince ya da kapanınca (süre dolması dahil) bot bunu asistana gidecek\nsonraki mesajın sonuna kısa bir not olarak ekler; ayrı ileti gönderilmez.
 
 Bir sohbete süreli tam yetki verilebilir (`tam_yetki_saat`, varsayılan 6, en çok 24 saat). Süre boyunca o
 sohbetin OpenCode izin istekleri sorulmadan **bir kez** onaylanır ve Telegram'a kısa bir "🔓 Otomatik izin" notu
@@ -272,7 +272,26 @@ düşer. Üç yol:
 Düğmeler bir kez çalışır, mesaj kimliğine bağlıdır ve yalnız eşleştirilmiş hesap dokunabilir. Yetki verildiği anda
 o sohbette yanıt bekleyen izin soruları da onaylanır. Her otomatik onay servis günlüğüne yazılır.
 
-Sınırlar: tam yetki yalnız OpenCode izin isteklerini kapsar. Botun kendi ayar/durum/token dosyalarına ve kimlik
+**Onay soruları.** Asistan sohbetinde yetki açıkken asistanın evet/hayır sorusu `[[onay:otomatik]]` işaretiyle
+bitiyorsa bot düğme çıkarmaz, soruyu "✅ Tam yetkiyle onaylandı" satırıyla gösterir ve onayı (onay kaydına bağlı,
+bot verdiği yazılı) asistana kendisi iletir. İşaret yoksa, soruda silme/ödeme/PIN/gizli/yetki gibi bir söz geçiyorsa,
+kullanıcı bu arada yeni ileti yazdıysa ya da art arda 5 onay olduysa düğme kalır. İş sonucu metnindeki işaret ve bot
+notu taklitleri etkisizleştirilir; yine de iş sonucundan etkilenen asistanın işareti kendisi koyma riski vardır.
+
+**Kapsam.** Asistan sohbetinin yetkisi, asistanın `asistan-oc` ile açtığı ya da yazdığı bu cihazdaki işleri aynı
+bitişe kadar kapsar (her onayda kayda yeniden bakılır):
+
+| Arka uç | Tam yetkide |
+|---|---|
+| OpenCode | izin istekleri onaylanır |
+| Claude Code | izin köprüsünden gelen istekler onaylanır |
+| agy | komut ve URL okuma istekleri onaylanır; dosya okuma/yazma istekleri sorulur (agy hedefi bildirmez). agy `--sandbox` komutları ve dosya okumayı zaten sormadan çalıştırır (yetkiden bağımsız, gizli dosyalar dahil). Verilen tür o turun sonuna kadar geçerlidir. |
+| Öteki cihaz (claude, codex, opencode, agy) | kapsanmaz: izin köprüsü yok, yetki bilgisi gönderilmez; iş orada kendi kipiyle çalışır |
+
+Her arka uçta yine sorulan: silme (`rm` vb.), `sudo`, zorla gönderme, gizli dosya ve anahtarlar, yetki ayarları, bellek
+onay/cihaz komutları. Bu bir metin süzgecidir; betik içine gizlenmiş işlemi göremez.
+
+Sınırlar (izin istekleri): Botun kendi ayar/durum/token dosyalarına ve kimlik
 bilgilerine (`~/.ssh`, `~/.gnupg`, `.netrc`, gh ve OpenCode kimlikleri) dokunan izin tam yetkide de sorulur. bellek
 kasa korumaları (öneri kararı, kasa onayı) değişmez. `git push` kabuk kapısında engellenmez: ajana dışa dönük işler
 için yine sorması söylenir, ama bu bir davranış kuralıdır, teknik engel değildir. Ajan isteği yalnız "tam yetki"
