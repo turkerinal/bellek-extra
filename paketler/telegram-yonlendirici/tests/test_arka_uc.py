@@ -33,7 +33,8 @@ class SahteCLI:
         self.cwd = []
 
     def __call__(self, cmd, cwd, ortam, zaman_asimi, depo, sid):
-        self.komutlar.append(cmd)
+        self.kafes = cmd[:cmd.index("--")] if cmd[0].endswith("bwrap") else []
+        self.komutlar.append(cmd[len(self.kafes) + 1:] if self.kafes else cmd)
         self.cwd.append(cwd)
         y = self.yanitlar.pop(0)
         return y(cmd) if callable(y) else y
@@ -65,7 +66,7 @@ class Ortam(unittest.TestCase):
         self.ayar = {"dizinler": [str(self.proje)], "asistan_yonerge": str(self.yonerge)}
         self.baslatilan = []
         self.cli = CO.CliArkaUc(self.ayar, self.depo, baslat=self.baslatilan.append)
-        self._which = mock.patch.object(CO.shutil, "which", side_effect=lambda ad: f"/usr/bin/{ad}")
+        self._which = mock.patch.object(CO.shutil, "which", side_effect=lambda ad, **k: f"/usr/bin/{ad}")
         self._which.start()
 
     def tearDown(self):
@@ -223,6 +224,48 @@ class AsistanKomutTest(Ortam):
                 mock.patch.object(CO, "__file__", str(Path(self.tmp.name) / "x" / "y.py")):
             with self.assertRaises(OpenCodeHata):
                 CO.asistan_yonergesi(self.ayar, "agy")
+
+
+class AgyKafesTest(Ortam):
+    def tur(self, ajan, sahte=None):
+        s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, ajan)
+        sahte = sahte or SahteCLI([agy_json("tamam")])
+        with mock.patch.object(Path, "home", return_value=Path(self.tmp.name) / "ev"):
+            return CO.AgySurucu(s["id"], self.depo, self.ayar, sahte).tur("x"), sahte.__dict__.get("kafes")
+
+    def test_is_yalniz_projeyi_gorur(self):
+        _, k = self.tur("build")
+        self.assertIn("--unshare-pid", k)
+        self.assertIn(str(self.proje.resolve()), k)
+        self.assertNotIn(str(A.DURUM_DIZINI), k)
+
+    def test_asistan_bot_durumunu_gorur_tokeni_gormez(self):
+        A.DURUM_DIZINI.mkdir(parents=True, exist_ok=True)
+        A.AYAR_DIZINI.mkdir(parents=True, exist_ok=True)
+        (A.AYAR_DIZINI / "token").write_text("x", encoding="utf-8")
+        _, k = self.tur("asistan")
+        self.assertIn(str(A.DURUM_DIZINI.resolve()), k)
+        self.assertIn(str(A.AYAR_DIZINI / "ayar.json"), k)
+        self.assertNotIn(str(A.AYAR_DIZINI), k)
+        self.assertFalse([x for x in k if x.endswith("token")])
+
+    def test_bwrap_yoksa_baslamaz_ve_girissizlik_anlatilir(self):
+        (y, sonuc), _ = self.tur("build", SahteCLI([(1, "", "Error: not signed in; run 'agy login'")]))
+        self.assertIn("SSH_TTY=1 agy login", y)
+        self.assertEqual(sonuc, "failed")
+        with mock.patch.object(CO.agy_kafes.shutil, "which", side_effect=lambda ad, **k: None if ad == "bwrap" else f"/usr/bin/{ad}"):
+            with self.assertRaisesRegex(OpenCodeHata, "bubblewrap"):
+                self.tur("build", SahteCLI([]))
+
+    def test_yarim_kalan_isci_kapatilirken_kafes_temizlenir(self):
+        s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, "build")
+        self.depo.mesaj_ekle(s["id"], {"type": "user", "text": "x"})
+        with mock.patch.object(CO.agy_kafes, "yarim_temizle", return_value=["AYIKLANDI-1"]) as m:
+            self.cli._yarim_turu_kapat(s["id"])
+        m.assert_called_once()
+        msj = self.depo.tum_mesajlar(s["id"])
+        self.assertEqual(msj[-1]["type"], "idle")
+        self.assertIn("AYIKLANDI-1", msj[-2]["content"][0]["text"])
 
 
 class AgyIzinTest(Ortam):
@@ -617,7 +660,7 @@ class BotCliEntegrasyonTest(unittest.TestCase):
         self.ayar = ayar(dizinler=[str(self.proje)], asistan_model={"providerID": "claude-code", "id": "sonnet"},
                          asistan_yonerge=str(yonerge), arka_uclar=["claude-code", "agy"], izleme_azami_sn=5)
         (A.AYAR_DIZINI / "ayar.json").write_text(json.dumps(self.ayar), encoding="utf-8")
-        self._which = mock.patch.object(CO.shutil, "which", side_effect=lambda ad: f"/usr/bin/{ad}")
+        self._which = mock.patch.object(CO.shutil, "which", side_effect=lambda ad, **k: f"/usr/bin/{ad}")
         self._which.start()
         self.sahte = SahteCLI([])
         self.cli = CO.CliArkaUc(self.ayar, self.depo, baslat=self.isci)

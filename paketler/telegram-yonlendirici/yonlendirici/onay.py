@@ -89,6 +89,11 @@ class Onaylar:
             if k:
                 k.setdefault("yanit_mid", []).append(ses_mid)
                 self.durum.kaydet()
+                return
+            r = (self.durum.v.get("kararlar") or {}).get(bid)
+            if isinstance(r, dict):
+                r.setdefault("iletiler", []).append(ses_mid)
+                self.durum.kaydet()
 
     def not_eklendi(self, bid: str, mid: int, metin: str) -> None:
         """/bekleyen notu: aynı düğmeler bu iletiden de çalışır."""
@@ -135,7 +140,7 @@ class Onaylar:
             return
         kararlar = self.durum.v.setdefault("kararlar", {})
         kararlar[bid] = {"karar": _KARAR_ADI[k["tur"]].get(secim, secim), "t": time.time(),
-                         "iletiler": [m for m in self._iletiler(k) if m]}
+                         "iletiler": [m for m in self._iletiler(k) if m], "soru": self.soru(k)[-300:]}
         if (k["tur"] == "evet" or (k["tur"] == "komut" and not self.bot._komut_dogrudan())
                 or (k["tur"] == "tam_yetki" and k.get("kaynak") == "istek")):  # kararı oturuma ileti olarak gider
             kararlar[bid]["iletildi"] = False
@@ -240,6 +245,14 @@ class Onaylar:
             return None
         if not karar:
             return ""
+        if karar == "h":  # kendiliğinden verilmiş onaya "hayır / iptal / vazgeç": işi durdurabilsin diye asistana gider
+            with self.durum.kilit:
+                oto = next(((b, dict(x)) for b, x in (self.durum.v.get("kararlar") or {}).items()
+                            if x.get("oto") and rt_mid in (x.get("iletiler") or [])), None)
+            if oto:
+                return (f"\n\n[Onay kaydı #{oto[0]} — bot ekledi. Bu soruyu bot tam yetkiyle kendiliğinden onaylamıştı; "
+                        "kullanıcı şimdi REDDETTİ. O işi hemen durdur, yapılanı söyle; geri almak için ayrıca sor.\n"
+                        f"Soru: «{oto[1].get('soru') or '?'}»]")
         notu = self.karar_notu(mid=rt_mid)
         if notu:
             self.bot._yaz_sessiz(notu, mid)

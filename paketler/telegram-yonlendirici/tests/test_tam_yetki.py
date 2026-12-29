@@ -134,7 +134,7 @@ class KomutTest(test_komut.DugmeTest):
     def test_ver_ve_geri_al(self):
         self.durum.v["asistan_sid"] = "ses_cat"
         m = self.komut_yaz("/yetki")
-        self.bas(m, "v")
+        self.bas(m, "v360")
         self.assertIsNotNone(self.bot.tam_yetki_bitis("ses_cat"))
         self.assertEqual(self.oc.gonderilen, [])  # komuttan verilen yetki oturuma mesaj göndermez
         m2 = self.komut_yaz("/yetki")
@@ -359,7 +359,7 @@ class YetkiSenaryoTest(Ortam):
         self.assertEqual(len(self.tg.giden), n)
         self.bot.komut("/yetki", {"message_id": 3})
         soru = self.tg.giden[-1]
-        ty = next(d["callback_data"] for s in soru["dugmeler"] for d in s if d["callback_data"].endswith("|v"))
+        ty = next(d["callback_data"] for s in soru["dugmeler"] for d in s if d["callback_data"].endswith("|v360"))
         self.bot._izin_sor("ses_cat", {"id": "per_y", "action": "bash", "resources": ["ls"]}, 5)
         izin = self.tg.giden[-1]
         tam = next(d["callback_data"] for s in izin["dugmeler"] for d in s if d["callback_data"].endswith("|tam"))
@@ -368,14 +368,6 @@ class YetkiSenaryoTest(Ortam):
             self.guncelle({"data": veri, "message": {"message_id": m["id"]}}, sohbet=43)
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
         self.assertEqual(self.oc.izin_yanit, [])
-
-    def test_vazgec_yetki_vermez(self):
-        self.durum.v["asistan_sid"] = "ses_cat"
-        self.bot.komut("/yetki", {"message_id": 3})
-        soru = self.tg.giden[-1]
-        veri = next(d["callback_data"] for s in soru["dugmeler"] for d in s if d["callback_data"].endswith("|x"))
-        self.guncelle({"data": veri, "message": {"message_id": soru["id"]}})
-        self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
 
     def test_yeniden_baslatmada_kalici(self):
         self.bot.tam_yetki_ver("ses_cat")

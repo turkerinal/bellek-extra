@@ -35,8 +35,9 @@ import sys
 import time
 from pathlib import Path
 
+from . import agy_kafes
 from . import ayar as A
-from .opencode import OpenCodeHata, _maskele
+from .opencode import _SERVIS_YOLLARI, OpenCodeHata, _maskele
 
 CLAUDE_SAGLAYICI = "claude-code"
 AGY_SAGLAYICI = "agy"
@@ -290,9 +291,11 @@ class CliArkaUc:
             if not son or son[0].get("type") != "user" or self.depo.kuyruk_var(sid):
                 return
             _izinleri_dusur(self.depo.dizin(sid), "işçi durdu")
+            notlar = agy_kafes.yarim_temizle() if saglayici(sid) == AGY_SAGLAYICI else []
+            ek = ("\n\n" + "\n".join(notlar)) if notlar else ""
             self.depo.mesaj_ekle(sid, {"type": "assistant", "content": [{"type": "text", "text":
                                  "(CLI işçisi tur bitmeden durdu: süreç öldürüldü ya da sistem yeniden başladı; "
-                                 "tur yarım kaldı. İsterseniz yeniden gönderin.)"}]})
+                                 "tur yarım kaldı. İsterseniz yeniden gönderin.)" + ek}]})
             self.depo.mesaj_ekle(sid, {"type": "idle", "outcome": "failed"})
             self.depo.meta_guncelle(sid, time={"idle": _ms()})
 
@@ -499,23 +502,27 @@ class CliArkaUc:
         _json_yaz(d / "yanit" / f"{izin_id}.json", {"decision": karar, "time": _ms()})
 
     def durdur(self, sid: str) -> bool:
-        m = self.depo.meta(sid)
-        if not self._calisiyor(sid):
-            # İşçi başlamadan kuyrukta bekleyen tur: kuyruk boşaltılır, tur kesilmiş sayılır.
+        self.depo.meta(sid)
+        # "dur" kilidi: işçi kuyruğu alırken ve süreç başlatırken araya girilemez. "Çalışıyor mu" da bu kilit altında
+        # sorulur; yoksa soru ile kuyruk boşaltma arasında işçi işi alıp durdurulamadan çalıştırırdı.
+        with self.depo._kilit(sid, "dur"):
+            calisiyor = self._calisiyor(sid)
+            # Kuyrukta bekleyen (ör. kendiliğinden verilmiş onay) ileti durdurmadan sonra yeni tur başlatmasın.
             bekleyen = self.depo.kuyruktan_al(sid)
-            if not bekleyen:
+            if not calisiyor and not bekleyen:
                 return False
             for x in bekleyen:
                 self.depo.mesaj_ekle(sid, x)
-            self.depo.mesaj_ekle(sid, {"type": "idle", "outcome": "interrupted"})
-            return True
-        _json_yaz(self.depo.dizin(sid) / "durdur", {"time": _ms()})
-        pgid = (m.get("_cli") or {}).get("pgid")
-        if isinstance(pgid, int) and pgid > 1:
-            try:
-                os.killpg(pgid, signal.SIGTERM)
-            except (ProcessLookupError, PermissionError):
-                pass
+            if not calisiyor:  # işçi başlamadan bekleyen tur: kesilmiş sayılır
+                self.depo.mesaj_ekle(sid, {"type": "idle", "outcome": "interrupted"})
+                return True
+            _json_yaz(self.depo.dizin(sid) / "durdur", {"time": _ms()})
+            pgid = (self.depo.meta(sid).get("_cli") or {}).get("pgid")
+            if isinstance(pgid, int) and pgid > 1:
+                try:
+                    os.killpg(pgid, signal.SIGTERM)
+                except (ProcessLookupError, PermissionError):
+                    pass
         return True
 
 
@@ -580,7 +587,9 @@ def isci(sid: str, depo: Depo | None = None, ayar: dict | None = None, calistir=
             with _DosyaKilidi(kilit_yolu, bloklama=False):
                 deneme = 0
                 while True:
-                    bekleyen = depo.kuyruktan_al(sid)
+                    with depo._kilit(sid, "dur"):  # eski işaret ile yeni kuyruk arasına düz "dur" giremez
+                        (depo.dizin(sid) / "durdur").unlink(missing_ok=True)
+                        bekleyen = depo.kuyruktan_al(sid)
                     if not bekleyen:
                         break
                     for m in bekleyen:
@@ -621,7 +630,6 @@ def _bellek_soru(ayar: dict, islem: str, girdi: str = "") -> str | None:
 
 def tur_isle(sid: str, bekleyen: list[dict], depo: Depo, ayar: dict, calistir=None) -> None:
     meta = depo.meta(sid)
-    (depo.dizin(sid) / "durdur").unlink(missing_ok=True)
     depo.meta_guncelle(sid, time={"busy": _ms()})
     metin = "\n\n".join((m.get("text") or "").strip() for m in bekleyen if (m.get("text") or "").strip())
     sag = (meta.get("model") or {}).get("providerID")
@@ -629,11 +637,15 @@ def tur_isle(sid: str, bekleyen: list[dict], depo: Depo, ayar: dict, calistir=No
     yonerge = (_bellek_soru(ayar, "yonerge") or "").strip()
     if yonerge:
         metin = f"{metin}\n\n[bellek] {yonerge}"
+    surucu = None
     try:
-        if sag == CLAUDE_SAGLAYICI:
+        if (depo.dizin(sid) / "durdur").exists():
+            yanit, sonuc = "", "interrupted"
+        elif sag == CLAUDE_SAGLAYICI:
             yanit, sonuc = ClaudeSurucu(sid, depo, ayar, calistir).tur(metin)
         elif sag == AGY_SAGLAYICI:
-            yanit, sonuc = AgySurucu(sid, depo, ayar, calistir).tur(metin)
+            surucu = AgySurucu(sid, depo, ayar, calistir)
+            yanit, sonuc = surucu.tur(metin)
         else:
             yanit, sonuc = f"bilinmeyen sağlayıcı: {sag}", "failed"
     except Exception as e:  # noqa: BLE001 — işçi hiçbir koşulda turu açık bırakmasın
@@ -651,6 +663,8 @@ def tur_isle(sid: str, bekleyen: list[dict], depo: Depo, ayar: dict, calistir=No
             except ValueError:
                 pass
         depo.mesaj_ekle(sid, {"type": "assistant", "content": [{"type": "text", "text": yanit}], **ek})
+    elif sonuc == "interrupted" and surucu is not None and surucu.notlar:  # ayıklama uyarısı kesilen turda da ulaşsın
+        depo.mesaj_ekle(sid, {"type": "assistant", "content": [{"type": "text", "text": "\n".join(surucu.notlar)}]})
     # Yanıtlanmamış izin istekleri tur bitince geçersizdir: bot artık sormasın.
     _izinleri_dusur(depo.dizin(sid), "tur bitti")
     depo.mesaj_ekle(sid, {"type": "idle", "outcome": sonuc})
@@ -666,10 +680,14 @@ def _izinleri_dusur(d: Path, neden: str) -> None:
 
 def _surec(cmd: list[str], cwd: str, ortam: dict, zaman_asimi: float, depo: Depo, sid: str) -> tuple[int, str, str]:
     """Kendi süreç grubunda çalışır (durdur tüm ağacı keser); grup kimliği meta'ya yazılır."""
-    p = subprocess.Popen(cmd, cwd=cwd, env=ortam, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
-    depo.meta_guncelle(sid, _cli=dict(depo.meta(sid).get("_cli") or {}, pgid=p.pid))
+    p = None
     try:
+        with agy_kafes.sinyal_ertele(), depo._kilit(sid, "dur"):
+            if (depo.dizin(sid) / "durdur").exists():
+                return 130, "", "durduruldu"
+            p = subprocess.Popen(cmd, cwd=cwd, env=ortam, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
+            depo.meta_guncelle(sid, _cli=dict(depo.meta(sid).get("_cli") or {}, pgid=p.pid))
         out, err = p.communicate(timeout=zaman_asimi)
     except subprocess.TimeoutExpired:
         try:
@@ -678,6 +696,18 @@ def _surec(cmd: list[str], cwd: str, ortam: dict, zaman_asimi: float, depo: Depo
             pass
         out, err = p.communicate()
         return 124, out or "", (err or "") + "\nzaman aşımı"
+    except BaseException:
+        if p is None:
+            raise
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            p.wait(timeout=5)
+        except subprocess.SubprocessError:
+            pass
+        raise
     return p.returncode, out or "", err or ""
 
 
@@ -782,11 +812,16 @@ def agy_kancasi_var(vault: Path) -> bool:
     return False
 
 
+AGY_GIRISSIZ_RE = re.compile(r"not signed in|agy login|authentication (?:required|timed out)|waiting for authentication", re.I)
+OPENCODE_SERVIS = tuple(Path(os.path.expanduser(p)) for p in _SERVIS_YOLLARI)
+
+
 class AgySurucu:
     def __init__(self, sid: str, depo: Depo, ayar: dict, calistir=None, uyu=time.sleep):
         self.sid, self.depo, self.ayar = sid, depo, ayar
         self.calistir = calistir or _surec
         self.uyu = uyu
+        self.notlar: list[str] = []
 
     def _dizin(self, meta: dict) -> str:
         if meta.get("agent") == ASISTAN_AJAN:
@@ -825,6 +860,38 @@ class AgySurucu:
             cmd += ["--conversation", cli["oturum"]]
         return cmd
 
+    def _kafes(self, cwd: str, meta: dict) -> agy_kafes.Kafes:
+        """agy yalnız projeyi (asistan: asistan-oc'nin gereklerini) görür; yalıtılamıyorsa çalışmaz."""
+        yaz: list = []
+        oku: list = []
+        if meta.get("agent") == ASISTAN_AJAN:
+            oc = shutil.which(ASISTAN_KOMUT)
+            paket = os.environ.get("ASISTAN_OC_DIZIN")
+            if oc and not paket:  # kurulu betikteki paket yolu
+                try:
+                    m = re.search(r'^DIZIN="\$\{ASISTAN_OC_DIZIN:-(/[^}"]+)\}"', Path(oc).read_text(encoding="utf-8"), re.M)
+                    paket = m.group(1) if m else None
+                except (OSError, UnicodeError):
+                    pass
+            # `token` bilerek yok: asistan-oc onu kullanmaz.
+            oku = [x for x in (oc, paket, A.AYAR_DIZINI / "ayar.json", *OPENCODE_SERVIS) if x]
+            kasa = self.ayar.get("bellek_vault") or (self.ayar.get("dizinler") or [None])[0]
+            # Botun durum klasörü salt okunur (yetki ve eşleştirme kayıtları); yalnız asistan-oc'un yazdıkları açık.
+            durum = A.DURUM_DIZINI
+            acik = [self.depo.kok, *(durum / x for x in ("agy", "codex", "cache"))]
+            for d in acik:
+                d.mkdir(parents=True, exist_ok=True, mode=0o700)
+            kuyruk = durum / "asistan_isler.jsonl"
+            os.close(os.open(kuyruk, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600))
+            oku.append(durum)
+            yaz = [*acik, kuyruk] + ([Path(str(kasa)).expanduser()] if kasa else [])
+        try:
+            return agy_kafes.Kafes(cwd, ek_yaz=yaz, ek_oku=oku)
+        except agy_kafes.KafesMesgul:
+            raise BlockingIOError from None  # başka kafes (ör. bellek devri) sürüyor: kilit gibi beklenir
+        except agy_kafes.KafesHatasi as e:
+            raise OpenCodeHata(str(e)) from None
+
     def _calistir_kilitli(self, cmd: list[str], cwd: str, meta: dict):
         """agy çağrıları seri (agy-alt ile ortak kilit) ve kota bekleme kipine saygılı."""
         alt = Path.home() / ".local/state/agy-alt"
@@ -841,8 +908,21 @@ class AgySurucu:
         while True:
             try:
                 with _DosyaKilidi(kilit, bloklama=False):
-                    return self.calistir(cmd, cwd, _cocuk_ortam(self.sid),
-                                         float(self.ayar.get("cli_tur_azami_sn") or TUR_AZAMI_SN) + 60, self.depo, self.sid)
+                    kafes, ortam = self._kafes(cwd, meta), _cocuk_ortam(self.sid)
+                    ortam = (agy_kafes.girisli_ortam(kafes, cmd[0], ortam) if self.calistir is _surec
+                             else agy_kafes.ortam(ortam))
+                    if ortam is None:
+                        self.notlar += kafes.bitir()
+                        raise OpenCodeHata(agy_kafes.GIRIS_YOK)
+                    try:
+                        with agy_kafes.kesinti_koru():
+                            return self.calistir(kafes.argv(cmd), cwd, ortam,
+                                                 float(self.ayar.get("cli_tur_azami_sn") or TUR_AZAMI_SN) + 60,
+                                                 self.depo, self.sid)
+                    except agy_kafes.Kesildi:
+                        return 130, "", "durduruldu"
+                    finally:
+                        self.notlar += kafes.bitir()
             except BlockingIOError:
                 if time.time() - bas > AGY_KILIT_BEKLEME_SN:
                     raise OpenCodeHata("başka bir agy işi sürüyor (agy çağrıları sırayla çalışır); sonra yeniden deneyin") from None
@@ -862,6 +942,16 @@ class AgySurucu:
         return None
 
     def tur(self, metin: str) -> tuple[str, str]:
+        self.notlar = []
+        try:
+            yanit, sonuc = self._tur(metin)
+        except OpenCodeHata as e:
+            if self.notlar:
+                raise OpenCodeHata(f"{e}\n\n" + "\n".join(self.notlar)) from None
+            raise
+        return "\n\n".join([x for x in (yanit, "\n".join(self.notlar)) if x]), sonuc
+
+    def _tur(self, metin: str) -> tuple[str, str]:
         meta = self.depo.meta(self.sid)
         cwd = self._dizin(meta)
         asistan = meta.get("agent") == ASISTAN_AJAN
@@ -877,6 +967,8 @@ class AgySurucu:
             if not isinstance(d, dict):
                 if rc == 130 or (self.depo.dizin(self.sid) / "durdur").exists():
                     return "\n\n".join(parcalar), "interrupted"
+                if AGY_GIRISSIZ_RE.search(err + out):
+                    return "\n\n".join(parcalar + [agy_kafes.GIRIS_YOK]), "failed"
                 return "\n\n".join(parcalar + [_maskele((err or out).strip())[-1500:] or f"agy çıktı üretmedi (çıkış {rc})"]), "failed"
             if isinstance(d.get("conversation_id"), str):
                 m = self.depo.meta(self.sid)
