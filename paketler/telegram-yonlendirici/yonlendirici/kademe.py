@@ -112,6 +112,8 @@ def durum(bellek_vault) -> dict:
         raise Hata(_OKUNAMADI)
     zincirler = {k["ad"]: _halkalar(k.get("zincir")) for k in _liste(veri["kademeler"])
                  if isinstance(k.get("ad"), str) and k["ad"] in KADEMELER}
+    simdi = {k["ad"]: _halka(k["simdi"]) if isinstance(k.get("simdi"), dict) else None for k in _liste(veri["kademeler"])
+             if isinstance(k.get("ad"), str) and "simdi" in k}
     kota = []
     for a in _liste(veri.get("araclar")):
         for k in _liste(a.get("kota")):
@@ -122,7 +124,7 @@ def durum(bellek_vault) -> dict:
     for o in _liste(veri.get("oneriler")):
         if isinstance(o.get("id"), str) and _KIMLIK.match(o["id"]) and len(oneriler) < 6:
             oneriler.append({"id": o["id"], "metin": _metin(o.get("metin"), 500) or o["id"]})  # metin nedeni de taşır
-    return {"zincirler": zincirler, "kota": kota[:6], "oneriler": oneriler, "geri_var": veri.get("geri_var") is True}
+    return {"zincirler": zincirler, "simdi": simdi, "kota": kota[:6], "oneriler": oneriler, "geri_var": veri.get("geri_var") is True}
 
 
 def _ad(h: dict) -> str:
@@ -142,6 +144,12 @@ def sayfa_metni(d: dict) -> str:
             satirlar.append("Yedek: " + ", ".join(map(_ad, zincir[1:4])))
         satirlar += [f"⚠️ {h['ad']}: {h['not'] or _DURUM.get(h['durum'], 'hazır değil')}"
                      for h in zincir[:4] if h["durum"] != "hazir"]
+        if zincir and ad in d["simdi"]:  # kota bitince motor geçici olarak başka modele geçer
+            h = d["simdi"][ad]
+            if not h:
+                satirlar.append("Şu an kullanılabilir model yok")
+            elif h["ref"] != zincir[0]["ref"]:
+                satirlar.append(f"Şu an: {_ad(h)}, geçici")
         bloklar.append("\n".join(satirlar))
     if d["kota"]:
         bloklar.append("\n".join(f"📊 Kota: {k}" for k in d["kota"]))

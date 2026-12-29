@@ -235,7 +235,8 @@ kararı çalıştırmasını engeller; doğrudan çalıştırma açıkken botun 
 bellek işleri üç kademeye ayırır: **hafif** (özet, tarama, listeleme), **orta** (kod, hata düzeltme, araştırma) ve
 **güçlü** (mimari karar, inatçı hata, güvenlik incelemesi). Her kademe sıralı bir `cli:model#efor` zinciridir.
 `/kademe` (ya da `/model` menüsündeki **⚙️ İş modelleri**) her kademenin ilk modelini ve yedeklerini, hazır olmayan
-halkaların nedenini, %80'i geçen kotaları ve açık önerileri gösterir. Düğmeler: öneri için **✅ Uygula** / **✖ Reddet**,
+halkaların nedenini, %80'i geçen kotaları ve açık önerileri gösterir. Gün içinde bir kota bitince bellek geçici olarak
+sıradaki modele geçer; sayfa bunu "Şu an: …" satırıyla, dolu modeli açılış saatiyle yazar. Düğmeler: öneri için **✅ Uygula** / **✖ Reddet**,
 kademe için **… değiştir** (önce o işe uygun modeller, istenirse tümü; seçilen başa geçer, öncekiler yedek kalır),
 **↩ Geri al**, **🔄 Tara** ve **✖ Kapat**. Hiçbir öneri siz dokunmadan uygulanmaz; her değişiklik geri alınabilir,
 bu yüzden ek onay ya da PIN istenmez.

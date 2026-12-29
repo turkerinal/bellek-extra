@@ -203,6 +203,18 @@ class KademeSayfasiTest(KademeOrtami):
         self.assertEqual(self.cagrilar(), once)
 
 
+class KademeSuAnTest(KademeOrtami):
+    def test_gecici_gecis_gosterilir(self):
+        haiku, luna = halka("claude:haiku", "Haiku", durum="kota", **{"not": "claude kotası %100 dolu, açılış 29.12 18:30"}), \
+            halka("codex:luna", "Luna")
+        for simdi, metin in ((luna, "Şu an: Luna (codex), geçici"), (None, "Şu an kullanılabilir model yok"), (haiku, None), (5, "yok")):
+            self.yaz_yanit(**{"": [0, {**DURUM, "kademeler": [{"ad": "hafif", "zincir": [haiku, luna], "simdi": simdi}]}]})
+            self.komut()
+            sayfa = self.son()[1]
+            self.assertIn("açılış 29.12 18:30", sayfa)
+            self.assertIn(metin, sayfa) if metin else self.assertNotIn("Şu an", sayfa)
+
+
 class KademeBildirimiTest(KademeOrtami):
     def tik(self, simdi):
         self.bot.kademe_bildirim_tik(simdi)
