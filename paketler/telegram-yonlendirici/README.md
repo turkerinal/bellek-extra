@@ -42,8 +42,9 @@ kullanılacağını modelin sağlayıcısı belirler:
   ayar klasörü proje olamaz. Anahtarlık yalıtımın dışındadır: agy kendi giriş dosyasını kullanır; o yoksa bir kez
   `SSH_TTY=1 agy login` gerekir. Asistan agy'deyken bot durumu, kasa ve OpenCode servis bilgisi de görünür, bot anahtarı
   (`token`) görünmez. **Kalan risk:** ağ açıktır (yerel ağ dahil); agy'nin girişi, MCP ayarı ve eski konuşmaları içeriden
-  okunabilir; Git deposu olmayan bir klasörde içeride açılan `.git` ve projedeki betikler sonradan dışarıda
-  çalıştırılırsa korumasızdır. Sabit `agy models` ve `agy /usage` sorguları yalıtılmaz (model metin görmez).
+  okunabilir; projedeki betikler sonradan dışarıda çalıştırılırsa korumasızdır. İçeride yeni açılan ajan
+  ayarları iş bitince `.agy-karantina` ekiyle kenara alınır, yeni Git depolarının ayarı ve kancaları temizlenir; bot o
+  anda zorla kapatılırsa bu ayıklama yapılmaz. Sabit `agy models` ve `agy /usage` sorguları yalıtılmaz (model metin görmez).
 - **İzinler — agy iş oturumu:** `--sandbox` ve yıkıcı komut reddi (rm, sudo, git push/reset/clean, dd, mkfs, shred,
   chown) her zaman açıktır. Başsız agy onay soramaz: reddettiği ilk eylemde turu `denied_actions` ile bitirir.
   İşçi bunu bekleyen izin olarak yazar (`agy Bash`, `command(*)` gibi; agy hedefi bildirmez). Onaylanınca konuşma o

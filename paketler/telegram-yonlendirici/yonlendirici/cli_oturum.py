@@ -792,6 +792,7 @@ class AgySurucu:
         self.sid, self.depo, self.ayar = sid, depo, ayar
         self.calistir = calistir or _surec
         self.uyu = uyu
+        self.notlar: list[str] = []
 
     def _dizin(self, meta: dict) -> str:
         if meta.get("agent") == ASISTAN_AJAN:
@@ -830,7 +831,7 @@ class AgySurucu:
             cmd += ["--conversation", cli["oturum"]]
         return cmd
 
-    def _kafesle(self, cmd: list[str], cwd: str, meta: dict) -> list[str]:
+    def _kafes(self, cwd: str, meta: dict) -> agy_kafes.Kafes:
         """agy yalnız projeyi (asistan: asistan-oc'nin gereklerini) görür; yalıtılamıyorsa çalışmaz."""
         yaz: list = []
         oku: list = []
@@ -848,7 +849,7 @@ class AgySurucu:
             kasa = self.ayar.get("bellek_vault") or (self.ayar.get("dizinler") or [None])[0]
             yaz = [A.DURUM_DIZINI] + ([Path(str(kasa)).expanduser()] if kasa else [])
         try:
-            return agy_kafes.sar(cmd, cwd, ek_yaz=yaz, ek_oku=oku)
+            return agy_kafes.Kafes(cwd, ek_yaz=yaz, ek_oku=oku)
         except agy_kafes.KafesHatasi as e:
             raise OpenCodeHata(str(e)) from None
 
@@ -868,12 +869,17 @@ class AgySurucu:
         while True:
             try:
                 with _DosyaKilidi(kilit, bloklama=False):
+                    kafes, ortam = self._kafes(cwd, meta), _cocuk_ortam(self.sid)
+                    ortam = (agy_kafes.girisli_ortam(kafes, cmd[0], ortam) if self.calistir is _surec
+                             else agy_kafes.ortam(ortam))
+                    if ortam is None:
+                        raise OpenCodeHata(agy_kafes.GIRIS_YOK)
                     try:
-                        return self.calistir(self._kafesle(cmd, cwd, meta), cwd, agy_kafes.ortam(_cocuk_ortam(self.sid)),
+                        return self.calistir(kafes.argv(cmd), cwd, ortam,
                                              float(self.ayar.get("cli_tur_azami_sn") or TUR_AZAMI_SN) + 60,
                                              self.depo, self.sid)
                     finally:
-                        agy_kafes.temizle(cwd)
+                        self.notlar += kafes.bitir()
             except BlockingIOError:
                 if time.time() - bas > AGY_KILIT_BEKLEME_SN:
                     raise OpenCodeHata("başka bir agy işi sürüyor (agy çağrıları sırayla çalışır); sonra yeniden deneyin") from None
@@ -893,6 +899,11 @@ class AgySurucu:
         return None
 
     def tur(self, metin: str) -> tuple[str, str]:
+        self.notlar = []
+        yanit, sonuc = self._tur(metin)
+        return "\n\n".join([x for x in (yanit, "\n".join(self.notlar)) if x]), sonuc
+
+    def _tur(self, metin: str) -> tuple[str, str]:
         meta = self.depo.meta(self.sid)
         cwd = self._dizin(meta)
         asistan = meta.get("agent") == ASISTAN_AJAN
