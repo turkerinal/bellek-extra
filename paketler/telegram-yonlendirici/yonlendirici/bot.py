@@ -253,12 +253,14 @@ TAM_YETKI_AZAMI_SAAT = 24
 _HASSAS_HEDEF_RE = re.compile(
     r"(?<![\w.-])(?:sudo|doas|pkexec|su|rm|rmdir|unlink|shred|truncate|mkfs[\w.]*|dd|wipefs|visudo|chown|setcap|usermod)(?![\w.-])|"
     r"\bgit\b[^\n;|&]*?(?:\bclean\b|\breset\b[^\n;|&]*?--hard\b|\brestore\b|\bbranch\s+-D\b|\bstash\s+(?:drop|clear)\b|"
-    r"\bcheckout\s+(?:--|\.)|\bpush\b[^\n;|&]*?(?:--force|\s-[a-z]*[fd][a-z]*\b|--delete|--mirror|--prune|\s\+|\s:\S))|\bgh\b[^\n;|&]*?\bdelete\b|"
+    r"\bcheckout\b[^\n;|&]*?\s(?:--(?![\w-])|\.(?![\w./-]))|\bpush\b[^\n;|&]*?(?:--force|\s-[a-z]*[fd][a-z]*\b|--delete|--mirror|--prune|\s\+|\s:\S))|\bgh\b[^\n;|&]*?\bdelete\b|"
     r"(?<![\w-])\.(?:ssh|gnupg|netrc)(?![\w-])|\.config/gh\b|\.claude\.json|credentials|id_rsa|id_ed25519|(?<!\w)-delete\b|"
-    r"(?:^|[\s/='\",])\.env(?:\.[\w-]+)?(?![\w-])|\.pem\b|\.key\b|\.aws/|\.kube/|kwallet|keyring|secret|\btoken\b|password|passwd|"
+    r"(?<!process)(?<!meta)\.env(?:\.[\w-]+)?(?![\w-])|\.pem\b|\.key\b|\.aws/|\.kube/|kwallet|keyring|secret|\btoken\b|password|passwd|"
     r"\bprintenv\b|secret-tool|\bgh\s+auth\b|sudoers|authorized_keys|\bchmod\b[^\n;|&]*\+s|--dangerously|"
     r"settings(?:\.local)?\.json|opencode\.jsonc?\b|hooks\.json|\.claude/|\.gemini/|\.codex/|\.config/opencode|asistan-oc|"
-    r"\.git/hooks|bellek\b[^\n;|&]*?\b(?:onayla|reddet|approve|reject|cihaz|install|uninstall|kasa)\b|(?<![\w-])pin(?![\w-])",
+    r"\.git/hooks|bellek\b[^\n;|&]*?\b(?:onayla|reddet|approve|reject|cihaz|install|uninstall|kasa)\b|(?<![\w-])pin(?![\w-])|"
+    r"\bgh\s+(?:repo\s+(?:edit|create)\b[^\n;|&]*?(?:--public|visibility[\s=]+public)|gist\s+create\b[^\n;|&]*?(?:--public|\s-p\b))|"
+    r"(?:^|[;&|(]\s*)env\s*(?:$|[;&|>)])|/proc/[^\s;|&]*/environ|\.npmrc|\.pypirc|\.pgpass|\.docker/config|\.git-credentials",
     re.I)
 # agy hedefi bildirmez: tam yetkide yalnız URL okuma kendiliğinden verilir (komut ve dosya izinleri sorulur).
 _AGY_OTOMATIK = frozenset({"read_url(*)"})
@@ -271,7 +273,7 @@ _OTOMATIK_EYLEMLER = frozenset(
 _OTO_SON_RE = re.compile(r"\[\[\s*onay\s*:\s*otomatik\s*\]\]\s*$", re.I)  # yalnız yanıtın sonundaki işaret geçer
 _OTO_ISARET_RE = re.compile(r"[ \t]*\[\[\s*onay\s*:\s*([^\]\n]*?)\s*\]\]", re.I)
 _OTO_YASAK_RE = re.compile(
-    r"(?<!\w)(?:pin|onay kod\w*|sil\w*|kaldır\w*|temizle\w*|boşalt\w*|sıfırla\w*|yok ed\w*|uçur\w*|delete|remove|drop|reset|format\w*|"
+    r"(?<!\w)(?:pin(?:i|e|in|'\w+)?|ileti\w*|yazayım|yazalım|görünür\w*|erişim\w*|duyur\w*|onay kod\w*|sil\w*|kaldır\w*|temizle\w*|boşalt\w*|sıfırla\w*|yok ed\w*|uçur\w*|delete|remove|drop|reset|format\w*|"
     r"geri alınamaz|kalıcı olarak|öde\w*|ücret\w*|satın|abone\w*|herkes\w*|public|paylaş\w*|mesaj\w*|e-?posta\w*|e-?mail\w*|mail\w*|"
     r"sudo|yetki\w*|izin\w*|genişlet\w*|force|zorla|şifre\w*|parola\w*|token\w*|gizli\w*|anahtar\w*)(?!\w)")
 OTO_ONAY_AZAMI = 5  # kullanıcıdan yeni ileti gelmeden art arda en çok bu kadar kendiliğinden onay
@@ -2438,6 +2440,7 @@ class Bot:
             metin = _botsuz(metin)
             with self.durum.kilit:
                 self.durum.v["oto_onay_sayisi"] = 0
+                self.durum.v["son_ileti"] = time.time()  # gönderim sürerken de araya giren ileti görülsün
         yetki_notu, yetki_bitis = self._yetki_notu(sid, ham is not None)
         metin += yetki_notu
         try:
@@ -2522,7 +2525,7 @@ class Bot:
                     continue
                 if not (isinstance(k, dict) and isinstance(k.get("sid"), str)):
                     continue
-                if k.get("tur") in ("ac", "gonder", "bitince") and not k.get("cihaz"):
+                if k.get("tur") in ("ac", "gonder") and not k.get("cihaz"):
                     self._kapsama_al(k["sid"])
                 if k.get("tur") == "durdur":  # asistan-oc durdur: kesilen işin sonucu asistana iletilmez (B6)
                     isler.pop(k["sid"], None)
@@ -3369,7 +3372,8 @@ class Bot:
             yeni_ileti = any(k.get("sid") == sid and "ham" in k and k.get("basla", 0) > kayit.get("basla", time.time())
                              for k in (self.durum.v.get("izlenen") or {}).values() if isinstance(k, dict))
             sayi = int(self.durum.v.get("oto_onay_sayisi") or 0)
-        if yeni_ileti:  # kullanıcı bu arada bir şey yazdı ("dur" olabilir)
+            son_ileti = float(self.durum.v.get("son_ileti") or 0)
+        if yeni_ileti or son_ileti > kayit.get("basla", time.time()):  # kullanıcı bu arada bir şey yazdı ("dur" olabilir)
             return ""
         if sayi >= OTO_ONAY_AZAMI:
             return f"(Art arda {OTO_ONAY_AZAMI} kez kendiliğinden onaylandı; bu kez size soruyorum.)"
@@ -3396,7 +3400,7 @@ class Bot:
             self.onaylar.kapat(bid, kayitli, "e")
             self.durum.v["oto_onay_sayisi"] = int(self.durum.v.get("oto_onay_sayisi") or 0) + 1
             self.durum.kaydet()
-        is_satiri = f"\nİlgili iş: '{soru.get('is_baslik')}' ({soru['is_sid']})" if soru.get("is_sid") else ""
+        is_satiri = f"\nİlgili iş: '{_botsuz(str(soru.get('is_baslik') or '?'))}' ({soru['is_sid']})" if soru.get("is_sid") else ""
         metin = (f"[Bot notu — kullanıcı yazmadı] Evet, devam et. Tam yetki açık olduğu için bu onayı bot kendiliğinden "
                  f"verdi (onay kaydı #{bid}). Onay YALNIZ şu soruya aittir, başka işe uygulama:{is_satiri}\n"
                  f"Soru: «{_botsuz(soru['soru'])}»")
@@ -3752,7 +3756,7 @@ class Bot:
         if iz.get("message"):
             metin += f"\n{_kisalt(_maskele(str(iz['message'])), 200)}"
         # Kapatma düğmesi yetkiyi veren sohbete bağlanır: asistandan gelen yetkide hepsini birden kapatır.
-        bid = self.bekleyen_ekle({"tur": "tam_yetki", "oturum": self.tam_yetki_kaynagi(sid) or sid, "kaynak": "bildirim"})
+        bid = self.bekleyen_ekle({"tur": "tam_yetki", "oturum": self.tam_yetki_kaynagi(sid) or sid, "kaynak": "bildirim", "is_sid": sid})
         try:  # tek dokunuşla acil kapatma
             self.yaz(metin, yanitla=mid, oturum=sid, bidler=[bid],
                      dugmeler=[[{"text": "🔒 Yetkiyi kapat", "callback_data": f"ty|{bid}|k"}]])
@@ -3816,7 +3820,9 @@ class Bot:
         sid = kayit["oturum"]
         istek = kayit.get("kaynak") == "istek"  # ajan yanıtında istedi: oturum kararı bekliyor, ona bildirilir
         if secim == "k":
-            vardi = self.tam_yetki_al(sid)
+            is_sid = kayit.get("is_sid")
+            is_vardi = bool(is_sid and is_sid != sid and self.tam_yetki_al(is_sid))  # işin kendi kaydı ve kapsamı
+            vardi = self.tam_yetki_al(sid) or is_vardi
             self._cevapla(cq["id"], "Tam yetki geri alındı" if vardi else "Tam yetki zaten kapalı")
             self._yaz_sessiz(f"🔒 '{self.baslik(sid)}': tam yetki geri alındı.", mid, sid)
             return
@@ -4180,7 +4186,7 @@ def _hassas_izin(iz: dict) -> bool:
     agy'de hedefi bilinmeyen dosya okuma/yazma)"""
     if str(iz.get("action") or "").startswith("agy "):
         return not (iz.get("patterns") and set(iz["patterns"]) <= _AGY_OTOMATIK)
-    kaynak = _izin_kaynagi(iz)
+    kaynak = _izin_kaynagi(iz).replace("\\\n", " ")  # satır devamı tek komuttur
     eylem = str(iz.get("action") or "").removeprefix("Claude Code ").strip().lower()
     if eylem not in _OTOMATIK_EYLEMLER or not kaynak.strip():
         return True
