@@ -397,6 +397,7 @@ class DurTest(Ortam6):
             self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
             self.assertEqual(self.oc.gonderilen[-1][0], asid)
             self.assertIn("[Bot notu — kullanıcı yazmadı]", self.oc.gonderilen[-1][1])
+            self.assertIn("uzak işi zaten bitmiş", self.oc.gonderilen[-1][1])
             # 2) Uzak durdurma hatası: hata bildirilir, asistan kesilir ve ileti kaybolmaz
             n_tg2, n_oc2 = len(self.tg.giden), len(self.oc.gonderilen)
             m2 = {"message_id": 112, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, "text": "dur",
@@ -407,6 +408,157 @@ class DurTest(Ortam6):
             self.assertEqual(self.oc.durdurulan, [asid, asid])
             self.assertEqual(len(self.oc.gonderilen), n_oc2 + 1)
             self.assertEqual(self.oc.gonderilen[-1][0], asid)
+            self.assertIn("[Bot notu — kullanıcı yazmadı]", self.oc.gonderilen[-1][1])
+            self.assertIn("kutu kapalı", self.oc.gonderilen[-1][1])
+
+    def test_is_iletisine_dur_siradaki_ek_isleri_de_durdurur(self):
+        import unittest.mock as mock
+        from yonlendirici.telegram import TelegramHata
+        asid = self.asistan_kur()
+        self.cli_sessiz("gonder", "ses_is", "--metin", "ilk iş")
+        self.bot._isler_oku()
+        self.durum.v["bitince"] = {
+            "ses_is": [{"id": "bi_1", "sid": "ses_is", "baslik": "Uzun iş", "metin": "ek iş", "evre": "bekliyor", "mid": 30}]
+        }
+        self.durum.esle([30], "ses_is")
+        self.oc.calisan = {"ses_is", asid}
+        with mock.patch.object(self.tg, "gonder", side_effect=TelegramHata("ağ koptu")):
+            self.dur(yanit=30, mid=120)
+        self.assertEqual(self.oc.durdurulan, ["ses_is"])
+        self.assertNotIn("ses_is", self.durum.v.get("isler") or {})
+        self.assertEqual(self.durum.v["bitince"]["ses_is"][0]["evre"], "durdu")
+        self.assertEqual(self.durum.v["bitince"]["ses_is"][0]["neden"], "iş durduruldu")
+
+    def test_telegram_hatasinda_tum_dur_dallari_calisir(self):
+        import unittest.mock as mock
+        from yonlendirici.telegram import TelegramHata
+        asid = self.asistan_kur()
+        self.oc.oturum("ses_eski")["title"] = "Eski Asistan"
+        with self.durum.kilit:
+            self.durum.v.setdefault("asistan_oturumlari", {})["opencode"] = "ses_eski"
+            self.durum.v["asistan_oturumlari"]["claude-code"] = asid
+            self.durum.kaydet()
+        self.durum.esle([130], "ses_is")
+        self.durum.esle([131], "ses_eski")
+        self.bot._izleyici_baslat = lambda kayit: None
+        with mock.patch.object(self.tg, "gonder", side_effect=TelegramHata("ağ koptu")), \
+             mock.patch.object(self.bot.bitince, "durdur") as bitince_mock:
+            # 1) bitmiş iş yanıtı
+            self.oc.durdurulan.clear()
+            self.oc.durdur = lambda sid: (self.oc.durdurulan.append(sid), sid == asid)[1]
+            n_oc = len(self.oc.gonderilen)
+            self.dur(yanit=130, mid=140)
+            self.assertEqual(self.oc.durdurulan, ["ses_is", asid])
+            bitince_mock.assert_called_with(asid, "iş durduruldu")
+            self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+            # 2) düz "dur"
+            bitince_mock.reset_mock()
+            self.oc.durdurulan.clear()
+            n_oc = len(self.oc.gonderilen)
+            self.dur(mid=141)
+            self.assertEqual(self.oc.durdurulan, [asid])
+            bitince_mock.assert_called_with(asid, "iş durduruldu")
+            self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+            # 3) iki asistan (eski + etkin)
+            bitince_mock.reset_mock()
+            self.oc.durdurulan.clear()
+            self.oc.calisan = {"ses_eski", asid}
+            self.oc.durdur = lambda sid: (self.oc.durdurulan.append(sid), True)[1]
+            n_oc = len(self.oc.gonderilen)
+            self.dur(yanit=131, mid=142)
+            self.assertEqual(self.oc.durdurulan, ["ses_eski", asid])
+            self.assertEqual([c.args[0] for c in bitince_mock.call_args_list], ["ses_eski", asid])
+            self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+            # 4) çalışan iş durdurma
+            bitince_mock.reset_mock()
+            self.oc.durdurulan.clear()
+            self.cli_sessiz("gonder", "ses_is", "--metin", "süren")
+            self.bot._isler_oku()
+            n_oc = len(self.oc.gonderilen)
+            self.dur(yanit=130, mid=143)
+            self.assertEqual(self.oc.durdurulan, ["ses_is"])
+            self.assertNotIn("ses_is", self.durum.v.get("isler") or {})
+            bitince_mock.assert_called_once_with("ses_is", "iş durduruldu")
+            self.assertEqual(len(self.oc.gonderilen), n_oc)
+            # 5) uzak bitmiş iş ve uzak hatalı iş
+            iid_b = "2026-12-30-0100-tgb001"
+            iid_h = "2026-12-30-0100-tgh002"
+            is_b = {"id": iid_b, "yapan_ad": "sunucu", "baslik": "Biten", "durum": "bitti"}
+            is_h = {"id": iid_h, "yapan_ad": "sunucu", "baslik": "Süren", "durum": "suruyor"}
+            with mock.patch.object(self.bot, "kutu_bul", return_value={"ad": "laptop", "rol": "tek", "es_ad": "sunucu"}), \
+                 mock.patch.object(self.bot, "kutu_gerek", return_value={"ad": "laptop", "rol": "tek", "es_ad": "sunucu"}), \
+                 mock.patch.object(CIHAZ, "durum", return_value={"isler": [is_b, is_h]}), \
+                 mock.patch.object(CIHAZ, "is_bul", side_effect=lambda d, i: is_b if i == iid_b else is_h), \
+                 mock.patch.object(CIHAZ, "is_durdur", side_effect=CIHAZ.CihazHata("kutu kapalı")):
+                for mid_u, iid_u, beklenen_not in ((144, iid_b, "zaten bitmiş"), (145, iid_h, "kutu kapalı")):
+                    bitince_mock.reset_mock()
+                    self.oc.durdurulan.clear()
+                    n_oc = len(self.oc.gonderilen)
+                    m_u = {"message_id": mid_u, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, "text": "dur",
+                           "reply_to_message": {"message_id": mid_u - 1, "from": {"is_bot": True},
+                                                "text": f"sunucu · Uzak\nİş: {iid_u}"}}
+                    self.bot.isle({"update_id": mid_u, "message": m_u})
+                    self.assertEqual(self.oc.durdurulan, [asid])
+                    bitince_mock.assert_called_with(asid, "iş durduruldu")
+                    self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+                    self.assertIn(beklenen_not, self.oc.gonderilen[-1][1])
+
+    def test_cli_arka_uc_durdur_sonrasi_dur_iletisi_kaybolmaz(self):
+        import threading
+        import unittest.mock as mock
+        from pathlib import Path
+        from yonlendirici import cli_oturum as CO
+        depo = CO.Depo(Path(self.durum.yol.parent) / "cli_depo")
+        proje = Path(self.durum.yol.parent) / "proje"
+        proje.mkdir(parents=True, exist_ok=True)
+        yonerge = Path(self.durum.yol.parent) / "asistan.md"
+        yonerge.write_text("---\ndescription: test\n---\ntest yönerge\n", encoding="utf-8")
+        ayar_cli = {**self.ayar, "asistan_yonerge": str(yonerge), "bellek_vault": ""}
+        alindi = []
+        tur1_basladi = threading.Event()
+        tur2_bitti = threading.Event()
+        isci_bitti = threading.Event()
+
+        def sahte_calistir(cmd, cwd, env, zaman_asimi, depo_arg, sid_arg):
+            tur_no = len(alindi) + 1
+            alindi.append(" ".join(str(x) for x in cmd))
+            if tur_no == 1:
+                tur1_basladi.set()
+                d = depo.dizin(asid) / "durdur"
+                for _ in range(200):
+                    if d.exists():
+                        return 130, "", "durduruldu"
+                    time.sleep(0.01)
+                return 0, '{"result": "geç"}', ""
+            tur2_bitti.set()
+            return 0, '{"result": "dur uygulandı"}', ""
+
+        def isci_baslat_thread(sid):
+            def hedef():
+                CO.isci(sid, depo=depo, ayar=ayar_cli, calistir=sahte_calistir)
+                isci_bitti.set()
+            threading.Thread(target=hedef, daemon=True).start()
+
+        cli = CO.CliArkaUc(ayar_cli, depo=depo, baslat=isci_baslat_thread)
+        with mock.patch.object(CO, "_ikili", return_value="/bin/true"):
+            s = cli.oturum_ac(str(proje), {"providerID": CO.CLAUDE_SAGLAYICI, "id": "sonnet"}, "asistan")
+            asid = s["id"]
+            with self.durum.kilit:
+                self.durum.v["asistan_sid"] = asid
+                self.durum.v.setdefault("asistan_oturumlari", {})[CO.CLAUDE_SAGLAYICI] = asid
+                self.durum.kaydet()
+            self.bot.oc = cli
+            self.bot._izleyici_baslat = lambda kayit: None
+            cli.gonder(asid, "uzun iş yap")
+            self.assertTrue(tur1_basladi.wait(2.0), "ilk CLI turu başlamadı")
+            self.dur(mid=160)
+            self.assertTrue(tur2_bitti.wait(3.0), "durdurma sonrası 'dur' turu çalışmadı")
+            isci_bitti.wait(2.0)
+        self.assertEqual(len(alindi), 2)
+        self.assertIn("dur", alindi[1])
+        self.assertIn("[Bot notu — kullanıcı yazmadı]", alindi[1])
+        self.assertTrue(any(m.get("type") == "idle" and m.get("outcome") == "interrupted"
+                            for m in depo.tum_mesajlar(asid)))
 
     def test_b6_son_izlenen_turda_yanit_gelecek_der(self):
         asid = self.asistan_kur()
