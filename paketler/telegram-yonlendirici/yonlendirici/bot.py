@@ -2525,10 +2525,12 @@ class Bot:
         if son < 0:
             return 0
         n, bildirimler, durdurulan = 0, [], []
+        satirlar = veri[:son + 1].splitlines()
+        acilislar = self._acilis_zamanlari(satirlar)
         with self.durum.kilit:
             isler = self.durum.v.setdefault("isler", {})
             takip = self.durum.v.get("takip") if isinstance(self.durum.v.get("takip"), dict) else {}
-            for satir in veri[:son + 1].splitlines():
+            for satir in satirlar:
                 try:
                     k = json.loads(satir)
                 except ValueError:
@@ -2543,8 +2545,7 @@ class Bot:
                 if not (isinstance(k, dict) and isinstance(k.get("sid"), str)):
                     continue
                 if k.get("tur") == "ac" and not k.get("cihaz"):  # yazılan (`gonder`) oturum kullanıcının olabilir: kapsanmaz
-                    if self._yeni_oturum(k["sid"]):
-                        self._kapsama_al(k["sid"], k.get("t"))
+                    self._kapsama_al(k["sid"], k.get("t"), acilislar.get(k["sid"]))
                 if k.get("tur") == "durdur":  # asistan-oc durdur: kesilen işin sonucu asistana iletilmez (B6)
                     isler.pop(k["sid"], None)
                     takip.pop(k["sid"], None)
@@ -3652,18 +3653,24 @@ class Bot:
             adaylar = [a for a in adaylar if isinstance(ty.get(a), (int, float)) and ty[a] > time.time()]
             return max(adaylar, key=lambda a: ty[a]) if adaylar else None
 
-    def _yeni_oturum(self, sid: str) -> bool:
-        """Kuyruk kaydı tek başına yetmez: oturum da süren yetkiden sonra açılmış olmalı (eski oturum kapsanmasın)."""
-        bas = (self.durum.v.get("yetki_bas") or {}).get(self.durum.v.get("asistan_sid")) or 0
-        if not bas:
-            return False
-        try:
-            acilis = (self.oc.oturum(sid).get("time") or {}).get("created")
-        except OpenCodeHata:
-            return False
-        return isinstance(acilis, (int, float)) and acilis >= int(bas * 1000)
+    def _acilis_zamanlari(self, satirlar: list[bytes]) -> dict[str, float]:
+        """Kuyrukta "ac" kaydı olan oturumların açılış zamanı (ms). API çağrısı yapar: durum.kilit DIŞINDA çağrılır."""
+        if not self.durum.v.get("yetki_bas"):
+            return {}
+        sonuc: dict[str, float] = {}
+        for satir in satirlar:
+            try:
+                k = json.loads(satir)
+                if not (k.get("tur") == "ac" and not k.get("cihaz") and isinstance(k.get("sid"), str)):
+                    continue
+                acilis = (self.oc.oturum(k["sid"]).get("time") or {}).get("created")
+            except (ValueError, AttributeError, OpenCodeHata):
+                continue
+            if isinstance(acilis, (int, float)):
+                sonuc[k["sid"]] = acilis
+        return sonuc
 
-    def _kapsama_al(self, sid: str, t=None) -> None:
+    def _kapsama_al(self, sid: str, t=None, acilis=None) -> None:
         """durum.kilit altında: asistanın yetki açıkken açtığı iş, asistan sohbetinin o yetkisine bağlanır. Yetkiden
         önce (ya da önceki yetkide) açılan iş bağlanmaz; yetki kapanınca bağ silinir (_kapsam_sil)."""
         self.durum.v.pop("kapsam", None)  # 0.23.2 kaydı: kullanıcının oturumlarını da içerebilir
@@ -3672,6 +3679,9 @@ class Bot:
             return
         bas = (self.durum.v.get("yetki_bas") or {}).get(asil) or 0
         if not isinstance(t, (int, float)) or t <= bas:  # zamanı bilinmeyen iş kapsanmaz
+            return
+        # Kuyruk kaydı tek başına yetmez: oturum da bu yetkiden sonra açılmış olmalı (eski oturum kapsanmasın).
+        if acilis is None or acilis < int(bas * 1000):
             return
         kapsam = self.durum.v.setdefault("yetki_kapsami", {})
         kapsam.pop(sid, None)

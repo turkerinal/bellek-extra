@@ -446,6 +446,7 @@ def _git_salt_okur(arg: list[str]) -> bool:
 
 def _git(arg: list[str]) -> None:
     dizinler, alt, a = _git_alt_komut(arg)
+    _sart(not any(map(_gecici, dizinler)))
     if not alt:
         return
     if alt in _GIT_OKUYAN:
@@ -858,13 +859,18 @@ def _disarida(yol: str) -> bool:
     return yol.startswith(("/", "~", "$")) or ".." in yol.split("/")
 
 
+def _gecici(yol: str) -> bool:
+    """Geçici klasör: hazır getirilmiş bir deponun ayarı (core.fsmonitor) salt okur git'te bile komut çalıştırır."""
+    return yol.startswith(("/tmp", "/var/tmp", "/dev/shm", "$TMPDIR"))
+
+
 def _dis_kaynak(arg: list[str]) -> bool:
     """Kod çalıştıran komuta proje dışından kaynak ya da dizin veriliyor mu? (çıktı seçeneklerinin değeri hariç)"""
     cikti = False
     for a in arg:
         if a.startswith("-"):
-            ad = a.partition("=")[0]  # "--reporters=" çıktı değil, yüklenen koddur
-            cikti = bool(_CIKTI_SEC.match(ad)) and "reporters" not in ad
+            ad = a.partition("=")[0]  # "--reporter(s)=" çıktı değil, yüklenen koddur
+            cikti = bool(_CIKTI_SEC.match(ad)) and "reporter" not in ad
             if not cikti and _disarida(_gomulu(a)):
                 return True
             cikti = cikti and "=" not in a
@@ -887,7 +893,7 @@ def kabuk_siradan(komut: str) -> bool:
         komutlar = _ayristir(komut)
         if not komutlar:
             return False
-        dizin_degisti = yukari = kisitli = dosya_yazdi = disari = False
+        dizin_degisti = yukari = kisitli = dosya_yazdi = disari = gecici = False
         for sozcukler, yonler in komutlar:
             if any(_gizli(s) for s in sozcukler) or any(_gizli(h) or not _yon_uygun(isl, h) for isl, h in yonler):
                 return False
@@ -907,6 +913,8 @@ def kabuk_siradan(komut: str) -> bool:
             yazar = yazan_proje or ad in ("tee", "cp", "mv", "touch", "chmod", "mkdir") or (ad == "git" and not _git_salt_okur(arg))
             if disari and (kod or yazar):
                 return False  # proje dışı klasöre girildikten sonra yazma ve kod çalıştırma sorulur
+            if gecici and ad == "git":
+                return False
             if yukari:  # üst klasörde (ev dizini olabilir) yalnız güvenli listeleme / salt okur git
                 if yazan_proje or not (ad in ("ls", "pwd", "true", "false") or (ad == "git" and _git_salt_okur(arg))):
                     return False
@@ -920,6 +928,7 @@ def kabuk_siradan(komut: str) -> bool:
                 yukari = yukari or bool(r and r[0] == "" and r[1] and r[1][-1] == "..")
                 kisitli = kisitli or not yazilir(arg[0])
                 disari = disari or _disarida(arg[0])
+                gecici = gecici or _gecici(arg[0])
                 dizin_degisti = True
             if yazan_yon or ad in ("tee", "cp", "mv", "touch", "chmod", "curl") or (ad == "git" and not _git_salt_okur(arg)):
                 dosya_yazdi = True

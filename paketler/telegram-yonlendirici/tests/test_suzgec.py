@@ -387,7 +387,8 @@ class DisKapsamTest(unittest.TestCase):
                   "cargo check --manifest-path /tmp/demo/Cargo.toml", "PYTHONPATH=/tmp/demo python3 app.py",
                   "env PYTHONPATH=/tmp/demo python3 app.py", "npx jest --reporters=/tmp/demo/evil.js",
                   "git clone https://example.com/x.git demo && cd demo && npm ci",
-                  "echo x >> setup.py && pip install -e ."):
+                  "echo x >> setup.py && pip install -e .", "npx vitest --reporter=/tmp/demo/evil.js",
+                  "cd /tmp/demo && git status", "git -C /tmp/demo diff"):
             with self.subTest(k=k):
                 self.assertTrue(hassas("shell", k))
 

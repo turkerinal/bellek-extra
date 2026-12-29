@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import unittest
+from unittest import mock
 
 import test_komut
 from test_denetim2 import bekle
@@ -268,6 +269,30 @@ class KapsamTest(test_komut.DugmeTest):
         self.bot.tam_yetki_al("ses_is")  # işte kapatılan yetki o işe yeniden yazılınca geri gelmez
         self.kuyruk(tur="gonder", sid="ses_is", mesaj_id="m3", metin="x")
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_is"))
+
+    def test_oturum_sorgusu_durum_kilidi_disinda_ve_eski_oturum_kapsanmaz(self):
+        self.bot.tam_yetki_ver("ses_asistan")
+        bos = []
+
+        def oturum(sid):
+            def dene():
+                if self.durum.kilit.acquire(timeout=1):
+                    self.durum.kilit.release()
+                    bos.append(True)
+                else:
+                    bos.append(False)
+            t = threading.Thread(target=dene)
+            t.start()
+            t.join()
+            return {"id": sid, "time": {"created": 1}}
+
+        yol = self.durum.yol.parent / B.KUYRUK_ADI
+        with open(yol, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"tur": "ac", "sid": "ses_eski", "mesaj_id": "m", "t": time.time()}) + "\n")
+        with mock.patch.object(self.oc, "oturum", side_effect=oturum):
+            self.bot._isler_oku()
+        self.assertEqual(bos[:1], [True])
+        self.assertNotIn("ses_eski", self.durum.v.get("yetki_kapsami") or {})
 
     def test_kapsam_sonraki_yetkiye_tasinmaz(self):
         self.durum.v["kapsam"] = {"ses_eski": "ses_asistan"}  # 0.23.2 kaydı

@@ -502,22 +502,21 @@ class CliArkaUc:
         _json_yaz(d / "yanit" / f"{izin_id}.json", {"decision": karar, "time": _ms()})
 
     def durdur(self, sid: str) -> bool:
-        m = self.depo.meta(sid)
-        if not self._calisiyor(sid):
-            # İşçi başlamadan kuyrukta bekleyen tur: kuyruk boşaltılır, tur kesilmiş sayılır.
+        self.depo.meta(sid)
+        # "dur" kilidi: işçi kuyruğu alırken ve süreç başlatırken araya girilemez. "Çalışıyor mu" da bu kilit altında
+        # sorulur; yoksa soru ile kuyruk boşaltma arasında işçi işi alıp durdurulamadan çalıştırırdı.
+        with self.depo._kilit(sid, "dur"):
+            calisiyor = self._calisiyor(sid)
+            # Kuyrukta bekleyen (ör. kendiliğinden verilmiş onay) ileti durdurmadan sonra yeni tur başlatmasın.
             bekleyen = self.depo.kuyruktan_al(sid)
-            if not bekleyen:
+            if not calisiyor and not bekleyen:
                 return False
             for x in bekleyen:
                 self.depo.mesaj_ekle(sid, x)
-            self.depo.mesaj_ekle(sid, {"type": "idle", "outcome": "interrupted"})
-            return True
-        # "dur" kilidi: işçi kuyruğu alırken ve süreç başlatırken araya girilemez; ya işareti görür ya da pgid okunur.
-        with self.depo._kilit(sid, "dur"):
+            if not calisiyor:  # işçi başlamadan bekleyen tur: kesilmiş sayılır
+                self.depo.mesaj_ekle(sid, {"type": "idle", "outcome": "interrupted"})
+                return True
             _json_yaz(self.depo.dizin(sid) / "durdur", {"time": _ms()})
-            # Kuyrukta bekleyen (ör. kendiliğinden verilmiş onay) ileti durdurmadan sonra yeni tur başlatmasın.
-            for x in self.depo.kuyruktan_al(sid):
-                self.depo.mesaj_ekle(sid, x)
             pgid = (self.depo.meta(sid).get("_cli") or {}).get("pgid")
             if isinstance(pgid, int) and pgid > 1:
                 try:

@@ -17,7 +17,7 @@ class YetkiTest(T.Ortam):
         self.bot.tam_yetki_ver("ses_cat")
         with self.durum.kilit:
             for sid, t in (("ses_yok", None), ("ses_once", onceki), ("ses_sonra", time.time())):
-                self.bot._kapsama_al(sid, t)
+                self.bot._kapsama_al(sid, t, int(time.time() * 1000) + 1)
         self.assertEqual(set(self.durum.v.get("yetki_kapsami") or {}), {"ses_sonra"})
 
 
@@ -39,6 +39,22 @@ for _sinif in (E.EkranTest,):
 
 
 class CliTest(U.Ortam):
+    def test_dur_calisiyor_sorusunu_dur_kilidi_altinda_sorar(self):
+        s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, "build")
+        tutulu = []
+
+        def calisiyor(sid):
+            try:
+                with U.CO._DosyaKilidi(self.depo.dizin(sid) / ".dur.kilit", bloklama=False):
+                    tutulu.append(False)
+            except BlockingIOError:
+                tutulu.append(True)
+            return False
+
+        with U.mock.patch.object(self.cli, "_calisiyor", side_effect=calisiyor):
+            self.assertFalse(self.cli.durdur(s["id"]))
+        self.assertEqual(tutulu, [True])
+
     def test_dur_isareti_varken_surec_baslamaz(self):
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, "build")
         (self.depo.dizin(s["id"]) / "durdur").write_text("{}", encoding="utf-8")
