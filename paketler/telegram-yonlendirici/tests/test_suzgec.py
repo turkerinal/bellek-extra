@@ -5,7 +5,24 @@ import unittest
 
 from yonlendirici import bot as B
 
-SOR = r"""git log -1 --format='x' {--output=/home/x/.bashrc,--no-color}
+SOR = r"""grep -rn --regexp=BEGIN ..
+grep -rneBEGIN ..
+rg --hidden --regexp=BEGIN ..
+grep -rn BEGIN src/../..
+grep -rn BEGIN $PWD/..
+diff -rN .. /tmp/bos
+cp -rn .. /tmp/x
+cp -rn src/../.. /tmp/x
+cd .. && cp -rn . /tmp/x
+cd .. && diff -rN . /tmp/bos
+cd src/../.. && grep -rn BEGIN .
+tree -ao src/a.py
+tree -ao /home/x/bin/git
+ps -ww e
+ps -f e
+ps --forest e
+awk 'BEGIN{print SYMTAB["ENV" "IRON"]["A"]}'
+git log -1 --format='x' {--output=/home/x/.bashrc,--no-color}
 rg {--pre=./x,foo} src
 grep -h {.,/home/x/.bash_history}
 grep -h {"a b",/home/x/.bash_history}
@@ -207,7 +224,15 @@ for f in *; do rm $f; done
 if true; then rm x; fi
 bilinmeyen-komut""".split("\n")
 
-GEC = r"""git stash show stash@{0}
+GEC = r"""cd ..
+cd .. && ls
+ls ..
+git -C .. status
+ps -u kisi -o pid,etime
+tree -L 2 src
+diff -r src ../kardes/src
+cat src/../README.md
+git stash show stash@{0}
 cd ../kardes && python3 -m pytest -q
 cd /usr/share && ls
 cd proje && echo x >> notlar.txt

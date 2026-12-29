@@ -62,6 +62,14 @@ def _parcalar(yol: str) -> tuple[str, list[str]] | None:
         ham = temiz
         if kok == "/" and ham[:1] in (["home"], ["root"]):
             return None
+    else:  # göreli yolda da çözülür: src/../.. üst klasördür
+        temiz = []
+        for p in ham:
+            if p == ".." and temiz and temiz[-1] != "..":
+                temiz.pop()
+            else:
+                temiz.append(p)
+        ham = temiz
     return kok, ham
 
 
@@ -89,7 +97,7 @@ def okunur(yol: str) -> bool:
         return bool(adsiz)
     if kok == "/":
         return bool(adsiz) and p[0] not in ("dev", "proc", "sys", "run", "boot") or p[:2] == ["run", "media"]
-    return bool(adsiz) or p.count("..") < 2
+    return bool(adsiz) or ".." not in p  # üst klasörün tamamı ev dizini olabilir
 
 
 def yazilir(yol: str) -> bool:
@@ -358,7 +366,9 @@ def _yapi(arg: list[str]) -> None:
 def _okuyan(ad: str, arg: list[str]) -> None:
     for a in arg:
         _sart(not any(a.startswith(y) for y in _OKUYAN_YASAK.get(ad, ())))
-    if ad == "sort":
+    if ad in ("cd", "pushd") and arg == [".."]:
+        return
+    if ad in ("sort", "tree"):
         _sart(not any(re.match(r"-[a-zA-Z]*o", a) for a in arg))
     konum = [a for a in arg if not a.startswith("-") or a == "-"]
     if ad == "uniq":
@@ -370,7 +380,8 @@ def _okuyan(ad: str, arg: list[str]) -> None:
     if ad in ("echo", "printf", "true", "false", ":", "sleep", "seq", "tr", "date", "test", "["):
         return
     if ad == "ps":  # BSD "e" süreçlerin ortam değişkenlerini döker
-        _sart(not any(re.fullmatch(r"[a-zA-Z]*e[a-zA-Z]*", a) and not (i and arg[i - 1].startswith("-")) for i, a in enumerate(arg)))
+        _sart(not any(re.fullmatch(r"[a-zA-Z]*e[a-zA-Z]*", a) and not (i and re.fullmatch(r"-[a-zA-Z]*[oOCpuUgGtq]|--(?:pid|ppid|user|group|sort|format|tty|sid)", arg[i - 1]))
+                       for i, a in enumerate(arg)))
     if ad == "jq":
         _sart(not any(re.search(r"\benv\b|ENV", a) for a in arg))
     if ad in ("grep", "egrep", "fgrep", "rg"):
@@ -395,7 +406,7 @@ def _git(arg: list[str]) -> None:
     i = 0
     while i < len(arg) and arg[i].startswith("-"):
         if arg[i] == "-C" and i + 1 < len(arg):
-            _sart(okunur(arg[i + 1]))
+            _sart(arg[i + 1] == ".." or okunur(arg[i + 1]))
             i += 2
         elif arg[i] in ("--no-pager", "-P", "--version", "--no-optional-locks"):
             i += 1
@@ -610,7 +621,7 @@ def _find(arg: list[str]) -> None:
             break
         yol.append(a)
     # find yalnız ad listeler: ev kökü taranabilir, ama gizli klasör sorulur
-    _sart(all(y in ("~", "$HOME") or okunur(y) for y in yol))
+    _sart(all(y in ("~", "$HOME", "..") or okunur(y) for y in yol))
 
 
 def _sed(arg: list[str]) -> None:
@@ -625,7 +636,7 @@ def _sed(arg: list[str]) -> None:
 
 def _awk(arg: list[str]) -> None:
     k = _bayrak(arg, "", "", "-F")
-    _sart(k and not re.search(r"system|getline|ENVIRON|ARG[VC]|[|>@]", k[0]))
+    _sart(k and not re.search(r"system|getline|ENVIRON|ARG[VC]|SYMTAB|FUNCTAB|[|>@]", k[0]))
     _oku_hepsi(k[1:])
 
 
@@ -785,7 +796,8 @@ def kabuk_siradan(komut: str) -> bool:
             if not sozcukler:
                 return False  # yalnız yönlendirme: dosyayı sıfırlar
             _komut(sozcukler)
-            if yukari and any(x in ("grep", "egrep", "fgrep", "rg") for x in sozcukler):
+            if yukari and (any(x in ("grep", "egrep", "fgrep", "rg") for x in sozcukler) or
+                           sozcukler[0] not in ("ls", "git", "find", "du") and any(re.fullmatch(r"[./*]+", x) for x in sozcukler[1:])):
                 return False  # `cd .. && grep -r` ev dizinini tarayabilir
             yukari = yukari or sozcukler[0] in ("cd", "pushd") and sozcukler[-1].rstrip("/").endswith("..")
             yazan = any(isl not in (">&", "<&", "<") and h != "/dev/null" and not h.startswith("/tmp/") for isl, h in yonler)
