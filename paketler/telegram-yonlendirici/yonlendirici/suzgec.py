@@ -105,6 +105,8 @@ def yazilir(yol: str) -> bool:
         return False
     if kok == "~":
         return p[0] not in ("bin",)
+    if ".." in p and [x for x in p if x != ".."][:1] == ["bin"]:  # ../bin ev dizinindeki PATH klasörü olabilir
+        return False
     if kok == "/":
         return any(("/" + "/".join(p) + "/").startswith(k) for k in _YAZ_KOK) and len(p) > 1
     return p.count("..") < 2
@@ -118,6 +120,9 @@ class _Suphe(Exception):
 class _S(str):
     """Tırnağı çözülmüş sözcük. `tirnak`: içinde tırnaklı parça vardı (seçenek/yol yine denetlenir)."""
     tirnak = False
+
+
+_TEK_AYRAC = re.compile(r"\{[\w-]*\}")
 
 
 def _ayristir(komut: str) -> list[tuple[list[_S], list[tuple[str, str]]]]:
@@ -194,6 +199,8 @@ def _ayristir(komut: str) -> list[tuple[list[_S], list[tuple[str, str]]]]:
         if c == "`" or (c == "$" and komut[i + 1:i + 2] in ("(", "'", '"')) or (c in "<>" and komut[i + 1:i + 2] == "("):
             raise _Suphe
         if c in "()":
+            raise _Suphe
+        if c == "{" and not _TEK_AYRAC.match(komut, i):  # tırnaksız {a,b} ve {1..9} seçenek ya da yol gizler
             raise _Suphe
         if c == "#" and not var:  # açıklama satır sonuna dek
             j = komut.find("\n", i)
@@ -572,7 +579,7 @@ def _curl(arg: list[str]) -> None:
             _sart(i < len(arg) and (arg[i] == "/dev/null" or arg[i].startswith("/tmp/") and yazilir(arg[i])))
             i += 1
         elif a in ("-m", "--max-time", "-w", "--write-out", "--connect-timeout", "-H", "--header", "--retry", "-A"):
-            _sart(i < len(arg) and not arg[i].startswith("@") and "$" not in arg[i])
+            _sart(i < len(arg) and not arg[i].startswith("@") and "$" not in arg[i] and "%output" not in arg[i])
             i += 1
         else:
             _sart(re.fullmatch(r"-[fsSLIiv46]+", a) or
@@ -618,7 +625,7 @@ def _sed(arg: list[str]) -> None:
 
 def _awk(arg: list[str]) -> None:
     k = _bayrak(arg, "", "", "-F")
-    _sart(k and not re.search(r"system|getline|ENVIRON|[|>@]", k[0]))
+    _sart(k and not re.search(r"system|getline|ENVIRON|ARG[VC]|[|>@]", k[0]))
     _oku_hepsi(k[1:])
 
 
@@ -651,6 +658,7 @@ _ATAMA_RE = re.compile(r"([A-Za-z_]\w*)=(.*)\Z", re.S)
 _ATAMA_OLUR = re.compile(r"(?:PYTHONPATH|PYTHONDONTWRITEBYTECODE|PYTHONUNBUFFERED|PYTHONUTF8|PYTHONHASHSEED|CI|DEBUG|VERBOSE|NO_COLOR|"
                          r"FORCE_COLOR|LANG|LC_[A-Z]+|TZ|COLUMNS|LINES|RUST_LOG|RUST_BACKTRACE|CGO_ENABLED|GOOS|GOARCH|NODE_ENV|FOO|"
                          r"[A-Z_]*TEST[A-Z_]*)\Z")
+_CD_YAZAN = frozenset("mkdir touch tee chmod cp mv go cargo curl clone init worktree".split())
 _SISTEM_BIN = re.compile(r"/(?:usr/(?:local/)?)?bin/([\w.+-]+)\Z")
 _PROJE_BIN = re.compile(r"(?:\./)?(?:\.?venv/bin|node_modules/\.bin)/([\w.+-]+)\Z")
 
@@ -770,7 +778,7 @@ def kabuk_siradan(komut: str) -> bool:
         komutlar = _ayristir(komut)
         if not komutlar:
             return False
-        dizin_degisti = yukari = False
+        dizin_degisti = yukari = kisitli = False
         for sozcukler, yonler in komutlar:
             if any(_gizli(s) for s in sozcukler) or any(_gizli(h) or not _yon_uygun(isl, h) for isl, h in yonler):
                 return False
@@ -780,7 +788,13 @@ def kabuk_siradan(komut: str) -> bool:
             if yukari and any(x in ("grep", "egrep", "fgrep", "rg") for x in sozcukler):
                 return False  # `cd .. && grep -r` ev dizinini tarayabilir
             yukari = yukari or sozcukler[0] in ("cd", "pushd") and sozcukler[-1].rstrip("/").endswith("..")
+            yazan = any(isl not in (">&", "<&", "<") and h != "/dev/null" and not h.startswith("/tmp/") for isl, h in yonler)
+            if kisitli and (yazan or not (set(sozcukler) & _OKUYAN and sozcukler[0] in _OKUYAN or sozcukler[0] == "git")):
+                return False  # yazılmaması gereken klasöre girildi: göreli yol orayı gösterir
+            if yukari and (yazan or any(x in _CD_YAZAN for x in sozcukler)):
+                return False
             if sozcukler[0] in ("cd", "pushd"):
+                kisitli = kisitli or not yazilir(sozcukler[-1])
                 if len(sozcukler) != 2 or sozcukler[1] == "-" or (dizin_degisti and ".." in sozcukler[1]):
                     return False
                 dizin_degisti = True

@@ -2224,6 +2224,11 @@ class Bot:
                                                             else "\n(bu modelde efor seçeneği yok)"))
             elif tur == "me":
                 ref = dict(kayit["ref"])
+                if (self._model_bul(f"{ref['providerID']}/{ref['id']}")[0] is None
+                        or self._agy_onay_gerekli(hedef, ref)):  # eski menü
+                    self._cevapla(cq["id"], "Bu seçim artık geçerli değil")
+                    self._duzenle_sessiz(mesaj_id, "⚠️ Bu seçim artık geçerli değil; değişiklik yapılmadı. /model ile yeniden seçin.")
+                    return
                 if secim != "d":
                     ref["variant"] = kayit["secenekler"][int(secim)]
                 self._cevapla(cq["id"])
@@ -3383,6 +3388,8 @@ class Bot:
     def _oto_durum_engeli(self, kayit: dict) -> str | None:
         """Yetki, etkin asistan oturumu, araya giren ileti ve sayaç; gönderimden önce ve sonra denetlenir."""
         sid = kayit["sid"]
+        if not kayit.get("basla"):  # kendiliğinden açılan tur: araya giren ileti ölçülemez
+            return ""
         with self.durum.kilit:
             if sid != self.durum.v.get("asistan_sid") or not self.tam_yetki_bitis(sid):
                 return ""

@@ -5,7 +5,19 @@ import unittest
 
 from yonlendirici import bot as B
 
-SOR = r"""LESSOPEN='|rm -rf src; cat %s' less README.md
+SOR = r"""git log -1 --format='x' {--output=/home/x/.bashrc,--no-color}
+rg {--pre=./x,foo} src
+grep -h {.,/home/x/.bash_history}
+grep -h {"a b",/home/x/.bash_history}
+cat a{1..3}
+curl -s -w '%output{>>/home/x/.bashrc}x' https://example.org
+cd ~/bin && echo x >> a
+cd ~/bin && cp -n /tmp/a git && chmod +x git
+cd .. && echo x >> bin/a
+cd .. && go build -o bin/git ./p
+echo x >> ../bin/a
+awk 'BEGIN{ARGV[1]="/home/x/.bash_history";ARGC=2}{print}'
+LESSOPEN='|rm -rf src; cat %s' less README.md
 RUSTC=./x cargo build
 grep -he. /home/x/.config/uygulama/ayar.toml
 grep -e. ~/.bash_history
@@ -195,7 +207,11 @@ for f in *; do rm $f; done
 if true; then rm x; fi
 bilinmeyen-komut""".split("\n")
 
-GEC = r"""grep -e foo -e bar src/a.py
+GEC = r"""git stash show stash@{0}
+cd ../kardes && python3 -m pytest -q
+cd /usr/share && ls
+cd proje && echo x >> notlar.txt
+grep -e foo -e bar src/a.py
 grep -rn foo ../kardes/src
 go build -o /tmp/a ./cmd/a
 go build -o bin/a ./cmd/a

@@ -109,6 +109,11 @@ class OtoOnayTest(test_komut.DugmeTest):
                                                         "basla": time.time() + 5}
         self.assertTrue(self.yanit(SORU + ISARET)["dugmeler"])
 
+    def test_kendiliginden_acilan_turda_onaylanmaz(self):
+        self.bot.tam_yetki_ver("ses_cat")
+        self.assertTrue(self.yanit(SORU + ISARET, basla=None)["dugmeler"])  # araya giren ileti ölçülemez
+        self.assertFalse(self.yanit(SORU + ISARET)["dugmeler"])
+
     def test_is_sonucu_govdesi_isaret_ve_bot_notu_tasiyamaz(self):
         self.bot.tam_yetki_ver("ses_cat")
         iz = {"sid": "ses_x", "baslik": "iş", "mid": 5}
