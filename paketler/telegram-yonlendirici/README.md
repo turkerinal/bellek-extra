@@ -371,49 +371,42 @@ Bot iki yönlü yerel sesli mesajı destekler (yalnız stdlib kalır):
   Kod ya da PIN olabilecek ileti ve komut geçen satır hiçbirinde okunmaz.
 - Fotoğraf, belge gibi diğer ekler eski davranışını korur.
 
-### Gölge STT kıyası (`ses.golge`)
+### Sessiz gölge STT kıyası, ses arşivi ve model seçimi (`ses.*`)
 
-Üretimdeki whisper yolu değişmeden, her sesli mesaj ufakzeka-kulak (`ufakai/ufakzeka-kulak`, FastConformer-TDT
-31,6M, sherpa-onnx int8, Apache-2.0) ile de çözülür ve iki sonuç yan yana günlüğe yazılır. Gölge sonucu hiçbir zaman
-kullanıcıya ya da asistana gitmez.
+İsteğe bağlı `ses` bloğu üç bağımsız ayar taşır; hiçbiri yoksa bot bugünkü faster-whisper yolunu birebir kullanır:
 
-- **Açma:** `ayar.json`'a `"ses": {"golge": {}}` (ya da `"golge": true`) eklemek yeter; blok varsa `acik`
-  varsayılan olarak `true`dur. **`ses.golge` hiç yoksa gölge tamamen kapalıdır** ve bot bugünkü gibi davranır
-  (ek süreç, iş parçacığı, dosya okuma ya da günlük yok). Kapatmak için `"acik": false` ya da bloğu silin.
-- **Çalışma:** indirilen ses baytları belleğe okunur ve `systemd-run --user --quiet --wait --pipe --collect`
-  (`MemoryMax=2G`, `RuntimeMaxSec`, `Nice=10`, `CPUWeight=20`) geçici biriminde `yonlendirici/golge_isci.py`'nin
-  stdin'ine verilir; ses diske ikinci kez yazılmaz ve saklanmaz. İşçi sesi ffmpeg ile 16 kHz'e çözer, Silero VAD ile
-  konuşma parçalarına ayırır, parçaları `azami_parca_sn`'yi (30 sn) aşmayacak biçimde birleştirip böler, sırayla
-  tek iş parçacığıyla çözer ve birleştirir (kazanç 8; model çağrısı `ses-model-kiyas` ölçümüyle aynı).
-- **Ana yola etkisi yok:** gölge whisper ile eşzamanlı, ayrı iş parçacığında çalışır; ana yol onu hiç beklemez.
-  `zaman_asimi_sn` (15) dolarsa birim durdurulur; her hata yalnız günlüğe yazılır.
-- **Günlük:** `~/.local/state/telegram-yonlendirici/golge.jsonl` (0600), mesaj başına bir JSON satırı:
-  `zaman, ses_sn, whisper_metin, golge_metin, whisper_sn, golge_sn, golge_tepe_rss_mb, hata, whisper_hata, parca`.
-  İki transkript dışında kişisel veri (sohbet/kullanıcı kimliği, dosya adı) yazılmaz.
-- **Kurulum** (sistem paketi ve yönetici yetkisi gerekmez):
+- **Gölge STT (`ses.golge`):** Whisper çözümü **bittikten** sonra arka iş parçacığında `ses stt coz --json <dosya>`
+  (TinyASR) çalışır. Ana yanıt ve yönlendirme yalnız whisper'dan gelir, hiçbir bekleme eklenmez ve gölge sonucu
+  Telegram'a/asistana gitmez. Süreç içi tek kilit vardır (aynı anda bir gölge, kuyruk en çok 3; fazlası günlükte
+  `atlandı` olarak düşer, ses yine arşivlenir). Süre ve tepe RAM `yonlendirici/golge_isci.py` sarmalayıcısıyla
+  `systemd-run --user` (`MemoryMax=2G`, `RuntimeMaxSec`, `Nice=10`, `CPUWeight=20`) altında ölçülür.
+  Eski anahtarlar (`python`, `model_dizini`, `vad_model`, `azami_parca_sn`, `gunluk`) sessizce yok sayılır.
+- **Ses arşivi (`ses.arsiv`):** Gölgeden bağımsızdır; gölge kapalıyken de açılabilir. Blok yoksa ya da `acik: false`
+  ise kapalıdır. Telegram'dan inen özgün baytlar (`voice`, `audio`, `video_note`) `0700` dizine `0600` izinle
+  `<YYYY-MM-DDTHHMMSS>_<sha256 ilk 12>.<uzanti>` adıyla ve `dizin.jsonl` satırlarıyla atomik yazılır.
+  Aynı `sha256` ya da `file_unique_id` iki kez yazılmaz; metinler `_maskele` ile saklanır; bilinmeyen ek alanlar
+  korunur. Dizin `~/.local/share/telegram-yonlendirici`, `~/.local/state`, `~/.config` altında, bir git deposunun
+  içinde ya da `/tmp` altında ise arşivleme yapılmaz (cihaz yedeği o dizinleri GitHub'a yollar).
+  - **PIN/kod koruması:** Whisper metni bilinmeden (ya da hata verdiyse) arşive yazılmaz. Whisper ya da TinyASR
+    metni PIN/kod, 4+ ardışık rakam (yalın yıl `19xx`/`20xx` hariç) veya 3+ ardışık tek haneli sayı sözcüğü
+    içeriyorsa ya da uzak onay kodu beklenirken ses geldiyse ses de metin de saklanmaz; TinyASR sonradan kod
+    bulursa yazılmış kayıt ve dosya silinir.
+  - **Boyut bildirimi:** Toplam arşiv boyutu 1 GB'ı aşınca hiçbir dosya silinmez; bir kez (kalıcı işaretli) kısa
+    Telegram haberi gider.
+- **Ana model (`ses.model`):** `"whisper"` (varsayılan, bugünkü yol birebir) veya `"tinyasr"`. `"tinyasr"` iken
+  ana çözüm `ses stt coz --json` ile yapılır, whisper koşmaz, gölge kendiliğinden durur, arşiv sürer; TinyASR
+  çökerse ya da kurulu değilse o iletide whisper'a düşülür ve günlüğe yazılır. Tanınmayan değer whisper'a düşer.
 
-```bash
-K=~/.local/share/telegram-yonlendirici/golge; R=886194bb06f71460169cd741e1fd8ed515fd9d1c
-mkdir -p $K/models/ufakzeka-kulak/sherpa-onnx-tdt && cd $K/models/ufakzeka-kulak
-for f in LICENSE SHA256SUMS ATTRIBUTION.md sherpa-onnx-tdt/{encoder,decoder,joiner}.int8.onnx sherpa-onnx-tdt/tokens.txt; do curl -sSfL -o $f https://huggingface.co/ufakai/ufakzeka-kulak/resolve/$R/$f; done
-sha256sum -c --ignore-missing SHA256SUMS
-curl -sSfL -o $K/models/silero_vad.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
-python3 -m venv $K/venv && $K/venv/bin/pip install "sherpa-onnx==2.0.3" "numpy==2.5.5"
-```
-
-| `ses.golge` alanı | Varsayılan |
+| `ses.*` alanı | Varsayılan |
 |---|---|
-| `acik` | `true` (blok varsa) |
-| `python` | `~/.local/share/telegram-yonlendirici/golge/venv/bin/python` |
-| `model_dizini` | `~/.local/share/telegram-yonlendirici/golge/models/ufakzeka-kulak/sherpa-onnx-tdt` |
-| `vad_model` | `~/.local/share/telegram-yonlendirici/golge/models/silero_vad.onnx` |
-| `azami_parca_sn` | `30` |
-| `zaman_asimi_sn` | `15` |
-| `bellek_siniri` | `2G` |
-| `gunluk` | `~/.local/state/telegram-yonlendirici/golge.jsonl` |
-| `systemd_run` | `true` |
-
-Bakmak için: `tail -n 5 ~/.local/state/telegram-yonlendirici/golge.jsonl | python3 -m json.tool --json-lines`
+| `ses.model` | `"whisper"` (`"whisper"` \| `"tinyasr"`) |
+| `ses.arsiv.acik` | `true` (blok varsa; blok yoksa kapalı) |
+| `ses.arsiv.dizin` | `~/.local/share/ses-arsivi` |
+| `ses.golge.acik` | `true` (blok varsa; blok yoksa kapalı) |
+| `ses.golge.ses_komutu` | PATH'te `ses`, yoksa `~/.local/bin/ses` |
+| `ses.golge.zaman_asimi_sn` | `15` |
+| `ses.golge.bellek_siniri` | `2G` |
+| `ses.golge.systemd_run` | `true` |
 
 ## Devam yanıtları ve çalışan işler
 
@@ -586,7 +579,9 @@ o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum aç
 | `tts_azami_sn` | TTS isteği zaman aşımı (sn; varsayılan 120) |
 | `ffmpeg` | ses çözme ve OGG/Opus dönüşümü için `ffmpeg` yolu (varsayılan `/usr/bin/ffmpeg`) |
 | `iki_cihaz` | iki cihaz düzeni; yoksa tek cihaz. Bkz. "İki cihaz" |
-| `ses.golge` | gölge STT kıyası (ufakzeka-kulak); yoksa kapalı, blok varsa varsayılan açık. Bkz. "Gölge STT kıyası" |
+| `ses.model` | ana STT modeli: `"whisper"` (varsayılan) veya `"tinyasr"` (hata durumunda whisper'a düşer) |
+| `ses.arsiv` | isteğe bağlı yerel ses arşivi (`acik`, `dizin`); gölgeden bağımsız. Bkz. "Sessiz gölge STT kıyası, ses arşivi ve model seçimi" |
+| `ses.golge` | sessiz gölge STT kıyası (`ses stt coz` / TinyASR); yoksa kapalı, blok varsa varsayılan açık |
 
 ## Gizlilik
 

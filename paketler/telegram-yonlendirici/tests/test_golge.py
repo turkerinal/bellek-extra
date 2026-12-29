@@ -1,10 +1,13 @@
-"""Gölge STT kıyası testleri (ufakzeka-kulak gölge kipi; gerçek model ve systemd yok)."""
+"""Sessiz gölge STT, ses arşivi ve ses.model testleri (gerçek model, Telegram ve systemd yok)."""
 
+from __future__ import annotations
+
+import hashlib
 import json
 import os
 import stat
-import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -17,312 +20,563 @@ from test_yonlendirici import SahteOC
 
 from yonlendirici import golge as GOLGE
 from yonlendirici import ses as SES
-from yonlendirici.golge_isci import parcala
-
-KAYIT_ALANLARI = ["zaman", "ses_sn", "whisper_metin", "golge_metin", "whisper_sn", "golge_sn",
-                  "golge_tepe_rss_mb", "hata", "whisper_hata", "parca"]
-ISCI_CIKTISI = json.dumps({"text": "Testleri çalıştır.", "duration": 2.0, "parca": 1, "yukleme_sn": 0.5,
-                           "cozum_sn": 0.1, "tepe_rss_mb": 180.5}, ensure_ascii=False)
+from yonlendirici import ses_arsivi as ARSIV
 
 
-def satirlar(yol: Path) -> list[dict]:
-    if not yol.exists():
+def _sarma_cikti(metin: str | None = "Testleri çalıştır.", *, rc: int = 0, duration: float = 2.0,
+                 sure_sn: float = 0.42, tepe_rss_mb: float | None = 128.4, stderr: str = "",
+                 cok_satirli: bool = True) -> str:
+    if rc == 0 and metin is not None:
+        ic = json.dumps({"text": metin, "duration": duration}, ensure_ascii=False,
+                        indent=2 if cok_satirli else None)
+    else:
+        ic = ""
+    return json.dumps({
+        "rc": rc,
+        "stdout": ic,
+        "stderr": stderr,
+        "sure_sn": sure_sn,
+        "tepe_rss_mb": tepe_rss_mb,
+    }, ensure_ascii=False)
+
+
+def _dizin_satirlari(dizin: Path) -> list[dict]:
+    yol = dizin / ARSIV.DIZIN_DOSYASI
+    if not yol.is_file():
         return []
-    return [json.loads(s) for s in yol.read_text(encoding="utf-8").splitlines() if s.strip()]
+    out = []
+    for s in yol.read_text(encoding="utf-8").splitlines():
+        if s.strip():
+            out.append(json.loads(s))
+    return out
 
 
-def bekle_satir(yol: Path, n: int = 1, sure: float = 5.0) -> list[dict]:
+def _bekle(kosul, sure: float = 5.0):
     son = time.time() + sure
     while time.time() < son:
-        s = satirlar(yol)
-        if len(s) >= n:
-            return s
+        v = kosul()
+        if v:
+            return v
         time.sleep(0.02)
-    raise AssertionError(f"{n} gölge satırı beklenirken zaman doldu")
+    raise AssertionError("beklenen durum zamanında oluşmadı")
 
 
-class AyarTest(unittest.TestCase):
-    def test_ayar_yoksa_ya_da_kapaliysa_none(self):
+class AyarVeKomutTest(unittest.TestCase):
+    def test_golge_ayari_kapali_ve_varsayilanlar(self):
         self.assertIsNone(GOLGE.golge_ayari({}))
         self.assertIsNone(GOLGE.golge_ayari({"ses": {}}))
         self.assertIsNone(GOLGE.golge_ayari({"ses": {"golge": False}}))
         self.assertIsNone(GOLGE.golge_ayari({"ses": {"golge": {"acik": False}}}))
         self.assertIsNone(GOLGE.golge_ayari({"ses": "bozuk"}))
 
-    def test_blok_varsa_varsayilan_acik_ve_sinirlar(self):
-        g = GOLGE.golge_ayari({"ses": {"golge": {}}})
+        with mock.patch("shutil.which", return_value="/usr/bin/ses"):
+            g = GOLGE.golge_ayari({"ses": {"golge": {}}})
         self.assertTrue(g["acik"])
-        self.assertEqual(g["azami_parca_sn"], 30)
+        self.assertEqual(g["ses_komutu"], "/usr/bin/ses")
         self.assertEqual(g["zaman_asimi_sn"], 15)
         self.assertEqual(g["bellek_siniri"], "2G")
-        self.assertEqual(GOLGE.golge_ayari({"ses": {"golge": True}})["zaman_asimi_sn"], 15)
-        self.assertEqual(GOLGE.golge_ayari({"ses": {"golge": {"zaman_asimi_sn": 9}}})["zaman_asimi_sn"], 9)
+        self.assertTrue(g["systemd_run"])
 
-    def test_komut_systemd_run_bicimi(self):
-        g = GOLGE.golge_ayari({"ses": {"golge": {"python": "/p/py", "model_dizini": "/m", "vad_model": "/v.onnx"}}})
-        cmd = GOLGE.golge_komutu(g, ffmpeg="/usr/bin/ffmpeg", systemd_var=True)
+        # PATH'te ses yoksa ~/.local/bin/ses
+        with mock.patch("shutil.which", return_value=None):
+            g2 = GOLGE.golge_ayari({"ses": {"golge": True}})
+        self.assertTrue(g2["ses_komutu"].endswith("/.local/bin/ses"))
+
+    def test_eski_anahtarlar_sessizce_yok_sayilir(self):
+        g = GOLGE.golge_ayari({"ses": {"golge": {
+            "python": "/eski/py",
+            "model_dizini": "/eski/m",
+            "vad_model": "/eski/v.onnx",
+            "azami_parca_sn": 30,
+            "gunluk": "/eski/golge.jsonl",
+            "ses_komutu": "/ozel/ses",
+            "zaman_asimi_sn": 20,
+        }}})
+        self.assertEqual(set(g), {"acik", "ses_komutu", "zaman_asimi_sn", "bellek_siniri", "systemd_run"})
+        self.assertEqual(g["ses_komutu"], "/ozel/ses")
+        self.assertEqual(g["zaman_asimi_sn"], 20)
+
+    def test_komut_systemd_run_sinirlari_korunur(self):
+        g = GOLGE.golge_ayari({"ses": {"golge": {"ses_komutu": "/ozel/ses", "zaman_asimi_sn": 15, "bellek_siniri": "2G"}}})
+        cmd = GOLGE.golge_komutu(g, "/yol/ses.ogg", systemd_var=True)
         self.assertEqual(cmd[:6], ["systemd-run", "--user", "--quiet", "--wait", "--pipe", "--collect"])
         self.assertIn("MemoryMax=2G", cmd)
         self.assertIn("RuntimeMaxSec=20", cmd)
-        i = cmd.index("/p/py")
-        self.assertEqual(cmd[i + 1], "-I")
-        self.assertIn("--model-dizini", cmd)
-        self.assertEqual(cmd[cmd.index("--azami-parca-sn") + 1], "30.0")
-        duz = GOLGE.golge_komutu(g, systemd_var=False)
-        self.assertEqual(duz[0], "/p/py")
+        self.assertIn("Nice=10", cmd)
+        self.assertIn("CPUWeight=20", cmd)
+        self.assertEqual(cmd[-6:], ["--", "/ozel/ses", "stt", "coz", "--json", "/yol/ses.ogg"])
 
+        duz = GOLGE.golge_komutu(g, "/yol/ses.ogg", systemd_var=False)
+        self.assertEqual(duz[0], sys.executable)
+        self.assertEqual(duz[1], "-I")
+        self.assertEqual(duz[2], str(GOLGE.GOLGE_ISCI))
+        self.assertEqual(duz[-6:], ["--", "/ozel/ses", "stt", "coz", "--json", "/yol/ses.ogg"])
 
-class VadParcalamaTest(unittest.TestCase):
-    H = 16000
+    def test_arsiv_ve_model_ayari(self):
+        self.assertIsNone(ARSIV.arsiv_ayari({}))
+        self.assertIsNone(ARSIV.arsiv_ayari({"ses": {"arsiv": False}}))
+        self.assertIsNone(ARSIV.arsiv_ayari({"ses": {"arsiv": {"acik": False}}}))
+        a = ARSIV.arsiv_ayari({"ses": {"arsiv": {}}})
+        self.assertEqual(a, {"acik": True, "dizin": "~/.local/share/ses-arsivi"})
 
-    def test_uzun_konusma_30_sn_sinirina_bolunur(self):
-        toplam = 125 * self.H
-        p = parcala([(0, 125 * self.H)], toplam, azami_sn=30)
-        self.assertGreaterEqual(len(p), 5)
-        self.assertTrue(all(s - b <= 30 * self.H for b, s in p))
-        self.assertEqual(p[0][0], 0)
-        self.assertEqual(p[-1][1], toplam)
-        # parçalar boşluksuz ve örtüşmesiz ardışık
-        for (b1, s1), (b2, s2) in zip(p, p[1:]):
-            self.assertEqual(s1, b2)
-
-    def test_kisa_parcalar_sinir_asilmadan_birlesir(self):
-        seg = [(i * 10 * self.H, i * 10 * self.H + 8 * self.H) for i in range(9)]  # 9 x 8 sn, 2 sn ara
-        p = parcala(seg, 100 * self.H, azami_sn=30)
-        self.assertTrue(all(s - b <= 30 * self.H for b, s in p))
-        self.assertLess(len(p), 9)
-        self.assertGreater(len(p), 2)
-
-    def test_pay_ve_kirpma(self):
-        p = parcala([(1000, 2 * self.H)], 2 * self.H + 100, azami_sn=30)
-        self.assertEqual(p, [(0, 2 * self.H + 100)])
-        p = parcala([(5 * self.H, 6 * self.H)], 20 * self.H, azami_sn=30, pay_sn=0.25)
-        self.assertEqual(p, [(5 * self.H - 4000, 6 * self.H + 4000)])
-
-    def test_bos_ve_tam_sinir(self):
-        self.assertEqual(parcala([], 10 * self.H), [])
-        self.assertEqual(parcala([(0, 5)], 0), [])
-        p = parcala([(0, 30 * self.H)], 30 * self.H, azami_sn=30)
-        self.assertEqual(p, [(0, 30 * self.H)])
-        p = parcala([(0, 30 * self.H + 1)], 30 * self.H + 1, azami_sn=30)
-        self.assertEqual(len(p), 2)
-        self.assertTrue(all(s - b <= 30 * self.H for b, s in p))
-
-    def test_farkli_sinir(self):
-        p = parcala([(0, 61 * self.H)], 61 * self.H, azami_sn=20)
-        self.assertTrue(all(s - b <= 20 * self.H for b, s in p))
-
-
-class GolgeIsTest(unittest.TestCase):
-    def setUp(self):
-        import tempfile
-        self.tmp = tempfile.TemporaryDirectory()
-        self.yol = Path(self.tmp.name) / "durum" / "golge.jsonl"
-        self.g = GOLGE.golge_ayari({"ses": {"golge": {"gunluk": str(self.yol)}}})
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def test_json_satiri_bicimi_ve_izinler(self):
-        alinan = {}
-
-        def calistir(cmd, girdi, sure):
-            alinan.update(cmd=cmd, girdi=girdi, sure=sure)
-            return 0, "uyarı satırı\n" + ISCI_CIKTISI + "\n", ""
-
-        g = GOLGE.GolgeIs(self.g, b"OggS-veri", calistir=calistir, systemd_var=True).baslat()
-        g.whisper_bitti("testleri çalıştır", 7.4567, ses_sn=2.0)
-        self.assertTrue(g.bitti.wait(5))
-        s = satirlar(self.yol)
-        self.assertEqual(len(s), 1)
-        k = s[0]
-        self.assertEqual(list(k), KAYIT_ALANLARI)
-        self.assertEqual(k["whisper_metin"], "testleri çalıştır")
-        self.assertEqual(k["golge_metin"], "Testleri çalıştır.")
-        self.assertEqual(k["ses_sn"], 2.0)
-        self.assertEqual(k["whisper_sn"], 7.457)
-        self.assertIsInstance(k["golge_sn"], float)
-        self.assertEqual(k["golge_tepe_rss_mb"], 180.5)
-        self.assertIsNone(k["hata"])
-        self.assertIsNone(k["whisper_hata"])
-        self.assertEqual(k["parca"], 1)
-        self.assertRegex(k["zaman"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
-        # ses stdin ile gider, komutta dosya yolu yok; zaman aşımı ayardan
-        self.assertEqual(alinan["girdi"], b"OggS-veri")
-        self.assertEqual(alinan["sure"], 15.0)
-        self.assertEqual(stat.S_IMODE(self.yol.stat().st_mode), 0o600)
-        # tek satır, kişisel veri alanı yok
-        ham = self.yol.read_text(encoding="utf-8")
-        self.assertEqual(ham.count("\n"), 1)
-        for yasak in ("chat", "user", "file_id", "ses.bin", "ses_tmp"):
-            self.assertNotIn(yasak, ham)
-
-    def test_isci_hatasi_ve_bozuk_cikti_kayda_duser(self):
-        durumlar = [(1, "", "gölge hatası: RuntimeError: model yok"), (0, "çöp", "")]
-        for i, (rc, out, err) in enumerate(durumlar, 1):
-            g = GOLGE.GolgeIs(self.g, b"x", calistir=lambda c, gi, s, rc=rc, out=out, err=err: (rc, out, err)).baslat()
-            g.whisper_bitti("w", 1.0)
-            self.assertTrue(g.bitti.wait(5))
-            k = satirlar(self.yol)[-1]
-            self.assertEqual(len(satirlar(self.yol)), i)
-            self.assertIsNone(k["golge_metin"])
-            self.assertTrue(k["hata"])
-            self.assertEqual(k["whisper_metin"], "w")
-        self.assertIn("model yok", satirlar(self.yol)[0]["hata"])
-        self.assertEqual(satirlar(self.yol)[1]["hata"], "beklenmeyen gölge çıktısı")
-
-    def test_istisna_ve_zaman_asimi_kayda_duser(self):
-        def patla(cmd, girdi, sure):
-            raise OSError("systemd-run yok")
-
-        def asim(cmd, girdi, sure):
-            raise TimeoutError("zaman aşımı (15 sn)")
-
-        for f, beklenen in ((patla, "OSError"), (asim, "zaman aşımı")):
-            g = GOLGE.GolgeIs(self.g, b"x", calistir=f).baslat()
-            g.whisper_bitti(None, 0.5, hata="SesHatasi")
-            self.assertTrue(g.bitti.wait(5))
-            k = satirlar(self.yol)[-1]
-            self.assertIn(beklenen, k["hata"])
-            self.assertEqual(k["whisper_hata"], "SesHatasi")
-
-    def test_gunluk_yazilamazsa_istisna_sizmaz(self):
-        g = dict(self.g, gunluk="/proc/yazilamaz/golge.jsonl")
         notlar = []
-        j = GOLGE.GolgeIs(g, b"x", calistir=lambda c, gi, s: (0, ISCI_CIKTISI, ""),
-                          gunluk=lambda *a: notlar.append(a)).baslat()
-        j.whisper_bitti("w", 1.0)
-        self.assertTrue(j.bitti.wait(5))
-        self.assertTrue(any("yazılamadı" in a[0] for a in notlar))
+        self.assertEqual(GOLGE.ses_modeli({}), "whisper")
+        self.assertEqual(GOLGE.ses_modeli({"ses": {"model": "whisper"}}), "whisper")
+        self.assertEqual(GOLGE.ses_modeli({"ses": {"model": "tinyasr"}}), "tinyasr")
+        self.assertEqual(GOLGE.ses_modeli({"ses": {"model": "bilinmeyen"}}, gunluk=lambda *x: notlar.append(x)), "whisper")
+        self.assertTrue(any("tanınmayan" in str(n) for n in notlar))
 
-    def test_gercek_alt_surec_zaman_asimi_oldurur(self):
+
+class GolgeIsciVeAltSurecTest(unittest.TestCase):
+    def test_golge_isci_gercek_surec_olcer(self):
+        with tempfile.TemporaryDirectory() as td:
+            sahte_ses = Path(td) / "ses"
+            sahte_ses.write_text(
+                f"#!{sys.executable}\n"
+                "import json, sys\n"
+                "print(json.dumps({'text': 'Merhaba dünya', 'duration': 1.5}, indent=2))\n",
+                encoding="utf-8",
+            )
+            os.chmod(sahte_ses, 0o700)
+            g = GOLGE.golge_ayari({"ses": {"golge": {"ses_komutu": str(sahte_ses), "systemd_run": False}}})
+            res = GOLGE.tinyasr_coz(Path(td) / "ornek.ogg", g, systemd_var=False)
+            self.assertEqual(res["cikis"], 0)
+            self.assertEqual(res["metin"], "Merhaba dünya")
+            self.assertEqual(res["sure_sn"], 1.5)
+            self.assertIsInstance(res["sn"], float)
+            self.assertIsInstance(res["tepe_mb"], float)
+            self.assertGreater(res["tepe_mb"], 0)
+            self.assertIsNone(res["hata"])
+
+    def test_golge_isci_olmayan_komut_127(self):
+        g = GOLGE.golge_ayari({"ses": {"golge": {"ses_komutu": "/olmayan/ses-komutu", "systemd_run": False}}})
+        res = GOLGE.tinyasr_coz("/yol/ses.ogg", g, systemd_var=False)
+        self.assertEqual(res["cikis"], 127)
+        self.assertIsNone(res["metin"])
+        self.assertTrue(res["hata"])
+
+    def test_alt_surec_zaman_asimi_oldurur(self):
         bas = time.monotonic()
         with self.assertRaises(TimeoutError):
-            GOLGE.alt_surec_girdili([sys.executable, "-c", "import time; time.sleep(30)"], b"", 0.5)
+            GOLGE.alt_surec_calistir([sys.executable, "-c", "import time; time.sleep(30)"], 0.4)
         self.assertLess(time.monotonic() - bas, 4.0)
 
-    def test_gercek_alt_surec_stdin_aktarir(self):
-        rc, out, err = GOLGE.alt_surec_girdili(
-            [sys.executable, "-c", "import sys; d=sys.stdin.buffer.read(); print(len(d))"], b"a" * 300000, 10)
-        self.assertEqual((rc, out.strip()), (0, "300000"))
+
+class PinVeYasakDizinTest(unittest.TestCase):
+    def test_pin_ve_kod_kurallari(self):
+        engellenen = [
+            "1234",
+            "1 2 3 4",
+            "onay kodu 4829",
+            "PIN 998877",
+            "kodu 12-34 olarak gir",
+            "numara 1.2.3.4",
+            "şifrem 4829",
+            "bir iki üç",
+            "dört, beş, altı, yedi",
+            "sıfır dokuz sekiz",
+            "ÜÇ DÖRT BEŞ",
+            "20 26 kodu",
+        ]
+        for s in engellenen:
+            self.assertTrue(ARSIV.kod_iceriyor(s), f"engellenmeliydi: {s!r}")
+
+        serbest = [
+            "Testleri çalıştır.",
+            "2026 yılında toplantı var",
+            "1999 tarihli raporu aç",
+            "bir iki dakika bekle",
+            "üç yüz beş lira",
+            "3 dosya değişti",
+            "",
+        ]
+        for s in serbest:
+            self.assertFalse(ARSIV.kod_iceriyor(s), f"serbest olmalıydı: {s!r}")
+
+    def test_yasak_dizinler_reddedilir(self):
+        with tempfile.TemporaryDirectory() as td:
+            ev = Path(td) / "ev"
+            ev.mkdir()
+            git_depo = Path(td) / "proje"
+            (git_depo / ".git").mkdir(parents=True)
+            git_alt = git_depo / "sesler"
+
+            with mock.patch.dict(os.environ, {
+                "HOME": str(ev),
+                "XDG_CONFIG_HOME": str(ev / ".config"),
+                "XDG_STATE_HOME": str(ev / ".local/state"),
+                "XDG_DATA_HOME": str(ev / ".local/share"),
+            }):
+                # /tmp (varsayılan _TMP_KOK ile)
+                self.assertIsNotNone(ARSIV.yasak_dizin_nedeni("/tmp/ses-arsivi"))
+                # Diğer yasak dizinler (_TMP_KOK'u dışlayarak her kuralı ayrı doğrula)
+                with mock.patch.object(ARSIV, "_TMP_KOK", Path("/__yasak_tmp_yok__")):
+                    self.assertIn(".local/share/telegram-yonlendirici",
+                                  ARSIV.yasak_dizin_nedeni(ev / ".local/share/telegram-yonlendirici/arsiv"))
+                    self.assertIn(".local/state", ARSIV.yasak_dizin_nedeni(ev / ".local/state/arsiv"))
+                    self.assertIn(".config", ARSIV.yasak_dizin_nedeni(ev / ".config/arsiv"))
+                    self.assertIn("git deposu", ARSIV.yasak_dizin_nedeni(git_alt))
+                    # Güvenli dizin kabul edilir
+                    self.assertIsNone(ARSIV.yasak_dizin_nedeni(ev / ".local/share/ses-arsivi"))
+
+                    # Yasak dizine kayıt yapılmaz, uyarı günlüğe yazılır
+                    notlar = []
+                    sonuc = ARSIV.arsive_kaydet(
+                        {"ses": {"arsiv": {"acik": True, "dizin": str(ev / ".config/arsiv")}}},
+                        b"OggS-veri", model_adi="whisper-turbo", metin="merhaba", sn=1.0,
+                        gunluk=lambda *a: notlar.append(a),
+                    )
+                    self.assertIsNone(sonuc)
+                    self.assertFalse((ev / ".config/arsiv").exists())
+                    self.assertTrue(any("yasak" in str(n) for n in notlar))
 
 
-class BotGolgeTest(Ortam):
-    """Bot akışında gölge: ana yol değişmez, beklemez, hatadan etkilenmez."""
+class ArsivBirimTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.arsiv_dizin = Path(self.tmp.name) / "arsiv"
+        self.tmp_yama = mock.patch.object(ARSIV, "_TMP_KOK", Path("/__test_tmp_yok__"))
+        self.tmp_yama.start()
+
+    def tearDown(self):
+        self.tmp_yama.stop()
+        self.tmp.cleanup()
+
+    def test_izinler_tekrar_maskele_ek_alan_ve_bozuk_satir(self):
+        ayar = {"ses": {"arsiv": {"acik": True, "dizin": str(self.arsiv_dizin)}}}
+        veri = b"OggS-ozgun-ses-baytlari"
+        gizli = "adres https://kullanici:gizliparola@example.com/v1"
+        r1 = ARSIV.arsive_kaydet(
+            ayar, veri, model_adi="whisper-turbo", metin=gizli, sn=1.2345, tepe_mb=None, cikis=0,
+            ses_obj={"file_unique_id": "uid-1", "mime_type": "audio/ogg", "duration": 3},
+            mid=42, tarih=1735689600, sure_sn=2.8, ses_turu="voice",
+        )
+        self.assertIsNotNone(r1)
+        self.assertTrue(r1["yeni"])
+        self.assertEqual(stat.S_IMODE(self.arsiv_dizin.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(r1["dosya"].stat().st_mode), 0o600)
+        dizin_yol = self.arsiv_dizin / ARSIV.DIZIN_DOSYASI
+        self.assertEqual(stat.S_IMODE(dizin_yol.stat().st_mode), 0o600)
+
+        satirlar = _dizin_satirlari(self.arsiv_dizin)
+        self.assertEqual(len(satirlar), 1)
+        k = satirlar[0]
+        self.assertRegex(k["dosya"], r"^\d{4}-\d\d-\d\dT\d{6}_[0-9a-f]{12}\.ogg$")
+        self.assertRegex(k["tarih"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
+        self.assertEqual(k["bayt"], len(veri))
+        self.assertEqual(k["sha256"], hashlib.sha256(veri).hexdigest())
+        self.assertEqual(k["file_unique_id"], "uid-1")
+        self.assertEqual(k["ileti_no"], 42)
+        self.assertNotIn("gizliparola", k["metinler"]["whisper-turbo"]["metin"])
+        self.assertIsNone(k["metinler"]["whisper-turbo"]["tepe_mb"])
+        self.assertEqual(k["metinler"]["whisper-turbo"]["cikis"], 0)
+
+        # Bilinmeyen ek alan ve bozuk satır ekle, sonra tinyasr sonucu ekle → ikisi de korunur
+        k["degerlendirme"] = "kusursuz"
+        dizin_yol.write_text("{bozuk json satiri\n" + json.dumps(k, ensure_ascii=False) + "\n", encoding="utf-8")
+        ok = ARSIV.arsiv_metin_ekle(
+            self.arsiv_dizin, r1["sha256"], "tinyasr",
+            metin="Merhaba", sn=0.35, tepe_mb=120.2, cikis=0,
+        )
+        self.assertTrue(ok)
+        ham = dizin_yol.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(ham), 2)
+        self.assertEqual(ham[0], "{bozuk json satiri")
+        guncel = json.loads(ham[1])
+        self.assertEqual(guncel["degerlendirme"], "kusursuz")
+        self.assertEqual(guncel["metinler"]["tinyasr"]["metin"], "Merhaba")
+        self.assertEqual(guncel["metinler"]["tinyasr"]["tepe_mb"], 120.2)
+
+        # Aynı sha256 ve aynı file_unique_id tekrar yazılmaz
+        r_dup1 = ARSIV.arsive_kaydet(
+            ayar, veri, model_adi="whisper-turbo", metin="farklı", sn=1.0,
+            ses_obj={"file_unique_id": "uid-baska"}, mid=43,
+        )
+        self.assertFalse(r_dup1["yeni"])
+        r_dup2 = ARSIV.arsive_kaydet(
+            ayar, b"baska-baytlar", model_adi="whisper-turbo", metin="farklı", sn=1.0,
+            ses_obj={"file_unique_id": "uid-1"}, mid=44,
+        )
+        self.assertFalse(r_dup2["yeni"])
+        self.assertEqual(len(dizin_yol.read_text(encoding="utf-8").splitlines()), 2)
+
+    def test_uzantilar_voice_audio_video_note(self):
+        ayar = {"ses": {"arsiv": {"acik": True, "dizin": str(self.arsiv_dizin)}}}
+        r_mp3 = ARSIV.arsive_kaydet(
+            ayar, b"mp3-bayt", model_adi="whisper-turbo", metin="ses dosyası", sn=1.0,
+            ses_obj={"file_name": "kayit.MP3", "mime_type": "audio/mpeg"}, ses_turu="audio",
+        )
+        r_vid = ARSIV.arsive_kaydet(
+            ayar, b"mp4-bayt", model_adi="whisper-turbo", metin="görüntülü ileti", sn=1.0,
+            ses_obj={}, ses_turu="video_note",
+        )
+        self.assertTrue(r_mp3["dosya"].name.endswith(".mp3"))
+        self.assertTrue(r_vid["dosya"].name.endswith(".mp4"))
+
+
+class GolgeKuyrukTest(unittest.TestCase):
+    def test_tek_kilit_ve_kuyruk_en_cok_uc(self):
+        kuyruk = GOLGE.GolgeKuyrugu(sinir=3)
+        g = GOLGE.golge_ayari({"ses": {"golge": {"ses_komutu": "/sahte/ses", "systemd_run": False}}})
+        ilk_basladi = threading.Event()
+        serbest = threading.Event()
+        aktif = 0
+        en_cok_aktif = 0
+        tamamlanan = 0
+        k = threading.Lock()
+
+        def calistir(cmd, sure, dur=None):
+            nonlocal aktif, en_cok_aktif, tamamlanan
+            with k:
+                aktif += 1
+                en_cok_aktif = max(en_cok_aktif, aktif)
+            ilk_basladi.set()
+            serbest.wait(5)
+            with k:
+                aktif -= 1
+                tamamlanan += 1
+            return 0, _sarma_cikti("tamam"), ""
+
+        notlar = []
+        ev0 = kuyruk.ekle(g, b"0", calistir=calistir, gunluk=lambda *a: notlar.append(a))
+        self.assertTrue(ilk_basladi.wait(5))
+        # 1 çalışıyor + 3 kuyrukta kabul edilir
+        ev1 = kuyruk.ekle(g, b"1", calistir=calistir, gunluk=lambda *a: notlar.append(a))
+        ev2 = kuyruk.ekle(g, b"2", calistir=calistir, gunluk=lambda *a: notlar.append(a))
+        ev3 = kuyruk.ekle(g, b"3", calistir=calistir, gunluk=lambda *a: notlar.append(a))
+        self.assertTrue(all(e is not None for e in (ev0, ev1, ev2, ev3)))
+        # 5. iş atlanır
+        ev4 = kuyruk.ekle(g, b"4", calistir=calistir, gunluk=lambda *a: notlar.append(a))
+        self.assertIsNone(ev4)
+        self.assertTrue(any("atlandı" in " ".join(map(str, n)) for n in notlar))
+
+        serbest.set()
+        for e in (ev0, ev1, ev2, ev3):
+            self.assertTrue(e.wait(5))
+        self.assertEqual(en_cok_aktif, 1)
+        self.assertEqual(tamamlanan, 4)
+
+
+class BotUctanUcaSesTest(Ortam):
+    """Gerçek Bot._ses_isle üzerinden uçtan uca gölge, arşiv, PIN, 1 GB ve ses.model testleri."""
     oc_sinifi = SahteOC
     setUp = test_ses.BotSesAkisiTest.setUp
     _kancala = test_ses.BotSesAkisiTest._kancala
     bekle_hepsi = test_ses.BotSesAkisiTest.bekle_hepsi
     ses_guncelleme = test_ses.BotSesAkisiTest.ses_guncelleme
 
-    def golge_ac(self, **ek):
-        self.gunluk_yolu = Path(self.tmp.name) / "golge.jsonl"
-        self.ayar["ses"] = {"golge": {"gunluk": str(self.gunluk_yolu), **ek}}
+    def _arsiv_hazirla(self, **ek):
+        self.arsiv_dizin = Path(self.tmp.name) / "ses_arsivi"
+        self.ayar["ses"] = {"arsiv": {"acik": True, "dizin": str(self.arsiv_dizin)}, **ek}
+        self._tmp_yama = mock.patch.object(ARSIV, "_TMP_KOK", Path("/__test_tmp_yok__"))
+        self._tmp_yama.start()
+        self.addCleanup(self._tmp_yama.stop)
 
-    def ana_yol_tamam(self, mid=10):
+    def _yeni_kuyruk(self):
+        k = GOLGE.GolgeKuyrugu(sinir=3)
+        p = mock.patch.object(GOLGE, "_KUYRUK", k)
+        p.start()
+        self.addCleanup(p.stop)
+        return k
+
+    def test_kapaliyken_ek_is_ve_ek_ileti_yok(self):
+        self.assertNotIn("ses", self.ayar)
+        with mock.patch.object(GOLGE, "tinyasr_coz") as ta, mock.patch.object(ARSIV, "arsive_kaydet") as ar:
+            self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
+            self.bekle_hepsi()
+        ta.assert_not_called()
+        ar.assert_not_called()
         metinler = [g["metin"] for g in self.tg.giden]
         self.assertIn("🎤 testleri çalıştır", metinler)
-        self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
-        self.assertIn("testleri çalıştır", self.oc.gonderilen[-1][1])
-        self.assertEqual(list((self.yol.parent / "ses_tmp").iterdir()), [])
+        self.assertTrue(all(g.get("dugmeler") is None for g in self.tg.giden))
 
-    def test_ayar_kapaliyken_hic_ek_is_yok(self):
-        self.assertNotIn("ses", self.ayar)
-        with mock.patch.object(GOLGE, "GolgeIs") as gi, \
-                mock.patch.object(GOLGE, "alt_surec_girdili") as alt, \
-                mock.patch.object(GOLGE, "golge_ayari", wraps=GOLGE.golge_ayari) as ayr, \
-                mock.patch.object(threading.Thread, "start", autospec=True,
-                                  side_effect=threading.Thread.start) as baslat:
-            self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
-            self.bekle_hepsi()
-        gi.assert_not_called()
-        alt.assert_not_called()
-        self.assertEqual(ayr.call_count, 1)  # tek bir sözlük bakışı; dönüş None
-        self.assertFalse(any(c.args[0].name == "golge-stt" for c in baslat.call_args_list))
-        self.ana_yol_tamam()
-        # acik=false da aynı
-        self.ayar["ses"] = {"golge": {"acik": False, "gunluk": str(Path(self.tmp.name) / "g.jsonl")}}
-        with mock.patch.object(GOLGE, "GolgeIs") as gi:
-            self.bot.isle(self.ses_guncelleme(uid=2, mid=11))
-            self.bekle_hepsi()
-        gi.assert_not_called()
-        self.assertFalse((Path(self.tmp.name) / "g.jsonl").exists())
+    def test_golge_yaniti_geciktirmez_ve_whisper_sonrasi_kosar(self):
+        self._arsiv_hazirla(golge={"acik": True, "ses_komutu": "/sahte/ses", "systemd_run": False})
+        self._yeni_kuyruk()
+        sira = []
+        golge_serbest = threading.Event()
+        golge_basladi = threading.Event()
 
-    def test_golge_hatasi_ana_yaniti_bozmaz(self):
-        self.golge_ac()
+        eski_stt = self.bot.stt_coz
+        def yavas_whisper(dosya):
+            sira.append("whisper_bas")
+            r = eski_stt(dosya)
+            sira.append("whisper_son")
+            return r
+        self.bot.stt_coz = yavas_whisper
 
-        def patla(cmd, girdi, sure):
-            raise RuntimeError("onnxruntime çöktü")
+        def yavas_golge(cmd, sure, dur=None):
+            sira.append("golge_bas")
+            golge_basladi.set()
+            golge_serbest.wait(5)
+            return 0, _sarma_cikti("Testleri çalıştır.", sure_sn=0.25, tepe_rss_mb=110.5), ""
 
-        with mock.patch.object(GOLGE, "alt_surec_girdili", patla):
-            self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
-            self.bekle_hepsi()
-            k = bekle_satir(self.gunluk_yolu)[0]
-        self.ana_yol_tamam()
-        self.assertFalse(any("onnxruntime" in g["metin"] or "gölge" in g["metin"] for g in self.tg.giden))
-        self.assertIn("onnxruntime çöktü", k["hata"])
-        self.assertEqual(k["whisper_metin"], "testleri çalıştır")
-
-    def test_golge_baslatilamazsa_ana_yol_surer(self):
-        self.golge_ac()
-        with mock.patch.object(GOLGE.GolgeIs, "baslat", side_effect=MemoryError):
-            self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
-            self.bekle_hepsi()
-        self.ana_yol_tamam()
-
-    def test_zaman_asimi_ana_yolu_bekletmez(self):
-        self.golge_ac(zaman_asimi_sn=15)
-        serbest = threading.Event()
-
-        def yavas(cmd, girdi, sure):
-            serbest.wait(10)  # gölge 10 sn takılı kalır
-            raise TimeoutError(f"zaman aşımı ({sure:g} sn)")
-
-        with mock.patch.object(GOLGE, "alt_surec_girdili", yavas):
+        with mock.patch.object(GOLGE, "alt_surec_calistir", side_effect=yavas_golge):
             bas = time.monotonic()
             self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
-            self.bekle_hepsi(sure=3)
-            gecen = time.monotonic() - bas
-            self.ana_yol_tamam()
-            self.assertLess(gecen, 3.0)
-            self.assertEqual(satirlar(self.gunluk_yolu), [])  # gölge hâlâ sürüyor, ana yol bitti
-            serbest.set()
-            k = bekle_satir(self.gunluk_yolu)[0]
-        self.assertIn("zaman aşımı", k["hata"])
-
-    def test_whisper_hatasinda_ana_yol_ayni_golge_kaydi_yazilir(self):
-        self.golge_ac()
-        self.stt_hatasi = SES.SesHatasi("model yüklenemedi")
-        with mock.patch.object(GOLGE, "alt_surec_girdili", lambda c, g, s: (0, ISCI_CIKTISI, "")):
-            self.bot.isle(self.ses_guncelleme(uid=7, mid=16))
             self.bekle_hepsi()
-            k = bekle_satir(self.gunluk_yolu)[0]
-        self.assertEqual(self.oc.gonderilen, [])
-        self.assertTrue(any("çözülemedi" in g["metin"] for g in self.tg.giden))
-        self.assertEqual(k["whisper_hata"], "SesHatasi")
-        self.assertIsNone(k["whisper_metin"])
-        self.assertEqual(k["golge_metin"], "Testleri çalıştır.")
+            gecen = time.monotonic() - bas
+            # Ana yol gölgeyi beklemeden bitti!
+            self.assertLess(gecen, 2.0)
+            self.assertTrue(golge_basladi.wait(5))
+            self.assertEqual(sira[:3], ["whisper_bas", "whisper_son", "golge_bas"])
+            self.assertIn("🎤 testleri çalıştır", [g["metin"] for g in self.tg.giden])
+            golge_serbest.set()
+            satirlar = _bekle(lambda: [s for s in _dizin_satirlari(self.arsiv_dizin) if "tinyasr" in s["metinler"]])
 
-    def test_basarili_akista_satir_ve_ses_saklanmaz(self):
-        self.golge_ac()
-        alinan = []
+        self.assertEqual(satirlar[0]["metinler"]["whisper-turbo"]["metin"], "testleri çalıştır")
+        self.assertEqual(satirlar[0]["metinler"]["tinyasr"]["metin"], "Testleri çalıştır.")
+        self.assertEqual(satirlar[0]["metinler"]["tinyasr"]["tepe_mb"], 110.5)
+        # Ek Telegram iletisi veya düğmesi yok
+        self.assertTrue(all(g.get("dugmeler") is None for g in self.tg.giden))
+        self.assertEqual(sum(1 for g in self.tg.giden if g["metin"].startswith("🎤")), 1)
 
-        def calistir(cmd, girdi, sure):
-            alinan.append(girdi)
-            return 0, ISCI_CIKTISI, ""
-
-        with mock.patch.object(GOLGE, "alt_surec_girdili", calistir):
+    def test_golge_kapaliyken_arsiv_calisir(self):
+        self._arsiv_hazirla(golge={"acik": False})
+        with mock.patch.object(GOLGE, "tinyasr_coz") as ta:
             self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
             self.bekle_hepsi()
-            k = bekle_satir(self.gunluk_yolu)[0]
-        self.ana_yol_tamam()
-        self.assertEqual(alinan, [self.tg.dosya_bayt])
-        self.assertEqual(list(k), KAYIT_ALANLARI)
-        self.assertEqual(k["whisper_metin"], "testleri çalıştır")
-        self.assertIsInstance(k["whisper_sn"], float)
-        # günlük dizininde ses dosyası yok
-        self.assertEqual(sorted(p.name for p in self.gunluk_yolu.parent.glob("*.jsonl")), ["golge.jsonl"])
-        self.assertNotIn("OggS", self.gunluk_yolu.read_text(encoding="utf-8"))
+        ta.assert_not_called()
+        satirlar = _dizin_satirlari(self.arsiv_dizin)
+        self.assertEqual(len(satirlar), 1)
+        self.assertIn("whisper-turbo", satirlar[0]["metinler"])
+        self.assertNotIn("tinyasr", satirlar[0]["metinler"])
+
+    def test_pin_whisperda_ve_tinyasrda_arsive_girmez_veya_silinir(self):
+        self._arsiv_hazirla(golge={"acik": True, "ses_komutu": "/sahte/ses", "systemd_run": False})
+        self._yeni_kuyruk()
+
+        # 1) Whisper metninde PIN → arşivlenmez
+        self.bot.stt_coz = lambda d: {"text": "onay kodu 4829", "duration": 1.0}
+        with mock.patch.object(GOLGE, "alt_surec_calistir") as cal:
+            self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
+            self.bekle_hepsi()
+        cal.assert_not_called()
+        self.assertEqual(_dizin_satirlari(self.arsiv_dizin), [])
+
+        # 2) Whisper hata verirse → arşivlenmez
+        self.bot.stt_coz = mock.Mock(side_effect=SES.SesHatasi("çöktü"))
+        self.bot.isle(self.ses_guncelleme(uid=2, mid=11))
+        self.bekle_hepsi()
+        self.assertEqual(_dizin_satirlari(self.arsiv_dizin), [])
+
+        # 3) Uzak onay kodu beklenirken gelen ses → normal metin olsa bile arşivlenmez
+        self.bot.stt_coz = lambda d: {"text": "tamam devam et", "duration": 1.0}
+        self.bot.uzak_onay.kod_bekleyen["istek1"] = {"id": "istek1", "sohbet": self.bot.chat, "bitis": time.time() + 60}
+        self.bot.isle(self.ses_guncelleme(uid=3, mid=12))
+        self.bekle_hepsi()
+        self.bot.uzak_onay.kod_bekleyen.clear()
+        self.assertEqual(_dizin_satirlari(self.arsiv_dizin), [])
+
+        # 4) Whisper temiz, arşivlendi; sonra TinyASR PIN buldu → kayıt ve ses dosyası silinir!
+        silindi = threading.Event()
+        eski_sil = ARSIV.arsiv_sil
+
+        def izle_sil(*a, **kw):
+            r = eski_sil(*a, **kw)
+            silindi.set()
+            return r
+
+        with mock.patch.object(GOLGE, "alt_surec_calistir",
+                               return_value=(0, _sarma_cikti("bir iki üç dört"), "")), \
+                mock.patch.object(ARSIV, "arsiv_sil", side_effect=izle_sil):
+            self.bot.isle(self.ses_guncelleme(uid=4, mid=13))
+            self.bekle_hepsi()
+            self.assertTrue(silindi.wait(5))
+
+        self.assertEqual(_dizin_satirlari(self.arsiv_dizin), [])
+        ses_dosyalari = [p for p in self.arsiv_dizin.iterdir() if p.suffix == ".ogg"]
+        self.assertEqual(ses_dosyalari, [])
+
+    def test_bir_gb_haberi_yalniz_bir_kez_gider_ve_silmez(self):
+        self._arsiv_hazirla()
+        with mock.patch.object(ARSIV, "BOYUT_UYARI_BAYT", 5):
+            # İlk ses → 1 GB eşiği aşılır, bir kez haber gider
+            self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
+            self.bekle_hepsi()
+            # İkinci farklı ses → haber tekrar gitmez, hiçbir dosya silinmez
+            self.tg.dosya_bayt = b"OggS-ikinci-farkli-ses-dosyasi"
+            u2 = self.ses_guncelleme(uid=2, mid=11)
+            u2["message"]["voice"]["file_unique_id"] = "uniq-2"
+            self.bot.isle(u2)
+            self.bekle_hepsi()
+
+        uyarilar = [g["metin"] for g in self.tg.giden if "1 GB" in g["metin"]]
+        self.assertEqual(len(uyarilar), 1)
+        self.assertEqual(len(_dizin_satirlari(self.arsiv_dizin)), 2)
+        self.assertTrue((self.arsiv_dizin / ARSIV.BOYUT_UYARI_DOSYASI).is_file())
+
+    def test_ses_model_tinyasr_ve_geri_dusus(self):
+        self._arsiv_hazirla(model="tinyasr", golge={"acik": True, "ses_komutu": "/sahte/ses", "systemd_run": False})
+        whisper_mock = mock.Mock(return_value={"text": "whisper yedek", "duration": 1.5})
+        self.bot.stt_coz = whisper_mock
+
+        # 1) TinyASR başarılı → whisper hiç koşmaz, gölge durur, arşiv sürer
+        with mock.patch.object(GOLGE, "alt_surec_calistir",
+                               return_value=(0, _sarma_cikti("tinyasr metni", duration=2.2, tepe_rss_mb=95.0), "")):
+            self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
+            self.bekle_hepsi()
+
+        whisper_mock.assert_not_called()
+        self.assertIn("🎤 tinyasr metni", [g["metin"] for g in self.tg.giden])
+        satirlar = _dizin_satirlari(self.arsiv_dizin)
+        self.assertEqual(len(satirlar), 1)
+        self.assertEqual(list(satirlar[0]["metinler"]), ["tinyasr"])
+        self.assertEqual(satirlar[0]["metinler"]["tinyasr"]["tepe_mb"], 95.0)
+
+        # 2) TinyASR çökerse / kurulu değilse → o iletide whisper'a düşer
+        self.tg.dosya_bayt = b"OggS-ikinci-ses"
+        u2 = self.ses_guncelleme(uid=2, mid=11)
+        u2["message"]["voice"]["file_unique_id"] = "uniq-2"
+        with mock.patch.object(GOLGE, "alt_surec_calistir",
+                               return_value=(0, _sarma_cikti(None, rc=127, stderr="bulunamadı"), "")):
+            self.bot.isle(u2)
+            self.bekle_hepsi()
+
+        whisper_mock.assert_called_once()
+        self.assertIn("🎤 whisper yedek", [g["metin"] for g in self.tg.giden])
+        satirlar = _dizin_satirlari(self.arsiv_dizin)
+        self.assertEqual(len(satirlar), 2)
+        self.assertEqual(satirlar[1]["metinler"]["whisper-turbo"]["metin"], "whisper yedek")
+        self.assertEqual(satirlar[1]["metinler"]["tinyasr"]["cikis"], 127)
+        # Hiçbir ek Telegram düğmesi yok
+        self.assertTrue(all(g.get("dugmeler") is None for g in self.tg.giden))
+
+    def test_kuyruk_dolunca_golge_atlandi_ama_ses_yine_arsivlenir(self):
+        self._arsiv_hazirla(golge={"acik": True, "ses_komutu": "/sahte/ses", "systemd_run": False})
+        self._yeni_kuyruk()
+        ilk_basladi = threading.Event()
+        serbest = threading.Event()
+        notlar = []
+
+        def yavas(cmd, sure, dur=None):
+            ilk_basladi.set()
+            serbest.wait(5)
+            return 0, _sarma_cikti("ok"), ""
+
+        with mock.patch.object(GOLGE, "alt_surec_calistir", side_effect=yavas), \
+                mock.patch("yonlendirici.bot.gunluk", side_effect=lambda *a: notlar.append(" ".join(map(str, a)))):
+            for i in range(5):
+                self.tg.dosya_bayt = f"OggS-ses-icerik-{i}".encode()
+                u = self.ses_guncelleme(uid=i + 1, mid=20 + i)
+                u["message"]["voice"]["file_unique_id"] = f"uniq-k-{i}"
+                self.bot.isle(u)
+                self.bekle_hepsi()
+                if i == 0:
+                    self.assertTrue(ilk_basladi.wait(5))
+            serbest.set()
+            _bekle(lambda: sum(1 for s in _dizin_satirlari(self.arsiv_dizin) if "tinyasr" in s["metinler"]) == 4)
+
+        satirlar = _dizin_satirlari(self.arsiv_dizin)
+        self.assertEqual(len(satirlar), 5)
+        self.assertTrue(any("atlandı" in n for n in notlar))
+
+
+class KodDenetimiHataTesti(unittest.TestCase):
+    def test_denetim_hatasinda_ses_saklanmaz(self):
+        from yonlendirici import ses_arsivi
+        self.assertTrue(ses_arsivi.uzak_onay_kod_bekliyor(object(), 1))
+        self.assertFalse(ses_arsivi.uzak_onay_kod_bekliyor(None, 1))
 
 
 if __name__ == "__main__":
