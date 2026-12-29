@@ -407,6 +407,22 @@ Bot iki yönlü yerel sesli mesajı destekler (yalnız stdlib kalır):
 | `ses.golge.zaman_asimi_sn` | `15` |
 | `ses.golge.bellek_siniri` | `2G` |
 | `ses.golge.systemd_run` | `true` |
+| `ses.uzun_esik_sn` | `120` |
+| `ses.parca_sn` | `90` (60–120 sn aralığında sessizlikten kesim) |
+| `ses.uzun_metin_karakter` | `12000` (üstü `.txt` belge + yerel 0600 dosya) |
+| `ses.otomatik_azami_karakter` | `6000` (otomatik sesli yanıtta; açık istekte sınır yok) |
+
+### Uzun ses tanıma, uzun seslendirme ve Telegram sınırları
+
+- **İndirme dayanıklılığı:** `dosya_indir` 5xx, ağ hatası, zaman aşımı ve yarım gelen dosyada (`Content-Length`'ten az bayt) artan beklemeyle toplam en çok 5 deneme yapar; 404/410'da `getFile` bağlantısını bir kez yeniler; öteki 4xx'lerde hemen hata verir ve yarım dosya bırakmaz. İndirme hatası ile STT çözme hatası kullanıcıya ayrı bildirilir.
+- **Uzun tanıma (`> ses.uzun_esik_sn`, varsayılan 120 sn):** Eşik altındaki sesler bugünkü yolla birebir çözülür. Eşiği aşan sesler `ffmpeg silencedetect` çıktısı akışla okunarak 60–120 sn (`ses.parca_sn`, varsayılan 90) aralığındaki en uzun sessizliğin ortasından bölünür (sessizlik yoksa üst sınırda kesilip 2 sn örtüştürülür; yalnız örtüşen kesimde sözcük dizisi tekilleştirilir, gerçek tekrarlar silinmez). Her parça çözülmeden hemen önce 16 kHz mono WAV olarak çıkarılıp çözülünce silinir. Whisper yolunda `stt_isci.py --parcalar` modeli bir kez yükler (`condition_on_previous_text=False`); TinyASR yolunda parça başına `ses stt coz --json` koşar. Parça hatasında ya da işçi çökmesinde yalnız o parça en çok 3 kez denenir, olmazsa `[… DD:SN-DD:SN arası çözülemedi]` işareti kalır.
+- **Kalıcılık ve sıra:** İşler `<durum>/cache/ses_isleri/<kimlik>/` (0700; dosyalar 0600; cihaz yedeğine girmez) altında `is.json` ve parça başına `fsync`'li `sonuclar.jsonl` ile saklanır. Aynı anda en çok bir uzun iş çalışır; kısa sesler, yazılı iletiler ve onay/PIN kapıları hiç beklemez. Bot yeniden başlarsa yarım iş kaldığı parçadan ya da teslim aşamasından sürer; 7 günden eski yarım işler kullanıcıya bildirilip kaldırılır. 12.000 karakteri aşan transkript Telegram'a `.txt` belge (`sendDocument`) ve kısa özet satırıyla, asistana `0600` yerel dosya yoluyla iletilir. Uzun ses hiçbir zaman onay/"evet" yanıtı sayılmaz. Gölge TinyASR, whisper işi bittikten sonra ve başka uzun iş yokken aynı parçalama ile koşar.
+- **Uzun seslendirme (TTS):** `tts_azami_karakter` (varsayılan 1500) artık kesme değil parça boyudur. Metin bütün olarak temizlenip PIN denetiminden geçer, sonra cümle sınırından bölünür (hiçbir metin düşmez). Otomatik sesli yanıtta `ses.otomatik_azami_karakter` (varsayılan 6000) üstünde cümle sonunda durulup `"Devamı yazılı iletide."` eklenir; kullanıcı açıkça istediyse sınır yoktur ve iş kesilirse açılışta kaldığı parçadan sürer. Parçalar tek tek diskte Opus'a çevrilir (birikmiş WAV RAM'de tutulmaz); kısa sesli yanıtlar parçalar arasında öncelik kilidiyle öne geçer. Çıktı 45 MB veya 60 dakikayı aşınca parça sınırında yeni dosyaya geçilir ve `"1/3"` gibi açıklamayla sırayla akıştan (`Content-Length` hesaplı, sabit RAM) gönderilir.
+- **Telegram sınırları ve notlar:**
+  - `getFile` indirme sınırı **20 MB**, `sendVoice`/`sendAudio`/`sendDocument` gönderme sınırı **50 MB**'tır. 32 kbit/sn'de 20 MB yaklaşık **87 dk**, 50 MB yaklaşık **3 sa 38 dk** eder; gerçek Telegram sesli iletileri yaklaşık 42 kbit/sn olduğundan 20 MB yaklaşık **66 dk** sürer.
+  - 1 MB üstü sesli iletiler Telegram istemcisinde sesli mesaj yerine dosya olarak görünebilir.
+  - `sendVoice` zaman aşımına düşüp sonucu belirsiz kaldığında yapılan yeniden denemede Telegram sunucusu ilk isteği işlemişse aynı ses parçası ikinci kez gidebilir.
+  - Daha büyük dosyalar için seçenek olarak yerel Telegram Bot API sunucusu (indirme sınırsız, gönderme 2000 MB) kullanılabilir; bu paket onu kurmaz.
 
 ## Devam yanıtları ve çalışan işler
 
@@ -575,13 +591,14 @@ o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum aç
 | `stt_model` | `faster-whisper` model adı (varsayılan `mobiuslabsgmbh/faster-whisper-large-v3-turbo`) |
 | `tts_url` | yerel EMA Lightning OpenAI-uyumlu TTS adresi (varsayılan `http://127.0.0.1:8890/v1/audio/speech`; yalnız loopback) |
 | `sesli_yanit` | `true` ise sesli mesajla başlayan ve yazılı mesajda açıkça sesli yanıt istenen turların yanıtı (iş oturumuna iletilirse iş sonucu özeti de) ek olarak sesli mesaj (`sendVoice`) ile gönderilir |
-| `tts_azami_karakter` | seslendirilecek en uzun metin (varsayılan 1500; cümle sonundan kesilir) |
+| `tts_azami_karakter` | uzun seslendirmede parça boyu (varsayılan 1500; cümle sınırından bölünür, metin düşmez) |
 | `tts_azami_sn` | TTS isteği zaman aşımı (sn; varsayılan 120) |
 | `ffmpeg` | ses çözme ve OGG/Opus dönüşümü için `ffmpeg` yolu (varsayılan `/usr/bin/ffmpeg`) |
 | `iki_cihaz` | iki cihaz düzeni; yoksa tek cihaz. Bkz. "İki cihaz" |
 | `ses.model` | ana STT modeli: `"whisper"` (varsayılan) veya `"tinyasr"` (hata durumunda whisper'a düşer) |
 | `ses.arsiv` | isteğe bağlı yerel ses arşivi (`acik`, `dizin`); gölgeden bağımsız. Bkz. "Sessiz gölge STT kıyası, ses arşivi ve model seçimi" |
 | `ses.golge` | sessiz gölge STT kıyası (`ses stt coz` / TinyASR); yoksa kapalı, blok varsa varsayılan açık |
+| `ses.uzun_esik_sn`, `ses.parca_sn`, `ses.uzun_metin_karakter`, `ses.otomatik_azami_karakter` | uzun ses eşiği (120 sn), parça hedefi (90 sn), belge teslim eşiği (12000 krk) ve otomatik sesli yanıt üst sınırı (6000 krk). Bkz. "Uzun ses tanıma, uzun seslendirme ve Telegram sınırları" |
 
 ## Gizlilik
 

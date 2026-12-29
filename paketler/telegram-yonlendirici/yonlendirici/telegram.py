@@ -33,43 +33,149 @@ DOSYA_AZAMI_BAYT = 20 * 1024 * 1024  # Telegram Bot API getFile indirme sınır�
 
 
 class TelegramHata(Exception):
-    def __init__(self, mesaj: str, retry_after: float | None = None, kod: int | None = None):
+    def __init__(self, mesaj: str, retry_after: float | None = None, kod: int | None = None,
+                 zaman_asimi: bool = False):
         super().__init__(mesaj)
         self.retry_after = retry_after
         self.kod = kod
+        self.zaman_asimi = zaman_asimi
 
 
 class DosyaCokBuyuk(TelegramHata):
     """İndirilmek istenen Telegram dosyası boyut sınırını (20 MB) aşıyor."""
 
 
+class IndirmeHatasi(TelegramHata):
+    """Telegram'dan dosya indirilemedi (ağ, 5xx, zaman aşımı, yarım dosya vb.)."""
+
+
+_INDIRME_DENEME = 5
+_AKIS_PARCA = 65536
+
+
 def _param_temizle(s: str) -> str:
     return str(s).replace("\r", "").replace("\n", "").replace('"', "_")
+
+
+def _multipart_parcalari(alanlar: dict[str, str], dosyalar: dict,
+                         sinir: str | None = None) -> tuple[list[bytes | Path], str, int]:
+    """Multipart gövdesini bellek dostu parça listesi (bytes veya Path), Content-Type ve toplam bayt olarak kurar."""
+    sinir = sinir or f"----Yonlendirici{secrets.token_hex(16)}"
+    parcalar: list[bytes | Path] = []
+    toplam = 0
+    ayrac = f"--{sinir}\r\n".encode("ascii")
+    for ad, deger in alanlar.items():
+        blok = (
+            ayrac
+            + f'Content-Disposition: form-data; name="{_param_temizle(ad)}"\r\n\r\n'.encode("utf-8")
+            + str(deger).encode("utf-8")
+            + b"\r\n"
+        )
+        parcalar.append(blok)
+        toplam += len(blok)
+    for ad, (dosya_adi, icerik, tur) in dosyalar.items():
+        tur_temiz = str(tur or "application/octet-stream").replace("\r", "").replace("\n", "")
+        bas = (
+            ayrac
+            + f'Content-Disposition: form-data; name="{_param_temizle(ad)}"; '
+              f'filename="{_param_temizle(dosya_adi)}"\r\n'
+              f"Content-Type: {tur_temiz}\r\n\r\n".encode("utf-8")
+        )
+        parcalar.append(bas)
+        toplam += len(bas)
+        if isinstance(icerik, (os.PathLike, str)):
+            yol = Path(icerik)
+            parcalar.append(yol)
+            toplam += yol.stat().st_size
+        else:
+            b = bytes(icerik)
+            parcalar.append(b)
+            toplam += len(b)
+        parcalar.append(b"\r\n")
+        toplam += 2
+    son = f"--{sinir}--\r\n".encode("ascii")
+    parcalar.append(son)
+    toplam += len(son)
+    return parcalar, f"multipart/form-data; boundary={sinir}", toplam
+
+
+class _MultipartAkis:
+    """Dosyaları belleğe almadan sabit RAM'le okuyan multipart/form-data akışı (read + iter destekli)."""
+
+    def __init__(self, parcalar: list[bytes | Path], toplam: int):
+        self._parcalar = parcalar
+        self._toplam = toplam
+        self._idx = 0
+        self._ofset = 0
+        self._f = None
+
+    def __len__(self) -> int:
+        return self._toplam
+
+    def read(self, n: int = -1) -> bytes:
+        if n == 0:
+            return b""
+        if n < 0:
+            hedef = None
+        else:
+            hedef = n
+        cikti = bytearray()
+        while self._idx < len(self._parcalar):
+            kalan = None if hedef is None else hedef - len(cikti)
+            if kalan is not None and kalan <= 0:
+                break
+            oge = self._parcalar[self._idx]
+            if isinstance(oge, bytes):
+                if kalan is None:
+                    parca = oge[self._ofset:]
+                else:
+                    parca = oge[self._ofset:self._ofset + kalan]
+                self._ofset += len(parca)
+                cikti.extend(parca)
+                if self._ofset >= len(oge):
+                    self._idx += 1
+                    self._ofset = 0
+            else:
+                if self._f is None:
+                    self._f = open(oge, "rb")
+                okunacak = _AKIS_PARCA if kalan is None else min(_AKIS_PARCA, kalan)
+                parca = self._f.read(okunacak)
+                if not parca:
+                    self._f.close()
+                    self._f = None
+                    self._idx += 1
+                else:
+                    cikti.extend(parca)
+        return bytes(cikti)
+
+    def __iter__(self):
+        while True:
+            parca = self.read(_AKIS_PARCA)
+            if not parca:
+                break
+            yield parca
+
+    def close(self) -> None:
+        if self._f is not None:
+            try:
+                self._f.close()
+            except OSError:
+                pass
+            self._f = None
+
+
+def multipart_akis(alanlar: dict[str, str], dosyalar: dict,
+                   sinir: str | None = None):
+    """Dosya yollarından akışla okunan multipart gövde fabrikası, Content-Type ve Content-Length döner."""
+    parcalar, icerik_turu, toplam = _multipart_parcalari(alanlar, dosyalar, sinir=sinir)
+    return (lambda: _MultipartAkis(parcalar, toplam)), icerik_turu, toplam
 
 
 def multipart_kodla(alanlar: dict[str, str], dosyalar: dict[str, tuple[str, bytes, str]],
                     sinir: str | None = None) -> tuple[bytes, str]:
     """Stdlib ile RFC 7578 multipart/form-data gövdesi ve Content-Type başlığı üretir."""
-    sinir = sinir or f"----Yonlendirici{secrets.token_hex(16)}"
-    parcalar: list[bytes] = []
-    ayrac = f"--{sinir}\r\n".encode("ascii")
-    for ad, deger in alanlar.items():
-        parcalar.append(ayrac)
-        parcalar.append(f'Content-Disposition: form-data; name="{_param_temizle(ad)}"\r\n\r\n'.encode("utf-8"))
-        parcalar.append(str(deger).encode("utf-8"))
-        parcalar.append(b"\r\n")
-    for ad, (dosya_adi, icerik, tur) in dosyalar.items():
-        tur_temiz = str(tur or "application/octet-stream").replace("\r", "").replace("\n", "")
-        parcalar.append(ayrac)
-        parcalar.append(
-            f'Content-Disposition: form-data; name="{_param_temizle(ad)}"; '
-            f'filename="{_param_temizle(dosya_adi)}"\r\n'
-            f"Content-Type: {tur_temiz}\r\n\r\n".encode("utf-8")
-        )
-        parcalar.append(icerik)
-        parcalar.append(b"\r\n")
-    parcalar.append(f"--{sinir}--\r\n".encode("ascii"))
-    return b"".join(parcalar), f"multipart/form-data; boundary={sinir}"
+    parcalar, icerik_turu, _ = _multipart_parcalari(alanlar, dosyalar, sinir=sinir)
+    return b"".join(p.read_bytes() if isinstance(p, Path) else p for p in parcalar), icerik_turu
 
 
 _BAGLANTI = re.compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)")
@@ -270,20 +376,24 @@ class Telegram:
         time.sleep(sn)
         return True
 
-    def _istek_yap(self, yontem: str, govde: bytes, icerik_turu: str, zaman_asimi: float = 30):
+    def _istek_yap(self, yontem: str, govde, icerik_turu: str, zaman_asimi: float = 30,
+                   icerik_boyu: int | None = None, yeniden_dene: bool = False):
         for deneme in range(3):
-            istek = urllib.request.Request(self._taban + yontem, data=govde, method="POST",
-                                           headers={"Content-Type": icerik_turu})
+            veri = govde() if callable(govde) else govde
+            basliklar = {"Content-Type": icerik_turu}
+            if icerik_boyu is not None:
+                basliklar["Content-Length"] = str(icerik_boyu)
+            istek = urllib.request.Request(self._taban + yontem, data=veri, method="POST", headers=basliklar)
             try:
                 with self._ac(istek, timeout=zaman_asimi) as r:
                     yanit = json.load(r)
             except urllib.error.HTTPError as e:
-                veri = None
+                veri_json = None
                 aciklama = ""
                 try:
-                    veri = json.load(e)
-                    if isinstance(veri, dict):
-                        aciklama = str(veri.get("description") or "")
+                    veri_json = json.load(e)
+                    if isinstance(veri_json, dict):
+                        aciklama = str(veri_json.get("description") or "")
                 except Exception:  # noqa: BLE001
                     pass
                 finally:
@@ -291,17 +401,32 @@ class Telegram:
                         e.close()
                     except Exception:  # noqa: BLE001
                         pass
-                ra = _retry_after_oku(veri, e.headers)
+                ra = _retry_after_oku(veri_json, e.headers)
                 if e.code == 429 and deneme < 2:
                     bekleme = ra if ra is not None else min(1.0 * (deneme + 1), _KIRK_IKIDOKUZ_AZAMI_BEKLEME)
                     if bekleme <= _KIRK_IKIDOKUZ_AZAMI_BEKLEME and self._bekle(bekleme):
                         continue
+                if yeniden_dene and 500 <= e.code < 600 and deneme < 2:
+                    if self._bekle(min(1.0 * (2 ** deneme), _KIRK_IKIDOKUZ_AZAMI_BEKLEME)):
+                        continue
                 raise TelegramHata(f"{yontem}: HTTP {e.code} {aciklama}".strip(),
                                    retry_after=ra, kod=e.code) from None
             except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException, ValueError) as e:
+                zaman_asimi_mi = isinstance(e, TimeoutError) or (
+                    isinstance(e, urllib.error.URLError) and isinstance(getattr(e, "reason", None), TimeoutError)
+                )
+                if yeniden_dene and not zaman_asimi_mi and deneme < 2:
+                    if self._bekle(min(1.0 * (2 ** deneme), _KIRK_IKIDOKUZ_AZAMI_BEKLEME)):
+                        continue
                 # Yalnız tür adı: InvalidURL gibi iletiler URL'yi, yani token'ı içerir. HTTPException (IncompleteRead,
                 # RemoteDisconnected) ve ValueError (200 ile gelen HTML) da ağ hatası sayılır; ana döngü düşmez.
-                raise TelegramHata(f"{yontem}: ağ hatası ({type(e).__name__})") from None
+                raise TelegramHata(f"{yontem}: ağ hatası ({type(e).__name__})", zaman_asimi=zaman_asimi_mi) from None
+            finally:
+                if hasattr(veri, "close"):
+                    try:
+                        veri.close()
+                    except Exception:  # noqa: BLE001
+                        pass
             if not isinstance(yanit, dict):
                 raise TelegramHata(f"{yontem}: beklenmeyen yanıt")
             if not yanit.get("ok"):
@@ -310,6 +435,9 @@ class Telegram:
                 if kod == 429 and deneme < 2:
                     bekleme = ra if ra is not None else min(1.0 * (deneme + 1), _KIRK_IKIDOKUZ_AZAMI_BEKLEME)
                     if bekleme <= _KIRK_IKIDOKUZ_AZAMI_BEKLEME and self._bekle(bekleme):
+                        continue
+                if yeniden_dene and kod is not None and 500 <= kod < 600 and deneme < 2:
+                    if self._bekle(min(1.0 * (2 ** deneme), _KIRK_IKIDOKUZ_AZAMI_BEKLEME)):
                         continue
                 raise TelegramHata(f"{yontem}: {yanit.get('description', 'bilinmeyen hata')}",
                                    retry_after=ra, kod=kod)
@@ -325,49 +453,82 @@ class Telegram:
                 return self._cagir_ic(yontem, zaman_asimi=zaman_asimi, **param)
         return self._cagir_ic(yontem, zaman_asimi=zaman_asimi, **param)
 
-    def cagir_multipart(self, yontem: str, alanlar: dict, dosyalar: dict, zaman_asimi: float = 60):
+    def cagir_multipart(self, yontem: str, alanlar: dict, dosyalar: dict, zaman_asimi: float = 60,
+                        yeniden_dene: bool = False):
         duz: dict[str, str] = {}
         for k, v in alanlar.items():
             if v is None:
                 continue
             duz[k] = json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else str(v)
+        akistan = any(isinstance(v[1], (os.PathLike, str)) for v in dosyalar.values())
+        if akistan:
+            govde, icerik_turu, boy = multipart_akis(duz, dosyalar)
+            return self._istek_yap(yontem, govde, icerik_turu, zaman_asimi=zaman_asimi,
+                                   icerik_boyu=boy, yeniden_dene=yeniden_dene)
         govde, icerik_turu = multipart_kodla(duz, dosyalar)
         if yontem in ("sendVoice", "sendAudio", "sendDocument"):
             with self._gonder_kilit:
-                return self._istek_yap(yontem, govde, icerik_turu, zaman_asimi=zaman_asimi)
-        return self._istek_yap(yontem, govde, icerik_turu, zaman_asimi=zaman_asimi)
+                return self._istek_yap(yontem, govde, icerik_turu, zaman_asimi=zaman_asimi,
+                                       yeniden_dene=yeniden_dene)
+        return self._istek_yap(yontem, govde, icerik_turu, zaman_asimi=zaman_asimi,
+                               yeniden_dene=yeniden_dene)
 
-    def dosya_indir(self, file_id: str, hedef: str | Path, azami_bayt: int = DOSYA_AZAMI_BAYT,
-                    zaman_asimi: float = 60) -> Path:
-        """getFile + /file/bot<TOKEN>/<file_path> ile dosyayı hedefe (0600) indirir. Token hataya asla girmez."""
+    def _dosya_url_al(self, file_id: str, azami_bayt: int, zaman_asimi: float) -> str:
         bilgi = self.cagir("getFile", zaman_asimi=min(30.0, zaman_asimi), file_id=file_id)
         if not isinstance(bilgi, dict) or not isinstance(bilgi.get("file_path"), str) or not bilgi["file_path"].strip():
-            raise TelegramHata("getFile: dosya yolu eksik")
+            raise IndirmeHatasi("getFile: dosya yolu eksik")
         boyut = bilgi.get("file_size")
         if isinstance(boyut, int) and not isinstance(boyut, bool) and boyut > azami_bayt:
             raise DosyaCokBuyuk(f"dosya {azami_bayt // (1024 * 1024)} MB sınırını aşıyor", kod=413)
         yol = bilgi["file_path"].lstrip("/")
         if not yol or ".." in yol.split("/") or "\r" in yol or "\n" in yol or "\\" in yol:
-            raise TelegramHata("getFile: geçersiz dosya yolu")
-        url = self._dosya_taban + urllib.parse.quote(yol, safe="/")
+            raise IndirmeHatasi("getFile: geçersiz dosya yolu")
+        return self._dosya_taban + urllib.parse.quote(yol, safe="/")
+
+    def dosya_indir(self, file_id: str, hedef: str | Path, azami_bayt: int = DOSYA_AZAMI_BAYT,
+                    zaman_asimi: float = 60) -> Path:
+        """getFile + /file/bot<TOKEN>/<file_path> ile dosyayı hedefe (0600) indirir. Token hataya asla girmez.
+
+        5xx, ağ hatası, zaman aşımı ve yarım dosyada artan beklemeyle en çok 5 deneme yapar; 404/410'da getFile
+        bağlantısını bir kez yeniler; öteki 4xx'lerde hemen hata verir; yarım dosya bırakmaz."""
+        url: str | None = None
         hedef_yol = Path(hedef)
-        for deneme in range(3):
+        yenilendi = False
+        for deneme in range(_INDIRME_DENEME):
+            kalan_hak = deneme < _INDIRME_DENEME - 1
+            bekleme = min(1.0 * (2 ** deneme), _KIRK_IKIDOKUZ_AZAMI_BEKLEME)
+            if url is None:
+                try:
+                    url = self._dosya_url_al(file_id, azami_bayt, zaman_asimi)
+                except DosyaCokBuyuk:
+                    raise
+                except TelegramHata as e:
+                    gecici = e.kod is None or e.kod == 429 or (500 <= e.kod < 600)
+                    if gecici and kalan_hak:
+                        b = e.retry_after if (e.kod == 429 and e.retry_after is not None) else bekleme
+                        if b <= _KIRK_IKIDOKUZ_AZAMI_BEKLEME and self._bekle(b):
+                            continue
+                    raise IndirmeHatasi(str(e), retry_after=e.retry_after, kod=e.kod) from None
             istek = urllib.request.Request(url, method="GET")
             try:
                 with self._ac(istek, timeout=zaman_asimi) as r:
                     cl = r.headers.get("Content-Length") if getattr(r, "headers", None) else None
+                    beklenen_cl: int | None = None
                     if cl is not None:
                         try:
-                            if int(cl) > azami_bayt:
+                            beklenen_cl = int(cl)
+                            if beklenen_cl > azami_bayt:
                                 raise DosyaCokBuyuk(f"dosya {azami_bayt // (1024 * 1024)} MB sınırını aşıyor", kod=413)
                         except ValueError:
-                            pass
+                            beklenen_cl = None
                     fd = os.open(hedef_yol, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
                     toplam = 0
                     try:
                         with os.fdopen(fd, "wb") as f:
                             while True:
-                                parca = r.read(65536)
+                                if self.dur_istegi is not None and self.dur_istegi.is_set():
+                                    raise IndirmeHatasi("dosya_indir: durduruldu")
+                                parca = r.read(_AKIS_PARCA)
                                 if not parca:
                                     break
                                 toplam += len(parca)
@@ -380,8 +541,18 @@ class Telegram:
                         except OSError:
                             pass
                         raise
+                    if beklenen_cl is not None and toplam < beklenen_cl:
+                        try:
+                            hedef_yol.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        if kalan_hak and self._bekle(bekleme):
+                            continue
+                        raise IndirmeHatasi(f"dosya_indir: yarım dosya ({toplam}/{beklenen_cl} bayt)")
                 return hedef_yol
             except DosyaCokBuyuk:
+                raise
+            except IndirmeHatasi:
                 raise
             except urllib.error.HTTPError as e:
                 ra = _retry_after_oku(None, e.headers)
@@ -389,28 +560,56 @@ class Telegram:
                     e.close()
                 except Exception:  # noqa: BLE001
                     pass
-                if e.code == 429 and deneme < 2:
-                    bekleme = ra if ra is not None else min(1.0 * (deneme + 1), _KIRK_IKIDOKUZ_AZAMI_BEKLEME)
-                    if bekleme <= _KIRK_IKIDOKUZ_AZAMI_BEKLEME and self._bekle(bekleme):
+                if e.code in (404, 410) and not yenilendi and kalan_hak:
+                    yenilendi = True
+                    url = None
+                    if self._bekle(min(1.0, bekleme)):
                         continue
-                raise TelegramHata(f"dosya_indir: HTTP {e.code}", retry_after=ra, kod=e.code) from None
+                if e.code == 429 and kalan_hak:
+                    b = ra if ra is not None else bekleme
+                    if b <= _KIRK_IKIDOKUZ_AZAMI_BEKLEME and self._bekle(b):
+                        continue
+                if 500 <= e.code < 600 and kalan_hak:
+                    if self._bekle(bekleme):
+                        continue
+                raise IndirmeHatasi(f"dosya_indir: HTTP {e.code}", retry_after=ra, kod=e.code) from None
             except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException, ValueError) as e:
                 try:
                     hedef_yol.unlink(missing_ok=True)
                 except OSError:
                     pass
-                raise TelegramHata(f"dosya_indir: ağ hatası ({type(e).__name__})") from None
-        raise TelegramHata("dosya_indir: indirilemedi")
+                if kalan_hak and self._bekle(bekleme):
+                    continue
+                raise IndirmeHatasi(f"dosya_indir: ağ hatası ({type(e).__name__})") from None
+        raise IndirmeHatasi("dosya_indir: indirilemedi")
 
-    def ses_gonder(self, chat_id: int, ogg: bytes, yanitla: int | None = None, sure: int | None = None,
-                   dosya_adi: str = "yanit.ogg") -> int:
-        """OGG/Opus ses baytlarını sendVoice ile gönderir; gönderilen mesaj kimliğini döner."""
+    def ses_gonder(self, chat_id: int, ogg: bytes | Path, yanitla: int | None = None, sure: int | None = None,
+                   dosya_adi: str = "yanit.ogg", aciklama: str | None = None) -> int:
+        """OGG/Opus ses baytlarını ya da dosya yolunu sendVoice ile gönderir; mesaj kimliğini döner."""
         alanlar: dict = {"chat_id": chat_id}
         if yanitla:
             alanlar["reply_parameters"] = {"message_id": yanitla, "allow_sending_without_reply": True}
         if sure is not None and sure > 0:
             alanlar["duration"] = int(round(sure))
-        m = self.cagir_multipart("sendVoice", alanlar, {"voice": (dosya_adi, ogg, "audio/ogg")}, zaman_asimi=60)
+        if aciklama:
+            alanlar["caption"] = aciklama
+        akistan = isinstance(ogg, (os.PathLike, str))
+        m = self.cagir_multipart("sendVoice", alanlar, {"voice": (dosya_adi, ogg, "audio/ogg")},
+                                 zaman_asimi=120 if akistan else 60,
+                                 yeniden_dene=akistan)
+        return m["message_id"]
+
+    def belge_gonder(self, chat_id: int, dosya: bytes | Path, dosya_adi: str = "transkript.txt",
+                     aciklama: str | None = None, yanitla: int | None = None,
+                     tur: str = "text/plain; charset=utf-8") -> int:
+        """Dosya yolunu ya da baytlarını sendDocument ile gönderir; mesaj kimliğini döner."""
+        alanlar: dict = {"chat_id": chat_id}
+        if yanitla:
+            alanlar["reply_parameters"] = {"message_id": yanitla, "allow_sending_without_reply": True}
+        if aciklama:
+            alanlar["caption"] = aciklama
+        m = self.cagir_multipart("sendDocument", alanlar, {"document": (dosya_adi, dosya, tur)},
+                                 zaman_asimi=120, yeniden_dene=True)
         return m["message_id"]
 
     def guncellemeler(self, offset: int, bekle: int = 25) -> list:
