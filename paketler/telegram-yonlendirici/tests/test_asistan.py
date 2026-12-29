@@ -483,7 +483,7 @@ class ModellerTest(AsistanOrtam):
         self.assertLess(go, agy)
         self.assertLess(agy, evren)
         self.assertIn("yalnız gerektiğinde", out[evren:])
-        for m in ("gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-argon-medium", "gemini-4-hydrogen-high",
+        for m in ("gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-argon-medium", "gemini-helium-high",
                   "gemini-3.8-flash-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh"):
             self.assertIn(m, out[agy:evren])
         bolum = out[agy:evren]

@@ -140,6 +140,9 @@ class Bilesik:
                 uyarilar.append(f"{sag} etkin ama {ikili} CLI'si bulunamadı (PATH); {sag} modelleri listede yok.")
         return liste, uyarilar
 
+    def agy_listede_yok(self) -> list[str]:
+        return self.cli.agy_listede_yok() if "agy" in self.etkin else []
+
     def gecis_engeli(self, sid: str, saglayici_id: str) -> str | None:
         """Süren `sid` oturumu `saglayici_id` modeline geçemiyorsa nedeni; geçebiliyorsa None (model_degistir kuralı)."""
         kendi = saglayici(sid)

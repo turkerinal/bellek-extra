@@ -352,6 +352,19 @@ class CliArkaUc:
                               "enabled": True, "variants": []})
         return sonuc
 
+    def agy_listede_yok(self) -> list[str]:
+        """Sunulan agy modellerinden `agy models` çıktısında olmayanlar. Liste okunamazsa boş (bir şey elenmez)."""
+        sunulan = [m["id"] for m in self.modeller() if m["providerID"] == AGY_SAGLAYICI]
+        if not sunulan:
+            return []
+        try:
+            r = subprocess.run([_ikili(AGY_SAGLAYICI), "models"], capture_output=True, text=True, timeout=30,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            return []
+        canli = {s.split("\t")[0].strip() for s in r.stdout.splitlines() if "\t" in s}
+        return [ad for ad in sunulan if ad not in canli] if r.returncode == 0 and canli else []
+
     def model_degistir(self, sid: str, ref: dict) -> None:
         m = self.depo.meta(sid)
         if (ref or {}).get("providerID") != (m.get("model") or {}).get("providerID"):

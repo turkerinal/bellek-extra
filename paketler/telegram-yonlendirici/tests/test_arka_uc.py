@@ -3,6 +3,8 @@ CLI izin köprüleri; asistan-oc bellek geçidi; bot entegrasyonu (asistan ve i�
 
 import contextlib
 import io
+import argparse
+import subprocess
 import json
 import tempfile
 import threading
@@ -674,6 +676,40 @@ class BotCliEntegrasyonTest(unittest.TestCase):
         asistana = self.sahte.komutlar[1][2]
         self.assertIn("[İŞ SONUCU", asistana)
         self.assertIn("testler geçti", asistana)
+
+
+class AgyCanliListe(Ortam):
+    """Sunulan agy modeli `agy models` çıktısında yoksa adıyla bildirilir; liste okunamazsa bir şey elenmez."""
+
+    def yok(self, rc=0, cikti="", hata=None):
+        self.ayar["agy_modelleri"] = ["gemini-var", "gemini-kalkti"]
+        sonuc = subprocess.CompletedProcess([], rc, cikti, "")
+        with mock.patch.object(CO.subprocess, "run", return_value=sonuc, side_effect=hata):
+            return self.cli.agy_listede_yok()
+
+    def test_listede_olmayan_bildirilir(self):
+        self.assertEqual(self.yok(cikti="Fetching available models...\ngemini-var\tVar\n"), ["gemini-kalkti"])
+
+    def test_liste_okunamazsa_eleme_yok(self):
+        self.assertEqual(self.yok(rc=1, cikti="gemini-var\tVar\n"), [])
+        self.assertEqual(self.yok(cikti="Error: not signed in\n"), [])
+        self.assertEqual(self.yok(hata=OSError()), [])
+
+    def test_asistan_oc_listede_olmayani_secmez_ve_soyler(self):
+        class OC:
+            def modeller(_, dizin=None):
+                return [{"providerID": "agy", "id": m} for m in ("gemini-var", "gemini-kalkti")]
+
+            def agy_listede_yok(_):
+                return ["gemini-kalkti"]
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            C.k_modeller(OC(), self.ayar, argparse.Namespace(ara=None, ham=False))
+        self.assertIn("seçilemez: gemini-kalkti", out.getvalue())
+        self.assertNotIn("agy/gemini-kalkti", out.getvalue())
+        with self.assertRaisesRegex(ValueError, "listesinde yok.*gemini-kalkti"):
+            C.model_dogrula(OC(), self.ayar, "agy/gemini-kalkti")
 
 
 if __name__ == "__main__":
