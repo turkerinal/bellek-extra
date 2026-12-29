@@ -618,21 +618,6 @@ class _Durdur(BaseException):
     """SIGTERM/SIGINT uzun yoklamayı kesmek için; `except Exception` bloklarına takılmasın diye BaseException."""
 
 
-def _golge_bildir(golge, sonuc, sure_sn: float, hata: str | None = None) -> None:
-    """Whisper sonucunu gölge işine iletir; hiç beklemez ve hiçbir koşulda ana yola istisna sızdırmaz."""
-    if golge is None:
-        return
-    try:
-        metin = ses_sn = None
-        if isinstance(sonuc, dict):
-            metin, ses_sn = sonuc.get("text"), sonuc.get("duration")
-        elif sonuc is not None:
-            metin = str(sonuc)
-        golge.whisper_bitti(metin, sure_sn, ses_sn=ses_sn, hata=hata)
-    except Exception:  # noqa: BLE001
-        pass
-
-
 def _dosya_izi(yollar) -> tuple:
     iz = []
     for y in yollar:
@@ -1395,7 +1380,8 @@ class Bot:
             if rt:
                 yanit_oturumu = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id")))
             self._arka_planda(self._ses_isle, msg[ses_alani], msg["message_id"], msg.get("caption"), yanit_oturumu,
-                              rt, (msg.get("from") or {}).get("id"), self.isaretler.yanit(msg))
+                              rt, (msg.get("from") or {}).get("id"), self.isaretler.yanit(msg),
+                              msg.get("date"), ses_alani)
             return
         metin = msg.get("text")
         ek_var = any(k in msg for k in _EK_ALANLARI)
@@ -1441,7 +1427,8 @@ class Bot:
             pass
 
     def _ses_isle(self, ses_obj: dict, mid: int, aciklama: str | None, yanit_oturumu: str | None,
-                  rt: dict | None = None, kim: int | None = None, isaret: str = "") -> None:
+                  rt: dict | None = None, kim: int | None = None, isaret: str = "",
+                  tarih: int | None = None, ses_turu: str = "voice") -> None:
         """Gelen voice/audio/video_note mesajını indirir, STT ile çözer, yankılar ve normal mesaj gibi yönlendirir."""
         boyut = ses_obj.get("file_size")
         if isinstance(boyut, int) and not isinstance(boyut, bool) and boyut > DOSYA_AZAMI_BAYT:
@@ -1461,14 +1448,13 @@ class Bot:
             with tempfile.TemporaryDirectory(dir=gecici_kok, prefix="stt-") as td:
                 dosya = Path(td) / "ses.bin"
                 self.tg.dosya_indir(ses_obj["file_id"], dosya, azami_bayt=DOSYA_AZAMI_BAYT)
-                golge = GOLGE.golge_baslat(self.ayar, dosya, gunluk=gunluk)  # ses.golge yoksa None, ek iş yok
-                stt_bas = time.monotonic()
-                try:
-                    sonuc = self.stt_coz(dosya)
-                except BaseException as e:
-                    _golge_bildir(golge, None, time.monotonic() - stt_bas, hata=type(e).__name__)
-                    raise
-                _golge_bildir(golge, sonuc, time.monotonic() - stt_bas)
+                sonuc = GOLGE.ses_coz_ve_kaydet(
+                    self.ayar, dosya, self.stt_coz,
+                    ses_obj=ses_obj, mid=mid, tarih=tarih, ses_turu=ses_turu,
+                    gecici_kok=gecici_kok,
+                    kod_bekliyor=GOLGE.uzak_onay_kod_bekliyor(self.uzak_onay, self.chat),
+                    uyari_yaz=self.yaz, gunluk=gunluk, dur_istegi=self.dur_istegi,
+                )
         except DosyaCokBuyuk:
             self._yaz_sessiz(f"⚠️ Ses dosyası {DOSYA_AZAMI_BAYT // (1024 * 1024)} MB sınırını aşıyor; çözülemedi.", mid)
             return

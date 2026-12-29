@@ -74,8 +74,8 @@ VARSAYILAN: dict = {
     "tts_azami_sn": 120,
     "ffmpeg": "/usr/bin/ffmpeg",
     # İki cihaz (nobet.py, cihazlar.py) da bilerek burada YOK: "iki_cihaz" bloğu yoksa bot eskisi gibi tek başına dinler.
-    # Gölge STT kıyası (golge.py) bilerek burada YOK: ayar.json'da "ses": {"golge": {...}} bloğu yoksa gölge kapalıdır
-    # ve davranış birebir eskisi gibidir. Blok varsa "acik" varsayılanı true; alanlar ve varsayılanlar: golge.VARSAYILAN.
+    # Sessiz gölge STT (golge.py), ses arşivi (ses_arsivi.py) ve ses.model seçimi bilerek burada YOK: ayar.json'da
+    # "ses" bloğu yoksa gölge ve arşiv kapalıdır, ana model whisper'dır (davranış birebir eskisi gibidir).
 }
 
 

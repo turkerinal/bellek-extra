@@ -1,44 +1,52 @@
-"""Gölge STT kıyası (yalnız stdlib): üretimdeki whisper yolunun yanında ufakzeka-kulak'ı çalıştırıp kayıt tutar.
+"""Sessiz gölge STT kıyası ve `ses.model` seçimi (yalnız stdlib).
 
-Ana yol hiç değişmez ve gölgeyi beklemez: gölge kendi iş parçacığında, ses baytlarını stdin ile alan ayrı bir
-transient systemd biriminde (`golge_isci.py`) çalışır. Her hata ya da zaman aşımı yalnız günlüğe yazılır.
-Ses dosyası saklanmaz; günlüğe kullanıcı metni (iki transkript) dışında kişisel veri yazılmaz.
-
-Ayar (`ayar.json`, üst düzey `ses.golge`; blok yoksa gölge tamamen kapalıdır ve hiçbir ek iş yapılmaz):
-    "ses": {"golge": {"acik": true, ...}}   # blok varsa `acik` varsayılanı true
+- `ses.model`: "whisper" (varsayılan, bugünkü yol birebir) | "tinyasr".
+  "tinyasr" iken ana çözüm `ses stt coz --json` ile yapılır; whisper koşmaz, gölge kendiliğinden durur,
+  arşiv sürer. TinyASR çökerse ya da kurulu değilse o iletide whisper'a düşülür.
+- `ses.golge`: whisper BİTTİKTEN sonra arka iş parçacığında `ses stt coz --json <dosya>` koşar; yanıtı ve
+  yönlendirmeyi hiç geciktirmez. Süreç içi tek kilit (aynı anda bir gölge, kuyruk en çok 3; fazlası günlükte
+  "atlandı", ses yine arşivlenir). Süre ve tepe RAM `golge_isci.py` sarmalayıcısıyla ölçülür.
 """
 
 from __future__ import annotations
 
+from collections import deque
 import json
 import os
 import selectors
 import shutil
+import signal
 import subprocess
+import sys
+import tempfile
 import threading
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
+from . import ses_arsivi as ARSIV
+
 GOLGE_ISCI = Path(__file__).resolve().with_name("golge_isci.py")
-_KOK = "~/.local/share/telegram-yonlendirici/golge"
+KUYRUK_SINIRI = 3
 VARSAYILAN = {
     "acik": True,
-    "python": f"{_KOK}/venv/bin/python",
-    "model_dizini": f"{_KOK}/models/ufakzeka-kulak/sherpa-onnx-tdt",
-    "vad_model": f"{_KOK}/models/silero_vad.onnx",
-    "azami_parca_sn": 30,
+    "ses_komutu": None,
     "zaman_asimi_sn": 15,
     "bellek_siniri": "2G",
-    "gunluk": "~/.local/state/telegram-yonlendirici/golge.jsonl",
     "systemd_run": True,
 }
-_CIKTI_SINIRI = 256 * 1024
-_WHISPER_BEKLEME_SN = 3600.0  # whisper sonucu hiç gelmezse kayıt yine de yazılır
+_BILINEN_ANAHTARLAR = ("acik", "ses_komutu", "zaman_asimi_sn", "bellek_siniri", "systemd_run")
+_CIKTI_SINIRI = 512 * 1024
+
+uzak_onay_kod_bekliyor = ARSIV.uzak_onay_kod_bekliyor
+
+
+def varsayilan_ses_komutu() -> str:
+    """PATH'te `ses` varsa onu, yoksa `~/.local/bin/ses` yolunu döndürür."""
+    return shutil.which("ses") or os.path.expanduser("~/.local/bin/ses")
 
 
 def golge_ayari(ayar: dict) -> dict | None:
-    """Etkin gölge ayarını döndürür; `ses.golge` yoksa ya da kapalıysa None (bugünkü davranış)."""
+    """Etkin gölge ayarını döndürür; `ses.golge` yoksa ya da kapalıysa None. Eski anahtarlar sessizce yok sayılır."""
     ses = ayar.get("ses") if isinstance(ayar, dict) else None
     if not isinstance(ses, dict):
         return None
@@ -47,86 +55,129 @@ def golge_ayari(ayar: dict) -> dict | None:
         g = {}
     if not isinstance(g, dict):
         return None
-    sonuc = {**VARSAYILAN, **g}
+    sonuc = dict(VARSAYILAN)
+    for k in _BILINEN_ANAHTARLAR:
+        if k in g:
+            sonuc[k] = g[k]
     if not sonuc.get("acik"):
         return None
+    ses_cmd = sonuc.get("ses_komutu")
+    sonuc["ses_komutu"] = os.path.expanduser(str(ses_cmd)) if ses_cmd else varsayilan_ses_komutu()
     return sonuc
 
 
-def golge_komutu(g: dict, ffmpeg: str | None = None, systemd_var: bool | None = None) -> list[str]:
-    py = os.path.expanduser(str(g["python"]))
-    cmd = [py, "-I", str(GOLGE_ISCI),
-           "--model-dizini", os.path.expanduser(str(g["model_dizini"])),
-           "--vad-model", os.path.expanduser(str(g["vad_model"])),
-           "--azami-parca-sn", str(float(g["azami_parca_sn"]))]
-    if ffmpeg:
-        cmd += ["--ffmpeg", str(ffmpeg)]
+def ses_modeli(ayar: dict, gunluk=None) -> str:
+    """`ses.model` ayarını okur: 'whisper' (varsayılan) veya 'tinyasr'. Tanınmayan değer → whisper + uyarı."""
+    ses = ayar.get("ses") if isinstance(ayar, dict) else None
+    if not isinstance(ses, dict):
+        return "whisper"
+    m = ses.get("model")
+    if m is None or m == "" or m == "whisper":
+        return "whisper"
+    if m == "tinyasr":
+        return "tinyasr"
+    if gunluk:
+        try:
+            gunluk("tanınmayan ses.model değeri, whisper kullanılıyor:", repr(m))
+        except Exception:  # noqa: BLE001
+            pass
+    return "whisper"
+
+
+def _tinyasr_ayari(ayar: dict) -> dict:
+    """Ana çözüm `ses.model == 'tinyasr'` için çalıştırma ayarları (ses.golge alanları varsa kullanır)."""
+    ses = ayar.get("ses") if isinstance(ayar, dict) else None
+    g = ses.get("golge") if isinstance(ses, dict) and isinstance(ses.get("golge"), dict) else {}
+    ses_cmd = g.get("ses_komutu")
+    return {
+        "acik": True,
+        "ses_komutu": os.path.expanduser(str(ses_cmd)) if ses_cmd else varsayilan_ses_komutu(),
+        "zaman_asimi_sn": g.get("zaman_asimi_sn", float(ayar.get("stt_azami_sn", 300))),
+        "bellek_siniri": g.get("bellek_siniri", VARSAYILAN["bellek_siniri"]),
+        "systemd_run": g.get("systemd_run", VARSAYILAN["systemd_run"]),
+    }
+
+
+def golge_komutu(g: dict, dosya: str | Path, systemd_var: bool | None = None) -> list[str]:
+    """`golge_isci.py` sarmalayıcısı üzerinden `ses stt coz --json <dosya>` komutunu oluşturur."""
+    ses_cmd = os.path.expanduser(str(g.get("ses_komutu") or varsayilan_ses_komutu()))
+    cmd = [sys.executable, "-I", str(GOLGE_ISCI), "--", ses_cmd, "stt", "coz", "--json", str(dosya)]
     if systemd_var is None:
         systemd_var = bool(shutil.which("systemd-run"))
     if g.get("systemd_run", True) and systemd_var:
         sure = int(float(g["zaman_asimi_sn"])) + 5
-        return ["systemd-run", "--user", "--quiet", "--wait", "--pipe", "--collect",
-                "-p", f"MemoryMax={g['bellek_siniri']}", "-p", f"RuntimeMaxSec={sure}",
-                "-p", "Nice=10", "-p", "CPUWeight=20", *cmd]
+        return [
+            "systemd-run", "--user", "--quiet", "--wait", "--pipe", "--collect",
+            "-p", f"MemoryMax={g['bellek_siniri']}", "-p", f"RuntimeMaxSec={sure}",
+            "-p", "Nice=10", "-p", "CPUWeight=20", *cmd,
+        ]
     return cmd
 
 
 def _durdur(p: subprocess.Popen) -> None:
-    """Önce SIGTERM (systemd-run birimi kapatsın), sonra SIGKILL."""
-    for adim in (p.terminate, p.kill):
+    """Önce SIGTERM (systemd-run birimi kapatsın), sonra gerekirse süreç grubuna SIGKILL."""
+    try:
+        p.terminate()
+    except OSError:
+        pass
+    try:
+        p.wait(timeout=1.0)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except OSError:
         try:
-            adim()
+            p.kill()
         except OSError:
             pass
-        try:
-            p.wait(timeout=1.0)
-            return
-        except subprocess.TimeoutExpired:
-            continue
+    try:
+        p.wait(timeout=5.0)
+    except subprocess.TimeoutExpired:
+        pass
 
 
-def alt_surec_girdili(cmd: list[str], girdi: bytes, sure: float) -> tuple[int, str, str]:
-    """Komutu stdin'e `girdi` vererek en çok `sure` saniye çalıştırır; aşılırsa durdurup TimeoutError atar."""
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         start_new_session=True)
-    assert p.stdin is not None and p.stdout is not None and p.stderr is not None
-
-    def _besle():
-        try:
-            p.stdin.write(girdi)
-        except OSError:
-            pass
-        finally:
-            try:
-                p.stdin.close()
-            except OSError:
-                pass
-
-    threading.Thread(target=_besle, daemon=True, name="golge-stdin").start()
+def alt_surec_calistir(cmd: list[str], sure: float,
+                       dur_istegi: threading.Event | None = None) -> tuple[int, str, str]:
+    """Komutu en çok `sure` saniye çalıştırır; aşılırsa durdurup TimeoutError atar."""
+    p = subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    assert p.stdout is not None and p.stderr is not None
     out, err = bytearray(), bytearray()
     son = time.monotonic() + max(0.1, float(sure))
     asim = False
+    iptal = False
     try:
         with selectors.DefaultSelector() as sel:
             sel.register(p.stdout, selectors.EVENT_READ, out)
             sel.register(p.stderr, selectors.EVENT_READ, err)
             while sel.get_map():
+                if dur_istegi is not None and dur_istegi.is_set():
+                    iptal = True
+                    break
                 kalan = son - time.monotonic()
                 if kalan <= 0:
                     asim = True
                     break
-                for k, _ in sel.select(timeout=kalan):
+                bekle = min(kalan, 0.25) if dur_istegi is not None else kalan
+                for k, _ in sel.select(timeout=bekle):
                     parca = os.read(k.fd, 8192)
                     if not parca:
                         sel.unregister(k.fileobj)
                     elif len(k.data) < _CIKTI_SINIRI:
                         k.data.extend(parca[: _CIKTI_SINIRI - len(k.data)])
-        if not asim:
+        if not asim and not iptal:
             try:
                 p.wait(timeout=max(0.0, son - time.monotonic()))
             except subprocess.TimeoutExpired:
                 asim = True
-        if asim:
+        if asim or iptal:
             _durdur(p)
     finally:
         for b in (p.stdout, p.stderr):
@@ -134,13 +185,25 @@ def alt_surec_girdili(cmd: list[str], girdi: bytes, sure: float) -> tuple[int, s
                 b.close()
             except OSError:
                 pass
+    if iptal:
+        raise RuntimeError("işlem durduruldu")
     if asim:
         raise TimeoutError(f"zaman aşımı ({float(sure):g} sn)")
     return p.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
 def _json_oku(cikti: str) -> dict | None:
-    for satir in reversed((cikti or "").strip().splitlines()):
+    """Tek satırlı ya da çok satırlı (`indent=2`) JSON sözlüğünü okur; önde uyarı varsa atlar."""
+    temiz = (cikti or "").strip()
+    if not temiz:
+        return None
+    try:
+        v = json.loads(temiz)
+        if isinstance(v, dict):
+            return v
+    except ValueError:
+        pass
+    for satir in reversed(temiz.splitlines()):
         s = satir.strip()
         if s.startswith("{"):
             try:
@@ -149,129 +212,245 @@ def _json_oku(cikti: str) -> dict | None:
                 continue
             if isinstance(v, dict):
                 return v
+    bas = temiz.find("{")
+    while bas != -1:
+        try:
+            v = json.loads(temiz[bas:])
+            if isinstance(v, dict):
+                return v
+        except ValueError:
+            pass
+        bas = temiz.find("{", bas + 1)
     return None
 
 
-def kayit_olustur(*, zaman: str, ses_sn, whisper_metin, golge_metin, whisper_sn, golge_sn, golge_tepe_rss_mb,
-                  hata, whisper_hata=None, parca=None) -> dict:
-    """Günlüğe yazılacak tek kaydın sabit biçimi (alan adları ve sırası testle korunur)."""
-    return {
-        "zaman": zaman,
-        "ses_sn": ses_sn,
-        "whisper_metin": whisper_metin,
-        "golge_metin": golge_metin,
-        "whisper_sn": whisper_sn,
-        "golge_sn": golge_sn,
-        "golge_tepe_rss_mb": golge_tepe_rss_mb,
-        "hata": hata,
-        "whisper_hata": whisper_hata,
-        "parca": parca,
-    }
+def _son_satir(err: str) -> str:
+    return next((s.strip() for s in reversed((err or "").splitlines()) if s.strip()), "")[:160]
 
 
-def satir_yaz(yol: str | Path, kayit: dict) -> None:
-    """JSON satırını 0600 izinli günlük dosyasına ekler (tek write çağrısı)."""
-    p = Path(os.path.expanduser(str(yol)))
-    p.parent.mkdir(parents=True, exist_ok=True)
-    veri = (json.dumps(kayit, ensure_ascii=False) + "\n").encode("utf-8")
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+def tinyasr_coz(
+    dosya: str | Path,
+    g: dict,
+    *,
+    calistir=None,
+    systemd_var: bool | None = None,
+    dur_istegi: threading.Event | None = None,
+) -> dict:
+    """Tek ses dosyasını `golge_isci.py` → `ses stt coz --json` ile çözer; asla istisna atmaz."""
+    t = time.monotonic()
+    kos = calistir or alt_surec_calistir
     try:
-        os.write(fd, veri)
-    finally:
-        os.close(fd)
-
-
-class GolgeIs:
-    """Tek sesli mesaj için gölge çözüm. `baslat()` hemen döner; `whisper_bitti()` hiç beklemez."""
-
-    def __init__(self, g: dict, veri: bytes, ffmpeg: str | None = None, calistir=None, gunluk=None,
-                 systemd_var: bool | None = None, whisper_bekleme_sn: float = _WHISPER_BEKLEME_SN):
-        self.g = g
-        self._veri = veri
-        self._ffmpeg = ffmpeg
-        self._calistir = calistir or alt_surec_girdili
-        self._gunluk = gunluk or (lambda *a: None)
-        self._systemd_var = systemd_var
-        self._whisper_bekleme_sn = whisper_bekleme_sn
-        self._whisper = threading.Event()
-        self._whisper_sonuc: dict = {}
-        self.bitti = threading.Event()
-        self.kayit: dict | None = None
-        self._zaman = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
-
-    def baslat(self) -> "GolgeIs":
-        threading.Thread(target=self._kos, daemon=True, name="golge-stt").start()
-        return self
-
-    def whisper_bitti(self, metin: str | None, sure_sn: float | None, ses_sn: float | None = None,
-                      hata: str | None = None) -> None:
-        self._whisper_sonuc = {"metin": metin, "sn": sure_sn, "ses_sn": ses_sn, "hata": hata}
-        self._whisper.set()
-
-    def _coz(self) -> tuple[dict | None, float, str | None]:
-        t = time.monotonic()
+        cmd = golge_komutu(g, dosya, systemd_var=systemd_var)
+        rc, out, err = kos(cmd, float(g["zaman_asimi_sn"]), dur_istegi)
+        gecen = round(time.monotonic() - t, 3)
+        if rc != 0:
+            neden = _son_satir(err)
+            return {"metin": None, "sure_sn": None, "sn": gecen, "tepe_mb": None, "cikis": rc,
+                    "hata": f"çıkış kodu {rc}{': ' + neden if neden else ''}"}
+        sarma = _json_oku(out)
+        if sarma is None or "rc" not in sarma:
+            return {"metin": None, "sure_sn": None, "sn": gecen, "tepe_mb": None, "cikis": 1,
+                    "hata": "beklenmeyen ölçüm çıktısı"}
+        ic_rc = int(sarma.get("rc", 1))
+        sn = sarma.get("sure_sn")
+        sn = gecen if sn is None else round(float(sn), 3)
+        tepe_mb = sarma.get("tepe_rss_mb")
+        if ic_rc != 0:
+            neden = _son_satir(str(sarma.get("stderr") or ""))
+            return {"metin": None, "sure_sn": None, "sn": sn, "tepe_mb": tepe_mb, "cikis": ic_rc,
+                    "hata": f"çıkış kodu {ic_rc}{': ' + neden if neden else ''}"}
+        veri = _json_oku(str(sarma.get("stdout") or ""))
+        if veri is None or not isinstance(veri.get("text"), str):
+            return {"metin": None, "sure_sn": None, "sn": sn, "tepe_mb": tepe_mb, "cikis": 1,
+                    "hata": "beklenmeyen tinyasr çıktısı"}
+        sure_sn = veri.get("duration")
         try:
-            cmd = golge_komutu(self.g, ffmpeg=self._ffmpeg, systemd_var=self._systemd_var)
-            rc, out, err = self._calistir(cmd, self._veri, float(self.g["zaman_asimi_sn"]))
-            sure = time.monotonic() - t
-            if rc != 0:
-                neden = next((s.strip() for s in reversed((err or "").splitlines()) if s.strip()), "")
-                return None, sure, f"çıkış kodu {rc}{': ' + neden[:160] if neden else ''}"
-            veri = _json_oku(out)
-            if veri is None or not isinstance(veri.get("text"), str):
-                return None, sure, "beklenmeyen gölge çıktısı"
-            return veri, sure, None
-        except TimeoutError as e:
-            return None, time.monotonic() - t, str(e)
-        except Exception as e:  # noqa: BLE001
-            return None, time.monotonic() - t, f"{type(e).__name__}: {str(e)[:160]}"
-        finally:
-            self._veri = b""  # ses baytları bellekte tutulmaz
-
-    def _kos(self) -> None:
-        try:
-            veri, sure, hata = self._coz()
-            self._whisper.wait(self._whisper_bekleme_sn)
-            w = self._whisper_sonuc
-            ses_sn = (veri or {}).get("duration") or w.get("ses_sn")
-            self.kayit = kayit_olustur(
-                zaman=self._zaman,
-                ses_sn=ses_sn,
-                whisper_metin=w.get("metin"),
-                golge_metin=(veri or {}).get("text"),
-                whisper_sn=None if w.get("sn") is None else round(float(w["sn"]), 3),
-                golge_sn=round(sure, 3),
-                golge_tepe_rss_mb=(veri or {}).get("tepe_rss_mb"),
-                hata=hata if hata else None,
-                whisper_hata=w.get("hata") if w else "whisper sonucu gelmedi",
-                parca=(veri or {}).get("parca"),
-            )
-            satir_yaz(self.g["gunluk"], self.kayit)
-            if hata:
-                self._gunluk("gölge STT hatası:", hata)
-        except Exception as e:  # noqa: BLE001
-            try:
-                self._gunluk("gölge STT kaydı yazılamadı:", type(e).__name__)
-            except Exception:  # noqa: BLE001
-                pass
-        finally:
-            self.bitti.set()
-
-
-def golge_baslat(ayar: dict, dosya: Path, gunluk=None, **kw) -> GolgeIs | None:
-    """Ayar açıksa dosyayı belleğe okuyup gölge işini başlatır; kapalıysa hiçbir şey yapmaz. Asla istisna atmaz."""
-    g = golge_ayari(ayar)
-    if g is None:
-        return None
-    try:
-        veri = Path(dosya).read_bytes()
-        ffmpeg = ayar.get("ffmpeg") or None
-        return GolgeIs(g, veri, ffmpeg=ffmpeg, gunluk=gunluk, **kw).baslat()
+            sure_sn = None if sure_sn is None else float(sure_sn)
+        except (TypeError, ValueError):
+            sure_sn = None
+        return {"metin": veri["text"].strip(), "sure_sn": sure_sn, "sn": sn, "tepe_mb": tepe_mb,
+                "cikis": 0, "hata": None}
+    except TimeoutError as e:
+        return {"metin": None, "sure_sn": None, "sn": round(time.monotonic() - t, 3), "tepe_mb": None,
+                "cikis": -1, "hata": str(e)}
     except Exception as e:  # noqa: BLE001
+        return {"metin": None, "sure_sn": None, "sn": round(time.monotonic() - t, 3), "tepe_mb": None,
+                "cikis": 127, "hata": f"{type(e).__name__}: {str(e)[:160]}"}
+
+
+class GolgeKuyrugu:
+    """Süreç içi tek kilitli, en çok `KUYRUK_SINIRI` (3) bekleyen iş tutan arka plan gölge kuyruğu."""
+
+    def __init__(self, sinir: int = KUYRUK_SINIRI):
+        self.sinir = sinir
+        self._kilit = threading.Lock()
+        self._bekleyen: deque = deque()
+        self._calisiyor = False
+
+    def ekle(
+        self,
+        g: dict,
+        veri: bytes,
+        *,
+        arsiv: dict | None = None,
+        uzanti: str = "ogg",
+        gecici_kok: Path | None = None,
+        calistir=None,
+        systemd_var: bool | None = None,
+        gunluk=None,
+    ) -> threading.Event | None:
+        """Gölge işini kuyruğa ekler ve hemen döner. Kuyruk doluysa günlüğe 'atlandı' yazar ve None döner."""
+        with self._kilit:
+            if self._calisiyor and len(self._bekleyen) >= self.sinir:
+                if gunluk:
+                    try:
+                        gunluk("gölge STT atlandı: kuyruk dolu")
+                    except Exception:  # noqa: BLE001
+                        pass
+                return None
+            bitti = threading.Event()
+            self._bekleyen.append((g, veri, arsiv, uzanti, gecici_kok, calistir, systemd_var, gunluk, bitti))
+            if not self._calisiyor:
+                self._calisiyor = True
+                threading.Thread(target=self._dongu, daemon=True, name="golge-stt").start()
+            return bitti
+
+    def _dongu(self) -> None:
+        while True:
+            with self._kilit:
+                if not self._bekleyen:
+                    self._calisiyor = False
+                    return
+                is_paketi = self._bekleyen.popleft()
+            self._calistir(is_paketi)
+
+    @staticmethod
+    def _calistir(is_paketi) -> None:
+        g, veri, arsiv, uzanti, gecici_kok, calistir, systemd_var, gunluk, bitti = is_paketi
+        try:
+            arsiv_dosya = arsiv.get("dosya") if isinstance(arsiv, dict) else None
+            if isinstance(arsiv_dosya, Path) and arsiv_dosya.is_file():
+                res = tinyasr_coz(arsiv_dosya, g, calistir=calistir, systemd_var=systemd_var)
+            else:
+                if gecici_kok is not None:
+                    Path(gecici_kok).mkdir(mode=0o700, parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=gecici_kok, prefix="golge-") as td:
+                    gecici = Path(td) / f"ses.{uzanti}"
+                    fd = os.open(gecici, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                    try:
+                        os.write(fd, veri)
+                    finally:
+                        os.close(fd)
+                    res = tinyasr_coz(gecici, g, calistir=calistir, systemd_var=systemd_var)
+            if res["hata"] and gunluk:
+                try:
+                    gunluk("gölge STT hatası:", res["hata"])
+                except Exception:  # noqa: BLE001
+                    pass
+            if isinstance(arsiv, dict) and arsiv.get("dizin") and arsiv.get("sha256"):
+                ARSIV.arsiv_metin_ekle(
+                    arsiv["dizin"], arsiv["sha256"], "tinyasr",
+                    metin=res["metin"], sn=res["sn"], tepe_mb=res["tepe_mb"], cikis=res["cikis"],
+                    gunluk=gunluk,
+                )
+        except Exception as e:  # noqa: BLE001
+            if gunluk:
+                try:
+                    gunluk("gölge STT işlenemedi:", type(e).__name__)
+                except Exception:  # noqa: BLE001
+                    pass
+        finally:
+            bitti.set()
+
+
+_KUYRUK = GolgeKuyrugu()
+
+
+def ses_coz_ve_kaydet(
+    ayar: dict,
+    dosya: Path,
+    whisper_coz,
+    *,
+    ses_obj: dict | None = None,
+    mid: int | None = None,
+    tarih: int | float | None = None,
+    ses_turu: str = "voice",
+    gecici_kok: Path | None = None,
+    kod_bekliyor: bool = False,
+    uyari_yaz=None,
+    gunluk=None,
+    dur_istegi: threading.Event | None = None,
+    calistir=None,
+    systemd_var: bool | None = None,
+    kuyruk: GolgeKuyrugu | None = None,
+) -> dict:
+    """Ana STT çözümü + arşivleme + whisper sonrası sessiz gölge kuyruklama."""
+    model = ses_modeli(ayar, gunluk=gunluk)
+    arsiv_acik = ARSIV.arsiv_ayari(ayar) is not None
+    golge_cfg = golge_ayari(ayar) if model == "whisper" else None
+
+    if model == "whisper" and not arsiv_acik and golge_cfg is None:
+        return whisper_coz(dosya)
+
+    veri = Path(dosya).read_bytes()
+
+    if model == "tinyasr":
+        t_res = tinyasr_coz(dosya, _tinyasr_ayari(ayar), calistir=calistir, systemd_var=systemd_var,
+                            dur_istegi=dur_istegi)
+        if t_res["cikis"] == 0 and t_res["metin"] is not None:
+            if arsiv_acik:
+                ARSIV.arsive_kaydet(
+                    ayar, veri, model_adi="tinyasr", metin=t_res["metin"],
+                    sn=t_res["sn"], tepe_mb=t_res["tepe_mb"], cikis=0,
+                    ses_obj=ses_obj, mid=mid, tarih=tarih, sure_sn=t_res["sure_sn"],
+                    ses_turu=ses_turu, kod_bekliyor=kod_bekliyor,
+                    uyari_yaz=uyari_yaz, gunluk=gunluk,
+                )
+            return {"text": t_res["metin"], "duration": float(t_res["sure_sn"] or 0.0)}
         if gunluk:
             try:
-                gunluk("gölge STT başlatılamadı:", type(e).__name__)
+                gunluk("TinyASR başarısız, whisper'a düşülüyor:", t_res["hata"] or f"çıkış {t_res['cikis']}")
             except Exception:  # noqa: BLE001
                 pass
-        return None
+        w_bas = time.monotonic()
+        sonuc = whisper_coz(dosya)
+        w_sn = time.monotonic() - w_bas
+        if arsiv_acik:
+            w_metin = (sonuc.get("text") if isinstance(sonuc, dict) else str(sonuc or "")).strip()
+            w_sure = sonuc.get("duration") if isinstance(sonuc, dict) else None
+            w_tepe = sonuc.get("tepe_mb") if isinstance(sonuc, dict) else None
+            ARSIV.arsive_kaydet(
+                ayar, veri, model_adi="whisper-turbo", metin=w_metin,
+                sn=w_sn, tepe_mb=w_tepe, cikis=0,
+                ses_obj=ses_obj, mid=mid, tarih=tarih, sure_sn=w_sure,
+                ses_turu=ses_turu, kod_bekliyor=kod_bekliyor,
+                ek_metinler={"tinyasr": {"metin": None, "sn": t_res["sn"],
+                                         "tepe_mb": t_res["tepe_mb"], "cikis": t_res["cikis"]}},
+                uyari_yaz=uyari_yaz, gunluk=gunluk,
+            )
+        return sonuc
 
+    w_bas = time.monotonic()
+    sonuc = whisper_coz(dosya)
+    w_sn = time.monotonic() - w_bas
+    w_metin = (sonuc.get("text") if isinstance(sonuc, dict) else str(sonuc or "")).strip()
+    w_sure = sonuc.get("duration") if isinstance(sonuc, dict) else None
+    w_tepe = sonuc.get("tepe_mb") if isinstance(sonuc, dict) else None
+    yasak_kod = kod_bekliyor or ARSIV.kod_iceriyor(w_metin)
+
+    arsiv = None
+    if arsiv_acik and not yasak_kod:
+        arsiv = ARSIV.arsive_kaydet(
+            ayar, veri, model_adi="whisper-turbo", metin=w_metin,
+            sn=w_sn, tepe_mb=w_tepe, cikis=0,
+            ses_obj=ses_obj, mid=mid, tarih=tarih, sure_sn=w_sure,
+            ses_turu=ses_turu, kod_bekliyor=kod_bekliyor,
+            uyari_yaz=uyari_yaz, gunluk=gunluk,
+        )
+    if golge_cfg is not None and not yasak_kod:
+        (kuyruk or _KUYRUK).ekle(
+            golge_cfg, veri, arsiv=arsiv,
+            uzanti=ARSIV._uzanti(ses_obj, ses_turu),
+            gecici_kok=gecici_kok, calistir=calistir, systemd_var=systemd_var, gunluk=gunluk,
+        )
+    return sonuc
