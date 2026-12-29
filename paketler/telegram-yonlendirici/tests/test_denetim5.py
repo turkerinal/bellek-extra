@@ -398,9 +398,9 @@ class YetkiSureTest(UxOrtam):
     def test_otomatik_izin_bildiriminde_kapat_dugmesi(self):
         # #24 + #28: bildirimde bağlam ve tek dokunuşla acil kapatma
         self.bot.tam_yetki_ver("ses_cat")
-        self.bot._izin_otomatik("ses_cat", {"id": "per_9", "action": "bash", "message": "rm -rf build"}, 5)
+        self.bot._izin_otomatik("ses_cat", {"id": "per_9", "action": "bash", "resources": ["make build"]}, 5)
         bildirim = self.tg.giden[-1]
-        self.assertIn("rm -rf build", bildirim["metin"])
+        self.assertIn("make build", bildirim["metin"])
         dokun(self.bot, veri_bul(bildirim, "|k"), bildirim["id"])
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
 

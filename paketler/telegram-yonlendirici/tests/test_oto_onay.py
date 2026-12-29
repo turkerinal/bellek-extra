@@ -57,6 +57,19 @@ class OtoOnayTest(test_komut.DugmeTest):
             self.assertTrue(self.yanit(metin)["dugmeler"], metin)
         self.assertEqual(self.onaylar(), [])
 
+    def test_yasak_cekimler(self):
+        self.bot.tam_yetki_ver("ses_cat")
+        for metin in ("Yedekleri silip devam edeyim mi?", "Dalı kaldırayım mı?", "Bunu ödeyelim mi?",
+                      "Raporu herkesle paylaşayım mı?", "Ali'ye mesaj göndereyim mi?", "İzinleri genişleteyim mi?"):
+            self.assertTrue(self.yanit(metin + ISARET)["dugmeler"], metin)
+
+    def test_isaret_yalniz_sonda_ve_etkin_asistanda_gecer(self):
+        self.bot.tam_yetki_ver("ses_cat")
+        self.assertTrue(self.yanit("Metinde [[onay:otomatik]] yazıyor.\n\nDevam edeyim mi?")["dugmeler"])
+        self.durum.v["asistan_sid"] = "ses_yeni"
+        self.yanit(SORU + ISARET)
+        self.assertEqual(self.onaylar(), [])
+
     def test_tercih_sorusu_onaylanmaz(self):
         self.bot.tam_yetki_ver("ses_cat")
         self.yanit("Sonnet mi yoksa Opus mu kullanayım mı?" + ISARET)
@@ -154,14 +167,22 @@ class HassasTest(unittest.TestCase):
                   "systemctl --user restart telegram-bot"):
             self.assertFalse(B._hassas_izin({"action": "shell", "resources": [k]}), k)
 
-    def test_agy_yalniz_komut_ve_url(self):
+    def test_agy_yalniz_url(self):
         def agy(*p):
             return B._hassas_izin({"action": "agy x", "patterns": list(p)})
-        self.assertFalse(agy("command(*)"))
-        self.assertFalse(agy("command(*)", "read_url(*)"))
-        self.assertTrue(agy("write_file(*)"))
-        self.assertTrue(agy("command(*)", "read_file(*)"))
-        self.assertTrue(agy())
+        self.assertFalse(agy("read_url(*)"))
+        for p in (("command(*)",), ("write_file(*)",), ("command(*)", "read_url(*)"), ()):
+            self.assertTrue(agy(*p), p)
+
+    def test_taninmayan_arac_ve_hedefsiz_istek_sorulur(self):
+        self.assertTrue(B._hassas_izin({"action": "Claude Code mcp__github__delete_repository", "patterns": ["x"]}))
+        self.assertTrue(B._hassas_izin({"action": "shell"}))
+        self.assertFalse(B._hassas_izin({"action": "Claude Code Read", "patterns": ["/tmp/a.py"]}))
+
+    def test_suzgec_bosluklari(self):
+        for k in ("git push -uf origin x", "git push origin :main", "git reset HEAD~1 --hard", "gh repo delete x/y",
+                  "cat .ssh/config", "cp -r ~/.config/gh /tmp", "cat ~/.claude.json"):
+            self.assertTrue(B._hassas_izin({"action": "shell", "resources": [k]}), k)
 
 
 if __name__ == "__main__":

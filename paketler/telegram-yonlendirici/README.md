@@ -254,7 +254,8 @@ iki adımlı doğrulamayla koruyun.
 
 ## Tam yetki (/yetki)
 
-Asistan sohbetinde yetki açıkken her kullanıcı iletisine, ayrıca açılınca, yenilenince ya da kapanınca (süre dolması dahil) bot bunu asistana gidecek\nsonraki mesajın sonuna kısa bir not olarak ekler; ayrı ileti gönderilmez.
+Asistan sohbetinde yetki açıkken her kullanıcı iletisine, ayrıca açılınca, yenilenince ya da kapanınca (süre dolması dahil) bot bunu asistana gidecek
+sonraki mesajın sonuna kısa bir not olarak ekler; ayrı ileti gönderilmez.
 
 Bir sohbete süreli tam yetki verilebilir (`tam_yetki_saat`, varsayılan 6, en çok 24 saat). Süre boyunca o
 sohbetin OpenCode izin istekleri sorulmadan **bir kez** onaylanır ve Telegram'a kısa bir "🔓 Otomatik izin" notu
@@ -285,10 +286,10 @@ bitişe kadar kapsar (her onayda kayda yeniden bakılır):
 |---|---|
 | OpenCode | izin istekleri onaylanır |
 | Claude Code | izin köprüsünden gelen istekler onaylanır |
-| agy | komut ve URL okuma istekleri onaylanır; dosya okuma/yazma istekleri sorulur (agy hedefi bildirmez). agy `--sandbox` komutları ve dosya okumayı zaten sormadan çalıştırır (yetkiden bağımsız, gizli dosyalar dahil). Verilen tür o turun sonuna kadar geçerlidir. |
+| agy | yalnız URL okuma isteği onaylanır; komut ve dosya izinleri sorulur (agy hedefi bildirmez). agy `--sandbox` komutları ve dosya okumayı zaten sormadan çalıştırır (yetkiden bağımsız, gizli dosyalar dahil) |
 | Öteki cihaz (claude, codex, opencode, agy) | kapsanmaz: izin köprüsü yok, yetki bilgisi gönderilmez; iş orada kendi kipiyle çalışır |
 
-Her arka uçta yine sorulan: silme (`rm` vb.), `sudo`, zorla gönderme, gizli dosya ve anahtarlar, yetki ayarları, bellek
+Yalnız bilinen araçlar (kabuk, dosya, arama, web, alt ajan) onaylanır; MCP ve tanınmayan araçlar ile hedefsiz istekler sorulur. Her arka uçta yine sorulan: silme (`rm` vb.), `sudo`, zorla gönderme, gizli dosya ve anahtarlar, yetki ayarları, bellek
 onay/cihaz komutları. Bu bir metin süzgecidir; betik içine gizlenmiş işlemi göremez.
 
 Sınırlar (izin istekleri): Botun kendi ayar/durum/token dosyalarına ve kimlik

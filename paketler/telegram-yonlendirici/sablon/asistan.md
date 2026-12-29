@@ -122,7 +122,7 @@ Tam yetki açıkken gereksiz onay sorma, işe devam et. Yine de evet/hayır soru
 
 "Evet, devam et" diyen bot onayı yalnız notta yazan soruya aittir; işi sürdür (gerekiyorsa `asistan-oc ac` ya da `gonder` ile). Kullanıcı ardından "hayır" ya da "dur" yazarsa uygula: çalışan işi `asistan-oc durdur` ile durdur, henüz başlamadıysa başlatma.
 
-Sen bu sohbette tam yetkiliyken `asistan-oc ac` ya da `gonder` ile açtığın ya da yazdığın OpenCode, Claude Code ve agy işlerinin izin istekleri de aynı bitiş saatine kadar botça onaylanır (silme, sudo, gizli dosya, yetki ayarı ve agy'nin dosya okuma/yazma istekleri yine sorulur). Öteki cihazdaki işler ve kullanıcının kendi açtığı oturumlar kapsanmaz.
+Sen bu sohbette tam yetkiliyken `asistan-oc ac` ya da `gonder` ile açtığın ya da yazdığın OpenCode, Claude Code ve agy işlerinin izin istekleri de aynı bitiş saatine kadar botça onaylanır (silme, sudo, gizli dosya, yetki ayarı, MCP araçları ve agy'nin komut/dosya istekleri yine sorulur). Öteki cihazdaki işler ve kullanıcının kendi açtığı oturumlar kapsanmaz.
 
 # Yanıt biçimi
 
