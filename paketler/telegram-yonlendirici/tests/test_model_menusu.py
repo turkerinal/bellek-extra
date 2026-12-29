@@ -283,6 +283,16 @@ class GecisYetenegiTest(MenuOrtam):
         self.assertEqual(self.durum.v["asistan_sid"], agy_sid)
         self.assertEqual(self.bilesik.oturum(agy_sid)["model"], {"providerID": "agy", "id": "gemini-4-neon-medium"})
 
+    def test_eski_efor_dugmesi_onay_ve_listeyi_yeniden_denetler(self):
+        self.kur(OC_KATALOG)
+        for i, ref in enumerate(({"providerID": "agy", "id": "gemini-4-neon-low"}, {"providerID": "claude-agent", "id": "kalkmis"})):
+            bid = self.bot.bekleyen_ekle({"tur": "me", "hedef": "ses_asis", "ref": ref, "secenekler": ["low"], "mesaj_id": 900 + i})
+            self.uid += 1
+            self.bot.isle({"update_id": self.uid, "callback_query": {
+                "id": "c", "from": {"id": 7}, "data": f"me|{bid}|0", "message": {"message_id": 900 + i, "chat": {"id": 42}}}})
+            self.assertEqual(self.durum.v["asistan_sid"], "ses_asis")
+            self.assertTrue(any("artık geçerli değil" in str(x) for x in self.tg.duzenlenen[-1:]), ref)
+
     def test_opencode_erisilemezken_model_menusu_cli_gecisine_izin_verir(self):
         self.kur(OpenCodeHata("bağlantı reddedildi"))
         self.oc.oturum = lambda sid: (_ for _ in ()).throw(OpenCodeHata("bağlantı reddedildi"))

@@ -43,7 +43,7 @@ class IzinDugmeleriTest(unittest.TestCase):
         self.ayar = ayar(dizinler=[str(self.proje)], asistan_model={"providerID": "claude-code", "id": "sonnet"},
                          asistan_yonerge=str(yonerge), arka_uclar=["claude-code", "agy"], izleme_azami_sn=10)
         (A.AYAR_DIZINI / "ayar.json").write_text(json.dumps(self.ayar), encoding="utf-8")
-        self._which = mock.patch.object(CO.shutil, "which", side_effect=lambda ad: f"/usr/bin/{ad}")
+        self._which = mock.patch.object(CO.shutil, "which", side_effect=lambda ad, **k: f"/usr/bin/{ad}")
         self._which.start()
         self._home = mock.patch.object(Path, "home", return_value=kok / "ev")
         self._home.start()

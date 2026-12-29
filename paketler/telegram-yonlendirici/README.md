@@ -36,6 +36,18 @@ kullanılacağını modelin sağlayıcısı belirler:
   (`git status …`), dosya araçlarında yalnız o yolu kapsar; kabuk zinciri, yönlendirme ya da alt kabuk içeren komut
   her seferinde yeniden sorulur. Kapsam Telegram iletisinde yazar. (İzin durumu oturum dizinindedir; Bash izni
   verilmiş bir iş aynı kullanıcı olarak çalıştığı için bunu değiştirebilir: Bash onayı zaten tam güven demektir.)
+- **agy yalıtımı (bubblewrap):** agy yalnız proje klasörünü, kendi girişini (`~/.gemini`) ve sistem programlarını görür;
+  ev dizininin kalanı ve öteki projeler yoktur. Git ayarı ve kancaları, agy ayarı ve projedeki ajan/eklenti ayar kökleri
+  (`.agents`, `.agent`, `_agents`, `_agent`, eklenti bildirimleri dahil) salt okunurdur; worktree içinde Git çalışır.
+  `bwrap` yoksa agy başlamaz ve nedenini yazar. Ev dizini, sistem ya da gizli ayar klasörü proje olamaz. Anahtarlık
+  yalıtımın dışındadır: agy kendi giriş dosyasını kullanır; o yoksa bir kez `SSH_TTY=1 agy login` gerekir. Asistan
+  agy'deyken bot durumu, kasa ve OpenCode servis bilgisi de görünür, bot anahtarı (`token`) görünmez. **Kalan risk:**
+  ağ açıktır (yerel ağ dahil); agy'nin girişi, MCP ayarı ve eski konuşmaları içeriden okunabilir; projedeki betikler
+  sonradan dışarıda çalıştırılırsa korumasızdır. İçeride yeni açılan ajan ayarları ve eklentileri iş bitince (zaman aşımı
+  ve `SIGTERM`/`SIGHUP` kesintisi dahil) `.agy-karantina` ekiyle kenara alınır, yeni Git depolarının ayarı ve kancaları
+  temizlenir; işçi zorla (`SIGKILL`) öldürülürse kurtarma kaydı sonraki bot yoklamasında ya da yeni kafes açılışında
+  kendiliğinden temizlenir (kurtarmadan önce o klasörde elle kafessiz agy açılırsa dar bir pencere kalır). Sabit
+  `agy models` ve `agy /usage` sorguları yalıtılmaz (model metin görmez).
 - **İzinler — agy iş oturumu:** `--sandbox` ve yıkıcı komut reddi (rm, sudo, git push/reset/clean, dd, mkfs, shred,
   chown) her zaman açıktır. Başsız agy onay soramaz: reddettiği ilk eylemde turu `denied_actions` ile bitirir.
   İşçi bunu bekleyen izin olarak yazar (`agy Bash`, `command(*)` gibi; agy hedefi bildirmez). Onaylanınca konuşma o
@@ -286,9 +298,10 @@ düşer. Üç yol:
 
 - Ajan yanıtının son kısmında (son 300 karakter) "tam yetki" isterse altında **🔓 Tam yetki ver** / **✖ Verme**
   çıkar. Seçim oturuma mesaj olarak gider; ajan işe devam eder. Komutla biten yanıtta komut düğmesi önceliklidir.
-- `/yetki` asistan oturumu için düğmeyle verir, uzatır ya da geri alır; `/yetki kapat` hemen geri alır.
-- `/yetki 30dk`, `/yetki 2sa` ya da `/yetki 1.5` (saat) süreyi bu sefere özel seçer (15 dk–24 sa);
-  `/yetki hepsini kapat` tüm sohbetlerde geri alır. Yetkili sohbetler `/aktif` ve `/calisan` panelinde 🔓
+- `/yetki` düğmeli ekran açar: durum, kalan süre ve yetkili öteki sohbetler; aç, yenile, kapat, tek tek kapat ve hepsini
+  kapat düğmeleri aynı iletide çalışır. Eskimiş ekran yetki vermez, yalnız güncel durumu gösterir. Ekranı yalnız
+  eşleştirilmiş hesap açar; asistan ya da iş metni açtıramaz.
+- Yazarak da olur: `/yetki kapat`, `/yetki hepsini kapat`, `/yetki 30dk`, `/yetki 2sa`, `/yetki 1.5` (15 dk–24 sa). Yetkili sohbetler `/aktif` ve `/calisan` panelinde 🔓
   ile görünür; her "Otomatik izin" notunda **🔒 Yetkiyi kapat** düğmesi vardır.
 - Bot o sohbette yanıt beklemiyorken de (ör. iş OpenChamber'dan başladıysa) tam yetkili sohbetin izinleri yoklanır.
 - İzin sorusundaki **🔓 İzin ver + bu sohbete tam yetki** satırı isteği onaylar ve yetkiyi açar.
@@ -298,22 +311,26 @@ o sohbette yanıt bekleyen izin soruları da onaylanır. Her otomatik onay servi
 
 **Onay soruları.** Asistan sohbetinde yetki açıkken asistanın evet/hayır sorusu `[[onay:otomatik]]` işaretiyle
 bitiyorsa bot düğme çıkarmaz, soruyu "✅ Tam yetkiyle onaylandı" satırıyla gösterir ve onayı (onay kaydına bağlı,
-bot verdiği yazılı) asistana kendisi iletir. İşaret yoksa, soruda silme/ödeme/PIN/gizli/yetki gibi bir söz geçiyorsa,
-kullanıcı bu arada yeni ileti yazdıysa ya da art arda 5 onay olduysa düğme kalır. İş sonucu metnindeki işaret ve bot
-notu taklitleri etkisizleştirilir; yine de iş sonucundan etkilenen asistanın işareti kendisi koyma riski vardır.
+bot verdiği yazılı) asistana kendisi iletir. İşaret yoksa, soruda tanınan sıradan sözler dışında
+bir şey geçiyorsa, kullanıcı bu arada yeni ileti yazdıysa ya da art arda 5 onay olduysa düğme kalır. İş sonucunu işleyen
+turda ve sonrasında, kullanıcı yeni ileti yazana dek hiçbir soru kendiliğinden onaylanmaz. Onaya yanıt olarak yazılan
+"hayır", "iptal" ya da "vazgeç" asistana gider; asistan başlayan işi durdurur. Kalan risk: asistan sizin iletinizi işlerken
+bir işin çıktısını `asistan-oc durum` ile okuyup ondan etkilenebilir.
 
-**Kapsam.** Asistan sohbetinin yetkisi, asistanın `asistan-oc` ile açtığı ya da yazdığı bu cihazdaki işleri aynı
-bitişe kadar kapsar (her onayda kayda yeniden bakılır):
+**Kapsam.** Asistan sohbetinin yetkisi, yetki açıkken asistanın `asistan-oc ac` ile açtığı bu cihazdaki işleri aynı bitişe
+kadar kapsar (her onayda kayda yeniden bakılır). Kendi açtığınız sohbet, asistan oraya yazdı diye kapsama girmez. Yetki
+kapanınca bağ silinir; yeniden açmak eski işleri geri getirmez, bir işte ayrıca kapatılan yetki o işte kapalı kalır:
 
 | Arka uç | Tam yetkide |
 |---|---|
 | OpenCode | izin istekleri onaylanır |
 | Claude Code | izin köprüsünden gelen istekler onaylanır |
-| agy | yalnız URL okuma isteği onaylanır; komut ve dosya izinleri sorulur (agy hedefi bildirmez). agy `--sandbox` komutları ve dosya okumayı zaten sormadan çalıştırır (yetkiden bağımsız, gizli dosyalar dahil) |
+| agy | yalnız URL okuma isteği onaylanır; komut ve dosya izinleri sorulur (agy hedefi bildirmez). agy komutları ve dosya okumayı sormadan çalıştırır, ama yalıtım içinde yalnız proje klasörünü görür |
 | Öteki cihaz (claude, codex, opencode, agy) | kapsanmaz: izin köprüsü yok, yetki bilgisi gönderilmez; iş orada kendi kipiyle çalışır |
 
 Yalnız bilinen araçlar (kabuk, dosya, arama, web, alt ajan) onaylanır; MCP ve tanınmayan araçlar ile hedefsiz istekler sorulur. Her arka uçta yine sorulan: silme (`rm` vb.), `sudo`, zorla gönderme, gizli dosya ve anahtarlar, yetki ayarları, bellek
-onay/cihaz komutları. Bu bir metin süzgecidir; betik içine gizlenmiş işlemi göremez.
+onay/cihaz komutları. Süzgeç yalnız tanıdığı sıradan komutları geçirir; tanımadığını, çözemediğini ve
+4000 karakterden uzununu sorar. Bu bir metin süzgecidir: çalıştırılan betiğin ya da testin içini göremez.
 
 Sınırlar (izin istekleri): Botun kendi ayar/durum/token dosyalarına ve kimlik
 bilgilerine (`~/.ssh`, `~/.gnupg`, `.netrc`, gh ve OpenCode kimlikleri) dokunan izin tam yetkide de sorulur. bellek
