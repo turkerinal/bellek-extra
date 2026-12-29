@@ -81,6 +81,41 @@ class DugmeAkisiTest(test_komut.DugmeTest):
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
 
 
+class AsistanNotuTest(test_komut.DugmeTest):
+    test_komutla_biten_yanitta_calistir_dugmesi = test_komutsuz_yanitta_dugme_yok = None
+    test_calistir_ciktiyi_gosterir_ve_oturuma_gonderir = test_ikinci_dokunus_calistirmaz = None
+    test_vazgec_calistirmaz = None
+
+    def ilet(self, metin):
+        self.assertTrue(self.bot._asistana_ilet(metin, 9))
+        return self.oc.gonderilen[-1][1]
+
+    def test_acilis_ve_kapanis_bir_kez_bildirilir(self):
+        self.durum.v["asistan_sid"] = "ses_cat"
+        self.assertNotIn("Bot notu", self.ilet("bir"))
+        self.bot.tam_yetki_ver("ses_cat")
+        self.assertEqual(self.oc.gonderilen[-1][1], "bir")  # ayrı ileti gönderilmez
+        self.assertIn("tam yetki açık", self.ilet("iki"))
+        self.assertEqual(self.ilet("üç"), "üç")
+        self.bot.tam_yetki_al("ses_cat")
+        self.assertIn("tam yetki kapandı", self.ilet("dört"))
+        self.assertEqual(self.ilet("beş"), "beş")
+
+    def test_sure_dolunca_bildirilir(self):
+        self.durum.v["asistan_sid"] = "ses_cat"
+        self.bot.tam_yetki_ver("ses_cat")
+        self.ilet("bir")
+        self.durum.v["tam_yetki"]["ses_cat"] = time.time() - 1
+        self.assertIn("tam yetki kapandı", self.ilet("iki"))
+
+    def test_dugmeyle_istekte_not_yinelenmez(self):
+        m = self.yanit_al("Tam yetki verir misiniz?")  # düğme iş oturumunda çıkar
+        self.durum.v["asistan_sid"] = "ses_cat"         # karar asistan yolundan iletilsin
+        self.bas(m, "v")
+        self.assertIn("tam yetki verdim", self.oc.gonderilen[-1][1])
+        self.assertNotIn("Bot notu", self.oc.gonderilen[-1][1])
+
+
 class KomutTest(test_komut.DugmeTest):
     test_komutla_biten_yanitta_calistir_dugmesi = test_komutsuz_yanitta_dugme_yok = None
     test_calistir_ciktiyi_gosterir_ve_oturuma_gonderir = test_ikinci_dokunus_calistirmaz = None

@@ -31,7 +31,7 @@ from . import ses as SES
 from . import uzun_ses as UZUN_SES
 from .asistan_cli import KUYRUK_ADI, evren_saglayicilari
 from .karar import Karar
-from .arka_uc import (Bilesik, arka_uc_adi, asistan_modeli, calisan_oturumlar, etkin_arka_uclar,
+from .arka_uc import (Bilesik, agy_suz, arka_uc_adi, asistan_modeli, calisan_oturumlar, etkin_arka_uclar,
                       oturum_arka_ucu, sohbet_modeli)
 from .opencode import (OpenCode, OpenCodeHata, ServisHata, _maskele, efor_duzelt, hata_ozeti, is_durumu,
                        oturum_calisiyor_mu, son_etkinlik, son_metin, ucretsiz_model)
@@ -1772,6 +1772,10 @@ class Bot:
             if not [u for u in uyarilar if not u.startswith("Son tam listede")] and onceki != gruplar:
                 self.durum.v["model_gruplari"] = gruplar  # yalnız arka uç uyarısı yokken "tam liste" sayılır
                 self.durum.kaydet()
+        # Grup kaydından SONRA: bu kalıcı uyarı "tam liste" kaydını engellemesin.
+        ms, agy_uyari = agy_suz(self.oc, ms)
+        if agy_uyari:
+            uyarilar.append(agy_uyari)
         return ms, uyarilar
 
     def _modeller(self) -> list[dict]:
@@ -1797,7 +1801,9 @@ class Bot:
         if len(bulunan) > 1:
             return None, "Birden çok sağlayıcıda var, sağlayıcıyı da yazın: " + ", ".join(
                 f"{m['providerID']}/{m['id']}" for m in bulunan)
-        return None, f"Model bulunamadı: {metin}. Seçmek için yalnız /model yazın."
+        yok = self.oc.agy_listede_yok() if hasattr(self.oc, "agy_listede_yok") else []
+        ek = " agy'nin model listesinde yok." if metin.rpartition("/")[2] in yok else ""
+        return None, f"Model bulunamadı: {metin}.{ek} Seçmek için yalnız /model yazın."
 
     def _model_ref_duzelt(self, ref: dict) -> tuple[dict, str | None]:
         """Ref'in eforunu model tanımına göre doğrular; desteklenmeyen efor gönderilmez ve kullanıcıya söylenir."""
@@ -2049,6 +2055,8 @@ class Bot:
         ek = f" · sayfa {sayfa + 1}/{sayfa_sayisi}" if sayfa_sayisi > 1 else ""
         not_ = (f"\n(Farklı arka uç: seçince asistan {arka_uc_adi(p)} oturumuna bağlanır.)"
                 if self._asistan_mi(hedef) and self._ham_gecis_engeli(hedef, p) else "")
+        if p == "agy":
+            not_ += "".join(f"\n⚠️ {u}" for u in uyarilar if u.startswith("agy'nin model listesinde yok"))
         return f"{ad} — {len(ms)} model{ek}. Model seçin:{not_}", dugmeler
 
     def model_komutu(self, arg: str, mid: int, hedef: str | None = None) -> None:
@@ -2391,6 +2399,8 @@ class Bot:
             return False
         if sesli:
             metin += SES_NOTU
+        yetki_notu, yetki_bitis = self._yetki_notu(sid)
+        metin += yetki_notu
         try:
             mesaj = self.oc.gonder(sid, metin)
         except OpenCodeHata as e:
@@ -2398,6 +2408,8 @@ class Bot:
             if not sessiz:
                 self._yaz_sessiz(f"⚠️ Mesaj asistana iletilemedi: {_kisalt(str(e), 200)}", mid)
             return False
+        if yetki_notu:
+            self._yetki_bildirildi(sid, yetki_bitis)
         kayit = {"sid": sid, "mesaj_id": mesaj["id"], "metin": ayikla(metin), "mid": mid, "durum_mid": None,
                  "gonderim_ms": time.time() * 1000, "basla": time.time()}
         if sesli:
@@ -3560,6 +3572,30 @@ class Bot:
             gunluk(f"tam yetki geri alındı ({sid[-8:]})")
         return vardi
 
+    def _yetki_notu(self, sid: str) -> tuple[str, float | None]:
+        """Asistana en son bildirilenden bu yana tam yetki açıldı, yenilendi ya da kapandıysa sonraki mesaja eklenecek
+        not (yoksa "") ve geçerli bitiş. Ayrı ileti gönderilmez, yeni tur başlatılmaz."""
+        bitis = self.tam_yetki_bitis(sid)
+        with self.durum.kilit:
+            onceki = (self.durum.v.get("yetki_bildirilen") or {}).get(sid)
+        if bitis == onceki:
+            return "", bitis
+        if bitis:
+            return (f"\n\n[Bot notu — kullanıcı yazmadı] Bu sohbette tam yetki açık (kalan {self._sure_metni(bitis)}): "
+                    "izin istekleri sormadan onaylanır, işe onay sormadan devam et. Geri alınamaz ya da dışa dönük "
+                    "işler (git push, yayın, kalıcı silme, ödeme) için yine sor."), bitis
+        return ("\n\n[Bot notu — kullanıcı yazmadı] Bu sohbetteki tam yetki kapandı (süresi doldu ya da geri "
+                "alındı); izin istekleri yine kullanıcıya sorulur."), None
+
+    def _yetki_bildirildi(self, sid: str, bitis: float | None) -> None:
+        with self.durum.kilit:
+            kayit = self.durum.v.setdefault("yetki_bildirilen", {})
+            if bitis:
+                kayit[sid] = bitis
+            else:
+                kayit.pop(sid, None)
+            self.durum.kaydet()
+
     def _izin_otomatik(self, sid: str, iz: dict, mid: int) -> None:
         """Tam yetkili oturumun izin isteği: sormadan bir kez onaylanır, kullanıcıya kısa bilgi gider. Botun kendi
         dosyalarına ve kimlik bilgilerine dokunan istek tam yetkide de kullanıcıya sorulur."""
@@ -3659,6 +3695,8 @@ class Bot:
         sure = self._sure_metni(bitis)
         self._cevapla(cq["id"], f"Tam yetki: {sure}")
         if istek:
+            if self._asistan_mi(sid):  # aşağıdaki ileti bunu zaten söylüyor; not ikinci kez eklenmesin
+                self._yetki_bildirildi(sid, bitis)
             self.onaylar.iletildi(bid, self.teslim(
                         sid, f"Telegram'dan bu sohbete {sure} tam yetki verdim: izin istekleri sormadan "
                              "onaylanır, işe onay sormadan devam et. Geri alınamaz ya da dışa dönük işler (git push, "

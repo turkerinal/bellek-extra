@@ -102,17 +102,15 @@ def model_ref(metin: str) -> dict:
 
 def _katalog(oc: OpenCode, ayar: dict) -> tuple[list[dict], list[str]]:
     """Botun /model'iyle aynı süzgeç (yalnız açık sohbet modelleri) + katalog uyarıları (eksik arka uç)."""
-    from .arka_uc import sohbet_modeli
+    from .arka_uc import agy_suz, sohbet_modeli
     dizin = (ayar.get("dizinler") or [os.getcwd()])[0]
     if hasattr(oc, "modeller_ayrintili"):
         liste, uyarilar = oc.modeller_ayrintili(dizin)
     else:
         liste, uyarilar = oc.modeller(dizin), []
-    yok = oc.agy_listede_yok() if hasattr(oc, "agy_listede_yok") else []
-    if yok:  # agy'nin artık vermediği model seçilemez; sessizce de düşmez
-        liste = [m for m in liste if not (m.get("providerID") == "agy" and m.get("id") in yok)]
-        uyarilar = [*uyarilar, f"agy'nin model listesinde yok, seçilemez: {', '.join(yok)} "
-                               "(`agy models` ile bakıp ayardaki `agy_modelleri` ya da AGY_ONERI güncellenmeli)."]
+    liste, agy_uyari = agy_suz(oc, liste)
+    if agy_uyari:
+        uyarilar = [*uyarilar, agy_uyari]
     return [m for m in liste if sohbet_modeli(m)], uyarilar
 
 

@@ -100,7 +100,7 @@ Asistan ajanı kabukta yalnız `asistan-oc` aracını (`yonlendirici/asistan_cli
   (1 Claude, 2 OpenCode Go, 3 agy, 4 Evren — `evren_hesaplari` ayarı ya da `/kota` ile aynı kural, 5 diğer) ve işe
   göre önerilerle (`← …`). agy bir OpenCode sağlayıcısı değildir: bölümünde izinli modeller (`agy_modelleri` ayarı)
   ve `./bellek devret --to agy` ile nasıl kullanılacağı yazar. Sunulan bir agy modeli `agy models` çıktısında
-  yoksa adıyla bildirilir ve seçilemez. Model adları `asistan_cli.py` içindeki `AGY_ONERI`'dedir.
+  yoksa adıyla bildirilir ve seçilemez (`/model` ve `asistan-oc`). Model adları `asistan_cli.py` içindeki `AGY_ONERI`'dedir.
   `--ham` gruplamasız düz liste.
 - `asistan-oc ac --baslik "<başlık>" --model <sağlayıcı/model[#efor]> --metin "<iş>"` — sizin adınıza yeni oturum
   açar ve işi başlatır. Model ve efor oturum açılmadan doğrulanır (geçersizse seçenekler hata iletisinde); ajan
@@ -253,6 +253,8 @@ zaten oturumlara (kabuk erişimli ajanlara) mesaj gönderebildiği için yeni bi
 iki adımlı doğrulamayla koruyun.
 
 ## Tam yetki (/yetki)
+
+Asistan sohbetinde yetki açılınca, yenilenince ya da kapanınca (süre dolması dahil) bot bunu asistana gidecek\nsonraki mesajın sonuna kısa bir not olarak ekler; ayrı ileti gönderilmez.
 
 Bir sohbete süreli tam yetki verilebilir (`tam_yetki_saat`, varsayılan 6, en çok 24 saat). Süre boyunca o
 sohbetin OpenCode izin istekleri sorulmadan **bir kez** onaylanır ve Telegram'a kısa bir "🔓 Otomatik izin" notu
