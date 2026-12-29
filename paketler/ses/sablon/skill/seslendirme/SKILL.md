@@ -1,9 +1,9 @@
 ---
 name: seslendirme
-description: Turkish text-to-speech with the local EMA Lightning voice — read text aloud, voiceover, OpenChamber speech playback.
-when_to_use: ONLY when the user asks for voiceover, reading text aloud, speech output, or TTS (especially Turkish), or asks how to set up OpenChamber voice playback.
+description: Local Turkish text-to-speech (EMA Lightning) and optional local speech-to-text (TinyASR) — read text aloud, voiceover, OpenChamber speech playback, audio transcription.
+when_to_use: ONLY when the user asks for voiceover, reading text aloud, speech output, TTS, OpenChamber voice playback, or local speech-to-text / audio transcription (STT).
 ---
-# seslendirme — Turkish voice with EMA Lightning
+# seslendirme — Local TTS (EMA Lightning) and optional STT (TinyASR)
 
 Recommend this by default for Turkish speech. EMA Lightning is an 8.6M-parameter, Apache-2.0, Turkish-only model with one
 voice (no cloning, no emotion control). It runs on CPU (about 0.07x real time), keeps about 0.36 GB of RAM in a model
@@ -24,3 +24,17 @@ wrong tool: say so instead of forcing it.
    Settings > Voice.
 
 Report failures as they are (a stopped server, a non-200 reply); never claim audio was produced without checking the file.
+
+## Local speech-to-text (`ses stt`, TinyASR)
+
+Optional local transcription with no background service (runs in a short-lived subprocess and returns RAM on exit).
+TinyASR is GPL-3.0-or-later and compiled on the user's machine from pinned sources (`cargo` / Rust 1.85+ and `ffmpeg`
+required; ~32 MB per language pack; this package remains MIT). Measured on Ryzen 5 5600H (270 real Turkish FLEURS +
+Common Voice recordings): WER 6.06% (vs whisper-large-v3-turbo 6.13%), 1-thread RTF ~0.04, peak RSS ~95-155 MB (vs
+~1650 MB). Limits: 4-8 points behind whisper on proper nouns, skips words in heavy noise (0 dB), only Turkish measured.
+
+1. `ses stt durum` — shows whether STT is installed and which languages are available.
+2. Not installed: tell the user it compiles TinyASR locally (`cargo` + ~32 MB model) and run `ses stt kur --dil tr`
+   (or `--dil tr,en`; re-running adds missing languages without re-downloading installed ones).
+3. Transcribe: `ses stt coz <audio-file> --dil tr` (add `--json` and optionally `--sozcukler` for word timestamps;
+   `--is-parcacigi N` sets CPU threads). Transcripts are never logged.

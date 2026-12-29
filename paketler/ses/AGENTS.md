@@ -86,8 +86,29 @@ Dosyanın oluştuğunu ve boş olmadığını denetleyin; ses üretildi demeden 
 ## Kaldırma
 
 ```sh
-ses kaldir     # servisi, sanal ortamı ve ayarı siler (yalnız bu paketin kurduğu birim dosyası varsa servise dokunur)
+ses kaldir     # servisi, sanal ortamı ve ayarı siler (yalnız bu paketin kurduğu birim dosyası varsa servise dokunur; STT'ye dokunmaz)
+ses stt kaldir # yalnız STT veri ve ayarını siler (TTS'e dokunmaz)
 rm ~/.local/bin/ses; rm -r ~/.claude/skills/seslendirme ~/.config/opencode/skills/seslendirme
 ```
+
+## İsteğe bağlı: Sesten metne (TinyASR STT)
+
+Kullanıcı yerel sesten metne (STT / transkript) de isterse `ses stt` komutlarını kullanın (veya TTS ile birlikte
+`ses kur --stt`). TinyASR **GPL-3.0-or-later** lisanslıdır; kaynak kodu bu depoda tutulmaz, kullanıcının makinesinde
+`cargo` (Rust 1.85+) ile derlenir ve bu paket MIT kalır. Arka plan servisi açmaz; `ses stt coz` kısa ömürlü alt
+süreçte çalışıp RAM'i geri verir (~95–155 MB tepe RSS, ~32 MB dil paketi, `ffmpeg` gerekir).
+
+```sh
+cargo --version && ffmpeg -version | head -n 1   # STT önkoşulları (Rust 1.85+ ve ffmpeg)
+ses stt kur --dil tr                             # veya --dil tr,en; kurulu dili yeniden indirmez
+ses stt durum                                    # kurulu modeller ve diller
+ses stt coz kayit.wav --dil tr                   # metni stdout'a yazar (--json, --sozcukler)
+```
+
+- Yollar TTS'ten ayrıdır: `~/.local/share/bellek/ses-stt/` ve `~/.config/bellek/ses-stt.json`.
+- Birden çok paketteki dillerde sabit öncelik: `en → en-ru-uk`, `fa → fa`, `bn → bn`.
+- Ölçüm (Ryzen 5 5600H, gerçek Türkçe 270 kayıt FLEURS+Common Voice): WER %6,06 (whisper-large-v3-turbo %6,13),
+  1 iş parçacığı RTF ~0,04, tepe RSS ~95–155 MB (~1650 MB). Sınırlar: özel adlarda whisper'dan 4–8 puan geride,
+  çok gürültülü seste (0 dB) sözcük atlar, yalnız Türkçe ölçüldü.
 
 Ayrıntılar: [README.tr.md](README.tr.md).

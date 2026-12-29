@@ -257,15 +257,15 @@
   },
   {
    "ad": "ses",
-   "surum": "1.0.2",
+   "surum": "1.1.0",
    "yol": "paketler/ses",
    "ozet": {
-    "tr": "Türkçe metni yerelde EMA Lightning ile seslendirir; OpenChamber'ın sesli okuması ve ajanların seslendirme işleri için OpenAI uyumlu sunucu.",
-    "en": "Reads Turkish text aloud locally with EMA Lightning; an OpenAI-compatible server for OpenChamber read-aloud and agent voiceover tasks."
+    "tr": "Türkçe metni yerelde EMA Lightning ile seslendirir (OpenAI uyumlu sunucu); isteğe bağlı olarak TinyASR ile sesi yerelde metne çevirir (STT).",
+    "en": "Reads Turkish text aloud locally with EMA Lightning (OpenAI-compatible server) and optionally transcribes audio locally with TinyASR (STT)."
    },
    "aciklama": {
-    "tr": "8,6M parametreli, Apache-2.0, yalnız Türkçe tek sesli EMA Lightning modelini ayrı bir sanal ortamda kurar ve yalnız 127.0.0.1'de dinleyen bir systemd --user servisi (ema-tts.service) açar. Root gerekmez, bulut anahtarı gerekmez, metin makineden çıkmaz. Model ilk istekte yüklenir ve 2 saat boşta kalınca RAM'i geri verir. Yerleşik telaffuz sözlüğü ve kişisel sözlük (~/.config/bellek/ses-sozluk.json) desteklenir. bellek 0.106.0'a kadar motorun yerleşik `bellek ses` komutuydu; yollar aynıdır, eski kurulum yeniden kurulmadan tanınır.",
-    "en": "Installs the 8.6M-parameter, Apache-2.0, Turkish-only single-voice EMA Lightning model in its own virtual environment and starts a systemd --user service (ema-tts.service) that listens only on 127.0.0.1. No root, no cloud key, and text never leaves the machine. The model loads on the first request and gives its RAM back after 2 idle hours. A built-in pronunciation lexicon and a personal one (~/.config/bellek/ses-sozluk.json) are supported. Until bellek 0.106.0 it was the engine's built-in `bellek ses` command; the paths are unchanged, so an existing install is recognised without reinstalling."
+    "tr": "8,6M parametreli, Apache-2.0, yalnız Türkçe tek sesli EMA Lightning modelini ayrı bir sanal ortamda kurar ve yalnız 127.0.0.1'de dinleyen bir systemd --user servisi (ema-tts.service) açar. Root gerekmez, bulut anahtarı gerekmez, metin makineden çıkmaz. Model ilk istekte yüklenir ve 2 saat boşta kalınca RAM'i geri verir. Yerleşik telaffuz sözlüğü ve kişisel sözlük (~/.config/bellek/ses-sozluk.json) desteklenir. 1.1.0 ile isteğe bağlı yerel sesten metne (`ses stt`) eklendi: TinyASR (GPL-3.0-or-later; depoya kodu konmaz, kullanıcının makinesinde derlenir; bu paket MIT kalır) kısa ömürlü alt süreçte çalışır, arka plan servisi açmaz ve bitince RAM'i geri verir. bellek 0.106.0'a kadar motorun yerleşik `bellek ses` komutuydu; TTS yolları aynıdır, eski kurulum yeniden kurulmadan tanınır.",
+    "en": "Installs the 8.6M-parameter, Apache-2.0, Turkish-only single-voice EMA Lightning model in its own virtual environment and starts a systemd --user service (ema-tts.service) that listens only on 127.0.0.1. No root, no cloud key, and text never leaves the machine. The model loads on the first request and gives its RAM back after 2 idle hours. A built-in pronunciation lexicon and a personal one (~/.config/bellek/ses-sozluk.json) are supported. Version 1.1.0 adds optional local speech-to-text (`ses stt`): TinyASR (GPL-3.0-or-later; its source is not stored in this repo and is compiled on the user's machine; this package remains MIT) runs in a short-lived subprocess with no background daemon and returns RAM on exit. Until bellek 0.106.0 it was the engine's built-in `bellek ses` command; TTS paths are unchanged, so an existing install is recognised without reinstalling."
    },
    "anahtarlar": [
     "ses",
@@ -280,12 +280,18 @@
     "ema",
     "ema lightning",
     "openchamber ses",
-    "konusma sentezi"
+    "konusma sentezi",
+    "sesten metne",
+    "stt",
+    "transkript",
+    "speech to text",
+    "tinyasr"
    ],
    "gerekenler": [
     "Python >= 3.11",
     "~0.5 GB download (CPU torch + model), ~0.5 GB RAM while the model is loaded",
-    "systemd --user (optional; without it the server is started by hand)"
+    "systemd --user (optional; without it the server is started by hand)",
+    "Optional (STT): cargo / Rust 1.85+, ffmpeg, ~32 MB per language pack"
    ],
    "kurulum": "AGENTS.md"
   },

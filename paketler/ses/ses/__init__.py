@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-__version__ = "1.0.2"
+__version__ = "1.1.0"
 
 PORT = 8890
 SERVICE = "ema-tts.service"

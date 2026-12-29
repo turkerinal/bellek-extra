@@ -40,3 +40,34 @@ clients on this machine can use it too. It listens only on `127.0.0.1`.
   restart; all-caps abbreviations (`GPU`) match only that spelling, other words match regardless of case; an
   apostrophe suffix is kept (`GPU'yu` → `ci pi yu'yu`); map a word to itself to turn a built-in entry off. A broken
   file never blocks speech; it is only logged.
+
+## Speech-to-text (optional): TinyASR
+
+`ses` also includes optional local speech-to-text (`ses stt`) powered by [TinyASR](https://github.com/dkaraush/tinyasr)
+and its quantized INT4 models from Hugging Face (`TelegramMessenger/TinyASR`). There is no background service: each
+transcription runs in a short-lived subprocess (`python -I`) and returns its RAM as soon as it finishes. Audio never
+leaves the machine and transcripts are never written to log files.
+
+```bash
+ses stt kur --dil tr                      # compiles TinyASR locally with cargo and downloads tr (~32 MB) + Silero VAD
+ses stt kur --dil tr,en                   # adds missing language packs without re-downloading existing ones
+ses stt durum                             # installed library, models and languages
+ses stt coz kayit.ogg --dil tr            # prints transcript to stdout (supports --is-parcacigi N, --json, --sozcukler)
+ses stt kaldir                            # removes STT data and config only (does not touch TTS)
+ses kur --stt                             # installs TTS first, then STT (default: tr)
+```
+
+- **License separation:** TinyASR is licensed under **GPL-3.0-or-later**. Its source code is **not** included in this
+  repository; during `ses stt kur` the pinned source files are fetched over HTTPS with SHA-256 verification, compiled
+  on the user's machine (`cargo`, Rust 1.85+), and the source and build artifacts are deleted afterwards (only `LICENSE`
+  and `LICENSE-EXCEPTION.md` are kept). This package itself remains **MIT**.
+- **Paths & isolation:** STT stores its files in `~/.local/share/bellek/ses-stt/` and config in
+  `~/.config/bellek/ses-stt.json` (respecting `XDG_DATA_HOME` / `XDG_CONFIG_HOME`). `ses kaldir` does not touch STT,
+  and `ses stt kaldir` does not touch TTS.
+- **Language priority:** language codes are derived from the 38 model pack filenames. When a language appears in more
+  than one pack, a single pinned rule applies: `en → en-ru-uk`, `fa → fa`, `bn → bn`.
+- **Measurements (Ryzen 5 5600H, 270 real Turkish recordings from FLEURS + Common Voice):** WER **6.06%** vs
+  `whisper-large-v3-turbo` **6.13%**; 1-thread RTF **~0.04**; peak RSS **~95–155 MB** vs **~1650 MB**.
+- **Limits:** 4–8 points behind `whisper-large-v3-turbo` on proper nouns; skips words in very noisy audio (0 dB SNR);
+  only Turkish has been benchmarked.
+- **Prerequisites:** `cargo` / Rust 1.85+ (for compilation) and `ffmpeg` (for decoding audio files).

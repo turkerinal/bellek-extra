@@ -40,3 +40,33 @@ makinedeki başka istemciler de kullanabilir. Yalnız `127.0.0.1` dinler.
   büyük harfli kısaltmalar (`GPU`) yalnız aynı yazımla, diğerleri büyük/küçük harf fark etmeden eşleşir; kesmeli ek
   korunur (`GPU'yu` → `ci pi yu'yu`); bir yerleşik kaydı kapatmak için kelimeyi kendisine eşle. Bozuk dosya sesi
   engellemez, yalnız sunucu günlüğüne yazılır.
+
+## Sesten metne (isteğe bağlı): TinyASR
+
+`ses` paketi ayrıca [TinyASR](https://github.com/dkaraush/tinyasr) ve Hugging Face (`TelegramMessenger/TinyASR`)
+nicemlenmiş INT4 modelleriyle isteğe bağlı yerel sesten metne (`ses stt`) sunar. Arka plan servisi yoktur: her çözüm
+kısa ömürlü bir alt süreçte (`python -I`) çalışır ve bitince RAM'i sisteme geri verir. Ses makineden çıkmaz,
+transkript hiçbir günlüğe yazılmaz.
+
+```bash
+ses stt kur --dil tr                      # TinyASR'ı cargo ile yerelde derler; tr (~32 MB) + Silero VAD indirir
+ses stt kur --dil tr,en                   # eksik dil paketini ekler, kurulu olanı yeniden indirmez
+ses stt durum                             # kurulu kitaplık, modeller ve diller
+ses stt coz kayit.ogg --dil tr            # metni stdout'a yazar (--is-parcacigi N, --json, --sozcukler)
+ses stt kaldir                            # yalnız STT veri ve ayarını siler (TTS'e dokunmaz)
+ses kur --stt                             # önce TTS'i, ardından STT'yi (varsayılan: tr) kurar
+```
+
+- **Lisans ayrımı:** TinyASR **GPL-3.0-or-later** lisanslıdır. Kaynak kodu bu depoya **konmaz**; `ses stt kur`
+  sırasında sabitlenmiş commit'teki dosyalar HTTPS üzerinden SHA-256 doğrulamasıyla indirilir, kullanıcının makinesinde
+  (`cargo`, Rust 1.85+) derlenir ve ardından kaynak ile derleme artıkları silinir (yalnız `LICENSE` ve
+  `LICENSE-EXCEPTION.md` kalır). Bu paket **MIT** olarak kalır.
+- **Yollar ve ayrım:** STT verisi `~/.local/share/bellek/ses-stt/`, ayarı `~/.config/bellek/ses-stt.json` altındadır
+  (`XDG_DATA_HOME` / `XDG_CONFIG_HOME` desteklenir). `ses kaldir` STT'ye dokunmaz, `ses stt kaldir` TTS'e dokunmaz.
+- **Dil önceliği:** dil kodları 38 model paketinin adından türetilir. Birden çok pakette bulunan dillerde sabit tek
+  öncelik kuralı uygulanır: `en → en-ru-uk`, `fa → fa`, `bn → bn`.
+- **Ölçüm (Ryzen 5 5600H, gerçek Türkçe 270 kayıt — FLEURS + Common Voice):** WER **%6,06** (`whisper-large-v3-turbo`
+  **%6,13**); 1 iş parçacığı RTF **~0,04**; tepe RSS **~95–155 MB** (whisper **~1650 MB**).
+- **Sınırlar:** özel adlarda whisper'dan 4–8 puan geridedir; çok gürültülü seste (0 dB) sözcük atlar; yalnız Türkçe
+  ölçüldü.
+- **Gerekenler:** derleme için `cargo` / Rust 1.85+ ve ses çözümleme için `ffmpeg`.
