@@ -1454,12 +1454,15 @@ class Bot:
         if metin.startswith("/"):
             if self.komut(metin, msg):
                 return
-        if not ek_var and dur_istegi_mi(metin):
-            self._dur_komutu(msg, msg["message_id"])
-            return
+        dur_notu = ""
+        dur_mu = not ek_var and dur_istegi_mi(metin)
+        if dur_mu:
+            dur_notu = self._dur_komutu(msg, msg["message_id"])
+            if dur_notu is None:
+                return
         ham_metin = metin
         rt = msg.get("reply_to_message")
-        if rt and not ek_var and self.form_ilet.metin_yaniti(rt.get("message_id"), metin, msg["message_id"]):
+        if rt and not ek_var and not dur_mu and self.form_ilet.metin_yaniti(rt.get("message_id"), metin, msg["message_id"]):
             return
         if ek_var:
             metin += EK_NOTU
@@ -1470,7 +1473,7 @@ class Bot:
         if baglam is None:
             return
         self.yonlendir(metin, msg["message_id"], yanit_oturumu, sesli_istek=SES.sesli_yanit_istegi(ham_metin),
-                       onay_baglami=baglam, isaret=self.isaretler.yanit(msg))
+                       onay_baglami=baglam, isaret=self.isaretler.yanit(msg), bot_notu=dur_notu)
 
     def _eylem(self, ad: str = "typing") -> None:
         try:
@@ -2312,7 +2315,8 @@ class Bot:
 
     # ------------------------------------------------------------------ yönlendirme
     def yonlendir(self, metin: str, mid: int, yanit_oturumu: str | None = None, sesli: bool = False,
-                  sesli_istek: bool | None = None, onay_baglami: str = "", isaret: str = "") -> None:
+                  sesli_istek: bool | None = None, onay_baglami: str = "", isaret: str = "",
+                  bot_notu: str = "") -> None:
         """Her mesaj tek asistan oturumuna gider; hangi işe/oturuma gideceğine asistan karar verir."""
         ham = metin
         kalici_istek = SES.kalici_sesli_mod_istegi(ham)
@@ -2341,7 +2345,7 @@ class Bot:
             metin += (f"\n\n[Kullanıcı bu mesajı '{self.baslik(yanit_oturumu)}' ({yanit_oturumu}) oturumuyla ilgili "
                       "bir Telegram iletisine yanıt olarak yazdı.]")
         if not self._asistana_ilet(metin, mid, sesli=sesli, ham=ham, sesli_istek=bool(sesli_istek),
-                                   sesli_engelle=sesli_engelle, ilgili_is=ilgili_is):
+                                   sesli_engelle=sesli_engelle, ilgili_is=ilgili_is, bot_notu=bot_notu):
             self.isaretler.geri_koy(bekleyen)
 
     # ------------------------------------------------------------------ asistan kipi
@@ -2363,43 +2367,60 @@ class Bot:
         except CIHAZ.CihazHata as e:
             self.yaz(f"⚠️ Durdurulamadı: {_kisalt(str(e), 200)}", yanitla=mid)
 
-    def _dur_komutu(self, msg: dict, mid: int) -> None:
-        """Düz "dur" iletisi: yanıtlanan iş oturumunu, değilse etkin asistan oturumunu durdurur.
-        Asistan oturumu yoksa yeni oturum açmaz; araya giren kullanıcı iletisi olarak otomatik onayı keser."""
+    def _dur_komutu(self, msg: dict, mid: int) -> str | None:
+        """Düz "dur" iletisi:
+        - Bir iş oturumunun iletisine yanıtsa o işi botta deterministik durdurur ve None döner (asistana gitmez).
+        - Diğer her "dur"da asistan turu çalışıyorsa hemen keser; asistan oturumu varsa normal yoldan asistana
+          iletilmesi için bağlam notu (boş olabilir) döner. Oturum yoksa yeni oturum açmaz, /calisan ipucu verir."""
         self._kullanici_sinyali_kaydet()
         rt = msg.get("reply_to_message") or {}
-        sid = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id"))) if rt else None
-        if sid and self._asistan_mi(sid):
+        rt_sid = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id"))) if rt else None
+        # İş oturumunun iletisine yanıt: deterministik durdur, asistana iletme.
+        if rt_sid and not self._asistan_mi(rt_sid):
             try:
-                eski_calisiyor = (self.oc.calisiyor(sid) if hasattr(self.oc, "calisiyor")
-                                  else sid in self.oc.calisanlar())
+                if self.oc.durdur(rt_sid) is False:
+                    self.yaz(f"ℹ️ Durdurulacak bir şey yok, çalışan tur yoktu: {self.baslik(rt_sid)}",
+                             yanitla=mid, oturum=rt_sid)
+                else:
+                    self._is_bitir(rt_sid, takip=True)  # kesilen turun sonucu asistana iletilmez
+                    self.yaz(f"⏹ Durduruldu: {self.baslik(rt_sid)}", yanitla=mid, oturum=rt_sid)
+                    self.bitince.durdur(rt_sid, "iş durduruldu")
+            except OpenCodeHata as e:
+                self.yaz(f"⚠️ Durdurulamadı: {_kisalt(str(e), 200)}", yanitla=mid, oturum=rt_sid)
+            return None
+        # Diğer her "dur": çalışan asistan turunu kes ve oturum varsa iletiyi normal yoldan asistana ilet.
+        hedef_sid = None
+        if rt_sid:
+            try:
+                eski_calisiyor = (self.oc.calisiyor(rt_sid) if hasattr(self.oc, "calisiyor")
+                                  else rt_sid in self.oc.calisanlar())
             except OpenCodeHata:
                 eski_calisiyor = False
-            if not eski_calisiyor:
-                sid = None
-        if not sid:
-            sid = self._asistan_oturumu(mid, ac=False)
-        if sid:
-            try:
-                if self.oc.durdur(sid) is False:
-                    not_ek = ""
-                    if not rt and self._asistan_mi(sid):
-                        with self.durum.kilit:
-                            isler = list(self.durum.v.get("isler") or {})
-                        if isler:
-                            not_ek = ("\nÇalışan/izlenen işleri görmek için /calisan; bir işi durdurmak için "
-                                      "iletisine yanıt olarak \"dur\" yazın.")
-                    self.yaz(f"ℹ️ Durdurulacak bir şey yok, çalışan tur yoktu: {self.baslik(sid)}{not_ek}",
-                             yanitla=mid, oturum=sid)
-                else:
-                    if not self._asistan_mi(sid):
-                        self._is_bitir(sid, takip=True)  # kesilen turun sonucu asistana iletilmez
-                    self.yaz(f"⏹ Durduruldu: {self.baslik(sid)}", yanitla=mid, oturum=sid)
-                    self.bitince.durdur(sid, "iş durduruldu")
-            except OpenCodeHata as e:
-                self.yaz(f"⚠️ Durdurulamadı: {_kisalt(str(e), 200)}", yanitla=mid, oturum=sid)
+            if eski_calisiyor:
+                hedef_sid = rt_sid
+        asid = self._asistan_oturumu(mid, ac=False, yok_notu=" Çalışan işleri görmek için /calisan.")
+        durdur_sid = hedef_sid or asid
+        if not durdur_sid:
+            return None
+        dur_notu = ""
+        try:
+            if self.oc.durdur(durdur_sid) is not False:
+                self.yaz(f"⏹ Durduruldu: {self.baslik(durdur_sid)}", yanitla=mid, oturum=durdur_sid)
+                self.bitince.durdur(durdur_sid, "iş durduruldu")
+                dur_notu = ("\n\n[Bot notu — kullanıcı yazmadı] Bot bu \"dur\" üzerine çalışan asistan turunu "
+                            "durdurdu; süren bir iş varsa durdur, henüz başlamadıysa başlatma.")
+        except OpenCodeHata as e:
+            hata = _kisalt(str(e), 200)
+            self.yaz(f"⚠️ Durdurulamadı: {hata}", yanitla=mid, oturum=durdur_sid)
+            dur_notu = (f"\n\n[Bot notu — kullanıcı yazmadı] Bot çalışan asistan turunu durdurmayı denedi ancak "
+                        f"hata aldı ({_kisalt(str(e), 160)}); kullanıcının \"dur\" isteğini yine de uygula "
+                        "(süren işi durdur, henüz başlamadıysa başlatma).")
+        if not asid:
+            return None
+        return dur_notu
 
-    def _asistan_oturumu(self, mid: int | None = None, ac: bool = True, uyar: bool = True) -> str | None:
+    def _asistan_oturumu(self, mid: int | None = None, ac: bool = True, uyar: bool = True,
+                         yok_notu: str = "") -> str | None:
         """Asistan oturumunun kimliği; yoksa, silinmiş ya da arşivlenmişse yenisini açar ve kullanıcıya söyler.
         OpenCode'a ulaşılamazsa None (uyar=True ise kullanıcıya söylenir; yeni oturum açılmaz).
         ac=False: yalnız bakan/durduran işlemler (/son, /aktif, düz "dur") için; oturum yoksa açmaz, kullanıcıya söyler."""
@@ -2420,7 +2441,7 @@ class Bot:
                 neden = "önceki oturum bulunamadı"
         if not ac:
             if uyar:
-                self._yaz_sessiz(f"ℹ️ Asistan oturumu yok ({neden if sid else 'henüz açılmadı'}); bir mesaj yazınca açılır.", mid)
+                self._yaz_sessiz(f"ℹ️ Asistan oturumu yok ({neden if sid else 'henüz açılmadı'}); bir mesaj yazınca açılır.{yok_notu}", mid)
             return None
         istenen = self._asistan_modeli()
         ref, efor_uyari = self._model_ref_duzelt(istenen)
@@ -2471,7 +2492,8 @@ class Bot:
 
     def _asistana_ilet(self, metin: str, mid: int | None, sesli: bool = False, sessiz: bool = False,
                        ham: str | None = None, kaynak_is: str | None = None,
-                       sesli_istek: bool = False, sesli_engelle: bool = False, ilgili_is: str | None = None) -> bool:
+                       sesli_istek: bool = False, sesli_engelle: bool = False, ilgili_is: str | None = None,
+                       bot_notu: str = "") -> bool:
         """Metni asistan oturumuna yollar ve yanıtını izler (yanıt Telegram'a gelir). Gidemezse False.
         ham: kullanıcının değiştirilmemiş metni (asistan-oc --kullanici-mesaji bunu taşır; C6).
         kaynak_is: iş sonucu iletiliyorsa işin oturumu; yanıttaki düğmeler ve Telegram yanıt eşlemesi ona bağlanır.
@@ -2489,6 +2511,8 @@ class Bot:
             with self.durum.kilit:
                 self.durum.v["oto_onay_sayisi"] = 0
                 self.durum.v["son_ileti"] = time.time()  # gönderim sürerken de araya giren ileti görülsün
+        if bot_notu:
+            metin += bot_notu
         yetki_notu, yetki_bitis = self._yetki_notu(sid, ham is not None)
         metin += yetki_notu
         try:

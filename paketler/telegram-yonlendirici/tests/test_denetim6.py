@@ -92,8 +92,10 @@ class DurTest(Ortam6):
         asid = self.asistan_kur()
         self.oc.calisan = {"ses_is", asid}
         self.durum.esle([30], "ses_is")
+        n_oc = len(self.oc.gonderilen)
         self.dur(yanit=30)
         self.assertEqual(self.oc.durdurulan, ["ses_is"])
+        self.assertEqual(len(self.oc.gonderilen), n_oc)  # iş iletisine yanıt asistana gitmez
         self.assertIn("Uzun iş", self.tg.giden[-1]["metin"])
         self.assertIn("Durduruldu", self.tg.giden[-1]["metin"])
 
@@ -101,22 +103,94 @@ class DurTest(Ortam6):
         asid = self.asistan_kur()
         self.oc.calisan = {asid}
         self.durum.esle([31], asid)
+        n_oc = len(self.oc.gonderilen)
         self.dur(yanit=31)
         self.assertEqual(self.oc.durdurulan, [asid])
+        self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+        hedef, giden = self.oc.gonderilen[-1]
+        self.assertEqual(hedef, asid)
+        self.assertTrue(giden.startswith("dur"))
+        self.assertIn("[Bot notu — kullanıcı yazmadı]", giden)
+        self.assertIn("çalışan asistan turunu durdurdu", giden)
 
-    def test_b4_bosta_asistan_varken_duz_dur_baska_isi_tahmin_etmez(self):
+    def test_b4_bosta_asistan_varken_duz_dur_baska_isi_tahmin_etmez_ve_asistana_iletir(self):
         asid = self.asistan_kur()
         self.cli_sessiz("gonder", "ses_is", "--metin", "uzun iş")
         self.bot._isler_oku()
         self.oc.calisan = {"ses_is"}
         cagrilar = []
         self.oc.durdur = lambda sid: (cagrilar.append(sid), sid == "ses_is")[1]
+        n_tg, n_oc = len(self.tg.giden), len(self.oc.gonderilen)
         self.dur(mid=55)
         self.assertEqual(cagrilar, [asid])
-        self.assertNotIn("ses_is", cagrilar)
-        self.assertIn("çalışan tur yoktu", self.tg.giden[-1]["metin"])
-        self.assertIn("/calisan", self.tg.giden[-1]["metin"])
+        self.assertNotIn("ses_is", cagrilar)  # bot başka işi tahmin edip durdurmaz
+        # asistan boşta olduğundan "dur" asistana normal yoldan iletilir (süren işi asistan durdurabilir)
+        self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+        self.assertEqual(self.oc.gonderilen[-1][0], asid)
+        self.assertTrue(self.oc.gonderilen[-1][1].startswith("dur"))
+        self.assertFalse(any("Durdurulacak bir şey yok" in g["metin"] for g in self.tg.giden[n_tg:]))
         self.assertNotEqual(asid, "ses_is")
+
+    def test_duz_dur_mesgul_asistani_keser_ve_baglamla_iletir(self):
+        asid = self.asistan_kur()
+        self.oc.calisan = {asid}
+        n_oc = len(self.oc.gonderilen)
+        self.dur(mid=56)
+        self.assertEqual(self.oc.durdurulan, [asid])
+        self.assertTrue(any("Durduruldu" in g["metin"] for g in self.tg.giden))
+        self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+        hedef, giden = self.oc.gonderilen[-1]
+        self.assertEqual(hedef, asid)
+        self.assertTrue(giden.startswith("dur"))
+        self.assertIn("[Bot notu — kullanıcı yazmadı] Bot bu \"dur\" üzerine çalışan asistan turunu durdurdu", giden)
+
+    def test_duz_dur_durdurma_hatasinda_bildirir_ve_iletiyi_kaybetmez(self):
+        asid = self.asistan_kur()
+
+        def bozuk(sid):
+            raise OpenCodeHata("kesilemedi")
+
+        self.oc.durdur = bozuk
+        n_oc = len(self.oc.gonderilen)
+        self.dur(mid=57)
+        self.assertTrue(any("Durdurulamadı: kesilemedi" in g["metin"] for g in self.tg.giden))
+        self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+        hedef, giden = self.oc.gonderilen[-1]
+        self.assertEqual(hedef, asid)
+        self.assertTrue(giden.startswith("dur"))
+        self.assertIn("[Bot notu — kullanıcı yazmadı]", giden)
+        self.assertIn("kesilemedi", giden)
+
+    def test_duz_dur_acik_soru_varken_otomatik_onay_verilmez_ve_baglam_korunur(self):
+        asid = self.asistan_kur()
+        self.bot.tam_yetki_ver(asid)
+        self.durum.v["bekleyen"]["b_q"] = {
+            "tur": "evet", "oturum": asid, "soru": "Sürümü göndereyim mi?",
+            "ileti": "Sürümü göndereyim mi?", "mesaj_id": 62, "t": time.time(),
+        }
+        self.durum.v["son_yanit_ileti"] = 62
+        self.durum.v["oto_onay_sayisi"] = 2
+        self.durum.esle([62], asid)
+        basla = time.time() - 5
+        self.dur(yanit=62, mid=63)
+        # soru açık kalır, otomatik onay verilmez
+        self.assertIn("b_q", self.durum.v["bekleyen"])
+        self.assertEqual(self.durum.v["oto_onay_sayisi"], 0)
+        self.assertGreater(self.durum.v["son_ileti"], basla)
+        # ileti açık soru bağlamı ve bot notuyla asistana iletilir
+        hedef, giden = self.oc.gonderilen[-1]
+        self.assertEqual(hedef, asid)
+        self.assertIn("[Onay kaydı #b_q", giden)
+        self.assertIn("Sürümü göndereyim mi?", giden)
+        self.assertIn("[Bot notu — kullanıcı yazmadı]", giden)
+        # aynı tur için otomatik onay denendiğinde düğme kalır
+        kayit = {"sid": asid, "mesaj_id": "m_oto_q", "metin": "x", "mid": 62, "durum_mid": None,
+                 "gonderim_ms": 0, "basla": basla}
+        n_tg = len(self.tg.giden)
+        self.assertTrue(self.bot._yanit_teslim(
+            kayit, "Sürümü göndereyim mi?\n\n[[onay:otomatik]]", "succeeded", "a_oto_q"))
+        self.assertTrue(self.tg.giden[n_tg]["dugmeler"])
+        self.assertFalse(any("bot kendiliğinden" in m for _, m in self.oc.gonderilen))
 
     def test_b5_asistan_oturumu_yokken_dur_son_aktif_oturum_acmaz(self):
         for komut in ("dur", "/son", "/aktif"):
@@ -124,6 +198,8 @@ class DurTest(Ortam6):
                                                        "from": {"id": 7}, "text": komut}})
             self.assertEqual(self.oc.acilan, [], komut)
             self.assertIn("oturumu yok", self.tg.giden[-1]["metin"], komut)
+            if komut == "dur":
+                self.assertIn("/calisan", self.tg.giden[-1]["metin"])
 
     def test_duz_dur_ve_hayir_otomatik_onayi_keser(self):
         asid = self.asistan_kur()

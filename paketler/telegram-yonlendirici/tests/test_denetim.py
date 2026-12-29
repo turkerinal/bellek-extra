@@ -143,9 +143,11 @@ class HataIletisiTest(Ortam):
 
     def test_dur_calisan_tur_yoksa_durduruldu_demez(self):
         self.durum.v["asistan_sid"] = "ses_cat"
+        self.durum.esle([9], "ses_mid")
         self.oc.durdur = lambda sid: False
         self.bot.isle({"update_id": 1, "message": {"message_id": 1, "chat": {"id": 42, "type": "private"},
-                                                   "from": {"id": 7}, "text": "dur"}})
+                                                   "from": {"id": 7}, "text": "dur",
+                                                   "reply_to_message": {"message_id": 9}}})
         self.assertNotIn("⏹ Durduruldu", self.tg.giden[-1]["metin"])
         self.assertIn("çalışan tur yoktu", self.tg.giden[-1]["metin"])
 

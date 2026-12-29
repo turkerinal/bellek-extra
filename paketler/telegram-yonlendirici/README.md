@@ -582,7 +582,7 @@ asistan oturumunu yeniden kullanır; bir iş iletisine yanıt olarak yazılan `/
 değiştirir ve iş oturumu yalnız kendi arka ucundaki modellere geçer, ötekiler 🚫 ile nedeni ve modelleriyle görünür), `/efor`, `/son`, `/yetki` — bunlar asistan oturumuna uygulanır (asistan oturumu yokken `/son`, `/aktif` ve düz `"dur"` yeni oturum açmaz); `/kota`,
 `/calisan`, `/bekleyen`, `/pano`, `/oneriler`, `/yardim [konu]`.
 
-- Çalışan asistanı durdurmak için düz `"dur"` yazın; bir iş iletisine (veya öteki cihazdaki işin iletisine) yanıt olarak yazılan `"dur"` o işi doğrudan durdurur. Düz `"dur"` ve `"hayır"` otomatik onayı da keser. Eski `/dur` ve `/durdur` komutları kaldırıldı; yazılırsa bot hiçbir oturum açmadan ya da asistana iletmeden `"dur"` yazılmasını hatırlatır.
+- Çalışan asistanı durdurmak için düz `"dur"` yazın; bir iş iletisine (veya öteki cihazdaki işin iletisine) yanıt olarak yazılan `"dur"` o işi doğrudan durdurur ve asistana gitmez. Diğer `"dur"` iletilerinde bot asistanın çalışan turunu hemen keser ve asistan oturumu varsa iletiyi normal bağlamıyla (turu kestiğini bot notuyla ekleyerek) asistana da iletir; böylece süren iş durdurulabilir veya bekleyen iş başlatılmaz. Asistan oturumu yoksa yeni oturum açılmaz ve `/calisan` ipucu verilir. Düz `"dur"` ve `"hayır"` otomatik onayı da keser. Eski `/dur` ve `/durdur` komutları kaldırıldı; yazılırsa bot hiçbir oturum açmadan ya da asistana iletmeden `"dur"` yazılmasını hatırlatır.
 
 - `/yardim` kısa bir özet ve komut listesidir; `/yardim izin`, `/yardim komut`, `/yardim yetki`, `/yardim ses`, `/yardim uzak`, `/yardim pano`
   o konuyu ayrıca anlatır. Eşleşince kısa bir karşılama ve bu özet gelir.
