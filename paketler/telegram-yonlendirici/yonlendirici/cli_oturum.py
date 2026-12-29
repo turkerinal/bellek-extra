@@ -35,8 +35,9 @@ import sys
 import time
 from pathlib import Path
 
+from . import agy_kafes
 from . import ayar as A
-from .opencode import OpenCodeHata, _maskele
+from .opencode import _SERVIS_YOLLARI, OpenCodeHata, _maskele
 
 CLAUDE_SAGLAYICI = "claude-code"
 AGY_SAGLAYICI = "agy"
@@ -782,6 +783,10 @@ def agy_kancasi_var(vault: Path) -> bool:
     return False
 
 
+AGY_GIRISSIZ_RE = re.compile(r"not signed in|agy login|authentication (?:required|timed out)|waiting for authentication", re.I)
+OPENCODE_SERVIS = tuple(Path(os.path.expanduser(p)) for p in _SERVIS_YOLLARI)
+
+
 class AgySurucu:
     def __init__(self, sid: str, depo: Depo, ayar: dict, calistir=None, uyu=time.sleep):
         self.sid, self.depo, self.ayar = sid, depo, ayar
@@ -825,6 +830,28 @@ class AgySurucu:
             cmd += ["--conversation", cli["oturum"]]
         return cmd
 
+    def _kafesle(self, cmd: list[str], cwd: str, meta: dict) -> list[str]:
+        """agy yalnız projeyi (asistan: asistan-oc'nin gereklerini) görür; yalıtılamıyorsa çalışmaz."""
+        yaz: list = []
+        oku: list = []
+        if meta.get("agent") == ASISTAN_AJAN:
+            oc = shutil.which(ASISTAN_KOMUT)
+            paket = os.environ.get("ASISTAN_OC_DIZIN")
+            if oc and not paket:  # kurulu betikteki paket yolu
+                try:
+                    m = re.search(r'^DIZIN="\$\{ASISTAN_OC_DIZIN:-(/[^}"]+)\}"', Path(oc).read_text(encoding="utf-8"), re.M)
+                    paket = m.group(1) if m else None
+                except (OSError, UnicodeError):
+                    pass
+            # `token` bilerek yok: asistan-oc onu kullanmaz.
+            oku = [x for x in (oc, paket, A.AYAR_DIZINI / "ayar.json", *OPENCODE_SERVIS) if x]
+            kasa = self.ayar.get("bellek_vault") or (self.ayar.get("dizinler") or [None])[0]
+            yaz = [A.DURUM_DIZINI] + ([Path(str(kasa)).expanduser()] if kasa else [])
+        try:
+            return agy_kafes.sar(cmd, cwd, ek_yaz=yaz, ek_oku=oku)
+        except agy_kafes.KafesHatasi as e:
+            raise OpenCodeHata(str(e)) from None
+
     def _calistir_kilitli(self, cmd: list[str], cwd: str, meta: dict):
         """agy çağrıları seri (agy-alt ile ortak kilit) ve kota bekleme kipine saygılı."""
         alt = Path.home() / ".local/state/agy-alt"
@@ -841,8 +868,12 @@ class AgySurucu:
         while True:
             try:
                 with _DosyaKilidi(kilit, bloklama=False):
-                    return self.calistir(cmd, cwd, _cocuk_ortam(self.sid),
-                                         float(self.ayar.get("cli_tur_azami_sn") or TUR_AZAMI_SN) + 60, self.depo, self.sid)
+                    try:
+                        return self.calistir(self._kafesle(cmd, cwd, meta), cwd, agy_kafes.ortam(_cocuk_ortam(self.sid)),
+                                             float(self.ayar.get("cli_tur_azami_sn") or TUR_AZAMI_SN) + 60,
+                                             self.depo, self.sid)
+                    finally:
+                        agy_kafes.temizle(cwd)
             except BlockingIOError:
                 if time.time() - bas > AGY_KILIT_BEKLEME_SN:
                     raise OpenCodeHata("başka bir agy işi sürüyor (agy çağrıları sırayla çalışır); sonra yeniden deneyin") from None
@@ -877,6 +908,8 @@ class AgySurucu:
             if not isinstance(d, dict):
                 if rc == 130 or (self.depo.dizin(self.sid) / "durdur").exists():
                     return "\n\n".join(parcalar), "interrupted"
+                if AGY_GIRISSIZ_RE.search(err + out):
+                    return "\n\n".join(parcalar + [agy_kafes.GIRIS_YOK]), "failed"
                 return "\n\n".join(parcalar + [_maskele((err or out).strip())[-1500:] or f"agy çıktı üretmedi (çıkış {rc})"]), "failed"
             if isinstance(d.get("conversation_id"), str):
                 m = self.depo.meta(self.sid)

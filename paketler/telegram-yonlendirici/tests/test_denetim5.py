@@ -366,19 +366,19 @@ class YetkiSureTest(UxOrtam):
         self.durum.v["asistan_sid"] = "ses_cat"
         self.bot.komut("/yetki 30dk", {"message_id": 9})
         soru = self.tg.giden[-1]
-        self.assertIn("30 dk", soru["metin"])
-        dokun(self.bot, veri_bul(soru, "|v"), soru["id"])
+        self.assertIn("30 dk", soru["dugmeler"][0][0]["text"])
+        dokun(self.bot, veri_bul(soru, "|v30"), soru["id"])
         kalan = self.bot.tam_yetki_bitis("ses_cat") - time.time()
         self.assertTrue(1700 < kalan <= 1800, kalan)
         self.bot.komut("/yetki 100", {"message_id": 10})
         soru = self.tg.giden[-1]
-        dokun(self.bot, veri_bul(soru, "|v"), soru["id"])
+        dokun(self.bot, veri_bul(soru, "|v1440"), soru["id"])
         self.assertLessEqual(self.bot.tam_yetki_bitis("ses_cat") - time.time(), 24 * 3600)
 
     def test_gecersiz_arguman_kullanim_gosterir(self):
         self.durum.v["asistan_sid"] = "ses_cat"
         self.bot.komut("/yetki lütfen", {"message_id": 9})
-        self.assertIn("Kullanım", self.tg.giden[-1]["metin"])
+        self.assertIn("düğmeyle", self.tg.giden[-1]["metin"])
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
         self.assertFalse(self.tg.giden[-1]["dugmeler"])
 

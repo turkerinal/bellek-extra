@@ -184,7 +184,7 @@ def k_yetki(oc: OpenCode, ayar: dict, args) -> int:
     simdi = time.time()
     asid = v.get("asistan_sid")
     acik = []
-    kapsam = v.get("kapsam") if isinstance(v.get("kapsam"), dict) else {}
+    kapsam = v.get("yetki_kapsami") if isinstance(v.get("yetki_kapsami"), dict) else {}
     if args.sid and asid and kapsam.get(args.sid) == asid and ty.get(asid) is not None:
         ty = dict(ty)
         adaylar = [x for x in (ty.get(args.sid), ty[asid]) if isinstance(x, (int, float)) and not isinstance(x, bool)]
