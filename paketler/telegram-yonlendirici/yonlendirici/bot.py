@@ -28,13 +28,14 @@ from . import kota as KOTA
 from . import nobet as NOBET
 from . import pano as PANO
 from . import ses as SES
+from . import uzun_ses as UZUN_SES
 from .asistan_cli import KUYRUK_ADI, evren_saglayicilari
 from .karar import Karar
 from .arka_uc import (Bilesik, arka_uc_adi, asistan_modeli, calisan_oturumlar, etkin_arka_uclar,
                       oturum_arka_ucu, sohbet_modeli)
 from .opencode import (OpenCode, OpenCodeHata, ServisHata, _maskele, efor_duzelt, hata_ozeti, is_durumu,
                        oturum_calisiyor_mu, son_etkinlik, son_metin, ucretsiz_model)
-from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, TelegramHata, bol, telegram_duz
+from .telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, IndirmeHatasi, Telegram, TelegramHata, bol, telegram_duz
 from .bitince import Bitince
 from .form_ilet import FormIletici
 from .isaret import Isaretler, ayikla
@@ -661,6 +662,7 @@ class Bot:
         self.isaretler = Isaretler(self)  # yanıtlanan, alıntılanan, tepki verilen ileti (isaret.py)
         self.bitince = Bitince(self)  # süren iş bitince gönderilecek ek işler (asistan-oc gonder --bitince)
         self.uzak_onay = UzakOnay(self)  # bellek'in onaylarını Telegram'dan düğmeyle (gerekirse PIN tuş takımıyla) yanıtlama
+        self.uzun_ses = UZUN_SES.UzunSesYoneticisi(self)
 
     def _bekle(self, sn: float) -> None:
         self.dur_istegi.wait(sn)
@@ -800,6 +802,7 @@ class Bot:
         if self.chat:
             self._kurtarma_bildir()
             self.izlemeleri_surdur()
+            self.uzun_ses.baslat()
         self._arka_planda(self._takip_dongusu)
         self._arka_planda(self._isler_dongusu)
         self._arka_planda(self._uzak_onay_dongusu)
@@ -1432,22 +1435,30 @@ class Bot:
         """Gelen voice/audio/video_note mesajını indirir, STT ile çözer, yankılar ve normal mesaj gibi yönlendirir."""
         boyut = ses_obj.get("file_size")
         if isinstance(boyut, int) and not isinstance(boyut, bool) and boyut > DOSYA_AZAMI_BAYT:
-            self._yaz_sessiz(f"⚠️ Ses dosyası {DOSYA_AZAMI_BAYT // (1024 * 1024)} MB sınırını aşıyor; çözülemedi.", mid)
+            self._yaz_sessiz(UZUN_SES.buyuk_dosya_iletisi(boyut, ses_obj.get("duration"), DOSYA_AZAMI_BAYT), mid)
             return
-        self._eylem("typing")
         nabiz_dur = threading.Event()
+        if not UZUN_SES.on_esik_uzun_mu(ses_obj, self.ayar):
+            self._eylem("typing")
 
-        def _nabiz():
-            while not nabiz_dur.wait(4.0) and not self.dur_istegi.is_set():
-                self._eylem("typing")
+            def _nabiz():
+                while not nabiz_dur.wait(4.0) and not self.dur_istegi.is_set():
+                    self._eylem("typing")
 
-        nabiz_t = threading.Thread(target=_nabiz, daemon=True, name="ses-nabiz")
-        nabiz_t.start()
+            threading.Thread(target=_nabiz, daemon=True, name="ses-nabiz").start()
         gecici_kok = SES.gecici_dizin_hazirla(self.durum.yol.parent)
         try:
             with tempfile.TemporaryDirectory(dir=gecici_kok, prefix="stt-") as td:
                 dosya = Path(td) / "ses.bin"
                 self.tg.dosya_indir(ses_obj["file_id"], dosya, azami_bayt=DOSYA_AZAMI_BAYT)
+                uzun, gercek_sure = self.uzun_ses.uzun_mu(dosya, ses_obj)
+                if uzun and gercek_sure is not None:
+                    nabiz_dur.set()
+                    self.uzun_ses.stt_kuyruga_al(
+                        dosya, sure_sn=gercek_sure, ses_obj=ses_obj, mid=mid, aciklama=aciklama,
+                        yanit_oturumu=yanit_oturumu, rt=rt, kim=kim, isaret=isaret, tarih=tarih, ses_turu=ses_turu,
+                    )
+                    return
                 sonuc = GOLGE.ses_coz_ve_kaydet(
                     self.ayar, dosya, self.stt_coz,
                     ses_obj=ses_obj, mid=mid, tarih=tarih, ses_turu=ses_turu,
@@ -1456,7 +1467,11 @@ class Bot:
                     uyari_yaz=self.yaz, gunluk=gunluk, dur_istegi=self.dur_istegi,
                 )
         except DosyaCokBuyuk:
-            self._yaz_sessiz(f"⚠️ Ses dosyası {DOSYA_AZAMI_BAYT // (1024 * 1024)} MB sınırını aşıyor; çözülemedi.", mid)
+            self._yaz_sessiz(UZUN_SES.buyuk_dosya_iletisi(boyut, ses_obj.get("duration"), DOSYA_AZAMI_BAYT), mid)
+            return
+        except IndirmeHatasi as e:
+            gunluk("ses dosyası indirilemedi:", e)
+            self._yaz_sessiz("⚠️ Ses dosyası Telegram'dan indirilemedi; lütfen tekrar deneyin ya da yazın.", mid)
             return
         except (TelegramHata, SES.SesHatasi) as e:
             gunluk("sesli mesaj çözülemedi:", e)
@@ -1498,42 +1513,8 @@ class Bot:
 
     def _sesli_yanit_gonder(self, sid: str | None, cevap: str, mid: int | None, hata_bildir: bool = False,
                             gonderildi=None) -> None:
-        """Metin yanıtını ek olarak Telegram sesli mesajı (sendVoice) olarak yollar.
-        `hata_bildir=True` (yazılı mesajda açıkça sesli yanıt istendiğinde) ise TTS/gönderim hatasında kısa bir
-        hata mesajı da iletilir; sesli mesajla başlayan otomatik akışta (`False`) gürültü yapılmaz."""
-        if self.dur_istegi.is_set() or SES.pin_iceriyor(cevap):
-            return
-        self._eylem("record_voice")
-        try:
-            ogg = self.tts_uret(cevap)
-        except SES.SesHatasi as e:
-            gunluk("sesli yanıt üretilemedi:", e)
-            if hata_bildir:
-                self._yaz_sessiz(f"⚠️ Sesli yanıt üretilemedi: {_kisalt(str(e), 160)}", mid, sid)
-            return
-        except Exception as e:  # noqa: BLE001
-            gunluk("sesli yanıt üretilemedi:", type(e).__name__)
-            if hata_bildir:
-                self._yaz_sessiz(f"⚠️ Sesli yanıt üretilemedi ({type(e).__name__}).", mid, sid)
-            return
-        if not ogg or self.dur_istegi.is_set():
-            if not ogg and hata_bildir and not self.dur_istegi.is_set():
-                self._yaz_sessiz("⚠️ Seslendirilecek düz metin bulunamadı.", mid, sid)
-            return
-        try:
-            ses_mid = self.tg.ses_gonder(self.chat, ogg, yanitla=mid)
-        except TelegramHata as e:
-            gunluk("sesli yanıt gönderilemedi:", e)
-            if hata_bildir:
-                self._yaz_sessiz(f"⚠️ Sesli yanıt gönderilemedi: {_kisalt(str(e), 160)}", mid, sid)
-            return
-        if ses_mid:
-            gunluk("sesli ileti gönderildi:", ses_mid, "yanıtladığı:", mid)
-            self.isaretler.kaydet(ses_mid, cevap)
-            if sid:
-                self.durum.esle([ses_mid], sid)
-            if gonderildi:
-                gonderildi(ses_mid)
+        """Metin yanıtını ek olarak Telegram sesli mesajı (sendVoice) olarak yollar."""
+        self.uzun_ses.sesli_yanit_gonder(sid, cevap, mid, hata_bildir=hata_bildir, gonderildi=gonderildi)
 
     def _yetkili(self, kim) -> bool:
         if not isinstance(kim, dict):
