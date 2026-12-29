@@ -861,7 +861,14 @@ def _disarida(yol: str) -> bool:
 
 def _gecici(yol: str) -> bool:
     """Geçici klasör: hazır getirilmiş bir deponun ayarı (core.fsmonitor) salt okur git'te bile komut çalıştırır."""
-    return yol.startswith(("/tmp", "/var/tmp", "/dev/shm", "$TMPDIR"))
+    if yol.startswith("$TMPDIR"):
+        return True
+    p = [x for x in yol.split("/") if x not in ("", ".")]  # "//tmp", "/./tmp", "../../tmp" aynı yer
+    if not yol.startswith(("/", "..")):
+        return False
+    while p[:1] == [".."]:
+        del p[0]
+    return p[:1] == ["tmp"] or p[:2] in (["var", "tmp"], ["dev", "shm"])
 
 
 def _dis_kaynak(arg: list[str]) -> bool:
