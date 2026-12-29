@@ -4227,11 +4227,12 @@ class Bot:
             return
         with self.durum.kilit:
             duyurulan = list(self.durum.v.get("kademe_duyurulan") or [])
-        yeni = [o["id"] for o in oneriler if o["id"] not in duyurulan]
-        if not yeni:
+        oneriler = [o for o in oneriler if o["id"] not in duyurulan]  # duyurulan yinelenmez; hepsi /kademe'de durur
+        if not oneriler:
             return
+        yeni = [o["id"] for o in oneriler]
         secimler = ["x"] + [f"{h}{i}" for h in "ur" for i in range(len(oneriler))]
-        bid = self._kademe_kaydi(None, oneriler=[o["id"] for o in oneriler], secimler=secimler)
+        bid = self._kademe_kaydi(None, oneriler=yeni, secimler=secimler)
         dugmeler = KD.oneri_dugmeleri(bid, len(oneriler)) + [[{"text": "✖ Kapat", "callback_data": f"km|{bid}|x"}]]
         self.yaz(_kisalt_satirli(KD.oneri_metni(oneriler) + "\n\nAyrıntı: /kademe", 3900),
                  dugmeler=dugmeler, bidler=[bid])

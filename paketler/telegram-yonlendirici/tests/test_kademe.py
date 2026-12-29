@@ -231,12 +231,13 @@ class KademeBildirimiTest(KademeOrtami):
         self.assertEqual(len(self.cagrilar()), 1)
         self.tik(ogle(gun=1))  # aynı öneri yeniden duyurulmaz
         self.assertEqual((len(self.cagrilar()), len(self.bildirimler())), (2, 1))
-        yeni = dict(DURUM["oneriler"][0], id="orta-1")
+        yeni = dict(DURUM["oneriler"][0], id="orta-1", metin="Orta: yeni öneri")
         self.yaz_yanit(**{"": [0, dict(DURUM, oneriler=DURUM["oneriler"] + [yeni])]})
         self.tik(ogle(gun=2))
-        self.assertIn("✅ Uygula 2", str(self.bildirimler()[-1]["dugmeler"]))
         g = self.bildirimler()[-1]
-        self.bas("✅ Uygula 2", (g["id"], g["metin"], g["dugmeler"]))
+        self.assertIn("Orta: yeni öneri", g["metin"])
+        self.assertNotIn("Haiku yerine Luna", g["metin"])  # duyurulmuş öneri yeni haberde yinelenmez
+        self.bas("✅ Uygula", (g["id"], g["metin"], g["dugmeler"]))
         self.assertIn(["onayla", "orta-1"], self.cagrilar())
 
     def test_saat_disi_kapali_eslesmemis_guvenilmeyen_ve_hata_sessiz(self):
