@@ -138,14 +138,14 @@ class HataIletisiTest(Ortam):
             raise OpenCodeHata("oturum çalışmıyor")
         self.oc.durdur = bozuk
         self.bot.isle({"update_id": 1, "message": {"message_id": 1, "chat": {"id": 42, "type": "private"},
-                                                   "from": {"id": 7}, "text": "/dur"}})
+                                                   "from": {"id": 7}, "text": "dur"}})
         self.assertIn("Durdurulamadı", self.tg.giden[-1]["metin"])
 
     def test_dur_calisan_tur_yoksa_durduruldu_demez(self):
         self.durum.v["asistan_sid"] = "ses_cat"
         self.oc.durdur = lambda sid: False
         self.bot.isle({"update_id": 1, "message": {"message_id": 1, "chat": {"id": 42, "type": "private"},
-                                                   "from": {"id": 7}, "text": "/dur"}})
+                                                   "from": {"id": 7}, "text": "dur"}})
         self.assertNotIn("⏹ Durduruldu", self.tg.giden[-1]["metin"])
         self.assertIn("çalışan tur yoktu", self.tg.giden[-1]["metin"])
 

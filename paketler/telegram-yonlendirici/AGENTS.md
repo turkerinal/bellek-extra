@@ -224,8 +224,8 @@ Telegram'da asistanın yanıtını almalı. Ardından küçük bir iş (ör. "/y
 bir iş oturumu açar, iş bitince özet Telegram'a gelir. Komut listesi Telegram'ın "/" menüsünde görünür.
 
 Durdurma denemesi (isteğe bağlı): uzun bir iş başlatın (ör. "/yeni 1'den 300'e kadar sayıları yazıyla yaz") ve
-iş sürerken o işin Telegram iletisine **yanıt olarak** `/dur` yazın: yalnız o iş durur, bot "⏹ Durduruldu: <başlık>"
-der, asistan oturumu çalışmaya devam eder. Yanıt olmadan yazılan `/dur` asistanın kendi turunu durdurur.
+iş sürerken o işin Telegram iletisine **yanıt olarak** "dur" yazın: yalnız o iş durur, bot "⏹ Durduruldu: <başlık>"
+der, asistan oturumu çalışmaya devam eder. Yanıt olmadan yazılan "dur" asistanın kendi turunu durdurur.
 
 ## Kaldırma
 

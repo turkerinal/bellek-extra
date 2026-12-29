@@ -24,7 +24,7 @@ kullanılacağını modelin sağlayıcısı belirler:
 - `asistan_model` kapalı bir arka uca aitse asistan kurulu CLI'ye düşer: önce `claude-code/sonnet`, sonra
   `agy/gemini-4-neon-low`.
 - CLI oturumları `~/.local/state/telegram-yonlendirici/cli/<oturum>/` altında OpenCode'un mesaj biçimiyle tutulur
-  (kullanıcı, asistan, tur sonu `idle`). Böylece izleme, iş takibi, `/dur`, `/calisan`, `asistan-oc liste/durum/
+  (kullanıcı, asistan, tur sonu `idle`). Böylece izleme, iş takibi, düz `"dur"`, `/calisan`, `asistan-oc liste/durum/
   gonder/model/durdur` üç arka uçta aynı çalışır. Bir oturum yalnız kendi CLI'sinin modelleri arasında geçiş yapar.
 - Her tur ayrı bir işçi sürecinde (`python -m yonlendirici.cli_oturum isci <oturum>`) çalışır. İşçiyi yalnız bot
   başlatır: `asistan-oc` mesajı kuyruğa yazar, bot en geç `isler_aralik_sn` içinde işçiyi uyandırır. Bot systemd
@@ -127,7 +127,7 @@ Asistan ajanı kabukta yalnız `asistan-oc` aracını (`yonlendirici/asistan_cli
   yazılır. `$`, ters tırnak, `<`/`>` (ajan izinlerinde yasak) ve çok satırlı metinler böyle taşınır.
 - `asistan-oc durdur <oturum>` — çalışan turu `POST /api/session/:id/interrupt` ile keser; oturum çalışmıyorsa
   (ya da kesme anında tur bitmişse, `interrupted: false`) açık hata verir. Asistan kendi oturumunu durduramaz
-  (`/dur` kullanıcıdadır). Çıktı tek satır. Kuyruğa bir `durdur` satırı yazar: bot o işi izlemeden düşürür, kesilen
+  (düz `"dur"` kullanıcıdadır). Çıktı tek satır. Kuyruğa bir `durdur` satırı yazar: bot o işi izlemeden düşürür, kesilen
   turun sonucu asistana iletilmez.
 - `asistan-oc model <oturum> <sağlayıcı/model[#efor]>` — süren iş oturumunun modelini/eforunu değiştirir (doğrulanır;
   asistanın kendi oturumu hariç).
@@ -159,7 +159,7 @@ her işi `durum.json`daki `isler` listesinde izler:
   takibe alınmaz. Asistan sonucu art arda 3 kez alamazsa (kota, OpenCode hatası) sonuç Telegram'a doğrudan gelir.
 - Takipteki arka plan turu sayfa sayfa okunur (100 mesajı aşan araç turları kaybolmaz).
 - Asistanın kendi yanıtında komut / Tam yetki düğmesi çıkmaz; iş sonucu özetinde bu düğmeler ve Telegram yanıt
-  eşlemesi işin oturumuna bağlanır (özete yanıt olarak yazılan `/dur` o işi durdurur).
+  eşlemesi işin oturumuna bağlanır (özete yanıt olarak yazılan `"dur"` o işi durdurur).
 - Her işin (ve takipteki her oturumun) yoklaması ayrı ele alınır: silinmiş bir oturum (`SessionNotFoundError`)
   izlemeden düşer ve bir kez bildirilir, geçici bir OpenCode hatası yalnız o işi o tur atlatır; öteki işler kilitlenmez.
 
@@ -579,16 +579,17 @@ da `/model claude-agent/opus high`; gruplar ve modeller sayfalıdır, kesilmez; 
 dönerse ya da son tam listede olan bir grup gelmezse menü ⚠️ ile söyler; asistan oturumu OpenCode, Claude Code CLI
 (`claude-code`) ve Antigravity CLI (`agy`, ilk seçimde açık risk onayıyla) arasında geçebilir ve her arka uçtaki
 asistan oturumunu yeniden kullanır; bir iş iletisine yanıt olarak yazılan `/model` ve `/efor` o işin modelini
-değiştirir ve iş oturumu yalnız kendi arka ucundaki modellere geçer, ötekiler 🚫 ile nedeni ve modelleriyle görünür), `/efor`, `/son`, `/dur`, `/yetki` — bunlar asistan oturumuna uygulanır (bir iş iletisine yanıt olarak yazılan `/dur`
-o işi durdurur; asistan oturumu yokken `/dur`, `/son`, `/aktif` yeni oturum açmaz); `/kota`,
+değiştirir ve iş oturumu yalnız kendi arka ucundaki modellere geçer, ötekiler 🚫 ile nedeni ve modelleriyle görünür), `/efor`, `/son`, `/yetki` — bunlar asistan oturumuna uygulanır (asistan oturumu yokken `/son`, `/aktif` ve düz `"dur"` yeni oturum açmaz); `/kota`,
 `/calisan`, `/bekleyen`, `/pano`, `/oneriler`, `/yardim [konu]`.
+
+- Çalışan asistanı durdurmak için düz `"dur"` yazın; bir iş iletisine (veya öteki cihazdaki işin iletisine) yanıt olarak yazılan `"dur"` o işi doğrudan durdurur. Düz `"dur"` ve `"hayır"` otomatik onayı da keser. Eski `/dur` ve `/durdur` komutları kaldırıldı; yazılırsa bot hiçbir oturum açmadan ya da asistana iletmeden `"dur"` yazılmasını hatırlatır.
 
 - `/yardim` kısa bir özet ve komut listesidir; `/yardim izin`, `/yardim komut`, `/yardim yetki`, `/yardim ses`, `/yardim uzak`, `/yardim pano`
   o konuyu ayrıca anlatır. Eşleşince kısa bir karşılama ve bu özet gelir.
 - `/bekleyen` yanıt bekleyen soruları (izin, komut onayı, kasa onayı, evet/hayır, tam yetki, bellek önerisi, form; en
   yeni 8 tanesi) metni, işi ve **çalışan düğmeleriyle** yeniden gösterir. OpenCode'da artık beklemeyen izin soruları
   ayıklanır; model seçimi sayılmaz. bellek'in kendi onayları yalnız adıyla yazılır, düğmesi kendi iletisindedir.
-- Komutlar Türkçe harfle de yazılabilir (`/yardım`, `/çalışan`, `/öneriler`); `/help`, `/durdur`, `/oneri`,
+- Komutlar Türkçe harfle de yazılabilir (`/yardım`, `/çalışan`, `/öneriler`); `/help`, `/oneri`,
   `/bekleyenler` eş addır.
 - Argümansız ve bilinen tek bir komuta çok yakın bir yazım hatası (`/kot`, `/yardm`, `/calsan`) asistana gitmez;
   bot doğru komutu dokunulabilir biçimde önerir. Başka `/` ile başlayan metinler komut sayılmaz, asistana mesaj
