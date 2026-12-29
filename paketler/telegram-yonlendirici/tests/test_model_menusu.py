@@ -162,6 +162,21 @@ class KatalogGorunurlukTest(MenuOrtam):
         self.assertIn("claude-code/opus", cikti.getvalue())
 
 
+class AgyListedeYokTest(MenuOrtam):
+    def test_model_menusu_eler_ve_soyler(self):
+        self.kur(OC_KATALOG)
+        agy = [m["id"] for m in self.bot._modeller() if m["providerID"] == "agy"]
+        kalkan = agy[0]
+        self.bot.oc.agy_listede_yok = lambda: [kalkan]
+        ms, uyarilar = self.bot._model_katalogu()
+        self.assertNotIn(kalkan, [m["id"] for m in ms if m["providerID"] == "agy"])
+        self.assertTrue(any(kalkan in u for u in uyarilar))
+        self.assertIn(kalkan, self.bot._grup_menusu("ses_asis")[0])
+        self.assertIn(kalkan, self.bot._model_listesi_menusu("ses_asis", "agy")[0])
+        self.assertIn("listesinde yok", self.bot._model_bul(f"agy/{kalkan}")[1])
+        self.assertIn("agy", self.durum.v["model_gruplari"])  # kalıcı uyarı grup kaydını engellemez
+
+
 class KotaGruplariTest(MenuOrtam):
     def test_kota_kapsami_model_secicideki_gruplarla(self):
         self.kur(OC_KATALOG)

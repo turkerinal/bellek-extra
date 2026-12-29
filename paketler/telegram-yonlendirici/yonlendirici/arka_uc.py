@@ -56,6 +56,16 @@ def asistan_modeli(ayar: dict, etkin: list[str]) -> dict | None:
     return m
 
 
+def agy_suz(uc, liste: list[dict]) -> tuple[list[dict], str | None]:
+    """agy'nin artık vermediği modeli listeden çıkarır; sessizce düşmesin diye uyarı metni de döner."""
+    yok = uc.agy_listede_yok() if hasattr(uc, "agy_listede_yok") else []
+    if not yok:
+        return liste, None
+    return ([m for m in liste if not (m.get("providerID") == "agy" and m.get("id") in yok)],
+            f"agy'nin model listesinde yok, seçilemez: {', '.join(yok)} "
+            "(`agy models` ile bakıp ayardaki `agy_modelleri` ya da AGY_ONERI güncellenmeli).")
+
+
 class Bilesik:
     def __init__(self, ayar: dict, oc: OpenCode | None = None, cli: CliArkaUc | None = None, isci: bool = False):
         """`isci=True` yalnız botta: CLI turlarının işçi süreçlerini bot başlatır (asistan-oc yalnız kuyruğa yazar)."""

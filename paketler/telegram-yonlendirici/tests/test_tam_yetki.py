@@ -81,6 +81,41 @@ class DugmeAkisiTest(test_komut.DugmeTest):
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
 
 
+class AsistanNotuTest(test_komut.DugmeTest):
+    test_komutla_biten_yanitta_calistir_dugmesi = test_komutsuz_yanitta_dugme_yok = None
+    test_calistir_ciktiyi_gosterir_ve_oturuma_gonderir = test_ikinci_dokunus_calistirmaz = None
+    test_vazgec_calistirmaz = None
+
+    def ilet(self, metin):
+        self.assertTrue(self.bot._asistana_ilet(metin, 9))
+        return self.oc.gonderilen[-1][1]
+
+    def test_acilis_ve_kapanis_bir_kez_bildirilir(self):
+        self.durum.v["asistan_sid"] = "ses_cat"
+        self.assertNotIn("Bot notu", self.ilet("bir"))
+        self.bot.tam_yetki_ver("ses_cat")
+        self.assertEqual(self.oc.gonderilen[-1][1], "bir")  # ayrı ileti gönderilmez
+        self.assertIn("tam yetki açık", self.ilet("iki"))
+        self.assertEqual(self.ilet("üç"), "üç")
+        self.bot.tam_yetki_al("ses_cat")
+        self.assertIn("tam yetki kapandı", self.ilet("dört"))
+        self.assertEqual(self.ilet("beş"), "beş")
+
+    def test_sure_dolunca_bildirilir(self):
+        self.durum.v["asistan_sid"] = "ses_cat"
+        self.bot.tam_yetki_ver("ses_cat")
+        self.ilet("bir")
+        self.durum.v["tam_yetki"]["ses_cat"] = time.time() - 1
+        self.assertIn("tam yetki kapandı", self.ilet("iki"))
+
+    def test_dugmeyle_istekte_not_yinelenmez(self):
+        m = self.yanit_al("Tam yetki verir misiniz?")  # düğme iş oturumunda çıkar
+        self.durum.v["asistan_sid"] = "ses_cat"         # karar asistan yolundan iletilsin
+        self.bas(m, "v")
+        self.assertIn("tam yetki verdim", self.oc.gonderilen[-1][1])
+        self.assertNotIn("Bot notu", self.oc.gonderilen[-1][1])
+
+
 class KomutTest(test_komut.DugmeTest):
     test_komutla_biten_yanitta_calistir_dugmesi = test_komutsuz_yanitta_dugme_yok = None
     test_calistir_ciktiyi_gosterir_ve_oturuma_gonderir = test_ikinci_dokunus_calistirmaz = None
@@ -140,7 +175,7 @@ class OtomatikIzinTest(Ortam):
 
     def test_yetkisiz_oturumda_sorulur_ve_tam_dugmesi_var(self):
         self.bot.teslim("ses_cat", "iş", 5, Karar("ses_cat", 1.0, "kilit"))
-        self.oc.izin["ses_cat"] = [{"id": "per_2", "action": "bash"}]
+        self.oc.izin["ses_cat"] = [{"id": "per_2", "action": "bash", "resources": ["ls"]}]
         self.assertTrue(kosul_bekle(lambda: any("🔐" in g["metin"] for g in self.tg.giden)))
         self.oc.izin["ses_cat"] = []
         self.oc.yanitla("ses_cat", 1, "Bitti.")
@@ -157,7 +192,7 @@ class OtomatikIzinTest(Ortam):
 
 class BekleyenIzinTest(Ortam):
     def test_yetki_verilince_askidaki_izin_onaylanir(self):
-        self.bot._izin_sor("ses_cat", {"id": "per_7", "action": "bash"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_7", "action": "bash", "resources": ["ls"]}, 5)
         soru = self.tg.giden[-1]
         self.durum.v["asistan_sid"] = "ses_cat"
         self.bot.tam_yetki_ver("ses_cat")
@@ -167,7 +202,7 @@ class BekleyenIzinTest(Ortam):
         self.assertTrue(any(m == soru["id"] and "tam yetkiyle" in t for m, t, _ in self.tg.duzenlenen))
 
     def test_baska_oturumun_izni_dokunulmaz(self):
-        self.bot._izin_sor("ses_b", {"id": "per_8", "action": "bash"}, 5)
+        self.bot._izin_sor("ses_b", {"id": "per_8", "action": "bash", "resources": ["ls"]}, 5)
         self.bot.tam_yetki_ver("ses_cat")
         bekle(self.bot)
         self.assertEqual(self.oc.izin_yanit, [])
@@ -202,7 +237,7 @@ class BekleyenIzinTest(Ortam):
         self.assertIn(bid, self.durum.v["bekleyen"])
 
     def test_yanitlarken_yetki_geri_alinirsa_kalan_onaylanmaz(self):
-        self.bot._izin_sor("ses_cat", {"id": "per_1", "action": "bash"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_1", "action": "bash", "resources": ["ls"]}, 5)
         self.bot._izin_sor("ses_cat", {"id": "per_2", "action": "edit"}, 5)
         asil = self.oc.izin_yanitla
 
@@ -264,7 +299,7 @@ class SinirTest(Ortam):
     def test_izin_dugmesi_mesaj_kimligine_bagli(self):
         # agy #18: izin (tam yetki açan) düğmesi başka mesajdan da çalışıyordu.
         self.tg.cevapla = lambda cid, metin=None: None
-        self.bot._izin_sor("ses_cat", {"id": "per_k", "action": "bash"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_k", "action": "bash", "resources": ["ls"]}, 5)
         soru = self.tg.giden[-1]
         veri = next(d["callback_data"] for s in soru["dugmeler"] for d in s if d["callback_data"].endswith("|tam"))
         self.bot.geri_cagri({"id": "c", "data": veri, "from": {"id": 7},
@@ -280,7 +315,7 @@ class SinirTest(Ortam):
             raise OpenCodeHata("bağlantı")
         self.tg.cevapla = lambda cid, metin=None: None
         self.assertTrue(self.bot._ilk_kez("ses_cat", "per_h"))
-        self.bot._izin_sor("ses_cat", {"id": "per_h", "action": "bash"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_h", "action": "bash", "resources": ["ls"]}, 5)
         soru = self.tg.giden[-1]
         self.oc.izin_yanitla = bozuk
         veri = next(d["callback_data"] for s in soru["dugmeler"] for d in s if d["callback_data"].endswith("|once"))
@@ -325,7 +360,7 @@ class YetkiSenaryoTest(Ortam):
         self.bot.komut("/yetki", {"message_id": 3})
         soru = self.tg.giden[-1]
         ty = next(d["callback_data"] for s in soru["dugmeler"] for d in s if d["callback_data"].endswith("|v"))
-        self.bot._izin_sor("ses_cat", {"id": "per_y", "action": "bash"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_y", "action": "bash", "resources": ["ls"]}, 5)
         izin = self.tg.giden[-1]
         tam = next(d["callback_data"] for s in izin["dugmeler"] for d in s if d["callback_data"].endswith("|tam"))
         for veri, m in ((ty, soru), (tam, izin)):
@@ -349,7 +384,7 @@ class YetkiSenaryoTest(Ortam):
 
     def test_sure_dolunca_izin_yine_sorulur(self):
         self.durum.v["tam_yetki"] = {"ses_cat": time.time() - 1}
-        self.bot._izin_sor("ses_cat", {"id": "per_d", "action": "bash"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_d", "action": "bash", "resources": ["ls"]}, 5)
         self.assertEqual(self.oc.izin_yanit, [])
         self.assertIn("🔐", self.tg.giden[-1]["metin"])
 
@@ -361,14 +396,14 @@ class YetkiSenaryoTest(Ortam):
         self.bot.tam_yetki_ver("ses_cat")
         self.oc.izin_yanitla = bozuk
         self.assertTrue(self.bot._ilk_kez("ses_cat", "per_o"))
-        self.bot._izin_otomatik("ses_cat", {"id": "per_o", "action": "bash"}, 5)
+        self.bot._izin_otomatik("ses_cat", {"id": "per_o", "action": "bash", "resources": ["ls"]}, 5)
         self.assertTrue(self.bot._ilk_kez("ses_cat", "per_o"))  # unutuldu: sonraki yoklamada yeniden ele alınır
 
     def test_tam_dugmesi_ayni_oturumun_diger_izinlerini_de_onaylar_digerine_dokunmaz(self):
-        self.bot._izin_sor("ses_cat", {"id": "per_a", "action": "bash"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_a", "action": "bash", "resources": ["ls"]}, 5)
         ilk = self.tg.giden[-1]
-        self.bot._izin_sor("ses_cat", {"id": "per_b", "action": "edit"}, 5)
-        self.bot._izin_sor("ses_baska", {"id": "per_c", "action": "bash"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_b", "action": "edit", "resources": ["a.py"]}, 5)
+        self.bot._izin_sor("ses_baska", {"id": "per_c", "action": "bash", "resources": ["ls"]}, 5)
         tam = next(d["callback_data"] for s in ilk["dugmeler"] for d in s if d["callback_data"].endswith("|tam"))
         self.guncelle({"data": tam, "message": {"message_id": ilk["id"]}})
         bekle(self.bot)
@@ -376,9 +411,9 @@ class YetkiSenaryoTest(Ortam):
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_baska"))
 
     def test_tam_dugmesi_hassas_askidaki_izni_onaylamaz(self):
-        self.bot._izin_sor("ses_cat", {"id": "per_a", "action": "bash"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_a", "action": "bash", "resources": ["ls"]}, 5)
         ilk = self.tg.giden[-1]
-        self.bot._izin_sor("ses_cat", {"id": "per_b", "action": "edit"}, 5)
+        self.bot._izin_sor("ses_cat", {"id": "per_b", "action": "edit", "resources": ["a.py"]}, 5)
         self.bot._izin_sor("ses_cat", {"id": "per_s", "action": "read",
                                        "patterns": ["/srv/u/.config/telegram-yonlendirici/token"]}, 5)
         hassas_soru = self.tg.giden[-1]

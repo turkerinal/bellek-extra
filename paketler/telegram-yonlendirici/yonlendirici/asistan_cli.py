@@ -102,17 +102,15 @@ def model_ref(metin: str) -> dict:
 
 def _katalog(oc: OpenCode, ayar: dict) -> tuple[list[dict], list[str]]:
     """Botun /model'iyle aynı süzgeç (yalnız açık sohbet modelleri) + katalog uyarıları (eksik arka uç)."""
-    from .arka_uc import sohbet_modeli
+    from .arka_uc import agy_suz, sohbet_modeli
     dizin = (ayar.get("dizinler") or [os.getcwd()])[0]
     if hasattr(oc, "modeller_ayrintili"):
         liste, uyarilar = oc.modeller_ayrintili(dizin)
     else:
         liste, uyarilar = oc.modeller(dizin), []
-    yok = oc.agy_listede_yok() if hasattr(oc, "agy_listede_yok") else []
-    if yok:  # agy'nin artık vermediği model seçilemez; sessizce de düşmez
-        liste = [m for m in liste if not (m.get("providerID") == "agy" and m.get("id") in yok)]
-        uyarilar = [*uyarilar, f"agy'nin model listesinde yok, seçilemez: {', '.join(yok)} "
-                               "(`agy models` ile bakıp ayardaki `agy_modelleri` ya da AGY_ONERI güncellenmeli)."]
+    liste, agy_uyari = agy_suz(oc, liste)
+    if agy_uyari:
+        uyarilar = [*uyarilar, agy_uyari]
     return [m for m in liste if sohbet_modeli(m)], uyarilar
 
 
@@ -186,6 +184,11 @@ def k_yetki(oc: OpenCode, ayar: dict, args) -> int:
     simdi = time.time()
     asid = v.get("asistan_sid")
     acik = []
+    kapsam = v.get("kapsam") if isinstance(v.get("kapsam"), dict) else {}
+    if args.sid and asid and kapsam.get(args.sid) == asid and ty.get(asid) is not None:
+        ty = dict(ty)
+        adaylar = [x for x in (ty.get(args.sid), ty[asid]) if isinstance(x, (int, float)) and not isinstance(x, bool)]
+        ty[args.sid] = max(adaylar) if adaylar else None
     for sid, bitis in ty.items():
         if args.sid and sid != args.sid:
             continue

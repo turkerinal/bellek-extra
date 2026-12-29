@@ -110,6 +110,9 @@ def _guvenli_sid(sid: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------- depo
+AGY_LISTE_OMRU = 600  # sn
+
+
 class Depo:
     def __init__(self, kok: Path | None = None):
         self.kok = Path(kok) if kok else depo_dizini()
@@ -357,13 +360,25 @@ class CliArkaUc:
         sunulan = [m["id"] for m in self.modeller() if m["providerID"] == AGY_SAGLAYICI]
         if not sunulan:
             return []
+        canli = self._agy_canli()
+        return [ad for ad in sunulan if ad not in canli] if canli else []
+
+    def _agy_canli(self) -> set[str]:
+        """`agy models` çıktısındaki adlar. Komut ~2-3 sn sürdüğü için başarılı sonuç kısa süre saklanır (menünün her
+        sayfası beklemesin); okunamayan liste saklanmaz."""
+        saklanan = getattr(self, "_agy_canli_saklanan", None)
+        if saklanan and time.monotonic() - saklanan[0] < AGY_LISTE_OMRU:
+            return saklanan[1]
         try:
             r = subprocess.run([_ikili(AGY_SAGLAYICI), "models"], capture_output=True, text=True, timeout=30,
                                stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError, UnicodeError):
-            return []
+            return set()
         canli = {s.split("\t")[0].strip() for s in r.stdout.splitlines() if "\t" in s}
-        return [ad for ad in sunulan if ad not in canli] if r.returncode == 0 and canli else []
+        if r.returncode != 0 or not canli:
+            return set()
+        self._agy_canli_saklanan = (time.monotonic(), canli)
+        return canli
 
     def model_degistir(self, sid: str, ref: dict) -> None:
         m = self.depo.meta(sid)
