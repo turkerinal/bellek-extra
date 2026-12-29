@@ -560,6 +560,108 @@ class DurTest(Ortam6):
         self.assertTrue(any(m.get("type") == "idle" and m.get("outcome") == "interrupted"
                             for m in depo.tum_mesajlar(asid)))
 
+    def test_eski_asistan_durum_sorgusu_hatasinda_yine_durdurma_denenir(self):
+        asid = self.asistan_kur()
+        self.oc.oturum("ses_eski")["title"] = "Eski Asistan"
+        with self.durum.kilit:
+            self.durum.v.setdefault("asistan_oturumlari", {})["opencode"] = "ses_eski"
+            self.durum.v["asistan_oturumlari"]["claude-code"] = asid
+            self.durum.kaydet()
+        self.durum.esle([170], "ses_eski")
+
+        def bozuk_calisiyor(sid):
+            raise OpenCodeHata("durum okunamadı")
+
+        self.oc.calisiyor = bozuk_calisiyor
+        # A) durdur başarılıysa eski asistan kesilir ve bot notunda yer alır
+        self.oc.calisan = {"ses_eski", asid}
+        self.oc.durdurulan.clear()
+        self.dur(yanit=170, mid=171)
+        self.assertEqual(self.oc.durdurulan, ["ses_eski", asid])
+        self.assertIn("'Eski Asistan' (ses_eski)", self.oc.gonderilen[-1][1])
+        self.assertIn("çalışan asistan turunu durdurdu", self.oc.gonderilen[-1][1])
+        # B) durdur da hata verirse kullanıcıya ve bot notuna bildirilir
+        def bozuk_durdur(sid):
+            if sid == "ses_eski":
+                raise OpenCodeHata("kesilemedi")
+            return False
+
+        self.oc.durdur = bozuk_durdur
+        n_tg = len(self.tg.giden)
+        self.dur(yanit=170, mid=172)
+        self.assertTrue(any("Durdurulamadı: kesilemedi" in g["metin"] for g in self.tg.giden[n_tg:]))
+        self.assertIn("'Eski Asistan' (ses_eski): kesilemedi", self.oc.gonderilen[-1][1])
+
+    def test_bitmis_ve_hatali_is_bekleyen_ek_isleri_dusurur(self):
+        import unittest.mock as mock
+        asid = self.asistan_kur()
+        self.durum.esle([180], "ses_is")
+        # A) Yerel iş boşta (durdur False) ama sırada bekleyen ek iş var
+        self.durum.v["bitince"] = {
+            "ses_is": [{"id": "bi_1", "sid": "ses_is", "baslik": "Uzun iş", "metin": "ek 1", "evre": "bekliyor", "mid": 180}]
+        }
+        self.oc.durdur = lambda sid: sid == asid
+        self.dur(yanit=180, mid=181)
+        self.assertEqual(self.durum.v["bitince"]["ses_is"][0]["evre"], "durdu")
+        self.assertEqual(self.durum.v["bitince"]["ses_is"][0]["neden"], "iş durduruldu")
+        self.assertIn("Bekleyen 1 ek iş durduruldu.", self.oc.gonderilen[-1][1])
+        # B) Yerel iş durdurma OpenCodeHata veriyor ama sırada bekleyen ek iş var
+        self.durum.v["bitince"] = {
+            "ses_is": [{"id": "bi_2", "sid": "ses_is", "baslik": "Uzun iş", "metin": "ek 2", "evre": "bekliyor", "mid": 180}]
+        }
+
+        def hatalı_durdur(sid):
+            if sid == "ses_is":
+                raise OpenCodeHata("timeout")
+            return False
+
+        self.oc.durdur = hatalı_durdur
+        self.dur(yanit=180, mid=182)
+        self.assertEqual(self.durum.v["bitince"]["ses_is"][0]["evre"], "durdu")
+        self.assertEqual(self.durum.v["bitince"]["ses_is"][0]["neden"], "iş durduruldu")
+        self.assertIn("Bekleyen 1 ek iş durduruldu.", self.oc.gonderilen[-1][1])
+        # C) Uzak iş bitmiş ama sırada bekleyen ek iş var
+        iid = "2026-12-30-0145-uzk001"
+        is_b = {"id": iid, "yapan_ad": "sunucu", "baslik": "Uzak biten", "durum": "bitti"}
+        self.durum.v["bitince"] = {
+            iid: [{"id": "bi_3", "sid": iid, "baslik": "Uzak biten", "metin": "ek 3", "evre": "bekliyor", "mid": 183}]
+        }
+        self.oc.durdur = lambda sid: False
+        with mock.patch.object(self.bot, "kutu_bul", return_value={"ad": "laptop", "rol": "tek", "es_ad": "sunucu"}), \
+             mock.patch.object(self.bot, "kutu_gerek", return_value={"ad": "laptop", "rol": "tek", "es_ad": "sunucu"}), \
+             mock.patch.object(CIHAZ, "durum", return_value={"isler": [is_b]}), \
+             mock.patch.object(CIHAZ, "is_bul", return_value=is_b):
+            m = {"message_id": 184, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, "text": "dur",
+                 "reply_to_message": {"message_id": 183, "from": {"is_bot": True}, "text": f"sunucu · Uzak biten\nİş: {iid}"}}
+            self.bot.isle({"update_id": 184, "message": m})
+        self.assertEqual(self.durum.v["bitince"][iid][0]["evre"], "durdu")
+        self.assertEqual(self.durum.v["bitince"][iid][0]["neden"], "iş durduruldu")
+        self.assertIn("Bekleyen 1 ek iş durduruldu.", self.oc.gonderilen[-1][1])
+
+    def test_sesli_dur_botta_kesme_yapmadan_asistana_iletir(self):
+        import unittest.mock as mock
+        asid = self.asistan_kur()
+        self.oc.calisan = {asid}
+        self.oc.durdurulan.clear()
+        n_oc = len(self.oc.gonderilen)
+        self.bot.stt_coz = lambda yol: {"text": "dur"}
+        self.bot._izleyici_baslat = lambda kayit: None
+        with mock.patch.object(self.tg, "dosya_indir", create=True,
+                               side_effect=lambda fid, yol, azami_bayt=None: yol.write_bytes(b"OggS")):
+            self.bot.isle({"update_id": 190, "message": {
+                "message_id": 190, "chat": {"id": 42, "type": "private"}, "from": {"id": 7},
+                "voice": {"file_id": "v_dur", "duration": 1, "file_size": 4},
+            }})
+            for _ in range(100):
+                if len(self.oc.gonderilen) > n_oc:
+                    break
+                time.sleep(0.01)
+        self.bekle()
+        self.assertEqual(self.oc.durdurulan, [])
+        self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
+        self.assertEqual(self.oc.gonderilen[-1][0], asid)
+        self.assertTrue(self.oc.gonderilen[-1][1].startswith("dur"))
+
     def test_b6_son_izlenen_turda_yanit_gelecek_der(self):
         asid = self.asistan_kur()
         self.oc.calisan = {asid}

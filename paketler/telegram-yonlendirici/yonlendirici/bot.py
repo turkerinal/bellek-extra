@@ -2360,27 +2360,43 @@ class Bot:
             self.durum.v["son_ileti"] = time.time()
             self.durum.kaydet()
 
+    def _bekleyen_ek_is_sayisi(self, sid: str) -> int:
+        with self.durum.kilit:
+            liste = (self.durum.v.get("bitince") or {}).get(sid)
+            if not isinstance(liste, list):
+                return 0
+            return sum(1 for k in liste if isinstance(k, dict) and k.get("evre") != "durdu")
+
     def _uzak_is_durdur(self, iid: str, mid: int, on_notlar: list[str] | None = None) -> bool:
         """Öteki cihazdaki işin iletisine yanıt olarak yazılan düz "dur": iş sürüyorsa durdurma isteyip True döner.
-        İş bitmişse ya da durdurma isteği hata verirse False döner (asistan turu kesme + bot notuyla iletme yoluna)."""
+        Bekleyen bitince ek işleri her dalda düşürülür. İş bitmişse ya da durdurma isteği hata verirse False döner
+        (asistan turu kesme + bot notuyla iletme yoluna)."""
         self._kullanici_sinyali_kaydet()
         try:
             c = self.kutu_gerek()
             r = CIHAZ.is_bul(CIHAZ.durum(c), iid)
+            hedef_iid = r["id"]
+            ek_sayi = self._bekleyen_ek_is_sayisi(hedef_iid)
             if r.get("durum") in CIHAZ.SON_DURUMLAR:
                 durum_ad = CIHAZ.DURUM_ADI.get(r["durum"], r["durum"])
-                ad = r.get("baslik") or r["id"]
+                ad = r.get("baslik") or hedef_iid
+                self.bitince.durdur(hedef_iid, "iş durduruldu")
                 if on_notlar is not None:
-                    on_notlar.append(f"Yanıtlanan '{ad}' ({r['id']}) uzak işi zaten bitmiş ({durum_ad}).")
+                    ek_not = f" Bekleyen {ek_sayi} ek iş durduruldu." if ek_sayi else ""
+                    on_notlar.append(f"Yanıtlanan '{ad}' ({hedef_iid}) uzak işi zaten bitmiş ({durum_ad}).{ek_not}")
                 self._yaz_sessiz(f"ℹ️ Bu uzak iş zaten bitmiş ({durum_ad}): {ad}", mid)
                 return False
-            CIHAZ.is_durdur(c, r["id"])
-            self._yaz_sessiz(f"⏹ {r['yapan_ad']} cihazına durdurma isteği yollandı: {r.get('baslik') or r['id']}", mid)
+            CIHAZ.is_durdur(c, hedef_iid)
+            self.bitince.durdur(hedef_iid, "iş durduruldu")
+            self._yaz_sessiz(f"⏹ {r['yapan_ad']} cihazına durdurma isteği yollandı: {r.get('baslik') or hedef_iid}", mid)
             return True
         except CIHAZ.CihazHata as e:
             hata = _kisalt(str(e), 200)
+            ek_sayi = self._bekleyen_ek_is_sayisi(iid)
+            self.bitince.durdur(iid, "iş durduruldu")
             if on_notlar is not None:
-                on_notlar.append(f"Yanıtlanan ({iid}) uzak işi durdurulurken hata alındı ({_kisalt(str(e), 120)}).")
+                ek_not = f" Bekleyen {ek_sayi} ek iş durduruldu." if ek_sayi else ""
+                on_notlar.append(f"Yanıtlanan ({iid}) uzak işi durdurulurken hata alındı ({_kisalt(str(e), 120)}).{ek_not}")
             self._yaz_sessiz(f"⚠️ Durdurulamadı: {hata}", mid)
             return False
 
@@ -2397,21 +2413,26 @@ class Bot:
         rt_sid = self.durum.v["mesaj_oturum"].get(str(rt.get("message_id"))) if rt else None
         bildirimler: list[tuple[str, str | None]] = []
         notlar: list[str] = list(on_notlar or ())
+        bitince_hedefleri: list[str] = []
         # 1) İş oturumunun iletisine yanıt: yalnız gerçekten durdurulduysa burada bitir.
         if rt_sid and not self._asistan_mi(rt_sid):
             baslik = self.baslik(rt_sid)
+            ek_sayi = self._bekleyen_ek_is_sayisi(rt_sid)
+            ek_not = f" Bekleyen {ek_sayi} ek iş durduruldu." if ek_sayi else ""
             try:
                 if self.oc.durdur(rt_sid) is not False:
                     self._is_bitir(rt_sid, takip=True)  # kesilen turun sonucu asistana iletilmez
                     self.bitince.durdur(rt_sid, "iş durduruldu")
                     self._yaz_sessiz(f"⏹ Durduruldu: {baslik}", mid, oturum=rt_sid)
                     return None
+                bitince_hedefleri.append(rt_sid)
                 bildirimler.append((f"ℹ️ Durdurulacak bir şey yok, çalışan tur yoktu: {baslik}", rt_sid))
-                notlar.append(f"Yanıtlanan '{baslik}' ({rt_sid}) oturumunda çalışan tur yoktu.")
+                notlar.append(f"Yanıtlanan '{baslik}' ({rt_sid}) oturumunda çalışan tur yoktu.{ek_not}")
             except OpenCodeHata as e:
+                bitince_hedefleri.append(rt_sid)
                 bildirimler.append((f"⚠️ Durdurulamadı: {_kisalt(str(e), 200)}", rt_sid))
                 notlar.append(f"Yanıtlanan '{baslik}' ({rt_sid}) oturumu durdurulurken hata alındı "
-                              f"({_kisalt(str(e), 120)}).")
+                              f"({_kisalt(str(e), 120)}).{ek_not}")
         # 2) Diğer her "dur" (veya boşta/hatalı iş yanıtı): önce bütün oc.durdur, sonra bitince.durdur, sonra bildirim.
         hedefler: list[str] = []
         if rt_sid and self._asistan_mi(rt_sid):
@@ -2419,7 +2440,8 @@ class Bot:
                 eski_calisiyor = (self.oc.calisiyor(rt_sid) if hasattr(self.oc, "calisiyor")
                                   else rt_sid in self.oc.calisanlar())
             except OpenCodeHata:
-                eski_calisiyor = False
+                # Durum bilinmiyorsa oturumu çalışıyor varsayıp durdurmayı dene (hata olursa bildirilir).
+                eski_calisiyor = True
             if eski_calisiyor:
                 hedefler.append(rt_sid)
         asid = self._asistan_oturumu(mid, ac=False, yok_notu=" Çalışan işleri görmek için /calisan.")
@@ -2439,7 +2461,7 @@ class Bot:
                 hata = _kisalt(str(e), 200)
                 bildirimler.append((f"⚠️ Durdurulamadı: {hata}", s))
                 hatalar.append(f"'{baslik}' ({s}): {_kisalt(str(e), 120)}")
-        for s in durdurulanlar:
+        for s in (*bitince_hedefleri, *(x for x in durdurulanlar if x not in bitince_hedefleri)):
             self.bitince.durdur(s, "iş durduruldu")
         for metin, oturum in bildirimler:
             self._yaz_sessiz(metin, mid, oturum=oturum)
