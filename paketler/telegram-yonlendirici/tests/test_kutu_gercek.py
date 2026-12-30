@@ -77,7 +77,12 @@ class GercekKutu(Ortam):
         self.assertEqual(yedek.islenen, [9001])
         # Ana işi verip kapanır: işi yedek yapar ve sonucu yedek söyler; ana dönünce yinelemez.
         self.yaz("ana", "/cihaz yedek #depo IS=iki\nYAZ c.txt = gece")
-        i = self.a.durum()["isler"][-1]["id"]
+        # Satırlar kimliğe göre sıralıdır; aynı dakikada "iki", "is-bir"den önce gelir. Bu yüzden iş adıyla seçilir.
+        son, i = time.time() + 20, None
+        while not i and time.time() < son:
+            i = next((r["id"] for r in self.a.durum()["isler"] if "-iki-" in r["id"]), None)
+            time.sleep(.2)
+        self.assertTrue(i)
         self.a.bekle(i, "alindi", "suruyor", "bitti")
         self.a.kapat()
         ana.n.etkin, yedek.n.etkin = False, True
