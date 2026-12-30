@@ -25,6 +25,7 @@ kip = open(os.path.join(d, "kip")).read()
 yaz("argv", json.dumps([sys.argv[1:], [k for k in ("CLAUDECODE", "OPENCODE", "BELLEK_AGENT") if k in os.environ]]))
 if sys.argv[2] == "parola-hedef":
     if kip == "eski": sys.exit("bellek cihaz: error: argument op: invalid choice: 'x'")
+    if kip == "sessiz": sys.exit(124)
     if kip == "kurulu-degil": sys.exit("bellek cihaz parola-hedef: parola aracısı kurulu değil")
     if len(sys.argv) == 3: print(json.dumps({{"cihazlar": [{{"ad": "laptop", "kayitli": True, "red": False}}, {{"ad": "depo-kutusu", "kayitli": False, "red": False}}]}}))
     elif sys.argv[3] == "depo-kutusu" and "--hedef" not in sys.argv: print(json.dumps({{"ad": "depo-kutusu", "hedef": None}}))
@@ -192,7 +193,7 @@ class Parola(unittest.TestCase):
             self.parolaya_kadar()
             self.son("Artık parola yazmayın")
         self.assertIsNone(self.bot.parola_giris.a)
-        self.assertNotIn("parola_bekle", self.durum.v)
+        self.assertLessEqual(self.durum.v["parola_bekle"], time.time() + PG.SONRA_SN, "kısa süre daha yakalanır")
 
     def test_komut_ek_ve_ses_parola_beklerken_kullanilmaz(self):
         self.parolaya_kadar()
@@ -214,8 +215,79 @@ class Parola(unittest.TestCase):
         self.bot.dur_istegi = mock.Mock(wait=lambda s: None, is_set=lambda: False)
         with mock.patch.object(self.tg, "mesaj_sil", side_effect=TelegramHata("olmadı")):
             self.yaz(PAROLA)
-            self.bitsin(lambda: any("kendiniz silin" in g["metin"] for g in self.tg.giden))
+            self.son("Henüz kaydedilmedi")
+            self.bas("✖")
+            self.bitsin(lambda: self.bot.parola_giris.a is None)
+            self.yaz(PAROLA, reply_to_message={"from": {"is_bot": True}, "text": PG.ISTEM})
+            self.yaz("/cihaz sifre " + PAROLA)
+        metin = [g["metin"] for g in self.tg.giden]
+        self.assertEqual(sum("kendiniz silin" in m for m in metin), 3)
+        for m in metin:
+            self.assertNotRegex(m, r"iletiyi sildim|[İi]leti silindi", "silinmeyen ileti silinmiş gösterilmez")
         self.iz_yok()
+
+    def test_adresten_sonra_istemi_beklemeden_yazilan_parola_asistana_gitmez(self):
+        self.yaz("/cihaz sifre")
+        self.son("Hangi cihazın")
+        self.bas("depo")
+        self.son("kullanıcı@adres")
+        with mock.patch.object(self.bot, "_arka_planda"):  # adres denetimi sürüyor
+            mid = self.yaz("ali.veli@ornek")
+            self.assertEqual(self.bot.parola_giris.a["asama"], "bakiliyor")
+            self.assertEqual(self.tg.silinen, [mid], "adres yerine parola yazılmış olabilir")
+            self.yaz(PAROLA)
+        self.assertEqual((self.tg.silinen[-1], self.gecen), (self.n, []))
+        self.iz_yok()
+
+    def test_basarisiz_bitisten_sonra_hemen_yazilan_parola_asistana_gitmez(self):
+        self.kip("coker")
+        self.parolaya_kadar()
+        self.yaz(PAROLA)
+        self.son("yeniden yazmayın")
+        self.bitsin(lambda: self.bot.parola_giris.a is None)
+        self.yaz(PAROLA + "x")
+        self.assertEqual((self.tg.silinen[-1], self.gecen), (self.n, []))
+        self.yaz("/calisan")
+        self.assertEqual(self.gecen, ["/calisan"], "bilinen komut çalışır")
+        self.durum.v["parola_bekle"] = time.time() - 1
+        self.yaz("merhaba")
+        self.assertEqual(self.gecen, ["/calisan", "merhaba"])
+        self.iz_yok()
+
+    def test_deneme_sirasinda_yeniden_baslarsa_da_korunur(self):
+        self.parolaya_kadar()
+        with mock.patch.object(self.bot, "_arka_planda"):
+            self.yaz(PAROLA)
+        self.ac()
+        self.yaz(PAROLA)
+        self.assertEqual((self.tg.silinen[-1], self.gecen), (self.n, []))
+
+    def test_telegramin_bicimledigi_parola_denenmez(self):
+        self.parolaya_kadar()
+        self.yaz("sahteParola", entities=[{"type": "bold", "offset": 0, "length": 5}])
+        self.son("biçimlendirdi")
+        self.assertEqual((self.oku("istek"), self.bot.parola_giris.a["asama"]), ([], "parola"))
+
+    def test_kaydet_dugmesi_gonderilemezse_beklenmez(self):
+        self.parolaya_kadar()
+        asil = self.bot.yaz
+
+        def yaz(metin, **k):
+            if "Henüz kaydedilmedi" in metin:
+                raise TelegramHata("olmadı")
+            return asil(metin, **k)
+        with mock.patch.object(self.bot, "yaz", yaz):
+            self.yaz(PAROLA)
+            self.son("düğmesi gönderilemedi")
+        self.assertEqual(self.oku("karar"), ["''"])
+
+    def test_parola_is_parcaciginin_argumaninda_kalmaz(self):
+        self.parolaya_kadar()
+        with mock.patch.object(self.bot, "_arka_planda") as a:
+            self.yaz(PAROLA)
+        kutu = a.call_args.args[2]
+        self.bot.parola_giris._dene(self.bot.parola_giris.a | {"karar": mock.Mock(wait=lambda s: None)}, kutu)
+        self.assertEqual(kutu, [])
 
     def test_ic_hata_gunluge_iz_dusurmez(self):
         self.parolaya_kadar()
@@ -253,7 +325,7 @@ class Parola(unittest.TestCase):
         self.son("Hangi cihazın")
         self.bas("laptop")
         self.son("parola istenmedi")
-        for k, m in (("eski", "desteklemiyor"), ("kurulu-degil", "aracısı kurulu değil")):
+        for k, m in (("eski", "desteklemiyor"), ("kurulu-degil", "aracısı kurulu değil"), ("sessiz", "bilinmeyen hata")):
             self.kip(k)
             self.yaz("/cihaz sifre")
             self.son(m)

@@ -28,7 +28,9 @@ KAYIT_SN = 120
 SUREN = ("deneniyor", "bitiyor")  # süreç çalışıyor: "vazgeçildi" demek yanlış olabilir
 YAZILAN_HAK = 2            # asıl sınırı bellek'in root aracısı tutar (15 dakikada 2 yanlış)
 _KOMUT = re.compile(r"/cihaz(?:@\S+)?\s+(?:sifre|parola)(?:\s+(\S[\s\S]*))?")
-_HEDEF = re.compile(r"([a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9][A-Za-z0-9.:%_-]{0,253}?)(?:\s+([0-9]{1,5}))?")
+SONRA_SN = 60              # akış olumsuz bitince alışkanlıkla yeniden yazılan parola asistana gitmesin
+BICIM = {"bold", "italic", "underline", "strikethrough", "spoiler", "code", "pre", "text_link", "custom_emoji"}
+_HEDEF = re.compile(r"([a-z_][a-z0-9_.-]{0,31}@[A-Za-z0-9][A-Za-z0-9.:%_-]{0,253}?)(?:\s+([0-9]{1,5}))?")
 
 
 def _satir_json(cikti: str) -> dict | None:
@@ -61,17 +63,28 @@ class ParolaGiris:
             self._gunluk("ileti gönderilemedi")
             return None
 
-    def _sil(self, msg: dict) -> None:
+    def _sil(self, msg: dict) -> bool:
+        """False: silinemedi ve kullanıcıya söylendi; çağıran "silindi" DEMEZ."""
         for bekle in (0, 1):
             if bekle:
                 self.bot.dur_istegi.wait(bekle)
             try:
                 self.bot.tg.mesaj_sil(self.bot.chat, msg.get("message_id"))
-                return
+                return True
             except TelegramHata:
                 pass
         self._gunluk("ileti silinemedi")
         self._yaz("⚠️ Yazdığınız iletiyi silemedim. Lütfen onu sohbetten kendiniz silin.")
+        return False
+
+    def _kullanma(self, msg: dict, neden: str) -> None:
+        self._yaz(("İleti silindi ve kullanılmadı: " if self._sil(msg) else "İleti kullanılmadı: ") + neden)
+
+    @staticmethod
+    def _bilinen_komut(metin) -> bool:
+        from .bot import KOMUTLAR
+        return isinstance(metin, str) and metin.startswith("/") and metin[1:].split(None, 1)[:1] != [] \
+            and metin[1:].split(None, 1)[0].split("@")[0].lower() in {k for k, _ in KOMUTLAR}
 
     # ---------------------------------------------------------------- akış durumu
     def _bekle_yaz(self, bitis: float | None) -> None:
@@ -91,14 +104,15 @@ class ParolaGiris:
     def _guncel(self, n: str) -> dict | None:
         return self.a if self.a and self.a["n"] == n else None
 
-    def _kapat(self) -> None:
+    def _kapat(self, sonra: bool = False) -> None:
+        """`sonra`: parola yazılmış ya da yazılmak üzereydi; kısa süre daha yakalanır."""
         with self.kilit:
             a, self.a = self.a, None
             if a:
                 if a.get("sayac"):
                     a["sayac"].cancel()
                 a["karar"].set()
-        self._bekle_yaz(None)
+        self._bekle_yaz(time.time() + SONRA_SN if sonra else None)
 
     def _asama(self, a: dict, asama: str) -> None:
         """Kilit altında. Yazı beklenen aşamalar süreyle sınırlıdır; süre dolunca kullanıcıya söylenir."""
@@ -110,16 +124,16 @@ class ParolaGiris:
             a["sayac"] = t = threading.Timer(ISTEM_SN, self._sure_doldu, (a["n"], asama))
             t.daemon = True
             t.start()
-        self._bekle_yaz(time.time() + ISTEM_SN + 60 if asama == "parola" else None)
+        self._bekle_yaz(time.time() + {"parola": ISTEM_SN + 60, "deneniyor": 120}[asama] if asama in ("parola", "deneniyor") else None)
 
     def _sure_doldu(self, n: str, asama: str) -> None:
         with self.kilit:
             a = self._guncel(n)
             if not a or a["asama"] != asama:
                 return
-            self._kapat()
+            self._kapat(sonra=asama == "parola")
         if asama != "menu":
-            self._yaz("⌛ Süre doldu; hiçbir şey kaydedilmedi. Artık parola yazmayın. Yeniden başlatmak için: /cihaz sifre")
+            self._yaz("⌛ Süre doldu; hiçbir şey kaydedilmedi. Artık parola yazmayın (bir dakika daha yazılanı silerim). Yeniden başlatmak için: /cihaz sifre")
 
     # ---------------------------------------------------------------- iletiler
     def yakala(self, u: dict) -> bool:
@@ -134,10 +148,11 @@ class ParolaGiris:
         istem = isinstance(rt, dict) and (rt.get("from") or {}).get("is_bot") is True and ISTEM in str(rt.get("text") or "")
         with self.kilit:
             asama = self.a["asama"] if self.a else None
-        if not m and not istem and asama in (None, "menu", "bakiliyor") and not (asama is None and self._bekleniyordu()):
-            return False
-        if asama == "hedef" and not m and not istem and str(metin or "").startswith("/") and not self._iptal_mi(metin):
-            return False  # adres beklenirken yazılan komut her zamanki gibi çalışır
+        if not m and not istem:
+            if asama == "menu" or asama is None and not self._bekleniyordu():
+                return False
+            if asama in (None, "bakiliyor", "hedef") and self._bilinen_komut(metin):
+                return False  # parola istenmemişken bilinen komut her zamanki gibi çalışır
         try:
             self.bot._kullanici_girdisi()
             self._baslat(msg, m) if m else self._yazi(msg, metin, asama)
@@ -154,8 +169,7 @@ class ParolaGiris:
 
     def _baslat(self, msg: dict, m: re.Match) -> None:
         if m[1]:  # komutla aynı iletiye parola yazılmış olabilir: içeriğe bakılmaz
-            self._sil(msg)
-            self._yaz("Komutun yanına bir şey yazmayın; ileti silindi ve kullanılmadı. Yalnız /cihaz sifre yazın, cihazı düğmeyle seçin.")
+            self._kullanma(msg, "komutun yanına bir şey yazmayın. Yalnız /cihaz sifre yazın, cihazı düğmeyle seçin.")
             return
         if (msg.get("chat") or {}).get("type", "private") != "private":
             self._yaz("Parola yalnız botla özel sohbette girilir.")
@@ -179,6 +193,7 @@ class ParolaGiris:
         if asama == "hedef":
             h = _HEDEF.fullmatch(metin.strip()) if isinstance(metin, str) else None
             if h:
+                self._sil(msg)  # adres gibi görünen bir parola yazılmış olabilir
                 with self.kilit:
                     a = self.a
                     if not a or a["asama"] != "hedef":
@@ -186,26 +201,29 @@ class ParolaGiris:
                     self._asama(a, "bakiliyor")
                 self.bot._arka_planda(self._hedefle, a["n"], a["ad"], h[1], int(h[2] or 22))
                 return
-            self._sil(msg)
-            self._yaz("Bu bir adres değil; ileti silindi ve kullanılmadı. Biçim: kullanıcı@adres (kapı 22 değilse sonuna boşluk ve kapı). "
+            self._kullanma(msg, "bu bir adres değil. Biçim: kullanıcı@adres (kapı 22 değilse sonuna boşluk ve kapı). "
                       "Vazgeçmek için /iptal")
             return
-        self._sil(msg)
         if asama != "parola":
-            self._yaz("İleti silindi ve kullanılmadı: şu an parola beklenmiyor. Baştan başlamak için: /cihaz sifre")
+            self._kullanma(msg, "şu an parola beklenmiyor. Baştan başlamak için: /cihaz sifre")
             return
         if not isinstance(metin, str) or metin.startswith("/"):
-            self._yaz("İleti silindi ve kullanılmadı: parola düz metin olmalı ve / ile başlamamalı. Öyle bir parolayı bilgisayarda "
+            self._kullanma(msg, "parola düz metin olmalı ve / ile başlamamalı. Öyle bir parolayı bilgisayarda "
                       "`bellek cihaz parola` ile girin. Vazgeçmek için /iptal")
             return
+        if any(e.get("type") in BICIM for e in msg.get("entities") or [] if isinstance(e, dict)):
+            self._kullanma(msg, "Telegram yazıyı biçimlendirdi (** __ ~~ || ya da ` işaretleri), parola değişmiş olabilir. Biçimsiz yazın ya da "
+                                "bilgisayarda `bellek cihaz parola` ile girin.")
+            return
+        silindi = self._sil(msg)
         with self.kilit:
             a = self.a
             if not a or a["asama"] != "parola":
                 return
             self._asama(a, "deneniyor")
             a["hak"] -= 1
-        self._yaz(f"🗑 Parolayı okudum ve iletiyi sildim. {a['h']['ad']} üzerinde deneniyor…")
-        self.bot._arka_planda(self._dene, a, metin)
+        self._yaz(("🗑 Parolayı okudum ve iletiyi sildim. " if silindi else "Parolayı okudum. ") + f"{a['h']['ad']} üzerinde deneniyor…")
+        self.bot._arka_planda(self._dene, a, [metin])  # kutu: iş parçacığının argümanı parolayı karar bitene dek tutmasın
 
     # ---------------------------------------------------------------- düğmeler
     def geri_cagri(self, cq: dict, n: str, secim: str) -> None:
@@ -245,8 +263,8 @@ class ParolaGiris:
             if y is not None:
                 return y
             self._kapat()
-        neden = ("bu cihazdaki bellek sürümü Telegram'dan parola girişini desteklemiyor" if "invalid choice" in cikti or "parola-hedef" not in cikti
-                 else cikti.strip().splitlines()[-1].partition("parola-hedef: ")[2] or "bilinmeyen hata")
+        neden = ("bu cihazdaki bellek sürümü Telegram'dan parola girişini desteklemiyor" if "invalid choice" in cikti
+                 else (cikti.strip().splitlines() or [""])[-1].removeprefix("bellek cihaz parola-hedef: ") or "bilinmeyen hata")
         self._yaz(f"⚠️ Parola girişi açılamadı: {neden[:500]}")
         return None
 
@@ -317,7 +335,7 @@ class ParolaGiris:
         if self._yaz(on + "\n".join(satir), {"force_reply": True, "input_field_placeholder": "sudo parolası"}) is None:
             self._kapat()
 
-    def _dene(self, a: dict, parola: str) -> None:
+    def _dene(self, a: dict, kutu: list[str]) -> None:
         """Tek süreç: dener, Kaydet'i bekler, kaydeder. Mühür yalnız o süreçtedir; süreç ölürse hiçbir şey kalmaz."""
         from .bot import AJAN_ORTAMI
         n, h, p, sayac = a["n"], a["h"], None, None
@@ -336,26 +354,30 @@ class ParolaGiris:
         def yolla(s: str) -> None:
             p.stdin.write(s + "\n")
             p.stdin.flush()
-        sonuc, yeniden, kaydediliyor = "", False, False
+        sonuc, yeniden, kaydediliyor, basarisiz = "", False, False, True
         try:
             p = subprocess.Popen([os.path.join(vault, "bellek"), "cihaz", "parola-uzak"], cwd=vault, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
                                  env={k: v for k, v in os.environ.items() if k not in AJAN_ORTAMI})
-            yolla(json.dumps({**{k: h.get(k) for k in ("ad", "hedef", "port", "host", "eylemler")}, "parola": parola}))
-            del parola
+            yolla(json.dumps({**{k: h.get(k) for k in ("ad", "hedef", "port", "host", "eylemler")}, "parola": kutu.pop()}))
             y = oku(DENEME_SN)
             kalan = ("\nAracının SSH anahtarı cihazda kaldı; istemiyorsanız ~/.ssh/authorized_keys içindeki `bellek-cihaz-araci` satırını silin."
                      if y.get("anahtar") else "")
             if y.get("tamam") is not True:
                 sonuc = f"❌ Deneme geçmedi, kaydedilmedi: {str(y.get('ileti') or 'bellek yanıt vermedi')[:600]}{kalan}"
                 yeniden = y.get("durum") == "parola-red" and a["hak"] > 0
+                if not yeniden:
+                    sonuc += "\nParolayı şimdi yeniden yazmayın (bir dakika daha yazılanı silerim). Baştan: /cihaz sifre"
             else:
+                son = time.monotonic() + KARAR_SN  # bellek'in süresi yanıtı yazınca başladı; yavaş gönderim de bundan yer
+                basarisiz = False
                 with self.kilit:
                     self._asama(a, "karar")
                 mid = self._yaz(f"✅ {h['ad']}: bağlantı, parola ve yönetici yetkisi tamam. Henüz kaydedilmedi."
                                 + (" Kaydedince önceki parola iptal edilir." if h.get("kayitli") else ""),
                                 [[{"text": "💾 Kaydet", "callback_data": f"pg|{n}|k"}, {"text": "✖ Vazgeç", "callback_data": f"pg|{n}|x"}]])
-                a["karar"].wait(KARAR_SN)
+                if mid is not None:
+                    a["karar"].wait(max(0, son - time.monotonic()))
                 with self.kilit:
                     secim, a["asama"] = a["secim"], "bitiyor"
                 if secim == "k":
@@ -366,9 +388,10 @@ class ParolaGiris:
                         sonuc = f"✅ {h['ad']} parolası mühürlü olarak kaydedildi."
                     elif y:
                         sonuc = f"⚠️ Kayıt tamamlanmadı: {str(y.get('ileti') or '')[:600]}{kalan}"
+                elif mid is None:
+                    sonuc = f"⚠️ Kaydet düğmesi gönderilemedi; hiçbir şey kaydedilmedi. Yeniden: /cihaz sifre{kalan}"
                 elif secim is None:
-                    if mid:
-                        self.bot._duzenle_sessiz(mid, "⌛ Süre doldu; hiçbir şey kaydedilmedi." + kalan)
+                    self.bot._duzenle_sessiz(mid, "⌛ Süre doldu; hiçbir şey kaydedilmedi." + kalan)
                 elif kalan:
                     sonuc = kalan.strip()
         except (OSError, ValueError) as e:
@@ -389,7 +412,7 @@ class ParolaGiris:
             if not yeniden:
                 with self.kilit:
                     if self._guncel(n):
-                        self._kapat()
+                        self._kapat(sonra=basarisiz)
         if kaydediliyor and not sonuc:
             sonuc = "⚠️ Kaydın sonucu alınamadı; önceki parola iptal edilmiş olabilir. /cihaz sifre listesinden bakın."
         if yeniden:
