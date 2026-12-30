@@ -44,6 +44,7 @@ from .isaret import Isaretler, ayikla
 from .onay import SORU_TURLERI, Onaylar, soru_metni
 from .yetki_ekran import YetkiEkrani
 from .suzgec import hassas_izin as _hassas_izin, soru_siradan
+from .parola_giris import ParolaGiris
 from .uzak_onay import TARAMA_ARALIK_SN, UzakOnay, istek_adi
 
 YARDIM = """Mesajlarınızı asistan alır. Sizin adınıza bir iş oturumu açar ya da süren bir oturuma yazar, iş bitince sonucu kısaca bildirir.
@@ -60,6 +61,7 @@ Komutlar:
 /son — asistanın son yanıtı ve çalışıp çalışmadığı
 /calisan — şu an çalışan işler (sayfalı)
 /cihaz [ad iş] — varsayılan cihaz menüsü; işi seçtiğiniz cihaza verir
+/cihaz sifre — öteki cihazın sudo parolasını girin: denenir, Kaydet derseniz mühürlü saklanır
 /bekleyen — yanıt bekleyen izin, onay ve iş soruları
 /model [sağlayıcı/model [efor]] — asistanın modelini değiştirir
 /efor [seviye] — asistanın düşünme seviyesini değiştirir
@@ -702,6 +704,7 @@ class Bot:
         self.bitince = Bitince(self)  # süren iş bitince gönderilecek ek işler (asistan-oc gonder --bitince)
         self.uzak_onay = UzakOnay(self)  # bellek'in onaylarını Telegram'dan düğmeyle (gerekirse PIN tuş takımıyla) yanıtlama
         self.uzun_ses = UZUN_SES.UzunSesYoneticisi(self)
+        self.parola_giris = ParolaGiris(self)  # /cihaz sifre
 
     def _bekle(self, sn: float) -> None:
         self.dur_istegi.wait(sn)
@@ -1389,6 +1392,10 @@ class Bot:
     def isle(self, u: dict) -> None:
         uid = u.get("update_id")
         if self._guncelleme_islendi_mi(uid):
+            return
+        if self.parola_giris.yakala(u):  # iletimden, kutudan ve asistandan ÖNCE: ileti parola olabilir
+            if isinstance(uid, int) and not isinstance(uid, bool):
+                self._guncelleme_kaydet(uid, offset_ilerlet=False)
             return
         on_notlar: list[str] = []
         yonlendirildi = (self._cihaza_yonlendir(u, on_notlar=on_notlar) if self.cihaz
@@ -3024,6 +3031,9 @@ class Bot:
             return
         if tur == "ch":  # /cihaz menüsü: düğme cihazın adını taşır
             self._cihaz_dugmesi(cq, secim)
+            return
+        if tur == "pg":  # /cihaz sifre: akış yalnız bellektedir
+            self.parola_giris.geri_cagri(cq, bid, secim)
             return
         if tur == "sm":  # /ses menüsü: kayıt tutmaz, istenen durumu taşır
             self._ses_dugmesi(cq, secim)
