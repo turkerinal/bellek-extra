@@ -48,6 +48,7 @@ class IzinDugmeleriTest(unittest.TestCase):
         self._home = mock.patch.object(Path, "home", return_value=kok / "ev")
         self._home.start()
         self.sahte = SahteCLI([])
+        self.isciler = []
         self.cli = CO.CliArkaUc(self.ayar, self.depo, baslat=self.isci)
         self.durum = A.Durum(A.DURUM_DIZINI / "durum.json")
         self.durum.v.update(chat_id=42, user_id=7)
@@ -57,12 +58,17 @@ class IzinDugmeleriTest(unittest.TestCase):
                        uyku=lambda s: time.sleep(0.005), izleme_aralik=0)
 
     def isci(self, sid):
-        threading.Thread(target=CO.isci, args=(sid, self.depo, self.ayar, self.sahte), daemon=True).start()
+        t = threading.Thread(target=CO.isci, args=(sid, self.depo, self.ayar, self.sahte), daemon=True)
+        self.isciler.append(t)
+        t.start()
 
     def tearDown(self):
         self.bot.dur_istegi.set()
         for t in self.bot.izleyiciler:
             t.join(2)
+        for t in self.isciler:  # işçi yanıttan sonra da oturum klasörüne yazar; bitmeden silmek yarıştır
+            t.join(10)
+        self.assertFalse([t for t in self.isciler if t.is_alive()], "işçi bitmedi")
         self._home.stop()
         self._which.stop()
         A.AYAR_DIZINI, A.DURUM_DIZINI = self._eski
