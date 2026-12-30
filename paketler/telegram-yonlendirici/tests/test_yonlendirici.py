@@ -6,6 +6,7 @@ import unittest
 import urllib.error
 from pathlib import Path
 
+import gecici
 from yonlendirici import ayar as A
 from yonlendirici.bot import Bot, eslestirme_kodu_olustur
 from yonlendirici.karar import Karar
@@ -14,6 +15,9 @@ from yonlendirici.telegram import Telegram, TelegramHata, bol, telegram_duz
 
 SIMDI = 1_800_000_000_000
 SAAT = 3600 * 1000
+
+
+gecici.kur()
 
 
 def oturum(sid, baslik, saat_once=1, durum="open", recap="özet", parent=None):

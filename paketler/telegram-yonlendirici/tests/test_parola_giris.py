@@ -49,6 +49,7 @@ class Parola(unittest.TestCase):
     iki = None
 
     def setUp(self):
+        self.onceki = set(threading.enumerate())
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.d = Path(t.name)
@@ -67,13 +68,24 @@ class Parola(unittest.TestCase):
         self.durum = A.Durum(self.d / "durum.json")
         self.durum.v.update(chat_id=42, user_id=7)
         self.n = 500
+        self.botlar = []
+        self.addCleanup(self._bitir)
         self.ac()
 
     def ac(self):
         self.bot = Bot(self.tg, SahteOC([oturum("ses_a", "A")]), ayar(bellek_vault=str(self.d)), self.durum, uyku=lambda s: None)
         self.gecen = []
         self.bot._isle_govde = lambda u, **k: self.bot.geri_cagri(u["callback_query"]) if "callback_query" in u else self.gecen.append(u["message"].get("text"))
-        self.addCleanup(self.bot.parola_giris._kapat)
+        self.botlar.append(self.bot)
+
+    def _bitir(self):
+        """Akışları kapatır, süren iş parçacığını ve sahte belleği bekler: ikisi de klasöre yazar, bitmeden silmek yarıştır."""
+        for b in self.botlar:
+            b.parola_giris._kapat()
+        son = time.monotonic() + 15
+        while (kalan := [t for t in threading.enumerate() if t not in self.onceki]) and time.monotonic() < son:
+            kalan[0].join(0.2)
+        self.assertEqual(kalan, [], "arka plan işi bitmedi")
 
     def kip(self, k):
         (self.d / "kip").write_text(k, encoding="utf-8")
