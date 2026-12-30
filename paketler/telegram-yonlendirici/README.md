@@ -554,7 +554,7 @@ uyarısı eklenir.
 - Tek işlik seçim varsayılanı değiştirmez: `/cihaz <ad> [@ajan] [#proje] <iş>` ya da asistana "bunu sunucuda yap" demek.
 - Durum tek iletide izlenir, sonuç aynı sohbete gelir; sonuca yanıt yazmak işi sürdürür. `/calisan` ve
   `asistan-oc liste` işin cihazını yazar. Yalnız Telegram'dan verilen işler bildirilir.
-- **`/cihaz sifre`** öteki bir cihazın `sudo` parolasını girmenizi sağlar (`/cihaz sifre` girişini tanıyan bellek sürümü ve kurulu
+- **`/cihaz sifre`** öteki bir cihazın `sudo` parolasını girmenizi sağlar (bellek 0.146.0 ya da sonrası ve kurulu
   parola aracısı gerekir). Cihazı düğmeyle seçersiniz, bot hesabı ve SSH kimliğini gösterir, parolayı düz ileti olarak
   yazarsınız. Bot iletiyi okur okumaz siler, bağlantıyı ve yönetici yetkisini dener, yalnız **Kaydet**'e basarsanız mühürlü
   saklatır. Parola asistana, kasa kutusuna, durum dosyasına ve günlüğe girmez. **Kalan risk:** ileti silinmeden önce Telegram
