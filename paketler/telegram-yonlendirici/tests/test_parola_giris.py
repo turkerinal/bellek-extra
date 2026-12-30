@@ -28,7 +28,7 @@ if sys.argv[2] == "parola-hedef":
     if kip == "kurulu-degil": sys.exit("bellek cihaz parola-hedef: parola aracısı kurulu değil")
     if len(sys.argv) == 3: print(json.dumps({{"cihazlar": [{{"ad": "laptop", "kayitli": True, "red": False}}, {{"ad": "depo-kutusu", "kayitli": False, "red": False}}]}}))
     elif sys.argv[3] == "depo-kutusu" and "--hedef" not in sys.argv: print(json.dumps({{"ad": "depo-kutusu", "hedef": None}}))
-    else: print(json.dumps({{"ad": sys.argv[3], "hedef": "deneme@ornek.invalid", "port": 22, "host": "ssh-ed25519 AAAA", "parmak": "SHA256:x", "tanidik": True,
+    else: print(json.dumps({{"ad": sys.argv[3], "hedef": "deneme@ornek", "port": 22, "host": "ssh-ed25519 AAAA", "parmak": "SHA256:x", "tanidik": True,
                             "degisti": kip == "degisti", "eylemler": ["dene"], "kayitli": sys.argv[3] == "laptop", "dosyada": False, "yedek": True}}))
     sys.exit()
 i = json.loads(sys.stdin.readline())
@@ -126,7 +126,7 @@ class Parola(unittest.TestCase):
         with mock.patch.dict("os.environ", {"CLAUDECODE": "1", "OPENCODE": "1"}):
             g = self.parolaya_kadar()
             self.assertTrue(g["dugmeler"]["force_reply"])
-            for x in ("deneme@ornek.invalid", "SHA256:x", "dene", "yedeğe girmez", "Telegram sunucusundan"):
+            for x in ("deneme@ornek", "SHA256:x", "dene", "yedeğe girmez", "Telegram sunucusundan"):
                 self.assertIn(x, g["metin"])
             mid = self.yaz(PAROLA)
             self.assertEqual(self.tg.silinen, [mid], "ileti denemeden önce silinir")
@@ -135,7 +135,7 @@ class Parola(unittest.TestCase):
         eski = self.bas("💾")
         self.son("mühürlü olarak kaydedildi")
         self.assertEqual(self.oku("karar"), [repr("kaydet\n")])
-        self.assertEqual(self.oku("istek"), [{"ad": "laptop", "hedef": "deneme@ornek.invalid", "port": 22, "host": "ssh-ed25519 AAAA", "eylemler": ["dene"],
+        self.assertEqual(self.oku("istek"), [{"ad": "laptop", "hedef": "deneme@ornek", "port": 22, "host": "ssh-ed25519 AAAA", "eylemler": ["dene"],
                                               "parola": PAROLA}])
         self.assertTrue(all(not ajan for _, ajan in self.oku("argv")), "ajan ortamı süreçten temizlenir")
         self.bot.geri_cagri({"id": "c", "data": eski, "message": {"message_id": 1}})
@@ -242,9 +242,9 @@ class Parola(unittest.TestCase):
         self.assertEqual(self.tg.silinen, [self.n], "adres yerine yazılan parola da silinir")
         self.yaz("/calisan")
         self.assertEqual(self.gecen, ["/calisan"])
-        self.yaz("deneme@ornek.invalid 2222")
+        self.yaz("deneme@ornek 2222")
         self.son(PG.ISTEM)
-        self.assertEqual(self.oku("argv")[-1][0], ["cihaz", "parola-hedef", "depo-kutusu", "--hedef", "deneme@ornek.invalid", "--port", "2222"])
+        self.assertEqual(self.oku("argv")[-1][0], ["cihaz", "parola-hedef", "depo-kutusu", "--hedef", "deneme@ornek", "--port", "2222"])
         self.iz_yok()
 
     def test_degisen_kimlikte_ve_hazir_olmayan_bellekte_parola_istenmez(self):
