@@ -1,6 +1,7 @@
 """Uzun ses tanıma, uzun seslendirme, indirme dayanıklılığı ve akışlı multipart testleri (ağ ve ağır model yok)."""
 
 import io
+import contextlib
 import json
 import os
 import stat
@@ -380,6 +381,20 @@ class UzunSttHataVeKurtarmaTest(unittest.TestCase):
 class BotUzunSesEntegrasyonTest(unittest.TestCase):
     def setUp(self):
         self._botlar = []
+        self._onceki = set(threading.enumerate())
+
+    @contextlib.contextmanager
+    def _gecici(self):
+        with tempfile.TemporaryDirectory() as td:
+            try:
+                yield td
+            finally:  # botun arka plan işleri klasöre yazar; bitmeden silmek yarıştır
+                for b in self._botlar:
+                    b.dur_istegi.set()
+                son = time.monotonic() + 15
+                while (kalan := [t for t in threading.enumerate() if t not in self._onceki]) and time.monotonic() < son:
+                    kalan[0].join(0.2)
+            self.assertEqual(kalan, [], "arka plan işi bitmedi")
 
     def tearDown(self):
         for b in self._botlar:
@@ -399,7 +414,7 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
         return bot, tg, oc
 
     def test_20mb_ustu_ileti_ve_indirme_vs_stt_hata_ayrimi(self):
-        with tempfile.TemporaryDirectory() as td:
+        with self._gecici() as td:
             bot, tg, _ = self._bot_kur(td)
             # 25 MB, 3000 sn ses → oranla 20 MB ≈ 40 dk
             bot._ses_isle({"file_id": "f_big", "file_size": 25 * 1024 * 1024, "duration": 3000}, 10, None, None)
@@ -422,7 +437,7 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
             self.assertIn("çözülemedi", tg.giden[-1]["metin"])
 
     def test_iki_uzun_is_sirasi_ve_kisa_ileti_beklemez(self):
-        with tempfile.TemporaryDirectory() as td:
+        with self._gecici() as td:
             bot, tg, oc = self._bot_kur(td)
             ilk_basladi = threading.Event()
             devam_et = threading.Event()
@@ -472,7 +487,7 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
             self.assertNotEqual(sirasi[0], sirasi[2])
 
     def test_uzun_metin_dosya_teslimi_ve_onay_sayilmaz_ve_pin_arsivlenmez(self):
-        with tempfile.TemporaryDirectory() as td:
+        with self._gecici() as td:
             arsiv_kok = Path(td) / "ses_arsivi"
             bot, tg, oc = self._bot_kur(td, {
                 "ses": {"uzun_metin_karakter": 100, "arsiv": {"acik": True, "dizin": str(arsiv_kok)}},
@@ -532,7 +547,7 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
                 self.assertEqual(len(arsiv_sonra), len(arsiv_once))
 
     def test_teslim_oncesi_ve_sonrasi_yeniden_baslama_ve_7_gun_temizlik(self):
-        with tempfile.TemporaryDirectory() as td:
+        with self._gecici() as td:
             bot, tg, oc = self._bot_kur(td)
             # Yankısı yapılmış ama yönlendirmesi yarım kalmış iş
             _, is_d = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
