@@ -517,7 +517,7 @@ def k_kota(oc: OpenCode, ayar: dict, args) -> int:
 def k_durdur(oc: OpenCode, ayar: dict, args) -> int:
     """Çalışan turu keser. Çalışmayan oturumda API'ye gitmeden hata verir; çıktı tek satır."""
     if args.sid in asistan_sidleri():
-        raise ValueError("asistan oturumu kendini durduramaz (kullanıcı Telegram'da /dur kullanır)")
+        raise ValueError("asistan oturumu kendini durduramaz (kullanıcı Telegram'da \"dur\" yazar)")
     baslik = _kisa(oc.oturum(args.sid).get("title") or "(başlıksız)", 70)
     if not (oc.calisiyor(args.sid) if hasattr(oc, "calisiyor") else args.sid in oc.calisanlar()):
         raise ValueError(f"oturum çalışmıyor, durdurulacak tur yok: {args.sid} | {baslik}")

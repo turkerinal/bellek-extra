@@ -202,6 +202,11 @@ class Onaylar:
         """Yazılan (ya da sesten çözülen) iletiyi açık sorulara bağlar. None: işlendi, asistana gitmez. Metin: iletiye
         eklenecek bağlam (boş olabilir). Düz evet yalnız tek açık soru varsa ve o son sorulansa kendiliğinden bağlanır."""
         karar = evet_hayir(metin)
+        if karar == "h":  # araya giren kullanıcı reddi: bekleyen otomatik onay kesilsin
+            with self.durum.kilit:
+                self.durum.v["oto_onay_sayisi"] = 0
+                self.durum.v["son_ileti"] = time.time()
+                self.durum.kaydet()
         if rt:
             return self._yanitla_yazilan(karar, metin, mid, rt, kim, sesli)
         if not karar:

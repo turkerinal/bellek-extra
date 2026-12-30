@@ -68,10 +68,13 @@ class KomutAdiTest(unittest.TestCase):
         adlar = [k for k, _ in KOMUTLAR]
         self.assertIn("bekleyen", adlar)
         self.assertNotIn("yeni", adlar)
+        self.assertNotIn("dur", adlar)
         for ad in adlar:
             self.assertIn(f"/{ad}", YARDIM)
             self.assertTrue(ad.isascii() and ad.islower())  # Telegram menüsü yalnız a-z0-9_ kabul eder
         self.assertNotIn("/yeni", YARDIM)
+        self.assertNotIn("/dur", YARDIM)
+        self.assertIn('"dur"', YARDIM)
         for konu in YARDIM_KONULARI:
             self.assertIn(f"/yardim {konu}", YARDIM)
         # Yardım bir telefon ekranına sığacak kadar kısa kalsın (eskisi ~1900 karakterdi)

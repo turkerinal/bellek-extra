@@ -1,4 +1,4 @@
-"""Onay #432 regresyonları (sahte veriyle): yetki kapatma, /dur, kuyruk, ekran dönemi ve asistan yazma alanı."""
+"""Onay #432 regresyonları (sahte veriyle): yetki kapatma, düz "dur", kuyruk, ekran dönemi ve asistan yazma alanı."""
 
 import time
 import unittest

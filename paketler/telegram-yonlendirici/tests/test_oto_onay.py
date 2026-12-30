@@ -192,7 +192,7 @@ class OtoOnayTest(test_komut.DugmeTest):
         self.oc.durdur = lambda sid: True
         self.bot.tam_yetki_ver("ses_cat")
         eski = self.bot.bekleyen_ekle({"tur": "evet", "oturum": "ses_is", "soru": "Eski iş?", "mesaj_id": 3, "ileti": "Eski iş?"})
-        for alan in ({"text": "/dur"}, {"text": "hayır", "reply_to_message": {"message_id": 3}}):
+        for alan in ({"text": "dur"}, {"text": "hayır", "reply_to_message": {"message_id": 3}}):
             basla = time.time()
             time.sleep(0.01)
             self.guncelle(**alan)
@@ -215,6 +215,26 @@ class OtoOnayTest(test_komut.DugmeTest):
         self.yanit(SORU + ISARET)
         kosul_bekle(lambda: len(sira) == 2)
         self.assertEqual(sira, ["onay", "dur"])
+
+    def test_onay_gonderilirken_gelen_duz_dur_bekler_ve_turu_keser(self):
+        self.bot.tam_yetki_ver("ses_cat")
+        sira = []
+        asil = self.oc.gonder
+        durdurulan = []
+        self.oc.durdur = lambda sid: (durdurulan.append(sid), sira.append("kes"), True)[2]
+
+        def gonder(sid, metin, *a, **k):
+            if "bot kendiliğinden" in metin:
+                t = threading.Thread(target=lambda: self.guncelle(text="dur"))
+                t.start()
+                t.join(0.2)
+                sira.append("onay")
+            return asil(sid, metin, *a, **k)
+        self.oc.gonder = gonder
+        self.yanit(SORU + ISARET)
+        kosul_bekle(lambda: len(sira) == 2)
+        self.assertEqual(sira, ["onay", "kes"])
+        self.assertEqual(durdurulan, ["ses_cat"])
 
     def test_gonderirken_durum_degisirse_dugme_cikar(self):
         self.bot.tam_yetki_ver("ses_cat")

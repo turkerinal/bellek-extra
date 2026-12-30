@@ -587,7 +587,7 @@ def isci(sid: str, depo: Depo | None = None, ayar: dict | None = None, calistir=
             with _DosyaKilidi(kilit_yolu, bloklama=False):
                 deneme = 0
                 while True:
-                    with depo._kilit(sid, "dur"):  # eski işaret ile yeni kuyruk arasına /dur giremez
+                    with depo._kilit(sid, "dur"):  # eski işaret ile yeni kuyruk arasına düz "dur" giremez
                         (depo.dizin(sid) / "durdur").unlink(missing_ok=True)
                         bekleyen = depo.kuyruktan_al(sid)
                     if not bekleyen:
