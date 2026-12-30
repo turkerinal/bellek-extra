@@ -37,7 +37,7 @@ yaz("istek", json.dumps(i))
 if kip == "coker": sys.exit(1)
 if i["parola"] != {parola!r}:
     print(json.dumps({{"tamam": False, "durum": "parola-red", "ileti": "cihaz parolayı kabul etmedi"}})); sys.exit(1)
-print(json.dumps({{"tamam": True, "durum": "tamam", "ileti": "", "anahtar": kip == "anahtar"}}), flush=True)
+print(json.dumps({{"tamam": True, "durum": "tamam", "ileti": "yazılan parola DOĞRULANMADI" if kip == "sormaz" else "", "anahtar": kip == "anahtar"}}), flush=True)
 s = sys.stdin.readline()
 yaz("karar", repr(s))
 if s == "kaydet\\n" and kip != "kayit-coker": print(json.dumps({{"tamam": True, "durum": "kaydedildi", "ileti": ""}}))
@@ -342,6 +342,25 @@ class Parola(unittest.TestCase):
         self.son("Henüz kaydedilmedi")
         self.bas("💾")
         self.son("sonucu alınamadı")
+        self.iz_yok()
+
+    def test_sorulmayan_parola_dogrulandi_denmez(self):
+        self.kip("sormaz")
+        self.parolaya_kadar()
+        self.yaz(PAROLA)
+        self.son("DOĞRULANMADI")
+
+    def test_devirde_yarim_kalan_parola_iletisi_silinir(self):
+        self.bot.nobet = mock.Mock(devir_durumu=mock.Mock(return_value="yarim"))
+        self.bot.cihaz = {"ad": "b", "es_ad": "a", "rol": "yedek"}
+        m = {"message_id": 77, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, "text": PAROLA}
+        with mock.patch.object(self.bot, "_sahibinden", return_value=True):
+            self.assertTrue(self.bot._devirde_islenmis({"update_id": 1, "message": {**m, "reply_to_message": {"from": {"is_bot": True}, "text": PG.ISTEM}}}))
+            self.assertEqual(self.tg.silinen, [77])
+            self.assertIn("kesildi", self.tg.giden[-1]["metin"])
+            self.assertTrue(self.bot._devirde_islenmis({"update_id": 2, "message": {**m, "message_id": 78}}))
+        self.assertEqual(self.tg.silinen, [77], "istem yanıtı olmayan ileti silinmez, uyarılır")
+        self.assertIn("Parola yazdıysanız", self.tg.giden[-1]["metin"])
         self.iz_yok()
 
     def test_vazgecilince_kalan_anahtar_soylenir(self):

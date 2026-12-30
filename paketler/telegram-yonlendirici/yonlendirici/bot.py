@@ -912,6 +912,7 @@ class Bot:
                     except TelegramHata:
                         pass
                 self._guncelleme_kaydet(uid, offset_ilerlet=True)
+            gunc = u = None  # parola iletisi sonraki güncellemeye dek bellekte tutulmasın
         if self.nobet and self.nobet.etkin:
             self._nobet_birak(kapanis=True)
 
@@ -989,9 +990,12 @@ class Bot:
         durum = self.nobet.devir_durumu(u["update_id"])
         if durum == "yarim" and self._sahibinden(u):
             mesaj = u.get("message") or (u.get("callback_query") or {}).get("message") or {}
+            if "message" in u and self.parola_giris.istem_yaniti(mesaj):
+                self.parola_giris.yarim_kaldi(mesaj)
+                return True
             try:
                 self.yaz(f"⚠️ {self.cihaz['es_ad']} bu iletiyi işlerken kesildi; işin başlayıp başlamadığı bilinmiyor. İki kez "
-                         "çalışmasın diye burada yinelemedim. Gerekiyorsa yeniden gönderin.", yanitla=mesaj.get("message_id"))
+                         "çalışmasın diye burada yinelemedim. Gerekiyorsa yeniden gönderin. Parola yazdıysanız o iletiyi silin.", yanitla=mesaj.get("message_id"))
             except TelegramHata as e:
                 gunluk("yarım kalan ileti bildirilemedi:", e)
         return durum is not None

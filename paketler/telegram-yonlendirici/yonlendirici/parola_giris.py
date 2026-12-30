@@ -63,6 +63,11 @@ class ParolaGiris:
             self._gunluk("ileti gönderilemedi")
             return None
 
+    @staticmethod
+    def istem_yaniti(msg: dict) -> bool:
+        rt = msg.get("reply_to_message")
+        return isinstance(rt, dict) and (rt.get("from") or {}).get("is_bot") is True and ISTEM in str(rt.get("text") or "")
+
     def _sil(self, msg: dict) -> bool:
         """False: silinemedi ve kullanıcıya söylendi; çağıran "silindi" DEMEZ."""
         for bekle in (0, 1):
@@ -76,6 +81,10 @@ class ParolaGiris:
         self._gunluk("ileti silinemedi")
         self._yaz("⚠️ Yazdığınız iletiyi silemedim. Lütfen onu sohbetten kendiniz silin.")
         return False
+
+    def yarim_kaldi(self, msg: dict) -> None:
+        """Öteki cihaz parola iletisini aldı ama işlerken kapandı."""
+        self._kullanma(msg, "öteki cihaz parolayı işlerken kesildi; kaydedilip kaydedilmediği bilinmiyor. /cihaz sifre listesinden bakın.")
 
     def _kullanma(self, msg: dict, neden: str) -> None:
         self._yaz(("İleti silindi ve kullanılmadı: " if self._sil(msg) else "İleti kullanılmadı: ") + neden)
@@ -144,8 +153,7 @@ class ParolaGiris:
         from .bot import tr_katla
         metin = msg.get("text")
         m = _KOMUT.fullmatch(tr_katla(metin.strip())) if isinstance(metin, str) else None
-        rt = msg.get("reply_to_message")
-        istem = isinstance(rt, dict) and (rt.get("from") or {}).get("is_bot") is True and ISTEM in str(rt.get("text") or "")
+        istem = self.istem_yaniti(msg)
         with self.kilit:
             asama = self.a["asama"] if self.a else None
         if not m and not istem:
@@ -331,7 +339,7 @@ class ParolaGiris:
         if h.get("yedek"):
             satir.append("ℹ️ Telegram'dan eklenen parola yedeğe girmez.")
         satir += ["", f"Bu hesabın sudo parolasını {ISTEM_SN // 60} dakika içinde yazın. Okur okumaz silerim; yine de Telegram sunucusundan ve "
-                      "bildirimlerden geçer. Vazgeçmek için /iptal"]
+                      "bildirimlerden geçer. Aracının SSH anahtarı cihazda yoksa bu parolayla eklenir ve kaydetmeseniz de kalır. Vazgeçmek için /iptal"]
         if self._yaz(on + "\n".join(satir), {"force_reply": True, "input_field_placeholder": "sudo parolası"}) is None:
             self._kapat()
 
@@ -373,7 +381,8 @@ class ParolaGiris:
                 basarisiz = False
                 with self.kilit:
                     self._asama(a, "karar")
-                mid = self._yaz(f"✅ {h['ad']}: bağlantı, parola ve yönetici yetkisi tamam. Henüz kaydedilmedi."
+                mid = self._yaz(f"✅ {h['ad']}: bağlantı ve yönetici yetkisi tamam. Henüz kaydedilmedi."
+                                + (f"\n⚠️ {str(y['ileti'])[:300]}" if y.get("ileti") else "")
                                 + (" Kaydedince önceki parola iptal edilir." if h.get("kayitli") else ""),
                                 [[{"text": "💾 Kaydet", "callback_data": f"pg|{n}|k"}, {"text": "✖ Vazgeç", "callback_data": f"pg|{n}|x"}]])
                 if mid is not None:
