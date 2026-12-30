@@ -140,7 +140,7 @@ class ParolaGiris:
             a = self._guncel(n)
             if not a or a["asama"] != asama:
                 return
-            self._kapat(sonra=asama == "parola")
+            self._kapat(sonra=asama != "menu")
         if asama != "menu":
             self._yaz("⌛ Süre doldu; hiçbir şey kaydedilmedi. Artık parola yazmayın (bir dakika daha yazılanı silerim). Yeniden başlatmak için: /cihaz sifre")
 

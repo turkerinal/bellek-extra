@@ -195,6 +195,16 @@ class Parola(unittest.TestCase):
         self.assertIsNone(self.bot.parola_giris.a)
         self.assertLessEqual(self.durum.v["parola_bekle"], time.time() + PG.SONRA_SN, "kısa süre daha yakalanır")
 
+    def test_adres_sorusunun_suresi_dolunca_yazilan_parola_da_silinir(self):
+        self.yaz("/cihaz sifre")
+        self.son("Hangi cihazın")
+        with mock.patch.object(PG, "ISTEM_SN", 0.3):
+            self.bas("depo")
+            self.son("yazılanı silerim")
+        self.yaz(PAROLA)
+        self.assertEqual((self.tg.silinen[-1:], self.gecen), ([self.n], []), "verilen söz tutulur")
+        self.iz_yok()
+
     def test_komut_ek_ve_ses_parola_beklerken_kullanilmaz(self):
         self.parolaya_kadar()
         for k in ({"metin": "/" + PAROLA}, {"voice": {"file_id": "x"}}, {"photo": [], "caption": PAROLA}):
