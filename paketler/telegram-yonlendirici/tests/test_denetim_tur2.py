@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import http.client
 import os
-import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from yonlendirici import cihazlar, izin_mcp, kontrol, opencode, ses
 
 
@@ -21,7 +21,7 @@ class TelegramDenetimTur2Test(unittest.TestCase):
         self.assertTrue(ses.sesli_yanit_istegi("bir de sesli özet"))
 
     def test_e5b_04_izin_mcp_yaz_0600(self):
-        with tempfile.TemporaryDirectory() as d:
+        with gecici.Klasor() as d:
             p = Path(d) / "meta.json"
             izin_mcp._yaz(p, {"ok": True})
             self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)

@@ -1,10 +1,10 @@
 """agy neon-xhigh incelemesinin (2026-12-07) doğrulanan bulguları. Her test düzeltmeden önce başarısız oldu."""
 
 import os
-import tempfile
 import unittest
 from pathlib import Path
 
+import gecici
 from yonlendirici.bot import onay_ikilisi_dogru, son_komut
 from yonlendirici.telegram import bol, telegram_duz
 
@@ -40,7 +40,7 @@ class BolTest(unittest.TestCase):
 class OnayIkilisiTest(unittest.TestCase):
     # #16: insan kanalı (ajan ortamı temizlenir) yalnız vault'un gerçek bellek'ini çalıştırmalı.
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         k = Path(self.tmp.name)
         self.kasa, self.sahte = k / "kasa", k / "sahte"
         for d in (self.kasa, self.sahte):

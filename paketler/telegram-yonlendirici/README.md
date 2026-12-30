@@ -560,7 +560,7 @@ uyarısı eklenir.
   saklatır. Parola asistana, kasa kutusuna, durum dosyasına ve günlüğe girmez. **Kalan risk:** ileti silinmeden önce Telegram
   sunucusundan, bildirimlerden ve botun belleğinden geçer; bunu istemiyorsanız bilgisayarda `bellek cihaz parola` kullanın.
   Parola beklenirken bot başka cihaza devredilirse yalnız istem iletisine yazılan yanıt yakalanır (Telegram yanıt kutusunu
-  kendiliğinden açar). Süre dolduktan ya da deneme başarısız bittikten sonraki bir dakika içinde yazdıklarınız da parola
+  kendiliğinden açar). Süre dolduktan, deneme ya da kayıt başarısız bittikten sonraki bir dakika içinde yazdıklarınız da parola
   sanılıp silinir; bilinen komutlar çalışır. Cihaz düğmesine
   basmadan önce ya da `/iptal` sonrasında yazılan ileti ise sıradan iletidir, asistana gider: parolayı yalnız istem gelince yazın.
   İleti silinemezse bot bunu söyler, siz silin. Adres sorusuna yazılan ileti de

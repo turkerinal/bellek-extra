@@ -1,11 +1,11 @@
 """/kota: Claude, OpenCode Go, EvrenLLM ve agy kotalarını tek mesajda gösterir (LLM çağrısı yok)."""
 
 import json
-import tempfile
 import time
 import unittest
 from pathlib import Path
 
+import gecici
 from test_denetim import Ortam
 from test_yonlendirici import SahteOC
 
@@ -40,7 +40,7 @@ class ClaudeTest(unittest.TestCase):
         return p
 
     def test_limits_dizisi(self):
-        with tempfile.TemporaryDirectory() as d:
+        with gecici.Klasor() as d:
             ag = SahteAg({K.CLAUDE_URL: (200, {"limits": [
                 {"kind": "session", "percent": 64, "resets_at": iso(SIMDI + 2 * 3600 + 300)},
                 {"kind": "weekly_all", "percent": 25, "resets_at": iso(SIMDI + 3 * 86400)},
@@ -52,7 +52,7 @@ class ClaudeTest(unittest.TestCase):
         self.assertEqual(ag.istekler[0][1]["Authorization"], "Bearer tok")
 
     def test_eski_alanlar(self):
-        with tempfile.TemporaryDirectory() as d:
+        with gecici.Klasor() as d:
             ag = SahteAg({K.CLAUDE_URL: (200, {"five_hour": {"utilization": 64.0, "resets_at": iso(SIMDI + 60)},
                                                "seven_day": {"utilization": 25.0, "resets_at": None}})})
             k = K.claude(ag, self.kimlik(d), SIMDI)
@@ -61,7 +61,7 @@ class ClaudeTest(unittest.TestCase):
     def test_kimlik_yoksa_kaynak_atlanir_suresi_dolmussa_hata(self):
         with self.assertRaises(K.Yapilandirilmamis):
             K.claude(SahteAg({}), Path("/yok/.credentials.json"), SIMDI)
-        with tempfile.TemporaryDirectory() as d:
+        with gecici.Klasor() as d:
             with self.assertRaisesRegex(K.KotaHata, "süresi dolmuş"):
                 K.claude(SahteAg({}), self.kimlik(d, son=SIMDI - 1), SIMDI)
 

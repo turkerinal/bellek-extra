@@ -1,4 +1,4 @@
-"""Geçici klasör temizliği, süren bir yazmayla yarışınca testi düşürmez."""
+"""Geçici klasör temizliği, süren bir yazmayla yarışınca testi düşürmez; başka hatayı ve ürünün klasörlerini etkilemez."""
 import errno
 import tempfile
 import unittest
@@ -9,15 +9,15 @@ import gecici
 
 
 class Gecici(unittest.TestCase):
-    def test_dolu_klasor_hatasi_yinelenir_baskasi_yinelenmez(self):
-        gecici.kur()
-        t = tempfile.TemporaryDirectory()
-        with mock.patch.object(gecici, "_asil", side_effect=[OSError(errno.ENOTEMPTY, "dolu"), None]) as m:
+    def test_yalniz_dolu_klasor_hatasi_yinelenir(self):
+        t = gecici.Klasor()
+        dolu, izin = OSError(errno.ENOTEMPTY, "dolu"), PermissionError(errno.EACCES, "izin")
+        with mock.patch.object(tempfile.TemporaryDirectory, "cleanup", side_effect=[dolu, None]) as m:
             t.cleanup()
         self.assertEqual(m.call_count, 2)
-        with mock.patch.object(gecici, "_asil", side_effect=PermissionError(errno.EACCES, "izin")), self.assertRaises(PermissionError):
+        with mock.patch.object(tempfile.TemporaryDirectory, "cleanup", side_effect=izin), self.assertRaises(PermissionError):
             t.cleanup()
-        with mock.patch.object(gecici, "SURE_SN", -1), mock.patch.object(gecici, "_asil", side_effect=OSError(errno.ENOTEMPTY, "dolu")), \
+        with mock.patch.object(gecici, "SURE_SN", -1), mock.patch.object(tempfile.TemporaryDirectory, "cleanup", side_effect=dolu), \
                 self.assertRaises(OSError):
             t.cleanup()
         t.cleanup()

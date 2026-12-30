@@ -1,10 +1,10 @@
 """Yanıtın sonundaki komutu Telegram'dan çalıştırma (OpenChamber'daki Çalıştır düğmesinin karşılığı)."""
 
-import tempfile
 import time
 import unittest
 from pathlib import Path
 
+import gecici
 from test_denetim import Ortam
 from test_yonlendirici import SahteOC
 
@@ -25,7 +25,7 @@ class SonKomutTest(unittest.TestCase):
 
 class KomutCalistirTest(unittest.TestCase):
     def test_klasorde_calisir_cikti_ve_kod_doner(self):
-        with tempfile.TemporaryDirectory() as t:
+        with gecici.Klasor() as t:
             kod, cikti = komut_calistir("pwd; echo hata >&2; exit 3", t, 10)
         self.assertEqual(kod, 3)
         self.assertIn(str(Path(t).resolve()), cikti)

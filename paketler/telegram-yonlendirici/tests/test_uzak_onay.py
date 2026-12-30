@@ -8,13 +8,13 @@ import json
 import os
 import secrets
 import socket
-import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_denetim import Ortam
 
 from yonlendirici import uzak_onay as U
@@ -155,7 +155,7 @@ class GuvenKaynagiTest(unittest.TestCase):
         self.assertEqual(str(once[0]), "/etc/bellek-uzak-onay.json")
 
     def test_guvenilmez_dosya_kapali(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             p = Path(td) / "uzak-onay.json"
             p.write_text(json.dumps({"etkin": True, "sohbetler": [42]}))
             p.chmod(0o640)

@@ -2,12 +2,12 @@
 
 import json
 import os
-import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_denetim import Ortam
 
 from yonlendirici import bot as B
@@ -139,7 +139,7 @@ class OneriDugmeTest(Ortam):
 
 class OrtamTemizligiTest(unittest.TestCase):
     def test_bellek_calistir_ajan_ortamini_temizler(self):
-        with tempfile.TemporaryDirectory() as t:
+        with gecici.Klasor() as t:
             betik = Path(t) / "bellek"
             betik.write_text("#!/bin/sh\nenv\n")
             betik.chmod(0o755)

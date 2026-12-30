@@ -9,6 +9,7 @@ import time
 import unittest
 from pathlib import Path
 
+import gecici
 from test_denetim import Ortam
 from test_yonlendirici import SahteOC, SahteTG, oturum
 
@@ -218,7 +219,7 @@ class AgTest(unittest.TestCase):
 
 class AyarTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         self.eski = A.AYAR_DIZINI
         A.AYAR_DIZINI = Path(self.tmp.name)
 
@@ -269,7 +270,7 @@ class PaketTest2(unittest.TestCase):
 
     def test_evren_hesabi_yalniz_taban_sunucusuyla(self):
         # Bulgu 15: adresinde "evren-llmapi" geçen her sağlayıcının anahtarı evren_base'e gidebiliyordu.
-        with tempfile.TemporaryDirectory() as t:
+        with gecici.Klasor() as t:
             p = Path(t) / "opencode.json"
             p.write_text(json.dumps({"providers": {
                 "dogru": {"settings": {"baseURL": "https://evren-llmapi.ssyz.org.tr/v1"}},

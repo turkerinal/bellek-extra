@@ -2,13 +2,13 @@
 modelin devam yanıtı Telegram'a gelir: Claude Code (izin_mcp), agy ve OpenCode yolları."""
 
 import json
-import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_arka_uc import SahteCLI, agy_json, claude_json
 from test_yonlendirici import SahteTG, ayar
 
@@ -29,7 +29,7 @@ def kosul_bekle(kosul, sn=5.0):
 
 class IzinDugmeleriTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         kok = Path(self.tmp.name)
         self._eski = (A.AYAR_DIZINI, A.DURUM_DIZINI)
         A.AYAR_DIZINI, A.DURUM_DIZINI = kok / "ayar", kok / "durum"

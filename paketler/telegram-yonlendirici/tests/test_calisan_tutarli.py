@@ -11,13 +11,13 @@
 
 import contextlib
 import io
-import tempfile
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import gecici
 from test_calisan_servis import ServisOC, servis_oturumu
 from test_yonlendirici import SahteTG, ayar
 
@@ -38,7 +38,7 @@ def _cli_yakala(fn, *args, **kwargs) -> tuple[int, str]:
 
 class CalisanTutarlilikTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         kok = Path(self.tmp.name)
         self.proje = kok / "proje"
         self.diger_proje = kok / "diger"

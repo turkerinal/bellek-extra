@@ -5,7 +5,6 @@ import json
 import os
 import stat
 import sys
-import tempfile
 import threading
 import time
 import types
@@ -14,6 +13,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_denetim import Ortam, SessizOC
 from test_yonlendirici import SahteOC, SahteTG, ayar, oturum
 
@@ -154,7 +154,7 @@ class MultipartVeTelegramSesTest(unittest.TestCase):
             raise AssertionError(req.full_url)
 
         tg = Telegram(token, opener=opener, uyku=lambda s: None)
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             hedef = Path(td) / "a.oga"
             tg.dosya_indir("f1", hedef, azami_bayt=100)
             self.assertEqual(hedef.read_bytes(), b"0123456789")
@@ -173,7 +173,7 @@ class MultipartVeTelegramSesTest(unittest.TestCase):
             return SahteYanit(b"x" * 50)
 
         tg_b = Telegram(token, opener=buyuk_akis, uyku=lambda s: None)
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             p = Path(td) / "b.oga"
             with self.assertRaises(DosyaCokBuyuk):
                 tg_b.dosya_indir("f2", p, azami_bayt=10)
@@ -184,7 +184,7 @@ class MultipartVeTelegramSesTest(unittest.TestCase):
             return SahteYanit(b'{"ok": true, "result": {"file_id": "f3", "file_path": "../secret"}}')
 
         tg_y = Telegram(token, opener=kotu_yol, uyku=lambda s: None)
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             with self.assertRaises(TelegramHata):
                 tg_y.dosya_indir("f3", Path(td) / "c.oga")
 
@@ -195,7 +195,7 @@ class MultipartVeTelegramSesTest(unittest.TestCase):
             raise urllib.error.URLError(f"koptu {req.full_url}")
 
         tg_h = Telegram(token, opener=indirme_hatasi, uyku=lambda s: None)
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             with self.assertRaises(TelegramHata) as c:
                 tg_h.dosya_indir("f4", Path(td) / "d.oga")
             self.assertNotIn(token, str(c.exception))
@@ -342,7 +342,7 @@ class SttVeTtsAltSistemTest(unittest.TestCase):
             Path(cmd[-1]).write_bytes(b"OggS-donusturuldu")
             return types.SimpleNamespace(returncode=0, stderr=b"")
 
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             kok = SES.gecici_dizin_hazirla(Path(td))
             self.assertEqual(stat.S_IMODE(kok.stat().st_mode), 0o700)
             with mock.patch("yonlendirici.ses.subprocess.run", side_effect=sahte_run):
@@ -360,7 +360,7 @@ class BotSesAkisiTest(Ortam):
     oc_sinifi = SahteOC
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         A.AYAR_DIZINI = Path(self.tmp.name) / "ayar"
         self.yol = Path(self.tmp.name) / "durum.json"
         self.durum = A.Durum(self.yol)
@@ -758,7 +758,7 @@ class YaziliSesliYanitAkisTest(Ortam):
     oc_sinifi = SahteOC
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         self._eski_ayar_dizini = A.AYAR_DIZINI
         self._eski_durum_dizini = A.DURUM_DIZINI
         A.AYAR_DIZINI = Path(self.tmp.name) / "ayar"

@@ -1,13 +1,13 @@
 """Üçüncü denetimde (2026-12-06) bulunan hataların regresyon testleri."""
 
 import sqlite3
-import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_denetim import Ortam, SessizOC
 from test_denetim2 import BozukTG, bekle
 from test_yonlendirici import SahteOC, SahteTG, oturum
@@ -23,7 +23,7 @@ from yonlendirici.telegram import Telegram, TelegramHata
 
 class KimlikDeposuTest(unittest.TestCase):
     def test_sqlite_null_kimlik_cokmez(self):
-        with tempfile.TemporaryDirectory() as t:
+        with gecici.Klasor() as t:
             db = Path(t) / "opencode.db"
             conn = sqlite3.connect(db)
             conn.execute("CREATE TABLE credential(integration_id TEXT, value TEXT, active INT, time_updated INT)")
@@ -56,7 +56,7 @@ class IstemciVeKotaDenetimTest(unittest.TestCase):
 
     def test_agy_bosluklu_hata_ciktisi_indexerror_vermez(self):
         sahte = mock.Mock(returncode=1, stdout="   \n", stderr="\n  ")
-        with tempfile.TemporaryDirectory() as t, \
+        with gecici.Klasor() as t, \
              mock.patch.object(A, "DURUM_DIZINI", Path(t)), \
              mock.patch("yonlendirici.kota.agy_yolu", return_value="/bin/true"), \
              mock.patch("subprocess.run", return_value=sahte):

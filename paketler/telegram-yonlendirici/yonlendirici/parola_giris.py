@@ -28,6 +28,7 @@ KAYIT_SN = 120
 SUREN = ("deneniyor", "bitiyor")  # süreç çalışıyor: "vazgeçildi" demek yanlış olabilir
 YAZILAN_HAK = 2            # asıl sınırı bellek'in root aracısı tutar (15 dakikada 2 yanlış)
 _KOMUT = re.compile(r"/cihaz(?:@\S+)?\s+(?:sifre|parola)(?:\s+(\S[\s\S]*))?")
+YAZMA = "Parolayı şimdi yeniden yazmayın (bir dakika daha yazılanı silerim). Baştan: /cihaz sifre"
 SONRA_SN = 60              # akış olumsuz bitince alışkanlıkla yeniden yazılan parola asistana gitmesin
 BICIM = {"bold", "italic", "underline", "strikethrough", "spoiler", "code", "pre", "text_link", "custom_emoji"}
 _HEDEF = re.compile(r"([a-z_][a-z0-9_.-]{0,31}@[A-Za-z0-9][A-Za-z0-9.:%_-]{0,253}?)(?:\s+([0-9]{1,5}))?")
@@ -133,7 +134,7 @@ class ParolaGiris:
             a["sayac"] = t = threading.Timer(ISTEM_SN, self._sure_doldu, (a["n"], asama))
             t.daemon = True
             t.start()
-        self._bekle_yaz(time.time() + {"parola": ISTEM_SN + 60, "deneniyor": 120}[asama] if asama in ("parola", "deneniyor") else None)
+        self._bekle_yaz(time.time() + {"hedef": ISTEM_SN + 60, "parola": ISTEM_SN + 60, "deneniyor": 120}[asama] if asama in ("hedef", "parola", "deneniyor") else None)
 
     def _sure_doldu(self, n: str, asama: str) -> None:
         with self.kilit:
@@ -167,8 +168,8 @@ class ParolaGiris:
         except Exception as e:  # noqa: BLE001 — iz, ileti içeriğini taşıyabilecek bir yere gitmesin
             self._gunluk(type(e).__name__)
             self._sil(msg)
-            self._kapat()
-            self._yaz("⚠️ Parola girişinde hata oluştu; hiçbir şey kaydedilmedi. Yeniden: /cihaz sifre")
+            self._kapat(sonra=True)
+            self._yaz(f"⚠️ Parola girişinde hata oluştu; hiçbir şey kaydedilmedi. {YAZMA}")
         return True
 
     @staticmethod
@@ -270,7 +271,7 @@ class ParolaGiris:
                 return None
             if y is not None:
                 return y
-            self._kapat()
+            self._kapat(sonra=bool(argv))  # cihaz seçilmişti: kullanıcı parolayı yazmak üzere olabilir
         neden = ("bu cihazdaki bellek sürümü Telegram'dan parola girişini desteklemiyor" if "invalid choice" in cikti
                  else (cikti.strip().splitlines() or [""])[-1].removeprefix("bellek cihaz parola-hedef: ") or "bilinmeyen hata")
         self._yaz(f"⚠️ Parola girişi açılamadı: {neden[:500]}")
@@ -375,10 +376,9 @@ class ParolaGiris:
                 sonuc = f"❌ Deneme geçmedi, kaydedilmedi: {str(y.get('ileti') or 'bellek yanıt vermedi')[:600]}{kalan}"
                 yeniden = y.get("durum") == "parola-red" and a["hak"] > 0
                 if not yeniden:
-                    sonuc += "\nParolayı şimdi yeniden yazmayın (bir dakika daha yazılanı silerim). Baştan: /cihaz sifre"
+                    sonuc += "\n" + YAZMA
             else:
                 son = time.monotonic() + KARAR_SN  # bellek'in süresi yanıtı yazınca başladı; yavaş gönderim de bundan yer
-                basarisiz = False
                 with self.kilit:
                     self._asama(a, "karar")
                 mid = self._yaz(f"✅ {h['ad']}: bağlantı ve yönetici yetkisi tamam. Henüz kaydedilmedi."
@@ -389,14 +389,16 @@ class ParolaGiris:
                     a["karar"].wait(max(0, son - time.monotonic()))
                 with self.kilit:
                     secim, a["asama"] = a["secim"], "bitiyor"
+                basarisiz = secim != "x"  # kaydedilmeden biten akışta parola yeniden yazılabilir
                 if secim == "k":
                     kaydediliyor = True
                     yolla("kaydet")
                     y = oku(KAYIT_SN)
                     if y.get("durum") == "kaydedildi":
+                        basarisiz = False
                         sonuc = f"✅ {h['ad']} parolası mühürlü olarak kaydedildi."
                     elif y:
-                        sonuc = f"⚠️ Kayıt tamamlanmadı: {str(y.get('ileti') or '')[:600]}{kalan}"
+                        sonuc = f"⚠️ Kayıt tamamlanmadı: {str(y.get('ileti') or '')[:600]}{kalan}\n{YAZMA}"
                 elif mid is None:
                     sonuc = f"⚠️ Kaydet düğmesi gönderilemedi; hiçbir şey kaydedilmedi. Yeniden: /cihaz sifre{kalan}"
                 elif secim is None:
@@ -423,7 +425,7 @@ class ParolaGiris:
                     if self._guncel(n):
                         self._kapat(sonra=basarisiz)
         if kaydediliyor and not sonuc:
-            sonuc = "⚠️ Kaydın sonucu alınamadı; önceki parola iptal edilmiş olabilir. /cihaz sifre listesinden bakın."
+            sonuc = "⚠️ Kaydın sonucu alınamadı; önceki parola iptal edilmiş olabilir. /cihaz sifre listesinden bakın.\n" + YAZMA
         if yeniden:
             self._istem(n, on=sonuc + "\nBir kez daha yazabilirsiniz.\n\n")
         elif sonuc:

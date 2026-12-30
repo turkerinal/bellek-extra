@@ -6,11 +6,11 @@ import io
 import json
 import random
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_yonlendirici import SahteOC, SahteTG, ayar, oturum
 from yonlendirici import asistan_cli, ayar as A, cihazlar as C, nobet as N
 from yonlendirici.bot import Bot
@@ -156,7 +156,7 @@ class Cihaz:
 
 class Temel(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         self.addCleanup(self.tmp.cleanup)
         for ad in ("DURUM_DIZINI", "AYAR_DIZINI"):
             y = mock.patch.object(A, ad, Path(self.tmp.name) / ad)
@@ -321,7 +321,7 @@ class DevirTest(Temel):
             with self.subTest(tohum=tohum):
                 r = random.Random(tohum)
                 self.b.__init__()
-                with tempfile.TemporaryDirectory() as kok:
+                with gecici.Klasor() as kok:
                     self.ana, self.yedek = Cihaz(self.b, ANA, kok), Cihaz(self.b, YEDEK, kok)
                     gonderilen, acik = [], {"ana": True, "yedek": True}
                     for _ in range(400):
@@ -613,7 +613,7 @@ class TekBotTest(unittest.TestCase):
     """`iki_cihaz` ayarı yok, nöbet yok; cihazlar `bellek kutu`dan gelir."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         self.addCleanup(self.tmp.cleanup)
         kok = Path(self.tmp.name)
         (kok / "bellek").write_text("")

@@ -10,6 +10,7 @@ import time
 import unittest
 from pathlib import Path
 
+import gecici
 from test_yonlendirici import SahteOC, SahteTG, ayar, oturum
 
 from yonlendirici import ayar as A
@@ -61,7 +62,7 @@ class Ortam(unittest.TestCase):
     hata = None
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         A.AYAR_DIZINI = Path(self.tmp.name) / "ayar"
         self.durum = A.Durum(Path(self.tmp.name) / "durum.json")
         self.durum.v.update(chat_id=42, user_id=7)

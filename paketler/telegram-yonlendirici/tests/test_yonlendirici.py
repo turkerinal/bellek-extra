@@ -1,6 +1,5 @@
 import copy
 import io
-import tempfile
 import time
 import unittest
 import urllib.error
@@ -15,9 +14,6 @@ from yonlendirici.telegram import Telegram, TelegramHata, bol, telegram_duz
 
 SIMDI = 1_800_000_000_000
 SAAT = 3600 * 1000
-
-
-gecici.kur()
 
 
 def oturum(sid, baslik, saat_once=1, durum="open", recap="özet", parent=None):
@@ -189,7 +185,7 @@ class OpenCodeTest(unittest.TestCase):
 
 class BotTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         A.AYAR_DIZINI = Path(self.tmp.name) / "ayar"
         self.durum = A.Durum(Path(self.tmp.name) / "durum.json")
         self.oc = SahteOC([oturum("ses_cat", "CatBoost panel", 1), oturum("ses_mid", "Midas", 2)])

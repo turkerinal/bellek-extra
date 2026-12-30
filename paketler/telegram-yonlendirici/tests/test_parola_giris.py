@@ -3,13 +3,13 @@ import contextlib
 import io
 import json
 import sys
-import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_iki_cihaz import ANA, YEDEK, Bulut, Cihaz, SahteKutu, Uc
 from test_yonlendirici import SahteOC, ayar, oturum
 from yonlendirici import ayar as A, cihazlar as C, parola_giris as PG
@@ -50,7 +50,7 @@ class Parola(unittest.TestCase):
 
     def setUp(self):
         self.onceki = set(threading.enumerate())
-        t = tempfile.TemporaryDirectory()
+        t = gecici.Klasor()
         self.addCleanup(t.cleanup)
         self.d = Path(t.name)
         (self.d / "bellek").write_text(BELLEK.format(py=sys.executable, d=t.name, parola=PAROLA), encoding="utf-8")
@@ -364,6 +364,24 @@ class Parola(unittest.TestCase):
         self.son("Henüz kaydedilmedi")
         self.bas("💾")
         self.son("sonucu alınamadı")
+        self.bitsin(lambda: self.bot.parola_giris.a is None)
+        self.assertEqual(self.yaz(PAROLA), self.tg.silinen[-1], "kayıt başarısız: yeniden yazılan parola silinir")
+        self.assertEqual(self.gecen, [], "asistana gitmez")
+        self.iz_yok()
+
+    def test_adres_sorusunda_yeniden_baslama_ve_ic_hata_parolayi_gecirmez(self):
+        self.yaz("/cihaz sifre")
+        self.son("Hangi cihazın")
+        self.bas("depo")
+        self.son("kayıtlı adres yok")
+        self.ac()
+        self.assertEqual(self.yaz(PAROLA), self.tg.silinen[-1])
+        self.parolaya_kadar()
+        with mock.patch.object(self.bot.parola_giris, "_yazi", side_effect=RuntimeError(PAROLA)):
+            self.yaz(PAROLA)
+        self.son("hata oluştu")
+        self.assertEqual(self.yaz(PAROLA), self.tg.silinen[-1])
+        self.assertEqual(self.gecen, [])
         self.iz_yok()
 
     def test_sorulmayan_parola_dogrulandi_denmez(self):
@@ -419,7 +437,7 @@ class Parola(unittest.TestCase):
 
 class IkiCihaz(unittest.TestCase):
     def test_varsayilan_cihaz_otekiyken_parola_kutuya_yazilmaz(self):
-        with tempfile.TemporaryDirectory() as t, mock.patch.object(A, "DURUM_DIZINI", Path(t) / "d"), \
+        with gecici.Klasor() as t, mock.patch.object(A, "DURUM_DIZINI", Path(t) / "d"), \
                 mock.patch.object(A, "AYAR_DIZINI", Path(t) / "a"), mock.patch.object(C, "_kutu", SahteKutu(), create=True) as kutu:
             c = Cihaz(Bulut(), ANA, t)
             c.durum.v.update(varsayilan_cihaz=YEDEK["ad"], parola_bekle=time.time() + 60)

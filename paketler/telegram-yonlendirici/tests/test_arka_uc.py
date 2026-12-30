@@ -6,13 +6,13 @@ import io
 import argparse
 import subprocess
 import json
-import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_yonlendirici import SahteOC, SahteTG, ayar
 
 from yonlendirici import asistan_cli as C
@@ -51,7 +51,7 @@ def agy_json(yanit, conv="g-1", **ek):
 
 class Ortam(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         kok = Path(self.tmp.name)
         self._eski = (A.AYAR_DIZINI, A.DURUM_DIZINI)
         A.AYAR_DIZINI, A.DURUM_DIZINI = kok / "ayar", kok / "durum"
@@ -646,7 +646,7 @@ class BotCliEntegrasyonTest(unittest.TestCase):
     Telegram'a gelir. asistan-oc'un açtığı agy işi kuyrukta bekler, bot uyandırır, sonuç asistana iletilir."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         kok = Path(self.tmp.name)
         self._eski = (A.AYAR_DIZINI, A.DURUM_DIZINI)
         A.AYAR_DIZINI, A.DURUM_DIZINI = kok / "ayar", kok / "durum"

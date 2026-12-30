@@ -6,7 +6,6 @@ import json
 import os
 import stat
 import sys
-import tempfile
 import threading
 import time
 import types
@@ -16,6 +15,7 @@ import wave
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_denetim import SessizOC
 from test_ses import SahteSesTG, SahteYanit
 from test_yonlendirici import ayar
@@ -90,7 +90,7 @@ class IndirmeDayaniklilikTest(unittest.TestCase):
             return SahteYanit(b"HELLO", headers={"Content-Length": "5"})
 
         tg = Telegram("123:TOKEN_ABC", opener=opener, uyku=lambda s: beklemeler.append(s))
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             hedef = Path(td) / "a.oga"
             tg.dosya_indir("f1", hedef)
             self.assertEqual(hedef.read_bytes(), b"HELLO")
@@ -107,7 +107,7 @@ class IndirmeDayaniklilikTest(unittest.TestCase):
             raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", hdrs={}, fp=io.BytesIO(b""))
 
         tg2 = Telegram("123:TOKEN_ABC", opener=opener_403, uyku=lambda s: None)
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             with self.assertRaises(IndirmeHatasi) as c:
                 tg2.dosya_indir("f2", Path(td) / "b.oga")
             self.assertEqual(c.exception.kod, 403)
@@ -125,7 +125,7 @@ class IndirmeDayaniklilikTest(unittest.TestCase):
             return SahteYanit(b"HELLO", headers={"Content-Length": "5"})
 
         tg = Telegram("123:TOKEN_ABC", opener=opener, uyku=lambda s: None)
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             hedef = Path(td) / "a.oga"
             tg.dosya_indir("f1", hedef)
             self.assertEqual(hedef.read_bytes(), b"HELLO")
@@ -138,7 +138,7 @@ class IndirmeDayaniklilikTest(unittest.TestCase):
             return SahteYanit(b"AB", headers={"Content-Length": "10"})
 
         tg2 = Telegram("123:TOKEN_ABC", opener=hep_yarim, uyku=lambda s: None)
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             hedef = Path(td) / "yarim.oga"
             with self.assertRaises(IndirmeHatasi):
                 tg2.dosya_indir("f1", hedef)
@@ -157,7 +157,7 @@ class IndirmeDayaniklilikTest(unittest.TestCase):
             return SahteYanit(b"OK_YENI", headers={"Content-Length": "7"})
 
         tg = Telegram("123:TOKEN_ABC", opener=opener, uyku=lambda s: None)
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             hedef = Path(td) / "x.oga"
             tg.dosya_indir("f1", hedef)
             self.assertEqual(getfile_n["n"], 2)
@@ -166,7 +166,7 @@ class IndirmeDayaniklilikTest(unittest.TestCase):
     def test_akisli_multipart_eski_kodlayiciyla_birebir_ayni(self):
         veri = b"OggS\x00\x01\x02\xff\xfe\r\n--sinir\r\n" + (b"X" * 130000)
         alanlar = {"chat_id": "42", "caption": "1/3", "duration": "95"}
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             p = Path(td) / "ses.ogg"
             p.write_bytes(veri)
             eski_govde, eski_tur = multipart_kodla(alanlar, {"voice": ("yanit.ogg", veri, "audio/ogg")}, sinir="SINIR99")
@@ -279,7 +279,7 @@ class UzunSttHataVeKurtarmaTest(unittest.TestCase):
         return is_d
 
     def test_isci_cokmesi_yeniden_baslatir_ve_parca_hatasi_isareti(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             parcalar = [
                 {"no": 0, "bas": 0.0, "son": 90.0, "ortusme": False},
                 {"no": 1, "bas": 90.0, "son": 180.0, "ortusme": False},
@@ -322,7 +322,7 @@ class UzunSttHataVeKurtarmaTest(unittest.TestCase):
             self.assertEqual(list(is_d.glob("parca_*.wav")), [])
 
     def test_cozum_ortasinda_dur_ve_yeniden_baslama(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             parcalar = [
                 {"no": 0, "bas": 0.0, "son": 90.0, "ortusme": False},
                 {"no": 1, "bas": 90.0, "son": 180.0, "ortusme": False},
@@ -357,7 +357,7 @@ class UzunSttHataVeKurtarmaTest(unittest.TestCase):
             self.assertEqual(sonuc["text"], "parca_0 parca_1")
 
     def test_tinyasr_uzun_yol(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             parcalar = [
                 {"no": 0, "bas": 0.0, "son": 90.0, "ortusme": False},
                 {"no": 1, "bas": 90.0, "son": 180.0, "ortusme": False},
@@ -385,7 +385,7 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
 
     @contextlib.contextmanager
     def _gecici(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             try:
                 yield td
             finally:  # botun arka plan işleri klasöre yazar; bitmeden silmek yarıştır
@@ -606,7 +606,7 @@ class UzunTtsTest(unittest.TestCase):
         self.assertTrue(p_oto[-1].endswith(UZUN.DEVAM_NOTU))
 
     def test_dosya_bolme_ve_sirali_gonderim_ve_kismi_hata(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             tg = SahteUzunTG()
             oc = SessizOC([])
             ay = ayar()
@@ -654,7 +654,7 @@ class UzunTtsTest(unittest.TestCase):
             self.assertTrue(any("2. parçada durdu" in g["metin"] for g in tg.giden))
 
     def test_uzun_tts_yeniden_baslama_kaldigi_parcadan_surer(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             is_d = Path(td) / "tts_is"
             is_d.mkdir(mode=0o700)
             UZUN.is_yaz(is_d, {
@@ -716,7 +716,7 @@ class UzunTtsTest(unittest.TestCase):
 
 class DenetciCliTest(unittest.TestCase):
     def test_cli_coz_ve_seslendir(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             ses_yol = Path(td) / "girdi.ogg"
             ses_yol.write_bytes(b"OggS")
             metin_yol = Path(td) / "metin.txt"
@@ -772,7 +772,7 @@ class DenetimTur2Test(unittest.TestCase):
         return bot, tg, oc
 
     def test_1_stt_dongusu_sonsuz_dongu_olmaz_ve_siradaki_isi_tutmaz(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             bot, tg, oc = self._bot_kur(td)
             _, d1 = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
             (d1 / "ozgun.ogg").write_bytes(b"1")
@@ -809,7 +809,7 @@ class DenetimTur2Test(unittest.TestCase):
             self.assertTrue(any("ikinci iş bitti" in m[1] for m in oc.gonderilen))
 
     def test_2_uyandirma_yarisi_kilit_altinda(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             bot, _, oc = self._bot_kur(td)
             # İşçi boş döngüden çıkarken aynı kilit altında _calisan_t=None yapılır;
             # hemen ardından eklenen iş yeni işçi başlatır ve tamamlanır.
@@ -832,7 +832,7 @@ class DenetimTur2Test(unittest.TestCase):
             self.assertTrue(any("yarış yok" in m[1] for m in oc.gonderilen))
 
     def test_3_parca_cikar_hatasi_yalniz_o_parcayi_etkiler_ve_tumu_hataliysa_asistana_gitmez(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             is_d = Path(td) / "stt_cikar"
             is_d.mkdir(mode=0o700)
             (is_d / "ozgun.ogg").write_bytes(b"OggS")
@@ -916,7 +916,7 @@ class DenetimTur2Test(unittest.TestCase):
         self.assertEqual(durdurulan, [birim])
 
     def test_6_yonlendir_basladi_kurtarma_ve_yanki_yeniden_deneme(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             bot, tg, oc = self._bot_kur(td)
             # A) Açılışta teslim.yonlendir=="basladi" → yeniden iletme, kullanıcıya bildir, işi kapat
             _, d1 = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
@@ -959,7 +959,7 @@ class DenetimTur2Test(unittest.TestCase):
             self.assertTrue(any("yankısı gönderilemedi" in g["metin"] for g in tg.giden))
 
     def test_7_golge_kesilince_paket_basa_doner_eksik_yazilmaz_dosya_silinmez(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             bot, _, _ = self._bot_kur(td)
             gecici_ses = Path(td) / "golge_kayit.ogg"
             gecici_ses.write_bytes(b"OggS")
@@ -997,7 +997,7 @@ class DenetimTur2Test(unittest.TestCase):
         # 1) _gonder_kilit başka thread'de tutulurken dosya yolundan akışlı gönderim beklemez
         tg = Telegram("123:TOKEN", opener=lambda req, timeout=30: SahteYanit(b'{"ok": true, "result": {"message_id": 9}}'),
                       uyku=lambda s: None)
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             p = Path(td) / "buyuk.ogg"
             p.write_bytes(b"OggS12345")
             kilit_tutuldu = threading.Event()
@@ -1038,7 +1038,7 @@ class DenetimTur2Test(unittest.TestCase):
             raise TimeoutError("okuma zaman aşımı")
 
         tg_to = Telegram("123:TOKEN", opener=hep_timeout, uyku=lambda s: None)
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             p = Path(td) / "b.ogg"
             p.write_bytes(b"OggS")
             with self.assertRaises(TelegramHata) as ctx:
@@ -1047,7 +1047,7 @@ class DenetimTur2Test(unittest.TestCase):
             self.assertTrue(ctx.exception.zaman_asimi)
 
     def test_9_ve_10_tts_gonderim_yeniden_deneme_timeout_isaretler_ve_gunluk(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             bot, tg, _ = self._bot_kur(td)
             wav = _sahte_wav(1.0)
             bot.uzun_ses.wav_uret_fn = lambda m: wav

@@ -5,13 +5,13 @@ import json
 import os
 import signal
 import stat
-import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_denetim import Ortam
 from test_yonlendirici import SahteOC, SahteTG, ayar, oturum
 
@@ -237,7 +237,7 @@ class A1CalistirVeMaskeleTest(Ortam):
 
 class A2TelegramAkisTest(unittest.TestCase):
     def test_a2_offset_isleden_sonra_kaydedilir_zehirli_guncelleme_ve_dur_istegi(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             yol = Path(td) / "durum.json"
             durum = A.Durum(yol)
             durum.v.update(chat_id=42, user_id=7)
@@ -280,7 +280,7 @@ class A2TelegramAkisTest(unittest.TestCase):
             self.assertTrue(any("hata oluştu" in g["metin"] for g in tg2.giden))
 
     def test_a2_sinirli_200_defter_yinelenen_update_id_atlar(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             durum = A.Durum(Path(td) / "durum.json")
             durum.v.update(chat_id=42, user_id=7)
             oc = SahteOC([oturum("ses_cat", "Cat", 1)])
@@ -392,7 +392,7 @@ class A2TelegramAkisTest(unittest.TestCase):
 
 class A3DurumDayaniklilikTest(unittest.TestCase):
     def test_a3_bak_dizin_fsync_ic_ice_dogrulama_ve_tek_kurtarma_bildirimi(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             yol = Path(td) / "durum.json"
             fsync_cagrilar = []
             asil_dizin_fsync = A._dizin_fsync

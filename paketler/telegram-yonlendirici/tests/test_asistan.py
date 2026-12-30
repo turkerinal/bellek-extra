@@ -5,11 +5,11 @@ izin isteklerini Telegram'a düğmeyle sorar, iş bitince sonucu asistana iletir
 """
 
 import json
-import tempfile
 import time
 import unittest
 from pathlib import Path
 
+import gecici
 from test_yonlendirici import SahteOC, SahteTG, ayar, oturum
 
 from yonlendirici import asistan_cli as C
@@ -30,7 +30,7 @@ class BulunamazOC(SahteOC):
 
 class AsistanOrtam(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         kok = Path(self.tmp.name)
         self._eski = (A.AYAR_DIZINI, A.DURUM_DIZINI)
         A.AYAR_DIZINI, A.DURUM_DIZINI = kok / "ayar", kok / "durum"

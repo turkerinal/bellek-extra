@@ -2,11 +2,11 @@
 
 import json
 import os
-import tempfile
 import time
 import unittest
 from pathlib import Path
 
+import gecici
 from yonlendirici import ayar as A
 from yonlendirici import kontrol as K
 from yonlendirici.bot import (KARSILAMA, KOMUTLAR, YARDIM, YARDIM_KONULARI, Bot, benzer_komut, durum_ozeti,
@@ -23,7 +23,7 @@ class _BotTaban(unittest.TestCase):
     """test_yonlendirici.BotTest ile aynı kurulum (o sınıfı buraya almak testlerini iki kez koştururdu)."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         self.eski_ayar = A.AYAR_DIZINI
         A.AYAR_DIZINI = Path(self.tmp.name) / "ayar"
         self.durum = A.Durum(Path(self.tmp.name) / "durum.json")
@@ -225,7 +225,7 @@ class KolaylikBotTest(_BotTaban):
 
 class DurumOzetiTest(unittest.TestCase):
     def test_okunur_ozet(self):
-        with tempfile.TemporaryDirectory() as t:
+        with gecici.Klasor() as t:
             d = A.Durum(Path(t) / "durum.json")
             self.assertIn("Eşleşme: yok", durum_ozeti(d))
             d.v["chat_id"], d.v["asistan_sid"] = 42, "ses_x"
@@ -241,7 +241,7 @@ class KontrolTest(unittest.TestCase):
     TOKEN = "123456789:AAbbccddeeffgghh"
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         kok = Path(self.tmp.name)
         self.eski = (A.AYAR_DIZINI, A.DURUM_DIZINI, os.environ.get("XDG_CONFIG_HOME"))
         A.AYAR_DIZINI = kok / "ayar"

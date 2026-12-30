@@ -1,11 +1,11 @@
 """Denetimde bulunan hataların testleri (2026-12-05). Her biri düzeltmeden önce başarısız oldu."""
 
 import json
-import tempfile
 import time
 import unittest
 from pathlib import Path
 
+import gecici
 from test_yonlendirici import SahteOC, SahteTG, ayar, oturum
 
 from yonlendirici import ayar as A
@@ -37,7 +37,7 @@ class Ortam(unittest.TestCase):
     oc_sinifi = SessizOC
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         A.AYAR_DIZINI = Path(self.tmp.name) / "ayar"
         self.yol = Path(self.tmp.name) / "durum.json"
         self.durum = A.Durum(self.yol)
@@ -179,7 +179,7 @@ class PaketTest(unittest.TestCase):
 
     def test_evren_hesaplari_opencode_ayarindan_bulunur(self):
         from yonlendirici.kota import evren_hesaplari
-        with tempfile.TemporaryDirectory() as t:
+        with gecici.Klasor() as t:
             p = Path(t) / "opencode.json"
             p.write_text(json.dumps({
                 "providers": {"h1": {"settings": {"baseURL": "https://evren-llmapi.ssyz.org.tr/v1"}},
@@ -196,7 +196,7 @@ class PaketTest(unittest.TestCase):
         import os
         from unittest import mock
         from yonlendirici.kota import opencode_ayar_yolu
-        with tempfile.TemporaryDirectory() as t:
+        with gecici.Klasor() as t:
             (Path(t) / "opencode").mkdir()
             std = Path(t) / "opencode" / "opencode.json"
             std.write_text("{}")

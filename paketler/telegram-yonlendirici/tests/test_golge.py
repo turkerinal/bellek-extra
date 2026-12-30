@@ -7,13 +7,13 @@ import json
 import os
 import stat
 import sys
-import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_denetim import Ortam
 import test_ses
 from test_yonlendirici import SahteOC
@@ -129,7 +129,7 @@ class AyarVeKomutTest(unittest.TestCase):
 
 class GolgeIsciVeAltSurecTest(unittest.TestCase):
     def test_golge_isci_gercek_surec_olcer(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             sahte_ses = Path(td) / "ses"
             sahte_ses.write_text(
                 f"#!{sys.executable}\n"
@@ -194,7 +194,7 @@ class PinVeYasakDizinTest(unittest.TestCase):
             self.assertFalse(ARSIV.kod_iceriyor(s), f"serbest olmalıydı: {s!r}")
 
     def test_yasak_dizinler_reddedilir(self):
-        with tempfile.TemporaryDirectory() as td:
+        with gecici.Klasor() as td:
             ev = Path(td) / "ev"
             ev.mkdir()
             git_depo = Path(td) / "proje"
@@ -233,7 +233,7 @@ class PinVeYasakDizinTest(unittest.TestCase):
 
 class ArsivBirimTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         self.arsiv_dizin = Path(self.tmp.name) / "arsiv"
         self.tmp_yama = mock.patch.object(ARSIV, "_TMP_KOK", Path("/__test_tmp_yok__"))
         self.tmp_yama.start()

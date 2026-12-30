@@ -1,12 +1,12 @@
 """İş sonucu tekilleştirme testleri: aynı oturumun aynı yanıtı/turu asistana yalnız bir kez iletilir."""
 
 import json
-import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import gecici
 from test_arka_uc import SahteCLI, agy_json, claude_json
 from test_asistan import BulunamazOC
 from test_yonlendirici import SahteTG, ayar, oturum
@@ -48,7 +48,7 @@ class GecikmeliOC(BulunamazOC):
 
 class IsSonucuTekilTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         self.kok = Path(self.tmp.name)
         self._eski = (A.AYAR_DIZINI, A.DURUM_DIZINI)
         A.AYAR_DIZINI, A.DURUM_DIZINI = self.kok / "ayar", self.kok / "durum"
@@ -234,7 +234,7 @@ class CliArkaUcTekilTest(unittest.TestCase):
     """Claude Code ve agy arka uçlarında aynı oturuma ek gönder ve aynı metinli yeni tur."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = gecici.Klasor()
         self.kok = Path(self.tmp.name)
         self._eski = (A.AYAR_DIZINI, A.DURUM_DIZINI)
         A.AYAR_DIZINI, A.DURUM_DIZINI = self.kok / "ayar", self.kok / "durum"

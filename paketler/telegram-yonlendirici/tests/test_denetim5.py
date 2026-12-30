@@ -3,12 +3,12 @@ oldu (ya da düzeltilen davranışı sabitler)."""
 
 import errno
 import json
-import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 
+import gecici
 from test_denetim import Ortam
 from test_denetim2 import BozukTG
 from test_yonlendirici import SahteTG
@@ -203,7 +203,7 @@ class OpenCodeYolTest(unittest.TestCase):
 
     def test_gecersiz_utf8_cokertmez(self):
         # #12a
-        with tempfile.TemporaryDirectory() as t:
+        with gecici.Klasor() as t:
             ikili = Path(t) / "opencode"
             ikili.write_text("#!/bin/sh\nprintf '\\377{\"data\": []}'\n")
             ikili.chmod(0o755)
@@ -240,7 +240,7 @@ class DurdurPenceresiTest(unittest.TestCase):
             def guncellemeler(self, offset):
                 TG.yoklama += 1
                 return []
-        with tempfile.TemporaryDirectory() as t:
+        with gecici.Klasor() as t:
             durum = A.Durum(Path(t) / "d.json")
             bot = Bot(TG(), SahteOC([]), dict(A.VARSAYILAN, dizinler=["/d"]), durum, uyku=lambda s: None)
             bot.dur_istegi = GecOlay()
