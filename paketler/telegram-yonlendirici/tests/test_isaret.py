@@ -102,12 +102,12 @@ class IsaretTest(Ortam):
     def test_bot_sesinin_metni_yeniden_baslatmada_da_bilinir(self):
         self.bot.tts_uret = lambda m: b"ogg"
         self.tg.ses_gonder = lambda chat, ogg, yanitla=None: 777
-        self.bot._sesli_yanit_gonder(None, "Rapor hazır efendim", 5)
+        self.bot._sesli_yanit_gonder(None, "Rapor hazır", 5)
         self.bot.durum.kaydet()
         self.bot.durum = A.Durum(self.bot.durum.yol)
         self.bot.isaretler = I.Isaretler(self.bot)
         self.isle(text="bunu aç", reply_to_message=self.ileti(777, voice={"file_id": "f"}))
-        self.assertEqual(self.veri()["metin_karsiligi"], "Rapor hazır efendim")
+        self.assertEqual(self.veri()["metin_karsiligi"], "Rapor hazır")
 
     def test_sesle_yanit_ve_kendi_sesine_yanit(self):
         self.tg.dosya_indir = lambda fid, yol, azami_bayt=None: yol.write_bytes(b"x")

@@ -3,6 +3,7 @@
 Çalıştırma (depo kökünden):  python3 -m unittest discover -s tests -q
 """
 
+import hashlib
 import json
 import re
 import subprocess
@@ -138,6 +139,19 @@ class KatalogTestleri(unittest.TestCase):
 
 
 class GizlilikTestleri(unittest.TestCase):
+    def test_inceleme_kayitlari_birebir_ve_gerekceli(self):
+        """Yayın kapısının okuduğu kayıtlar: her biri var olan bir satırı (ya da dosya yolunu) adediyle gösterir."""
+        kayitlar = json.loads((ROOT / ".gizlilik-incelenen.json").read_text(encoding="utf-8"))
+        yollar = {str(y.relative_to(ROOT)) for y in izlenen_dosyalar()}
+        for k in kayitlar:
+            with self.subTest(yol=k["yol"], satir=k["satir_sha256"][:12]):
+                self.assertEqual(set(k), {"yol", "satir_sha256", "terim_sha256", "adet", "neden"})
+                self.assertIn(k["yol"], yollar)
+                self.assertGreaterEqual(len(k["neden"].strip()), 10)
+                satirlar = [k["yol"], *(ROOT / k["yol"]).read_text(encoding="utf-8").splitlines()]
+                ozetler = [hashlib.sha256(s.encode("utf-8")).hexdigest() for s in satirlar]
+                self.assertEqual(ozetler.count(k["satir_sha256"]), k["adet"])
+
     def _metin_dosyalari(self):
         for yol in izlenen_dosyalar():
             if not yol.is_file():

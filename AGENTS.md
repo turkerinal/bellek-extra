@@ -16,4 +16,7 @@ This repository holds optional extra packages for the **bellek** memory engine. 
   `python3 -m unittest discover -s tests -q`, and `node --test` inside every changed package folder.
 - Never add personal data: no real names, accounts, e-mail addresses (except `@users.noreply.github.com`),
   absolute home paths or API keys. This repository is public.
+- Before a release run the engine's `scripts/yayin_gizlilik.py --depo . --ref <commit>`; it must exit 0. A denylist match that is not
+  personal (a public package or provider name, a code identifier) gets its own record in `.gizlilik-incelenen.json`: read the line first,
+  then write why it is not personal. When you change a recorded line, review it again. Personal matches are removed, never recorded.
 - Keep packages self-contained and dependency-free where possible; do not add build steps.
