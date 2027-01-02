@@ -565,6 +565,9 @@ def _kademe_modeli(oc: OpenCode, ayar: dict, kademe: str) -> tuple[str, dict, st
         return f"kademe {kademe}: {s}" + (f" (buradan açılamayan: {', '.join(atlanan)})" if atlanan else "")
 
     for h in zincir:
+        if h.get("hedef"):
+            metin = h["hedef"]
+            return metin, model_dogrula(oc, ayar, metin), not_(f"{metin} seçildi")
         if h["cli"] == "codex":
             atlanan.append(h["ad"])
             continue

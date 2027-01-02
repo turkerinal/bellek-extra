@@ -269,7 +269,7 @@ class KontrolTest(unittest.TestCase):
         p.write_text(icerik or self.TOKEN, encoding="utf-8")
         os.chmod(p, mod)
 
-    def denetle(self, tg=None, aktif="active"):
+    def denetle(self, tg=None, aktif="active", stt=None):
         class TG:
             def __init__(s, token):
                 s.token = token
@@ -278,7 +278,34 @@ class KontrolTest(unittest.TestCase):
                 if tg:
                     return tg(yontem)
                 return {"username": "deneme_bot"}
-        return K.denetle(which=self.yollar.get, calistir=lambda argv: aktif + "\n", tg_yap=TG)
+
+        def calistir(argv):
+            if argv[1:] == ["stt", "durum", "--json"]:
+                if stt is None:
+                    raise FileNotFoundError(argv[0])
+                return json.dumps({"ready": stt}, indent=2)
+            return aktif + "\n"
+
+        return K.denetle(which=self.yollar.get, calistir=calistir, tg_yap=TG)
+
+    def test_sesli_mesaj_satiri_hangi_motorun_cozecegini_soyler(self):
+        ffmpeg = self.proje / "ffmpeg"
+        ffmpeg.write_text("", encoding="utf-8")
+        yok = str(self.proje / "yok")
+        for model, whisper, stt, beklenen in (
+            (None, False, True, "✓ Sesli mesajları TinyASR çözer\n"),
+            (None, True, True, "✓ Sesli mesajları TinyASR çözer; yedeği Whisper"),
+            (None, True, False, "⚠ TinyASR hazır değil, sesli mesajları yedek Whisper çözüyor"),
+            (None, False, None, "ℹ Sesli mesaj çözülemez, eksik: TinyASR"),
+            ("whisper", False, True, "ℹ Sesli mesaj çözülemez, eksik: stt_python (faster-whisper)"),
+            ("whisper", True, None, "✓ Sesli mesaj için ffmpeg ve STT Python'u yerinde"),
+        ):
+            with self.subTest(model=model, whisper=whisper, stt=stt):
+                ek = {"ses": {"model": model}} if model else {}
+                self.ayar_yaz(ffmpeg=str(ffmpeg), stt_python=str(ffmpeg) if whisper else yok, **ek)
+                self.assertIn(beklenen, self.denetle(stt=stt).metin() + "\n")
+        self.ayar_yaz(ffmpeg=yok, stt_python=yok)
+        self.assertIn("eksik: ffmpeg", self.denetle(stt=True).metin())
 
     def test_eksiksiz_kurulum(self):
         self.ayar_yaz()

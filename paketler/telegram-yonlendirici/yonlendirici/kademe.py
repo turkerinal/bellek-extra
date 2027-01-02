@@ -28,6 +28,44 @@ class Hata(Exception):
     """İletisi kullanıcıya gösterilebilir."""
 
 
+def kalici_istek(metin: str):
+    """Yalnız bağımsız bir tercih cümlesi; onay gelmeden tabloya yazılmaz."""
+    s = metin.lower().replace("̇", "").strip().rstrip(".! ")
+    if re.search(r"bu (?:iş|görev|sefer)|tek sefer|şimdilik|sadece|yalnız|geçici|değiştirme|kullanma", s):
+        return None
+    m = re.fullmatch(r"(?P<once>bundan sonra |her zaman |hep |daima |kalıcı olarak |kalıcı )?"
+                     r"(?P<ad>hafif|orta|güçlü|guclu|basit işler|alt ajanlar(?: ve basit işler)?|yönetici(?: ajan)?)"
+                     r"(?P<tur> kademe(?:de|yi|ye|si(?:nde|ni|ne)?)?| işler(?:de(?:ki)?)?| modeli| tercihim)?(?: için)?[,: ]+"
+                     r"(?P<sonra>hep |her zaman |daima |bundan sonra |kalıcı olarak )?"
+                     r"(?P<secim>.+?)(?P<fiil> kalıcı olsun| olarak kaydet| olarak ayarla| kullan| olsun| seç| yap)?", s)
+    if not m or not (m["once"] or m["sonra"] or m["fiil"] in (" kalıcı olsun", " olarak kaydet", " olarak ayarla")
+                     or m["tur"] in (" tercihim", " kademeyi", " kademesini")
+                     or (m["fiil"] == " olsun" and (m["tur"] or "").startswith((" kademe", " modeli")))):
+        return None
+    ad = m["ad"]
+    k = "orta" if ad == "orta" else "guclu" if ad.startswith(("güçlü", "guclu", "yönetici")) else "hafif"
+    return k, re.split(r" +(?:veya|ya da) +", m["secim"])
+
+
+def soz_hedefi(ad, modeller, varyantlar):
+    def sade(s):
+        return re.sub(r"[^a-z0-9]", "", s.lower())
+
+    ad = re.sub(r"\b(?:efor|eforu|eforla|eforda|diyez)\b", " ", ad)
+    for soz, efor in (("maks(?:imum)?", "max"), ("düşük", "low"), ("orta", "medium"), ("yüksek", "high")):
+        ad = re.sub(rf"\b{soz}\s*$", efor, ad.strip())
+    bulunan = set()
+    for m in modeller:
+        tam = m["providerID"] + "/" + m["id"]
+        for v in varyantlar(m) or [""]:
+            for isim in (tam, m["id"], m.get("name")):
+                if isim and sade(ad) == sade(isim + v):
+                    bulunan.add(tam + ("#" + v if v else ""))
+    if len(bulunan) != 1:
+        raise Hata("Belirsiz model veya efor")
+    return bulunan.pop()
+
+
 def kasa_bul(bellek_vault) -> Path:
     if isinstance(bellek_vault, str) and bellek_vault.strip():
         try:
@@ -85,8 +123,14 @@ def _halka(x: dict) -> dict | None:
     m = _REF.match(ref) if isinstance(ref, str) and len(ref) <= 200 and ref.isprintable() else None
     if not m:
         return None
+    hedef = x.get("hedef")
+    if "hedef" in x:
+        onek = {"claude": ("claude-agent/", "claude-code/"), "codex": ("openai/",),
+                "agy": ("agy/",), "opencode": ("",)}[m[1]]
+        if hedef not in [p + ref.split(":", 1)[1] for p in onek]:
+            return None
     durum = x.get("durum")
-    return {"ref": ref, "cli": m[1], "model": m[2], "efor": m[3] or "", "ad": _metin(x.get("ad"), 60) or m[2],
+    return {"ref": ref, "hedef": hedef, "cli": m[1], "model": m[2], "efor": m[3] or "", "ad": _metin(x.get("ad"), 60) or m[2],
             "durum": durum if isinstance(durum, str) else "hazir", "not": _metin(x.get("not"), 120),
             "onerilir": x.get("onerilir") is True}
 
@@ -130,11 +174,13 @@ def durum(bellek_vault) -> dict:
     for o in _liste(veri.get("oneriler")):
         if isinstance(o.get("id"), str) and _KIMLIK.match(o["id"]) and len(oneriler) < 6:
             oneriler.append({"id": o["id"], "metin": _metin(o.get("metin"), 500) or o["id"]})  # metin nedeni de taşır
-    return {"zincirler": zincirler, "simdi": simdi, "kota": kota[:6], "oneriler": oneriler, "geri_var": veri.get("geri_var") is True}
+    hedefler = {k["ad"]: [_metin(h) for h in k["hedefler"] if _metin(h)] for k in _liste(veri["kademeler"])
+                if isinstance(k.get("ad"), str) and isinstance(k.get("hedefler"), list)}
+    return {"hedefler": hedefler, "zincirler": zincirler, "simdi": simdi, "kota": kota[:6], "oneriler": oneriler, "geri_var": veri.get("geri_var") is True}
 
 
 def _ad(h: dict) -> str:
-    return f"{h['ad']} ({h['cli']})"
+    return f"{h['ad']} ({h['cli']})" + (" #" + h["efor"] if h["efor"] else "")
 
 
 def oneri_metni(oneriler: list[dict]) -> str:
@@ -146,7 +192,13 @@ def sayfa_metni(d: dict) -> str:
     for ad, baslik in KADEMELER.items():
         zincir = d["zincirler"].get(ad) or []
         satirlar = [f"{baslik}: {_ad(zincir[0]) if zincir else 'seçilmemiş'}"]
-        if len(zincir) > 1:
+        hedefler = d.get("hedefler", {}).get(ad)
+        if hedefler:
+            satirlar = [f"{baslik}: " + " veya ".join(hedefler)]
+            if len(hedefler) > 1:
+                bloklar.append(satirlar[0] + "\nÖncelik yok; iş için model seçin.")
+                continue
+        elif len(zincir) > 1:
             satirlar.append("Yedek: " + ", ".join(map(_ad, zincir[1:4])))
         satirlar += [f"⚠️ {h['ad']}: {h['not'] or _DURUM.get(h['durum'], 'hazır değil')}"
                      for h in zincir[:4] if h["durum"] != "hazir"]

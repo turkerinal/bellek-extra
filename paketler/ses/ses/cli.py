@@ -6,10 +6,13 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
-from . import (PORT, SERVICE, __version__, config_path, data_dir, info, install_steps, load_config, openchamber_fields,
-               server_source, stt, unit_path, unit_text)
+from . import (PORT, SERVICE, __version__, config_path, data_dir, info, install_steps, load_config, openchamber,
+               openchamber_fields, stt, sunucu_kopyala, unit_path, unit_text)
+
+SUNUCU_BEKLEME_SN = 10.0
 
 
 def _utcnow() -> str:
@@ -21,7 +24,7 @@ def _out(args, data, text: str) -> None:
 
 
 def _alanlar(port: int) -> str:
-    return "OpenChamber → Ayarlar → Ses: " + "; ".join(f"{k}: {v}" for k, v in openchamber_fields(port).items())
+    return "OpenChamber → Ayarlar → Ses → sesli okuma: " + "; ".join(f"{k}: {v}" for k, v in openchamber_fields(port).items())
 
 
 def _stt_durum_satiri(d: dict) -> str:
@@ -34,11 +37,70 @@ def _stt_durum_satiri(d: dict) -> str:
             f"diller: {', '.join(d.get('languages') or []) or '-'}")
 
 
+def _dikte_satiri(d: dict, st: dict | None) -> str:
+    if st is not None and "stt" not in st:
+        return "sunucu eski sürüm, sesten metne ucu yok (yenilemek için: ses kur)"
+    if not d["kurulu"]:
+        return "OpenChamber ayarı bulunamadı; mikrofonla yazdırma bağlanmadı"
+    if d["bagli"]:
+        return "OpenChamber'da mikrofonla yazdırma TinyASR'a bağlı"
+    return "OpenChamber'da mikrofonla yazdırma TinyASR'a bağlı değil (bağlamak için: ses openchamber uygula)"
+
+
+def _sunucu_stt(port: int, bekle: float = 0.0) -> dict | None:
+    son = time.monotonic() + bekle
+    while True:
+        st = info(port)
+        if st is not None or time.monotonic() >= son:
+            return (st or {}).get("stt")
+        time.sleep(0.25)
+
+
+def _openchamber_bagla(port: int, *, zorla: bool, bekle: float = 0.0) -> dict:
+    if not openchamber.ayar_yolu().is_file():
+        return {"durum": "yok"}
+    hazir = _sunucu_stt(port, bekle)
+    if not hazir or not hazir.get("ready"):
+        neden = "ses sunucusu çalışmıyor ya da eski sürüm" if hazir is None else "sunucuda TinyASR hazır değil"
+        return {"durum": "hazir-degil", "neden": neden}
+    diller = hazir.get("languages") or []
+    return openchamber.uygula(port, "tr" if "tr" in diller or not diller else diller[0], zorla=zorla)
+
+
+def _openchamber_birak() -> str:
+    r = openchamber.geri_al(kalici=False)
+    return "" if r["durum"] == "kayit-yok" else openchamber.metin(r, "ses openchamber geri-al")
+
+
+def openchamber_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="ses openchamber", description="OpenChamber'da mikrofonla yazdırmayı TinyASR'a bağlar")
+    ap.add_argument("op", choices=("durum", "uygula", "geri-al"))
+    ap.add_argument("--json", action="store_true")
+    return ap
+
+
+def _openchamber_ana(argv: list[str]) -> int:
+    args = openchamber_parser().parse_args(argv)
+    port = (load_config() or {}).get("port") or PORT
+    if args.op == "durum":
+        d = openchamber.durum(port)
+        _out(args, d, _dikte_satiri(d, None))
+        return 0
+    if args.op == "uygula":
+        r = _openchamber_bagla(port, zorla=True)
+        _out(args, r, openchamber.metin(r))
+    else:
+        r = openchamber.geri_al(kalici=True)
+        _out(args, r, openchamber.metin(r, "ses openchamber geri-al"))
+    return 1 if r["durum"] in ("bekliyor", "hata", "hazir-degil") else 0
+
+
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="ses",
-        description="isteğe bağlı yerel seslendirme (EMA Lightning TTS) ve sesten metne (TinyASR STT)",
-        epilog="sesten metne (STT) için: ses stt {kur,durum,coz,kaldir} --help",
+        description="yerel seslendirme (EMA Lightning TTS) ve sesten metne (TinyASR STT)",
+        epilog="sesten metne (STT): ses stt {kur,durum,coz,kaldir} --help; "
+               "OpenChamber: ses openchamber {durum,uygula,geri-al} --help",
     )
     ap.add_argument("--surum", action="version", version=f"ses {__version__}")
     ap.add_argument("op", choices=("kur", "durum", "kaldir"))
@@ -46,8 +108,9 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--port", type=int, help=f"sunucu portu (varsayılan {PORT}; yalnız 127.0.0.1)")
     ap.add_argument("--servissiz", action="store_true", help="kur: systemd servisi kurma, yalnız ortamı ve ayarı hazırla")
     stt_grp = ap.add_mutually_exclusive_group()
-    stt_grp.add_argument("--stt", action="store_true", help="kur: TTS kurulumundan sonra STT de kur")
-    stt_grp.add_argument("--sttsiz", action="store_true", help="kur: varsayılan STT açık olsa da STT kurma")
+    stt_grp.add_argument("--stt", action="store_true", help="kur: TTS'ten sonra TinyASR'ı da kur (varsayılan)")
+    stt_grp.add_argument("--sttsiz", action="store_true", help="kur: yalnız TTS kur")
+    ap.add_argument("--openchambersiz", action="store_true", help="kur: OpenChamber'ın mikrofon ayarına dokunma")
     ap.add_argument("--dil", help="kur: kurulacak STT dilleri (virgüllü, varsayılan: tr)")
     ap.add_argument("--json", action="store_true")
     return ap
@@ -90,8 +153,10 @@ def _stt_ana(argv: list[str]) -> int:
             _out(args, d, _stt_durum_satiri(d))
             return 0
         if args.stt_op == "kaldir":
+            birakma = _openchamber_birak()
             removed = motor["kaldir"]()
-            _out(args, {"removed": removed}, "kaldırıldı:\n" + "\n".join(removed) if removed else "STT kurulu değil")
+            txt = "kaldırıldı:\n" + "\n".join(removed) if removed else "STT kurulu değil"
+            _out(args, {"removed": removed}, "\n".join(x for x in (txt, birakma) if x))
             return 0
         if args.stt_op == "coz":
             sonuc = motor["coz"](
@@ -115,6 +180,8 @@ def ana(argv: list[str] | None = None) -> int:
     ham = list(sys.argv[1:] if argv is None else argv)
     if ham and ham[0] == "stt":
         return _stt_ana(ham[1:])
+    if ham and ham[0] == "openchamber":
+        return _openchamber_ana(ham[1:])
 
     args = parser().parse_args(ham)
     cfg = load_config()
@@ -147,6 +214,9 @@ def ana(argv: list[str] | None = None) -> int:
             stt_st = {"enabled": False, "ready": False, "error": str(exc)}
         d["stt"] = stt_st
         txt += "\n" + _stt_durum_satiri(stt_st)
+        d["dikte"] = openchamber.durum(port)
+        if cfg is not None or d["dikte"]["bagli"]:
+            txt += "\n" + _dikte_satiri(d["dikte"], st)
         _out(args, d, txt)
         return 0
     if args.op == "kaldir":
@@ -154,6 +224,7 @@ def ana(argv: list[str] | None = None) -> int:
         # Servise yalnız bizim birim dosyamız varsa dokunulur: aynı adlı, elle kurulmuş bir servis ya da yalıtılmış
         # (XDG) bir deneme gerçek servisi durdurmamalı.
         managed = bool(systemctl) and unit_path().exists()
+        birakma = _openchamber_birak()
         if managed:
             ctl("disable", "--now", SERVICE)
         for pth in (unit_path(), config_path()):
@@ -165,7 +236,8 @@ def ana(argv: list[str] | None = None) -> int:
             removed.append(str(data_dir()))
         if managed:
             ctl("daemon-reload")
-        _out(args, {"removed": removed}, "kaldırıldı:\n" + "\n".join(removed) if removed else "kurulu değil")
+        txt = "kaldırıldı:\n" + "\n".join(removed) if removed else "kurulu değil"
+        _out(args, {"removed": removed}, "\n".join(x for x in (txt, birakma) if x))
         return 0
     # kur: sanal ortam + torch (CPU) + ema-lightning + sunucu dosyası + ayar + servis. Sistem Python'una paket kurulmaz.
     stt_acik = args.stt or (not args.sttsiz and stt.VARSAYILAN_STT is not None)
@@ -178,7 +250,6 @@ def ana(argv: list[str] | None = None) -> int:
     py = args.python or sys.executable
     venv = data_dir() / "venv"
     vpy = venv / "bin" / "python"
-    server = data_dir() / "ses_sunucu.py"
     print("ses: EMA Lightning (Apache-2.0, 8,6M parametre, yalnız Türkçe, tek ses). CPU torch + model ~0,5 GB iner; "
           "sunucu ~0,5 GB RAM tutar.", file=sys.stderr)
     steps = []
@@ -190,12 +261,12 @@ def ana(argv: list[str] | None = None) -> int:
         if subprocess.run(cmd).returncode != 0:
             print("ses: kurulum adımı başarısız; ayar yazılmadı", file=sys.stderr)
             return 1
-    data_dir().mkdir(parents=True, exist_ok=True)
-    shutil.copy2(server_source(), server)
+    server = sunucu_kopyala()
     new = {"enabled": True, "python": str(vpy), "server": str(server), "port": port, "installed": _utcnow()}
     config_path().parent.mkdir(parents=True, exist_ok=True)
     config_path().write_text(json.dumps(new, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
     manual = f"{vpy} -I {server} --port {port}"
+    servis_acik = False
     if args.servissiz or not systemctl:
         txt = f"seslendirme kuruldu; servis kurulmadı. Elle başlatmak için: {manual}"
     else:
@@ -205,6 +276,7 @@ def ana(argv: list[str] | None = None) -> int:
                                encoding="utf-8", newline="")
         ctl("daemon-reload")
         ok = ctl("enable", "--now", SERVICE) == 0 and ctl("restart", SERVICE) == 0
+        servis_acik = ok
         txt = ("seslendirme kuruldu; servis açıldı (oturum açılışında kendiliğinden başlar)" if ok
                else f"seslendirme kuruldu ama servis başlatılamadı (systemctl --user status {SERVICE}); elle: {manual}")
     txt += "\n" + _alanlar(port)
@@ -222,6 +294,10 @@ def ana(argv: list[str] | None = None) -> int:
             return 1
         new = {**new, "stt": stt_cfg}
         txt += f"\nSTT kuruldu; modeller: {', '.join(stt_cfg['models'])}"
+        if not args.openchambersiz:
+            r = _openchamber_bagla(port, zorla=False, bekle=SUNUCU_BEKLEME_SN if servis_acik else 0.0)
+            new = {**new, "openchamber": r}
+            txt += "\n" + openchamber.metin(r)
     _out(args, new, txt)
     return 0
 

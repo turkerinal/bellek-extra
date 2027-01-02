@@ -12,16 +12,19 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 PORT = 8890
 SERVICE = "ema-tts.service"
 MODEL = "ema-lightning"
 VOICE = "ema"
+STT_MODEL = "tinyasr"
+SUNUCU_STT_DOSYALARI = ("__init__.py", "stt.py", "stt_isci.py", "stt_kilit.json")
 TORCH_INDEX = "https://download.pytorch.org/whl/cpu"  # CPU derlemesi: ~0,2 GB indirme, GPU'ya ihtiyaç yok
 # normalizer-tr: EMA'nın metin normalleştiricisi (ema-lightning yalnız >=0.6 ister). 0.9.0 sıra sayılarını kendisi
 # okur; `ses kur` yeniden çalışınca eski kurulum da yükselir.
@@ -47,6 +50,17 @@ def unit_path() -> Path:
 
 def server_source() -> Path:
     return Path(__file__).resolve().parent / "ses_sunucu.py"
+
+
+def sunucu_kopyala() -> Path:
+    kaynak = server_source().parent
+    hedef = data_dir() / "paket" / "ses"
+    hedef.mkdir(parents=True, exist_ok=True)
+    for ad in SUNUCU_STT_DOSYALARI:
+        shutil.copy2(kaynak / ad, hedef / ad)
+    sunucu = data_dir() / "ses_sunucu.py"
+    shutil.copy2(server_source(), sunucu)
+    return sunucu
 
 
 def load_config() -> dict | None:

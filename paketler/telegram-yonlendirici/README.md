@@ -244,23 +244,28 @@ kararı çalıştırmasını engeller; doğrudan çalıştırma açıkken botun 
 
 ## İş modelleri (/kademe)
 
-bellek 0.145.0 ve üstü gerekir. Daha eskisinde bot güncelleme önerir, diğer her şey eskisi gibi çalışır.
+`bellek model ata` desteği gerekir. Daha eskisinde bot güncelleme önerir, diğer her şey eskisi gibi çalışır.
 
 bellek işleri üç kademeye ayırır: **hafif** (özet, tarama, listeleme), **orta** (kod, hata düzeltme, araştırma) ve
 **güçlü** (mimari karar, inatçı hata, güvenlik incelemesi). Her kademe sıralı bir `cli:model#efor` zinciridir.
 `/kademe` (ya da `/model` menüsündeki **⚙️ İş modelleri**) her kademenin ilk modelini ve yedeklerini, hazır olmayan
 halkaların nedenini, %80'i geçen kotaları ve açık önerileri gösterir. Gün içinde bir kota bitince bellek geçici olarak
 sıradaki modele geçer; sayfa bunu "Şu an: …" satırıyla, dolu modeli açılış saatiyle yazar. Düğmeler: öneri için **✅ Uygula** / **✖ Reddet**,
-kademe için **… değiştir** (önce o işe uygun modeller, istenirse tümü; seçilen başa geçer, öncekiler yedek kalır),
+kademe için **… değiştir** (`/model` ile aynı gruplar ve sayfalar → model → efor; geri ve iptal kaydetmez),
 **↩ Geri al**, **🔄 Tara** ve **✖ Kapat**. Hiçbir öneri siz dokunmadan uygulanmaz; her değişiklik geri alınabilir,
-bu yüzden ek onay ya da PIN istenmez.
+yeni seçim yalnız seçtiğiniz hedefi kullanır. Planı doğrulanamayan modeller listede görünür, kaydedilmez.
+
+Sesle veya yazarak “Bundan sonra basit işler için DeepSeek V4.1 Flash maks kullan” gibi açık bir tercih bildirin.
+Bot tam sağlayıcı/model ve eforu gösterir; **Kaydet** ile aynı tabloya işler. Tek işte `--model` kullanmak tabloyu değiştirmez.
+“Kalıcı yönetici tercihim openai/gpt-6.3-astra#medium veya claude-agent/opus#low” gibi eşdeğer seçeneklerde
+öncelik atanmaz. İş için birini belirtin. Basit işler ve alt ajanlar hafif, yönetici güçlü kademesine karşılık gelir.
 
 Bot yeni bir öneri çıkınca günde en çok bir kez, 09:00-22:00 arasında haber verir; aynı öneri yeniden duyurulmaz
 (`kademe_bildirim: false` kapatır). Komut da `/pano` gibi yalnız güvenilir `bellek_vault` kasasında çalışır, model
 çağırmaz.
 
 `asistan-oc ac --kademe hafif|orta|guclu` kademe zincirindeki, botun açabildiği ilk modelle iş açar (`--model` ile
-birlikte verilmez). codex halkaları atlanır (botta codex oturumu yoktur), atlananların adı çıktıda yazar; uygun halka yoksa iş başlamaz ve komut hata döndürür.
+birlikte verilmez). Tam seçimde sağlayıcı korunur. Eski zincirlerde codex halkaları atlanır (botta codex oturumu yoktur), atlananların adı çıktıda yazar; uygun halka yoksa iş başlamaz ve komut hata döndürür.
 Model tablosunu yalnız eşleştirilmiş kullanıcı geçerli bir düğmeye dokunarak değiştirir.
 Asistanın `asistan-oc bellek` üzerinden model tablosuna erişimi yoktur. Kullanıcının adını verdiği model her zaman kademeden önce gelir.
 
@@ -407,10 +412,12 @@ Bot iki yönlü yerel sesli mesajı destekler (yalnız stdlib kalır):
 
 - **Gelen ses (STT):** Eşleştirilmiş kullanıcı `voice`, `audio` ya da `video_note` gönderdiğinde dosya Telegram'ın
   20 MB indirme sınırı denetlenerek durum dizini altındaki özel (`0700`) `ses_tmp` klasörüne indirilir ve iş bitince
-  silinir (`/tmp` kullanılmaz). Çözme işlemi bağımsız `yonlendirici/stt_isci.py` betiğiyle (`faster-whisper`,
-  `mobiuslabsgmbh/faster-whisper-large-v3-turbo`, CPU/int8, Türkçe, VAD) çalıştırılır; bot biriminin `MemoryMax=300M`
-  sınırına takılmaması için `systemd-run --user` ile 4 GB bellek sınırlı geçici birimde başlatılır (`stt_systemd_run`)
-  ve dosya bitince kapanır. Anlaşılan metin önce `🎤 ...` olarak yankılanır, açıklama (caption) varsa sonuna eklenir,
+  silinir (`/tmp` kullanılmaz). Sesi varsayılan olarak `ses` paketindeki TinyASR Türkçe çözer (`ses stt coz --json`; tepe
+  RAM ~95–155 MB, özel adlarda Whisper'dan zayıf). TinyASR kurulu değilse ya da çökerse o ileti yedek Whisper'la çözülür:
+  bağımsız `yonlendirici/stt_isci.py` betiği (`faster-whisper`, `mobiuslabsgmbh/faster-whisper-large-v3-turbo`, CPU/int8,
+  Türkçe, VAD). Bot biriminin `MemoryMax=300M` sınırına takılmaması için ikisi de `systemd-run --user` ile bellek sınırlı
+  geçici birimde başlatılır (Whisper'da 4 GB, `stt_systemd_run`) ve dosya bitince kapanır. Hep Whisper istenirse:
+  `"ses": {"model": "whisper"}`. Anlaşılan metin önce `🎤 ...` olarak yankılanır, açıklama (caption) varsa sonuna eklenir,
   `[Sesli mesajdan çevrildi; yazım hataları olabilir.]` notuyla yazılı mesaj gibi asistana gider ("Yanıtla" ile
   yazıldıysa oturum notu da eklenir). `/` ile başlayan çözüm hiçbir zaman bot komutu sayılmaz; boş çözüm ya da hata
   durumunda hiçbir şey iletilmez.
@@ -437,9 +444,9 @@ Bot iki yönlü yerel sesli mesajı destekler (yalnız stdlib kalır):
 
 ### Sessiz gölge STT kıyası, ses arşivi ve model seçimi (`ses.*`)
 
-İsteğe bağlı `ses` bloğu üç bağımsız ayar taşır; hiçbiri yoksa bot bugünkü faster-whisper yolunu birebir kullanır:
+İsteğe bağlı `ses` bloğu üç bağımsız ayar taşır; hiçbiri yoksa sesi TinyASR çözer, gölge ve arşiv kapalıdır:
 
-- **Gölge STT (`ses.golge`):** Whisper çözümü **bittikten** sonra arka iş parçacığında `ses stt coz --json <dosya>`
+- **Gölge STT (`ses.golge`):** Yalnız `ses.model` `"whisper"` iken çalışır. Whisper çözümü **bittikten** sonra arka iş parçacığında `ses stt coz --json <dosya>`
   (TinyASR) çalışır. Ana yanıt ve yönlendirme yalnız whisper'dan gelir, hiçbir bekleme eklenmez ve gölge sonucu
   Telegram'a/asistana gitmez. Süreç içi tek kilit vardır (aynı anda bir gölge, kuyruk en çok 3; fazlası günlükte
   `atlandı` olarak düşer, ses yine arşivlenir). Süre ve tepe RAM `yonlendirici/golge_isci.py` sarmalayıcısıyla
@@ -451,19 +458,19 @@ Bot iki yönlü yerel sesli mesajı destekler (yalnız stdlib kalır):
   Aynı `sha256` ya da `file_unique_id` iki kez yazılmaz; metinler `_maskele` ile saklanır; bilinmeyen ek alanlar
   korunur. Dizin `~/.local/share/telegram-yonlendirici`, `~/.local/state`, `~/.config` altında, bir git deposunun
   içinde ya da `/tmp` altında ise arşivleme yapılmaz (cihaz yedeği o dizinleri GitHub'a yollar).
-  - **PIN/kod koruması:** Whisper metni bilinmeden (ya da hata verdiyse) arşive yazılmaz. Whisper ya da TinyASR
+  - **PIN/kod koruması:** Metin bilinmeden (ya da çözüm hata verdiyse) arşive yazılmaz. Whisper ya da TinyASR
     metni PIN/kod, 4+ ardışık rakam (yalın yıl `19xx`/`20xx` hariç) veya 3+ ardışık tek haneli sayı sözcüğü
     içeriyorsa ya da uzak onay kodu beklenirken ses geldiyse ses de metin de saklanmaz; TinyASR sonradan kod
     bulursa yazılmış kayıt ve dosya silinir.
   - **Boyut bildirimi:** Toplam arşiv boyutu 1 GB'ı aşınca hiçbir dosya silinmez; bir kez (kalıcı işaretli) kısa
     Telegram haberi gider.
-- **Ana model (`ses.model`):** `"whisper"` (varsayılan, bugünkü yol birebir) veya `"tinyasr"`. `"tinyasr"` iken
-  ana çözüm `ses stt coz --json` ile yapılır, whisper koşmaz, gölge kendiliğinden durur, arşiv sürer; TinyASR
-  çökerse ya da kurulu değilse o iletide whisper'a düşülür ve günlüğe yazılır. Tanınmayan değer whisper'a düşer.
+- **Ana model (`ses.model`):** `"tinyasr"` (0.26.0'dan beri varsayılan) veya `"whisper"`. `"tinyasr"` iken ana çözüm
+  `ses stt coz --json` ile yapılır, whisper koşmaz, gölge kendiliğinden durur, arşiv sürer; TinyASR çökerse ya da kurulu
+  değilse o iletide (uzun seste yalnız o parçada) whisper'a düşülür ve günlüğe yazılır. Tanınmayan değer varsayılana düşer.
 
 | `ses.*` alanı | Varsayılan |
 |---|---|
-| `ses.model` | `"whisper"` (`"whisper"` \| `"tinyasr"`) |
+| `ses.model` | `"tinyasr"` (`"tinyasr"` \| `"whisper"`) |
 | `ses.arsiv.acik` | `true` (blok varsa; blok yoksa kapalı) |
 | `ses.arsiv.dizin` | `~/.local/share/ses-arsivi` |
 | `ses.golge.acik` | `true` (blok varsa; blok yoksa kapalı) |
@@ -479,7 +486,7 @@ Bot iki yönlü yerel sesli mesajı destekler (yalnız stdlib kalır):
 ### Uzun ses tanıma, uzun seslendirme ve Telegram sınırları
 
 - **İndirme dayanıklılığı:** `dosya_indir` 5xx, ağ hatası, zaman aşımı ve yarım gelen dosyada (`Content-Length`'ten az bayt) artan beklemeyle toplam en çok 5 deneme yapar; 404/410'da `getFile` bağlantısını bir kez yeniler; öteki 4xx'lerde hemen hata verir ve yarım dosya bırakmaz. İndirme hatası ile STT çözme hatası kullanıcıya ayrı bildirilir.
-- **Uzun tanıma (`> ses.uzun_esik_sn`, varsayılan 120 sn):** Eşik altındaki sesler bugünkü yolla birebir çözülür. Eşiği aşan sesler `ffmpeg silencedetect` çıktısı akışla okunarak 60–120 sn (`ses.parca_sn`, varsayılan 90) aralığındaki en uzun sessizliğin ortasından bölünür (sessizlik yoksa üst sınırda kesilip 2 sn örtüştürülür; yalnız örtüşen kesimde sözcük dizisi tekilleştirilir, gerçek tekrarlar silinmez). Her parça çözülmeden hemen önce 16 kHz mono WAV olarak çıkarılıp çözülünce silinir. Whisper yolunda `stt_isci.py --parcalar` modeli bir kez yükler (`condition_on_previous_text=False`); TinyASR yolunda parça başına `ses stt coz --json` koşar. Parça hatasında ya da işçi çökmesinde yalnız o parça en çok 3 kez denenir, olmazsa `[… DD:SN-DD:SN arası çözülemedi]` işareti kalır.
+- **Uzun tanıma (`> ses.uzun_esik_sn`, varsayılan 120 sn):** Eşik altındaki sesler bugünkü yolla birebir çözülür. Eşiği aşan sesler `ffmpeg silencedetect` çıktısı akışla okunarak 60–120 sn (`ses.parca_sn`, varsayılan 90) aralığındaki en uzun sessizliğin ortasından bölünür (sessizlik yoksa üst sınırda kesilip 2 sn örtüştürülür; yalnız örtüşen kesimde sözcük dizisi tekilleştirilir, gerçek tekrarlar silinmez). Her parça çözülmeden hemen önce 16 kHz mono WAV olarak çıkarılıp çözülünce silinir. Whisper yolunda `stt_isci.py --parcalar` modeli bir kez yükler (`condition_on_previous_text=False`); TinyASR yolunda parça başına `ses stt coz --json` koşar. Parça hatasında ya da işçi çökmesinde yalnız o parça en çok 3 kez denenir (TinyASR yolunda üçüncü deneme Whisper'ladır), olmazsa `[… DD:SN-DD:SN arası çözülemedi]` işareti kalır.
 - **Kalıcılık ve sıra:** İşler `<durum>/cache/ses_isleri/<kimlik>/` (0700; dosyalar 0600; cihaz yedeğine girmez) altında `is.json` ve parça başına `fsync`'li `sonuclar.jsonl` ile saklanır. Aynı anda en çok bir uzun iş çalışır; kısa sesler, yazılı iletiler ve onay/PIN kapıları hiç beklemez. Bot yeniden başlarsa yarım iş kaldığı parçadan ya da teslim aşamasından sürer; 7 günden eski yarım işler kullanıcıya bildirilip kaldırılır. 12.000 karakteri aşan transkript Telegram'a `.txt` belge (`sendDocument`) ve kısa özet satırıyla, asistana `0600` yerel dosya yoluyla iletilir. Uzun ses hiçbir zaman onay/"evet" yanıtı sayılmaz. Gölge TinyASR, whisper işi bittikten sonra ve başka uzun iş yokken aynı parçalama ile koşar.
 - **Uzun seslendirme (TTS):** `tts_azami_karakter` (varsayılan 1500) artık kesme değil parça boyudur. Metin bütün olarak temizlenip PIN denetiminden geçer, sonra cümle sınırından bölünür (hiçbir metin düşmez). Otomatik sesli yanıtta `ses.otomatik_azami_karakter` (varsayılan 6000) üstünde cümle sonunda durulup `"Devamı yazılı iletide."` eklenir; kullanıcı açıkça istediyse sınır yoktur ve iş kesilirse açılışta kaldığı parçadan sürer. Parçalar tek tek diskte Opus'a çevrilir (birikmiş WAV RAM'de tutulmaz); kısa sesli yanıtlar parçalar arasında öncelik kilidiyle öne geçer. Çıktı 45 MB veya 60 dakikayı aşınca parça sınırında yeni dosyaya geçilir ve `"1/3"` gibi açıklamayla sırayla akıştan (`Content-Length` hesaplı, sabit RAM) gönderilir.
 - **Telegram sınırları ve notlar:**
@@ -662,7 +669,7 @@ değiştirir ve iş oturumu yalnız kendi arka ucundaki modellere geçer, öteki
 | `kota_kaynaklari` | `/kota`da gösterilen kaynaklar ve sırası |
 | `kademe_bildirim` | `true` (varsayılan): yeni iş modeli önerisini günde en çok bir kez bildirir |
 | `evren_base` | `/kota`daki EvrenLLM kotasının adresi (kuruma özgü). Anahtar yalnız bu sunucuyu gösteren sağlayıcılardan alınır |
-| `stt_python` | `stt_isci.py` için `faster-whisper` yüklü Python yolu (varsayılan `~/bellek-projects/video-yap/.venv/bin/python`) |
+| `stt_python` | yedek Whisper (ya da `ses.model: "whisper"`): `stt_isci.py` için `faster-whisper` yüklü Python yolu (varsayılan `~/bellek-projects/video-yap/.venv/bin/python`) |
 | `stt_systemd_run` | `true` ise STT işçisini `systemd-run --user` (`MemoryMax=4G`) geçici biriminde çalıştırır |
 | `stt_azami_sn` | STT zaman aşımı (sn; varsayılan 300) |
 | `stt_model` | `faster-whisper` model adı (varsayılan `mobiuslabsgmbh/faster-whisper-large-v3-turbo`) |
@@ -672,7 +679,7 @@ değiştirir ve iş oturumu yalnız kendi arka ucundaki modellere geçer, öteki
 | `tts_azami_sn` | TTS isteği zaman aşımı (sn; varsayılan 120) |
 | `ffmpeg` | ses çözme ve OGG/Opus dönüşümü için `ffmpeg` yolu (varsayılan `/usr/bin/ffmpeg`) |
 | `iki_cihaz` | iki cihaz düzeni; yoksa tek cihaz. Bkz. "İki cihaz" |
-| `ses.model` | ana STT modeli: `"whisper"` (varsayılan) veya `"tinyasr"` (hata durumunda whisper'a düşer) |
+| `ses.model` | ana STT modeli: `"tinyasr"` (varsayılan; hata durumunda whisper'a düşer) veya `"whisper"` |
 | `ses.arsiv` | isteğe bağlı yerel ses arşivi (`acik`, `dizin`); gölgeden bağımsız. Bkz. "Sessiz gölge STT kıyası, ses arşivi ve model seçimi" |
 | `ses.golge` | sessiz gölge STT kıyası (`ses stt coz` / TinyASR); yoksa kapalı, blok varsa varsayılan açık |
 | `ses.uzun_esik_sn`, `ses.parca_sn`, `ses.uzun_metin_karakter`, `ses.otomatik_azami_karakter` | uzun ses eşiği (120 sn), parça hedefi (90 sn), belge teslim eşiği (12000 krk) ve otomatik sesli yanıt üst sınırı (6000 krk). Bkz. "Uzun ses tanıma, uzun seslendirme ve Telegram sınırları" |

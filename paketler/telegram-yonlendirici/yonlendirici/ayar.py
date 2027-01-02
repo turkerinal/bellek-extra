@@ -63,7 +63,6 @@ VARSAYILAN: dict = {
     # /kota'da gösterilen kaynaklar ve sırası; bağlı olmayan kaynak "bağlı değil" satırında nedeniyle görünür.
     # Eski dörtlü varsayılanı aynen yazan ayar yeni kaynakları (codex) da alır (kota.kaynak_sirasi).
     "kota_kaynaklari": ["claude", "opencode-go", "evren", "agy", "codex"],
-    # Sesli mesaj: gelen STT (faster-whisper, ayrı Python ve transient systemd biriminde), giden TTS (yerel EMA).
     "stt_python": "~/bellek-projects/video-yap/.venv/bin/python",
     "stt_systemd_run": True,
     "stt_azami_sn": 300,
@@ -76,8 +75,6 @@ VARSAYILAN: dict = {
     "tts_azami_sn": 120,
     "ffmpeg": "/usr/bin/ffmpeg",
     # İki cihaz (nobet.py, cihazlar.py) da bilerek burada YOK: "iki_cihaz" bloğu yoksa bot eskisi gibi tek başına dinler.
-    # Sessiz gölge STT (golge.py), ses arşivi (ses_arsivi.py) ve ses.model seçimi bilerek burada YOK: ayar.json'da
-    # "ses" bloğu yoksa gölge ve arşiv kapalıdır, ana model whisper'dır (davranış birebir eskisi gibidir).
 }
 
 

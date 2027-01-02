@@ -1,18 +1,21 @@
-# Sesli okuma (isteğe bağlı): Türkçe için EMA Lightning
+# Sesli okuma ve sesten metne: Türkçe için EMA Lightning ve TinyASR
 
-> bellek-extra ek paketi, 1.2.0 (bellek 0.106.0'a kadar yerleşik `bellek ses` komutuydu). English: [README.md](README.md).
+> bellek-extra ek paketi, 1.3.0 (bellek 0.106.0'a kadar yerleşik `bellek ses` komutuydu). English: [README.md](README.md).
 
-OpenChamber cevapları sesli okuyabilir (Ayarlar → Ses). Türkçe için önerilen yöntem, yerelde çalışan
+OpenChamber cevapları sesli okuyabilir ve mikrofonla söylediğini yazıya dökebilir (Ayarlar → Ses). `ses kur` ikisini de
+kurar: okumayı EMA Lightning, yazıya dökmeyi TinyASR Türkçe yapar. Okuma için önerilen yöntem, yerelde çalışan
 [EMA Lightning](https://huggingface.co/canberkkkkkk/ema-lightning) sunucusudur; kullanıcı bir seslendirme isterse ajan
 da bunu önerir (`seslendirme` skill'i). Bulut anahtarı gerekmez, metin makineden çıkmaz.
 
 ```bash
-ses kur      # ~0,5 GB iner (CPU torch + model), ayrı sanal ortam, root yok; systemd --user servisi (ema-tts.service)
-ses durum    # kurulu mu, çalışıyor mu, STT durumu ve OpenChamber'a girilecek 4 alan
-ses kaldir   # servisi, sanal ortamı ve ayarı siler
+ses kur      # ~0,5 GB iner (CPU torch + model), ayrı sanal ortam, root yok; systemd --user servisi (ema-tts.service);
+             # ardından TinyASR Türkçe derlenir (~32 MB) ve OpenChamber'ın mikrofon ayarı ona bağlanır
+ses durum    # kurulu mu, çalışıyor mu, STT durumu, OpenChamber bağlantısı ve okuma için girilecek 4 alan
+ses kaldir   # servisi, sanal ortamı ve ayarı siler; OpenChamber'ın mikrofon ayarını eski haline döndürür
 ```
 
-`kur` sonunda yazdığı alanları OpenChamber → Ayarlar → Ses'e **elle** girersin (oynatma ayarı arayüzün tarayıcı
+Mikrofonla yazdırma için elle bir şey girmezsin ("OpenChamber'da mikrofonla yazdırma" bölümü). Sesli okuma için `kur`
+sonunda yazdığı alanları OpenChamber → Ayarlar → Ses'e **elle** girersin (oynatma ayarı arayüzün tarayıcı
 deposundadır, dosyadan yazılamaz): Sağlayıcı **Özel (OpenAI uyumlu)**, Sunucu URL `http://127.0.0.1:8890/v1`,
 TTS modeli `ema-lightning`, Ses `ema`. Sunucu standart `POST /v1/audio/speech` ucunu (mp3/wav, `speed` 0,25–4) sunar; bu
 makinedeki başka istemciler de kullanabilir. Yalnız `127.0.0.1` dinler.
@@ -41,12 +44,11 @@ makinedeki başka istemciler de kullanabilir. Yalnız `127.0.0.1` dinler.
   korunur (`GPU'yu` → `ci pi yu'yu`); bir yerleşik kaydı kapatmak için kelimeyi kendisine eşle. Bozuk dosya sesi
   engellemez, yalnız sunucu günlüğüne yazılır.
 
-## Sesten metne (isteğe bağlı): TinyASR
+## Sesten metne: TinyASR
 
-`ses` paketi ayrıca [TinyASR](https://github.com/dkaraush/tinyasr) ve Hugging Face (`TelegramMessenger/TinyASR`)
-nicemlenmiş INT4 modelleriyle isteğe bağlı yerel sesten metne (`ses stt`) sunar. Arka plan servisi yoktur: her çözüm
-kısa ömürlü bir alt süreçte (`python -I`) çalışır ve bitince RAM'i sisteme geri verir. Ses makineden çıkmaz,
-transkript hiçbir günlüğe yazılmaz.
+`ses kur` [TinyASR](https://github.com/dkaraush/tinyasr) ve Hugging Face (`TelegramMessenger/TinyASR`) nicemlenmiş INT4
+modelini de kurar. Modeli RAM'de tutan bir servis yoktur: her çözüm kısa ömürlü bir alt süreçte (`python -I`) çalışır ve
+bitince RAM'i sisteme geri verir. Ses makineden çıkmaz, transkript hiçbir günlüğe yazılmaz.
 
 ```bash
 ses stt kur --dil tr                      # TinyASR'ı cargo ile yerelde derler; tr (~32 MB) + Silero VAD indirir
@@ -54,15 +56,17 @@ ses stt kur --dil tr,en                   # eksik dil paketini ekler, kurulu ola
 ses stt durum                             # kurulu kitaplık, modeller ve diller
 ses stt coz kayit.ogg --dil tr            # metni stdout'a yazar (--is-parcacigi N, --json, --sozcukler)
 ses stt kaldir                            # yalnız STT veri ve ayarını siler (TTS'e dokunmaz)
-ses kur --stt                             # önce TTS'i, ardından STT'yi (varsayılan: tr) kurar
-ses kur --sttsiz                          # varsayılan STT açık olsa da yalnız TTS kurar
+ses kur --sttsiz                          # yalnız TTS kurar
+ses kur --openchambersiz                  # OpenChamber'ın mikrofon ayarına dokunmaz
 ```
 
-- **Varsayılan (1.2.0):** `ses kur` henüz varsayılan olarak **yalnız TTS** kurar. Bu davranış `ses/stt.py` içindeki
-  tek sabit (`VARSAYILAN_STT = None`) ile değişir; kayıtlı bir motor (ör. `"tinyasr"`) seçildiğinde `ses kur` önce
-  TTS'i, sonra STT'yi kurar (`--sttsiz` STT'yi kapatır). `ses kur` sırasındaki STT hataları TTS'i bozmaz, çıkış kodu
-  1 döner (`--json` geçerli JSON kalır ve STT hatasını taşır). `ses durum` STT durumunu da bir satırda gösterir
-  (`--json` çıktısında ek `stt` alanı).
+- **Varsayılan (1.3.0):** `ses kur` önce TTS'i, sonra TinyASR Türkçeyi kurar (`ses/stt.py` içindeki tek sabit
+  `VARSAYILAN_STT = "tinyasr"`). STT hatası (ör. `cargo` yok) TTS'i bozmaz, OpenChamber ayarına dokunulmaz ve çıkış kodu
+  1 döner (`--json` geçerli JSON kalır ve STT hatasını taşır). Kurulu STT yeniden indirilmez.
+- **Sunucu ucu:** aynı yerel sunucu (`127.0.0.1:8890`) OpenAI biçiminde `POST /v1/audio/transcriptions` de sunar
+  (`multipart/form-data`: `file`, isteğe bağlı `language`, `response_format` `json` ya da `text`; en çok 26 MB; `ffmpeg`in
+  okuduğu her biçim). Aynı anda tek çözüm koşar, seslendirmeyi bekletmez. Ses yalnız çözüm süresince özel bir geçici
+  klasörde durur. Host/Origin denetimi ve isteğe bağlı belirteç bu uçta da geçerlidir.
 
 - **Lisans ayrımı:** TinyASR **GPL-3.0-or-later** lisanslıdır. Kaynak kodu bu depoya **konmaz**; `ses stt kur`
   sırasında sabitlenmiş commit'teki dosyalar HTTPS üzerinden SHA-256 doğrulamasıyla indirilir, kullanıcının makinesinde
@@ -77,3 +81,20 @@ ses kur --sttsiz                          # varsayılan STT açık olsa da yaln�
 - **Sınırlar:** özel adlarda whisper'dan 4–8 puan geridedir; çok gürültülü seste (0 dB) sözcük atlar; yalnız Türkçe
   ölçüldü.
 - **Gerekenler:** derleme için `cargo` / Rust 1.85+ ve ses çözümleme için `ffmpeg`.
+
+### OpenChamber'da mikrofonla yazdırma
+
+OpenChamber varsa `ses kur` dikte ayarını kendisi yazar: sağlayıcı OpenAI uyumlu sunucu, adres
+`http://127.0.0.1:8890/v1`, model `tinyasr`, dil `tr`. Değiştirdiği her alanın eski değerini gösterir ve saklar.
+
+```bash
+ses openchamber durum      # bağlı mı
+ses openchamber uygula     # yeniden bağlar (ayarı sonradan elle değiştirdiysen de)
+ses openchamber geri-al    # eski değerlere döner; sonraki `ses kur` yeniden bağlamaz
+```
+
+- Uygulama açıksa kendi ayar ucuna, kapalıysa ayar dosyasına yazılır. Uç parola istiyorsa OpenChamber 2.8.1 ve sonrasında
+  dosya yine yazılır (uygulama dosyadaki değişikliği kendisi alır); daha eskide ayar bekler ve ne yapılacağı söylenir.
+- Sonradan elle değiştirdiğin ayara `ses kur` dokunmaz. `BELLEK_OPENCHAMBER=0` ya da bellek'in `--no-openchamber`
+  seçimi otomatik yazmayı kapatır.
+- Yalnız mikrofon ayarı yazılır; sesli okuma alanları tarayıcı deposunda olduğu için elle girilir.

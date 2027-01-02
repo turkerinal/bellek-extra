@@ -120,10 +120,11 @@ class AyarVeKomutTest(unittest.TestCase):
         self.assertEqual(a, {"acik": True, "dizin": "~/.local/share/ses-arsivi"})
 
         notlar = []
-        self.assertEqual(GOLGE.ses_modeli({}), "whisper")
+        for bos in ({}, {"ses": {}}, {"ses": {"model": ""}}, {"ses": "bozuk"}, None):
+            self.assertEqual(GOLGE.ses_modeli(bos), "tinyasr")
         self.assertEqual(GOLGE.ses_modeli({"ses": {"model": "whisper"}}), "whisper")
         self.assertEqual(GOLGE.ses_modeli({"ses": {"model": "tinyasr"}}), "tinyasr")
-        self.assertEqual(GOLGE.ses_modeli({"ses": {"model": "bilinmeyen"}}, gunluk=lambda *x: notlar.append(x)), "whisper")
+        self.assertEqual(GOLGE.ses_modeli({"ses": {"model": "bilinmeyen"}}, gunluk=lambda *x: notlar.append(x)), "tinyasr")
         self.assertTrue(any("tanınmayan" in str(n) for n in notlar))
 
 
@@ -367,7 +368,7 @@ class BotUctanUcaSesTest(Ortam):
 
     def _arsiv_hazirla(self, **ek):
         self.arsiv_dizin = Path(self.tmp.name) / "ses_arsivi"
-        self.ayar["ses"] = {"arsiv": {"acik": True, "dizin": str(self.arsiv_dizin)}, **ek}
+        self.ayar["ses"] = {"model": "whisper", "arsiv": {"acik": True, "dizin": str(self.arsiv_dizin)}, **ek}
         self._tmp_yama = mock.patch.object(ARSIV, "_TMP_KOK", Path("/__test_tmp_yok__"))
         self._tmp_yama.start()
         self.addCleanup(self._tmp_yama.stop)
@@ -380,7 +381,7 @@ class BotUctanUcaSesTest(Ortam):
         return k
 
     def test_kapaliyken_ek_is_ve_ek_ileti_yok(self):
-        self.assertNotIn("ses", self.ayar)
+        self.assertEqual(self.ayar["ses"], {"model": "whisper"})
         with mock.patch.object(GOLGE, "tinyasr_coz") as ta, mock.patch.object(ARSIV, "arsive_kaydet") as ar:
             self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
             self.bekle_hepsi()
@@ -505,6 +506,34 @@ class BotUctanUcaSesTest(Ortam):
         self.assertEqual(len(uyarilar), 1)
         self.assertEqual(len(_dizin_satirlari(self.arsiv_dizin)), 2)
         self.assertTrue((self.arsiv_dizin / ARSIV.BOYUT_UYARI_DOSYASI).is_file())
+
+    def test_ayar_yoksa_tinyasr_cozer_whisper_acilmaz(self):
+        del self.ayar["ses"]
+        whisper = self.bot.stt_coz = mock.Mock(side_effect=AssertionError("whisper açılmamalı"))
+        with mock.patch.object(GOLGE, "varsayilan_ses_komutu", return_value="/sahte/ses"), \
+                mock.patch.object(GOLGE, "alt_surec_calistir",
+                                  return_value=(0, _sarma_cikti("yarın toplantı var"), "")) as calistir:
+            self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
+            self.bekle_hepsi()
+        whisper.assert_not_called()
+        self.assertEqual(calistir.call_count, 1)
+        self.assertEqual(calistir.call_args[0][0][-6:-1], ["--", "/sahte/ses", "stt", "coz", "--json"])
+        self.assertIn("🎤 yarın toplantı var", [g["metin"] for g in self.tg.giden])
+
+    def test_tinyasr_kurulu_degilse_ileti_whisperla_cozulur(self):
+        del self.ayar["ses"]
+        with mock.patch.object(GOLGE, "varsayilan_ses_komutu", return_value="/yok/ses"), \
+                mock.patch("shutil.which", return_value=None):
+            self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
+            self.bekle_hepsi()
+        self.assertIn("🎤 testleri çalıştır", [g["metin"] for g in self.tg.giden])
+
+    def test_tinyasr_metnindeki_kod_arsive_girmez(self):
+        self._arsiv_hazirla(model="tinyasr")
+        with mock.patch.object(GOLGE, "alt_surec_calistir", return_value=(0, _sarma_cikti("onay kodu 4829"), "")):
+            self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
+            self.bekle_hepsi()
+        self.assertEqual(_dizin_satirlari(self.arsiv_dizin), [])
 
     def test_ses_model_tinyasr_ve_geri_dusus(self):
         self._arsiv_hazirla(model="tinyasr", golge={"acik": True, "ses_komutu": "/sahte/ses", "systemd_run": False})

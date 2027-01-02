@@ -3,6 +3,8 @@
 import contextlib
 import io
 import json
+import os
+import unittest
 import sys
 import time
 from pathlib import Path
@@ -145,29 +147,73 @@ class KademeSayfasiTest(KademeOrtami):
         self.assertEqual(self.kaldirilan[-1], self.son()[0])
 
     def test_listeden_degistir(self):
+        self.oc.modeller = lambda dizin: [{"providerID": "openai", "id": "astra", "variants": ["low", "medium"]}]
         self.komut()
         self.bas("Orta değiştir")
-        self.assertEqual(self.cagrilar()[-1], ["liste", "--kademe", "orta"])
-        self.assertIn("Orta için model seçin", self.son()[1])
-        self.assertIn("⭐ Haiku (claude) · medium", str(self.son()[2]))
-        self.bas("Tüm modeller")
-        self.assertEqual(self.cagrilar()[-1], ["liste"])
-        self.bas("Luna")
-        self.assertEqual(self.cagrilar()[-2:], [["sec", "orta", "codex:luna#medium"], []])
-        self.assertTrue(self.son()[1].startswith("✓ Yapıldı: sec orta codex:luna#medium"))
+        self.bas("openai")
+        self.bas("astra")
+        self.assertEqual(self.cagrilar(), [[]])
+        self.bas("◀ Geri")
+        self.bas("astra")
+        self.bas("medium")
+        self.assertEqual(self.cagrilar()[-2:], [["ata", "orta", "openai/astra#medium"], []])
         self.bas("Hafif değiştir")
         self.bas("◀ Geri")
         self.assertTrue(self.son()[1].startswith("⚙️ İş modelleri"))
 
-    def test_liste_sayfali_ve_bozuk_ref_atlanir(self):
-        cok = [halka(f"claude:m{i}", f"Model {i}") for i in range(25)] + [halka("--vault:x", "kötü"), "çöp"]
-        self.yaz_yanit(liste=[0, {"modeller": cok}])
+    def test_sayfa_sira_iptal(self):
+        self.oc.modeller = lambda dizin: [{"providerID": "agy", "id": f"Model {i}"} for i in range(25)]
         self.komut()
         self.bas("Hafif değiştir")
-        self.assertIn("(bu işe uygunlar, 25) · sayfa 1/2", self.son()[1])
+        self.bas("agy")
+        self.assertIn("sayfa 1/2", self.son()[1])
         self.bas("Sonraki")
         self.bas("Model 24")
-        self.assertEqual(self.cagrilar()[-2], ["sec", "hafif", "claude:m24"])
+        self.bas("◀ Geri")
+        self.assertIn("sayfa 2/2", self.son()[1])
+        self.bas("Model 24")
+        self.bas("✖ İptal")
+        self.assertEqual(self.cagrilar(), [[]])
+
+    def test_soz_ve_yazi(self):
+        self.oc.modeller = lambda dizin: [{"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variants": ["low", "max"]}]
+        for ses in (True, False):
+            self.tg.duzenlenen.clear()
+            metin = "Bundan sonra basit işler için DeepSeek V4.1 Flash maks kullan."
+            if ses:
+                self.tg.dosya_indir = lambda fid, yol, **kw: yol.write_bytes(b"ses")
+                with mock.patch("yonlendirici.bot.GOLGE.ses_coz_ve_kaydet", return_value={"text": metin}), \
+                        mock.patch.object(self.bot.uzun_ses, "uzun_mu", return_value=(False, 3)):
+                    self.bot._ses_isle({"file_id": "ses"}, 9, None, None, kim=7)
+                    self.bekle()
+            else:
+                self.komut(metin)
+            self.assertIn("opencode-go/deepseek-v4.1-flash#max", self.son()[1])
+            self.bas("✅ Kaydet")
+            self.assertEqual(self.cagrilar()[-2:], [["ata", "hafif", "opencode-go/deepseek-v4.1-flash#max"], []])
+        for metin in ("Bu iş için hafif kademesinde ds kullan", "Hafif işlerde ds kullan", "Sadece bu sefer yönetici opus olsun"):
+            self.assertIsNone(KD.kalici_istek(metin))
+
+    def test_yonetici_esit_ve_eski_efor(self):
+        ms = [{"providerID": "openai", "id": "astra", "variants": ["medium"]},
+              {"providerID": "claude-agent", "id": "opus", "variants": ["low"]}]
+        self.oc.modeller = lambda dizin: ms
+        self.komut("Kalıcı yönetici tercihim openai/astra#medium veya claude-agent/opus#low")
+        self.assertIn("Öncelik yok", self.son()[1])
+        ms[0]["variants"] = ["high"]
+        self.bas("✅ Kaydet")
+        self.assertEqual(self.cagrilar(), [[]])
+
+    def test_turkce_kademe_ve_efor(self):
+        for ad, k in (("Hafif", "hafif"), ("Orta", "orta"), ("Güçlü", "guclu")):
+            self.assertEqual(KD.kalici_istek(f"Bundan sonra {ad} işler için Opus düşük kullan."), (k, ["opus düşük"]))
+        self.assertIsNone(KD.kalici_istek("Yönetici paneli mavi olsun"))
+        self.assertEqual(KD.kalici_istek("Yönetici modeli Opus düşük olsun"), ("guclu", ["opus düşük"]))
+        self.oc.modeller = lambda dizin: [{"providerID": "claude-agent", "id": "opus", "variants": ["low", "high"]}]
+        self.komut("Güçlü kademeyi Opus düşük efor yap.")
+        self.bas("✅ Kaydet")
+        self.assertEqual(self.cagrilar()[-2], ["ata", "guclu", "claude-agent/opus#low"])
+        self.assertIsNone(KD.kalici_istek("Hafif kademesinde bu raporu hazırla"))
 
     def test_model_menusunden_acilir(self):
         self.durum.v["asistan_sid"] = "ses_cat"
@@ -283,6 +329,45 @@ class AsistanKademeTest(KademeOrtami):
         self.assertEqual(kod, 0, cikti.getvalue())
         return self.oc.acilan[-1][1], cikti.getvalue()
 
+    @unittest.skipUnless(os.environ.get("KADEME_MOTOR"), "iki depo testi: KADEME_MOTOR=.../bin/bellek")
+    def test_sesten_is_acilisina(self):
+        import shlex
+        motor = Path(os.environ["KADEME_MOTOR"]).resolve(strict=True)
+        self.motor.write_text("#!/bin/sh\nexec " + shlex.quote(str(motor)) + ' "$@"\n')
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.kasa / "cf"), "XDG_STATE_HOME": str(self.kasa / "st"),
+                                          "BELLEK_MODEL_TARA": "0", "PATH": str(self.kasa) + os.pathsep + os.environ["PATH"]}):
+            ad = "deepseek-v4.1-flash"
+            tam = "opencode-go/" + ad
+            self.oc.modeller = lambda dizin: [{"providerID": "opencode-go", "id": ad, "variants": ["low", "max"]}]
+            (self.kasa / "opencode").symlink_to(sys.executable)
+            env = self.kasa / "st/bellek/model/envanter.json"
+            env.parent.mkdir(parents=True)
+            m = {"cli": "opencode", "id": ad, "ad": ad, "model": tam, "havuz": "opencode-go", "abonelik": True,
+                 "eforlar": ["low", "max"], "girdi": 0.1, "cikti": 0.5, "tarih": "2026-12-01"}
+            env.write_text(json.dumps({"araclar": {"opencode": {"durum": "hazir", "modeller": [m]}}}))
+            self.tg.dosya_indir = lambda fid, yol, **kw: yol.write_bytes(b"ses")
+            soz = "Bundan sonra alt ajanlar ve basit işler için DeepSeek V4.1 Flash maks kullan."
+            with mock.patch("yonlendirici.bot.GOLGE.ses_coz_ve_kaydet", return_value={"text": soz}), \
+                    mock.patch.object(self.bot.uzun_ses, "uzun_mu", return_value=(False, 3)):
+                self.bot._ses_isle({"file_id": "ses"}, 9, None, None, kim=7)
+                self.bekle()
+            self.bas("✅ Kaydet")
+            self.assertIn("Hafif: " + tam + "#max", self.son()[1])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(C.ana(["ac", "--baslik", "iş", "--metin", "yap", "--kademe", "hafif"], oc=self.oc), 0)
+            self.assertEqual(self.oc.acilan[-1][1], {"providerID": "opencode-go", "id": ad, "variant": "max"})
+
+    def test_tam_saglayici_degismez(self):
+        self.oc.modeller = lambda dizin: [{"providerID": "claude-agent", "id": "opus", "variants": ["low"]},
+                                          {"providerID": "openai", "id": "astra", "variants": ["medium"]}]
+        for ref, hedef in [("codex:astra#medium", "openai/astra#medium"), ("claude:opus#low", "claude-agent/opus#low")]:
+            self.yaz_yanit(coz=[0, {"kademe": "guclu", "zincir": [halka(ref, ref, abonelik=True, hedef=hedef)]}])
+            self.assertEqual(C._kademe_modeli(self.oc, self.ayar, "guclu")[0], hedef)
+        self.yaz_yanit(coz=[0, {"kademe": "guclu", "zincir": [halka("claude:opus#low", "Opus", abonelik=True,
+                                                                     hedef="openai/astra#medium")]}])
+        with self.assertRaises(ValueError):
+            C._kademe_modeli(self.oc, self.ayar, "guclu")
+
     def test_eslesme_codex_atlanir_reddedilen_gecilir(self):
         ref, cikti = self.ac("codex:luna#medium", "claude:yok#medium", "claude:haiku#max", "claude:haiku#medium")
         self.assertEqual(ref, {"providerID": "claude-code", "id": "haiku", "variant": "medium"})
@@ -318,7 +403,7 @@ class AsistanKademeTest(KademeOrtami):
             self.assertFalse(calistir(*arg), arg)
 
     def test_asistan_tablo_degistiremez(self):
-        for args in (["sec", "orta", "claude:haiku"], ["onayla", "hepsi"], ["geri"], ["reddet", "a"], ["tara"]):
+        for args in (["ata", "hafif", "openai/astra"], ["sec", "orta", "claude:haiku"], ["onayla", "hepsi"], ["geri"], ["reddet", "a"], ["tara"]):
             with self.subTest(args=args), mock.patch("subprocess.run") as run, contextlib.redirect_stderr(io.StringIO()):
                 run.return_value = mock.Mock(stdout="", stderr="", returncode=0)
                 self.assertNotEqual(C.ana(["bellek", "model", *args], oc=self.oc), 0)

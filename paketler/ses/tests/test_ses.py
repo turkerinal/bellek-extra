@@ -299,7 +299,9 @@ class Lifecycle(WorkerFixture):
 class CliTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": f"{self.tmp.name}/c", "XDG_DATA_HOME": f"{self.tmp.name}/d"})
+        self.env = mock.patch.dict(os.environ, {
+            "XDG_CONFIG_HOME": f"{self.tmp.name}/c", "XDG_DATA_HOME": f"{self.tmp.name}/d",
+            "OPENCHAMBER_DATA_DIR": f"{self.tmp.name}/c/openchamber"})
         self.env.start()
         self.quiet = mock.patch("sys.stdout", new=__import__("io").StringIO())
         self.quiet.start()
@@ -325,7 +327,7 @@ class CliTest(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0)
 
         with mock.patch("subprocess.run", fake_run), mock.patch("shutil.which", return_value=None):
-            self.assertEqual(cli.ana(["kur", "--json"]), 0)
+            self.assertEqual(cli.ana(["kur", "--sttsiz", "--json"]), 0)
         cfg = ses.load_config()
         self.assertEqual(cfg["port"], 8890)
         self.assertTrue(Path(cfg["server"]).is_file())
@@ -335,7 +337,7 @@ class CliTest(unittest.TestCase):
     def test_durum_reports_whether_the_model_is_in_ram(self):
         with mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
                 mock.patch("shutil.which", return_value=None):
-            cli.ana(["kur", "--json"])
+            cli.ana(["kur", "--sttsiz", "--json"])
         for loaded in (True, False):
             sys.stdout.seek(0)
             sys.stdout.truncate()
@@ -345,13 +347,13 @@ class CliTest(unittest.TestCase):
 
     def test_kur_failure_writes_no_config(self):
         with mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1)):
-            self.assertEqual(cli.ana(["kur", "--json"]), 1)
+            self.assertEqual(cli.ana(["kur", "--sttsiz", "--json"]), 1)
         self.assertIsNone(ses.load_config())
 
     def test_kaldir_removes_everything(self):
         with mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
                 mock.patch("shutil.which", return_value=None):
-            cli.ana(["kur", "--json"])
+            cli.ana(["kur", "--sttsiz", "--json"])
             self.assertEqual(cli.ana(["kaldir", "--json"]), 0)
         self.assertIsNone(ses.load_config())
         self.assertFalse(ses.data_dir().exists())

@@ -35,12 +35,19 @@ VAD_GZ_AD = "silero_vad.onnx.gz"
 VAD_AD = "silero_vad.onnx"
 LIB_AD = "libtinyasr.so"
 
-# Tek varsayılan STT motoru sabiti: None -> `ses kur` yalnız TTS kurar; "tinyasr" -> TTS'ten sonra TinyASR kurar.
-VARSAYILAN_STT: str | None = None
+VARSAYILAN_STT: str | None = "tinyasr"
 
 
 class SttHata(RuntimeError):
     """Kullanıcıya kısa gösterilecek STT kurulum/çözüm hatası."""
+
+
+class SttKuruluDegil(SttHata):
+    pass
+
+
+class SttDilHatasi(SttHata):
+    pass
 
 
 def _utcnow() -> str:
@@ -109,7 +116,7 @@ def dil_paketi_sec(dil: str, kilit: dict | None = None) -> str:
         if kod in (bilgi.get("diller") or []):
             return ad
     liste = ", ".join(desteklenen_diller(k))
-    raise SttHata(f"desteklenmeyen dil: '{dil}'. Desteklenen diller: {liste}")
+    raise SttDilHatasi(f"desteklenmeyen dil: '{dil}'. Desteklenen diller: {liste}")
 
 
 def dilleri_coz(dil_metni: str | None) -> list[str]:
@@ -411,7 +418,7 @@ def _varsayilan_is_parcacigi() -> int:
 def _model_sec_cozum(dil: str | None, cfg: dict, kilit: dict, veri: Path) -> tuple[str, Path]:
     kurulu_modeller = [m for m in (cfg.get("models") or []) if (veri / m).is_file()]
     if not kurulu_modeller:
-        raise SttHata("kurulu STT dil modeli yok (kurmak için: ses stt kur)")
+        raise SttKuruluDegil("kurulu STT dil modeli yok (kurmak için: ses stt kur)")
     if dil is None:
         kurulu_diller = _kurulu_diller(kurulu_modeller, kilit)
         secilen_dil = "tr" if "tr" in kurulu_diller else kurulu_diller[0]
@@ -426,7 +433,7 @@ def _model_sec_cozum(dil: str | None, cfg: dict, kilit: dict, veri: Path) -> tup
         bilgi = kilit["modeller"].get(f"{m}.gz") or {}
         if secilen_dil in (bilgi.get("diller") or []):
             return secilen_dil, veri / m
-    raise SttHata(f"'{secilen_dil}' dili kurulu değil (kurmak için: ses stt kur --dil {secilen_dil})")
+    raise SttDilHatasi(f"'{secilen_dil}' dili kurulu değil (kurmak için: ses stt kur --dil {secilen_dil})")
 
 
 def stt_coz(
@@ -436,11 +443,12 @@ def stt_coz(
     is_parcacigi: int | None = None,
     sozcukler: bool = False,
     isci_komut: list[str] | None = None,
+    zaman_asimi: float | None = None,
 ) -> dict:
     """Ses dosyasını kısa ömürlü alt süreçte çözer; bitince RAM sisteme geri verilir."""
     cfg = stt_load_config()
     if cfg is None:
-        raise SttHata("STT kurulu değil (kurmak için: ses stt kur)")
+        raise SttKuruluDegil("STT kurulu değil (kurmak için: ses stt kur)")
     veri = stt_data_dir()
     lib_yol = Path(cfg.get("lib", veri / LIB_AD))
     vad_yol = Path(cfg.get("vad", veri / VAD_AD))
@@ -469,7 +477,10 @@ def stt_coz(
     if sozcukler:
         cmd.append("--sozcukler")
 
-    r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=zaman_asimi)
+    except subprocess.TimeoutExpired:
+        raise SttHata(f"STT çözümü {zaman_asimi:g} saniyede bitmedi") from None
     if r.returncode < 0:
         raise SttHata(f"STT işçisi sinyalle sonlandı (sinyal {-r.returncode})")
     if r.returncode != 0:

@@ -1,6 +1,6 @@
 """Sessiz gölge STT kıyası ve `ses.model` seçimi (yalnız stdlib).
 
-- `ses.model`: "whisper" (varsayılan, bugünkü yol birebir) | "tinyasr".
+- `ses.model`: "tinyasr" (varsayılan) | "whisper".
   "tinyasr" iken ana çözüm `ses stt coz --json` ile yapılır; whisper koşmaz, gölge kendiliğinden durur,
   arşiv sürer. TinyASR çökerse ya da kurulu değilse o iletide whisper'a düşülür.
 - `ses.golge`: whisper BİTTİKTEN sonra arka iş parçacığında `ses stt coz --json <dosya>` koşar; yanıtı ve
@@ -27,6 +27,8 @@ from . import ses_arsivi as ARSIV
 
 GOLGE_ISCI = Path(__file__).resolve().with_name("golge_isci.py")
 KUYRUK_SINIRI = 3
+MODELLER = ("tinyasr", "whisper")
+VARSAYILAN_MODEL = MODELLER[0]
 VARSAYILAN = {
     "acik": True,
     "ses_komutu": None,
@@ -67,21 +69,24 @@ def golge_ayari(ayar: dict) -> dict | None:
 
 
 def ses_modeli(ayar: dict, gunluk=None) -> str:
-    """`ses.model` ayarını okur: 'whisper' (varsayılan) veya 'tinyasr'. Tanınmayan değer → whisper + uyarı."""
     ses = ayar.get("ses") if isinstance(ayar, dict) else None
-    if not isinstance(ses, dict):
-        return "whisper"
-    m = ses.get("model")
-    if m is None or m == "" or m == "whisper":
-        return "whisper"
-    if m == "tinyasr":
-        return "tinyasr"
-    if gunluk:
+    m = ses.get("model") if isinstance(ses, dict) else None
+    if m in MODELLER:
+        return m
+    if m not in (None, "") and gunluk:
         try:
-            gunluk("tanınmayan ses.model değeri, whisper kullanılıyor:", repr(m))
-        except Exception:  # noqa: BLE001
+            gunluk(f"tanınmayan ses.model değeri, {VARSAYILAN_MODEL} kullanılıyor:", repr(m))
+        except Exception:
             pass
-    return "whisper"
+    return VARSAYILAN_MODEL
+
+
+def tinyasr_hazir(ayar: dict, calistir) -> bool:
+    try:
+        durum = _json_oku(calistir([_tinyasr_ayari(ayar)["ses_komutu"], "stt", "durum", "--json"]))
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return bool(durum and durum.get("ready") is True)
 
 
 def _tinyasr_ayari(ayar: dict) -> dict:

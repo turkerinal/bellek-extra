@@ -376,6 +376,54 @@ class UzunSttHataVeKurtarmaTest(unittest.TestCase):
             )
             self.assertEqual(cagrilar, [0, 1])
             self.assertEqual(sonuc["text"], "tiny_0 tiny_1")
+            self.assertEqual(sonuc["cozen"], "tinyasr")
+
+    def _tinyasr_bozuk_kos(self, bozuk, whisper_calisir=True):
+        with gecici.Klasor() as td:
+            parcalar = [
+                {"no": 0, "bas": 0.0, "son": 90.0, "ortusme": False},
+                {"no": 1, "bas": 90.0, "son": 180.0, "ortusme": False},
+            ]
+            is_d = self._is_hazirla(Path(td), parcalar, model="tinyasr")
+            cagrilar, kapanan = [], []
+
+            def sahte_tiny(dosya, g, dur):
+                no = int(Path(dosya).stem.split("_")[1])
+                cagrilar.append(f"t{no}")
+                if no in bozuk:
+                    return {"metin": None, "cikis": 127, "hata": "ses bulunamadı"}
+                return {"metin": f"tiny_{no}", "cikis": 0, "hata": None}
+
+            class SahteIsci:
+                def coz(self, dosya, sure, dur_istegi=None):
+                    cagrilar.append(f"w{int(Path(dosya).stem.split('_')[1])}")
+                    if not whisper_calisir:
+                        raise SES.SesHatasi("işçi başlatılamadı")
+                    return {"text": "yedek", "duration": 90.0}
+
+                def kapat(self, zorla=False):
+                    kapanan.append(zorla)
+
+            sonuc = UZUN.uzun_stt_calistir(
+                is_d, ayar(), tinyasr_coz_fn=sahte_tiny, whisper_isci_ac=SahteIsci,
+                parca_cikar_fn=lambda src, b, s, dst: (Path(dst).write_bytes(b"W"), Path(dst))[1],
+            )
+            return sonuc, cagrilar, kapanan, UZUN.sonuclari_oku(is_d)
+
+    def test_tinyasr_cozemedigi_parcada_whispera_duser(self):
+        sonuc, cagrilar, kapanan, _ = self._tinyasr_bozuk_kos({1})
+        self.assertEqual(cagrilar, ["t0", "t1", "t1", "w1"])
+        self.assertEqual((sonuc["text"], sonuc["hatali_parca"]), ("tiny_0 yedek", 0))
+        self.assertEqual(sonuc["cozen"], "tinyasr+whisper-turbo")
+        self.assertEqual(kapanan, [False])
+
+        sonuc, _, _, _ = self._tinyasr_bozuk_kos({0, 1})
+        self.assertEqual(sonuc["cozen"], "whisper-turbo")
+
+    def test_iki_motor_da_cozemezse_neden_ikisini_de_soyler(self):
+        sonuc, _, _, kayitlar = self._tinyasr_bozuk_kos({0, 1}, whisper_calisir=False)
+        self.assertEqual(sonuc["hatali_parca"], 2)
+        self.assertEqual(kayitlar[0]["hata"], "tinyasr: ses bulunamadı; whisper: işçi başlatılamadı")
 
 
 class BotUzunSesEntegrasyonTest(unittest.TestCase):

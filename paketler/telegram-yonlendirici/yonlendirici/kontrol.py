@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from . import ayar as A
+from . import golge as GOLGE
 
 TAMAM, UYARI, HATA, BILGI = "✓", "⚠", "✗", "ℹ"
 SERVIS_ADI = "telegram-yonlendirici"
@@ -199,11 +200,24 @@ def _servis(r: Rapor, which, calistir) -> None:
                f"systemctl --user restart {SERVIS_ADI}; neden için: journalctl --user -u {SERVIS_ADI} -n 30")
 
 
-def _ses(r: Rapor, ayar: dict) -> None:
+def _ses(r: Rapor, ayar: dict, calistir) -> None:
     eksik = []
     if not Path(str(ayar.get("ffmpeg") or "")).expanduser().is_file():
         eksik.append("ffmpeg")
-    if not Path(str(ayar.get("stt_python") or "")).expanduser().is_file():
+    whisper = Path(str(ayar.get("stt_python") or "")).expanduser().is_file()
+    if GOLGE.ses_modeli(ayar) == "tinyasr":
+        tinyasr = GOLGE.tinyasr_hazir(ayar, calistir)
+        if not tinyasr and not whisper:
+            eksik.append("TinyASR (ses paketi: ses kur)")
+        elif not eksik and tinyasr:
+            r.ekle(TAMAM, "Sesli mesajları TinyASR çözer" + ("; yedeği Whisper" if whisper else ""))
+            return
+        elif not eksik:
+            r.ekle(UYARI, "TinyASR hazır değil, sesli mesajları yedek Whisper çözüyor",
+                   "TinyASR için ses paketini kurun (ses kur) ve `ses stt durum` ile bakın; "
+                   "Whisper'da kalmak isterseniz ayara \"ses\": {\"model\": \"whisper\"} yazın.")
+            return
+    elif not whisper:
         eksik.append("stt_python (faster-whisper)")
     if eksik:
         r.ekle(BILGI, "Sesli mesaj çözülemez, eksik: " + ", ".join(eksik),
@@ -233,7 +247,7 @@ def denetle(cevrimdisi: bool = False, which=shutil.which, calistir=_calistir, tg
     _eslesme(r)
     _servis(r, which, calistir)
     if ayar is not None:
-        _ses(r, ayar)
+        _ses(r, ayar, calistir)
     return r
 
 

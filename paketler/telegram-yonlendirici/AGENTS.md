@@ -167,8 +167,11 @@ Komutun yalnız bot kullanıcı adını yazdığından emin ol; token çıktıya
 Kurulmazsa bot çalışmaya devam eder: sesli mesaj çözülemez ve iletilmez, yanıtlar yalnız metin olarak gelir.
 Kullanıcı isterse:
 
-- **Gelen ses (STT):** `faster-whisper` yüklü ayrı bir Python ortamı gerekir (bot yalnız stdlib kullanır).
-  Örnek: `python3 -m venv ~/.local/share/telegram-yonlendirici/stt && ~/.local/share/telegram-yonlendirici/stt/bin/pip install faster-whisper`.
+- **Gelen ses (STT):** Varsayılan motor `ses` paketindeki TinyASR'dır: kullanıcı isterse `../ses/AGENTS.md` ile o paketi
+  kur (`ses kur`; yalnız sesten metne için `ses stt kur`) ve `ses stt durum` "hazır" desin. `ses` komutu PATH'te ya da
+  `~/.local/bin/ses` olmalıdır. Başka ayar gerekmez; kullanıcının ayarında `ses.model` `"whisper"` yazıyorsa o geçerli kalır.
+- **Yedek motor (isteğe bağlı):** TinyASR bir iletiyi çözemezse Whisper'a düşülür. Bunun için `faster-whisper` yüklü ayrı
+  bir Python ortamı gerekir (bot yalnız stdlib kullanır). Örnek: `python3 -m venv ~/.local/share/telegram-yonlendirici/stt && ~/.local/share/telegram-yonlendirici/stt/bin/pip install faster-whisper`.
   Ortamın Python yolunu ayardaki `stt_python` alanına yaz (varsayılan yol büyük olasılıkla kullanıcının
   makinesinde yoktur). Model (`stt_model`, varsayılan `mobiuslabsgmbh/faster-whisper-large-v3-turbo`) ilk
   kullanımda indirilir; CPU'da int8 çalışır. `stt_systemd_run: true` (varsayılan) işçiyi `systemd-run --user` ile

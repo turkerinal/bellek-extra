@@ -135,6 +135,7 @@ class SahteTG:
 def ayar(**ek):
     a = copy.deepcopy(A.VARSAYILAN)
     a["dizinler"] = ["/d"]  # varsayılan artık boş (kurulumda yazılır)
+    a["ses"] = {"model": "whisper"}
     a.update(ek)
     return a
 

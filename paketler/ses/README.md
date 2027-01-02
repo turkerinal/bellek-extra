@@ -1,18 +1,20 @@
-# Read aloud (optional): EMA Lightning for Turkish
+# Read aloud and speech-to-text: EMA Lightning and TinyASR for Turkish
 
-> A bellek-extra package, v1.2.0 (until bellek 0.106.0 it was the built-in `bellek ses` command). Türkçe: [README.tr.md](README.tr.md).
+> A bellek-extra package, v1.3.0 (until bellek 0.106.0 it was the built-in `bellek ses` command). Türkçe: [README.tr.md](README.tr.md).
 
-OpenChamber can read answers aloud (Settings → Voice). For Turkish, the recommended method is a locally running
+OpenChamber can read answers aloud and type what you say into the microphone (Settings → Voice). `ses kur` installs both:
+EMA Lightning reads, TinyASR Turkish transcribes. For reading aloud, the recommended method is a locally running
 [EMA Lightning](https://huggingface.co/canberkkkkkk/ema-lightning) server; if the user asks for a voiceover, the agent
 recommends it too (`seslendirme` skill). No cloud key is needed, and text never leaves the machine.
 
 ```bash
-ses kur      # downloads ~0.5 GB (CPU torch + model), separate virtual env, no root; systemd --user service (ema-tts.service)
-ses durum    # is it installed, is it running, STT status, the 4 fields to enter in OpenChamber
-ses kaldir   # removes the service, the virtual env and the setting
+ses kur      # downloads ~0.5 GB (CPU torch + model), separate virtual env, no root; systemd --user service (ema-tts.service);
+             # then compiles TinyASR Turkish (~32 MB) and points OpenChamber's microphone setting at it
+ses durum    # is it installed, is it running, STT status, OpenChamber connection, the 4 fields for reading aloud
+ses kaldir   # removes the service, the virtual env and the setting; restores OpenChamber's microphone setting
 ```
 
-You enter the fields that `kur` prints at the end into OpenChamber → Settings → Voice **by hand** (the playback setting lives in the interface's
+Dictation needs no manual step (see "Dictation in OpenChamber"). For reading aloud, you enter the fields that `kur` prints at the end into OpenChamber → Settings → Voice **by hand** (the playback setting lives in the interface's
 browser storage and cannot be written from a file): Provider **Custom (OpenAI compatible)**, Server URL `http://127.0.0.1:8890/v1`,
 TTS model `ema-lightning`, Voice `ema`. The server provides the standard `POST /v1/audio/speech` endpoint (mp3/wav, `speed` 0.25–4); other
 clients on this machine can use it too. It listens only on `127.0.0.1`.
@@ -41,11 +43,10 @@ clients on this machine can use it too. It listens only on `127.0.0.1`.
   apostrophe suffix is kept (`GPU'yu` → `ci pi yu'yu`); map a word to itself to turn a built-in entry off. A broken
   file never blocks speech; it is only logged.
 
-## Speech-to-text (optional): TinyASR
+## Speech-to-text: TinyASR
 
-`ses` also includes optional local speech-to-text (`ses stt`) powered by [TinyASR](https://github.com/dkaraush/tinyasr)
-and its quantized INT4 models from Hugging Face (`TelegramMessenger/TinyASR`). There is no background service: each
-transcription runs in a short-lived subprocess (`python -I`) and returns its RAM as soon as it finishes. Audio never
+`ses kur` also installs [TinyASR](https://github.com/dkaraush/tinyasr) and its quantized INT4 model from Hugging Face
+(`TelegramMessenger/TinyASR`). No service keeps the model in RAM: each transcription runs in a short-lived subprocess (`python -I`) and returns its RAM as soon as it finishes. Audio never
 leaves the machine and transcripts are never written to log files.
 
 ```bash
@@ -54,15 +55,17 @@ ses stt kur --dil tr,en                   # adds missing language packs without 
 ses stt durum                             # installed library, models and languages
 ses stt coz kayit.ogg --dil tr            # prints transcript to stdout (supports --is-parcacigi N, --json, --sozcukler)
 ses stt kaldir                            # removes STT data and config only (does not touch TTS)
-ses kur --stt                             # installs TTS first, then STT (default: tr)
-ses kur --sttsiz                          # installs TTS only even if a default STT engine is enabled
+ses kur --sttsiz                          # installs TTS only
+ses kur --openchambersiz                  # leaves OpenChamber's microphone setting alone
 ```
 
-- **Default (v1.2.0):** `ses kur` still installs **TTS only** by default. This is controlled by a single constant
-  (`VARSAYILAN_STT = None`) in `ses/stt.py`; setting it to a registered engine (such as `"tinyasr"`) makes `ses kur`
-  install TTS first and then STT (while `--sttsiz` skips STT). Any STT error during `ses kur` leaves TTS intact and
-  exits with code 1 (`--json` stays valid JSON with the STT error). `ses durum` also prints a one-line STT status
-  (and an `stt` field in `--json`).
+- **Default (v1.3.0):** `ses kur` installs TTS first and then TinyASR Turkish (a single constant in `ses/stt.py`:
+  `VARSAYILAN_STT = "tinyasr"`). An STT error (such as a missing `cargo`) leaves TTS intact, does not touch OpenChamber
+  and exits with code 1 (`--json` stays valid JSON with the STT error). An installed STT is not downloaded again.
+- **Server endpoint:** the same local server (`127.0.0.1:8890`) also offers OpenAI-style `POST /v1/audio/transcriptions`
+  (`multipart/form-data`: `file`, optional `language`, `response_format` `json` or `text`; up to 26 MB; any format `ffmpeg`
+  reads). One transcription runs at a time and never blocks speech output. The audio stays in a private temporary folder
+  only while it is transcribed. The Host/Origin checks and the optional token apply here too.
 
 - **License separation:** TinyASR is licensed under **GPL-3.0-or-later**. Its source code is **not** included in this
   repository; during `ses stt kur` the pinned source files are fetched over HTTPS with SHA-256 verification, compiled
@@ -78,3 +81,21 @@ ses kur --sttsiz                          # installs TTS only even if a default 
 - **Limits:** 4–8 points behind `whisper-large-v3-turbo` on proper nouns; skips words in very noisy audio (0 dB SNR);
   only Turkish has been benchmarked.
 - **Prerequisites:** `cargo` / Rust 1.85+ (for compilation) and `ffmpeg` (for decoding audio files).
+
+### Dictation in OpenChamber
+
+If OpenChamber is present, `ses kur` writes its dictation setting: OpenAI-compatible server, address
+`http://127.0.0.1:8890/v1`, model `tinyasr`, language `tr`. It prints and keeps the old value of every field it changes.
+
+```bash
+ses openchamber durum      # is it connected
+ses openchamber uygula     # connect again (also after you changed the setting by hand)
+ses openchamber geri-al    # back to the old values; the next `ses kur` does not connect it again
+```
+
+- While the app runs the setting goes through its own settings endpoint, otherwise into its settings file. If the endpoint
+  asks for a password, the file is still written on OpenChamber 2.8.1 and later (the app picks the change up by itself);
+  on older versions the setting waits and the command says what to do.
+- `ses kur` leaves a setting you changed afterwards alone. `BELLEK_OPENCHAMBER=0` or bellek's `--no-openchamber` turns
+  automatic writing off.
+- Only the microphone setting is written; the read-aloud fields live in browser storage and are entered by hand.

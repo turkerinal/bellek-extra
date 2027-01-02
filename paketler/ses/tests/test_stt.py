@@ -186,6 +186,7 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, {
             "XDG_CONFIG_HOME": f"{self.tmp.name}/c",
             "XDG_DATA_HOME": f"{self.tmp.name}/d",
+            "OPENCHAMBER_DATA_DIR": f"{self.tmp.name}/c/openchamber",
         })
         self.env.start()
         self.stdout = io.StringIO()
@@ -262,7 +263,7 @@ class SttKurulumVeCliTesti(unittest.TestCase):
     def test_kaldirmalar_birbirine_dokunmaz(self):
         with mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
                 mock.patch("shutil.which", return_value=None):
-            self.assertEqual(cli.ana(["kur", "--json"]), 0)
+            self.assertEqual(cli.ana(["kur", "--sttsiz", "--json"]), 0)
         with mock.patch("shutil.which", return_value="/usr/bin/cargo"):
             stt.stt_kur("tr", indirici=_sahte_indirici_yap([]), derleyici=_sahte_derleyici_yap([]))
 
@@ -277,7 +278,7 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         self._temiz_cikti()
         with mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
                 mock.patch("shutil.which", return_value=None):
-            self.assertEqual(cli.ana(["kur", "--json"]), 0)
+            self.assertEqual(cli.ana(["kur", "--sttsiz", "--json"]), 0)
         self._temiz_cikti()
         self.assertEqual(cli.ana(["stt", "kaldir", "--json"]), 0)
         self.assertIsNone(stt.stt_load_config())
@@ -285,7 +286,7 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         self.assertIsNotNone(ses.load_config())
         self.assertTrue(ses.data_dir().exists())
 
-    def test_ses_kur_bayraksiz_adimlari_degismedi(self):
+    def test_sttsiz_yalniz_tts_kurar_varsayilan_stt_de_kurar(self):
         calls = []
 
         def fake_run(cmd, **kw):
@@ -296,7 +297,7 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         with mock.patch("subprocess.run", fake_run), mock.patch("shutil.which", return_value=None), \
                 mock.patch.object(stt, "stt_motoru", wraps=stt.stt_motoru) as m_motor, \
                 mock.patch.dict(stt.STT_MOTORLARI["tinyasr"], {"kur": m_stt}):
-            self.assertEqual(cli.ana(["kur", "--json"]), 0)
+            self.assertEqual(cli.ana(["kur", "--sttsiz", "--json"]), 0)
         m_stt.assert_not_called()
         m_motor.assert_not_called()
         out = json.loads(self.stdout.getvalue())
@@ -307,13 +308,14 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         m_stt2 = mock.MagicMock(return_value={"enabled": True, "models": ["tr-az.tzf"], "languages": ["az", "tr"]})
         with mock.patch("subprocess.run", fake_run), mock.patch("shutil.which", return_value=None), \
                 mock.patch.dict(stt.STT_MOTORLARI["tinyasr"], {"kur": m_stt2}):
-            self.assertEqual(cli.ana(["kur", "--stt", "--json"]), 0)
+            self.assertEqual(cli.ana(["kur", "--json"]), 0)
         m_stt2.assert_called_once_with("tr")
         out2 = json.loads(self.stdout.getvalue())
         self.assertIn("stt", out2)
+        self.assertEqual(out2["openchamber"], {"durum": "yok"})
 
     def test_varsayilan_stt_kayit_ve_sabiti(self):
-        self.assertIsNone(stt.VARSAYILAN_STT)
+        self.assertEqual(stt.VARSAYILAN_STT, "tinyasr")
         self.assertEqual(list(stt.STT_MOTORLARI), ["tinyasr"])
         for anahtar in ("kur", "coz", "durum", "kaldir"):
             self.assertTrue(callable(stt.STT_MOTORLARI["tinyasr"][anahtar]))
@@ -339,8 +341,7 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         def which_var(ad):
             return f"/usr/bin/{ad}" if ad in ("cargo", "ffmpeg") else None
 
-        with mock.patch.object(stt, "VARSAYILAN_STT", "tinyasr"), \
-                mock.patch("subprocess.run", fake_run), \
+        with mock.patch("subprocess.run", fake_run), \
                 mock.patch("shutil.which", side_effect=which_var), \
                 mock.patch.dict(stt.STT_MOTORLARI["tinyasr"], {"kur": sahte_kur}):
             self.assertEqual(cli.ana(["kur", "--json"]), 0)
@@ -355,8 +356,7 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         # Yeniden `ses kur` kurulu STT'yi yeniden indirmez
         self._temiz_cikti()
         indir2, derle2 = [], []
-        with mock.patch.object(stt, "VARSAYILAN_STT", "tinyasr"), \
-                mock.patch("subprocess.run", fake_run), \
+        with mock.patch("subprocess.run", fake_run), \
                 mock.patch("shutil.which", return_value=None), \
                 mock.patch.dict(
                     stt.STT_MOTORLARI["tinyasr"],
@@ -369,8 +369,7 @@ class SttKurulumVeCliTesti(unittest.TestCase):
 
     def test_sttsiz_bayragi_ve_cakisma(self):
         m_stt = mock.MagicMock()
-        with mock.patch.object(stt, "VARSAYILAN_STT", "tinyasr"), \
-                mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
+        with mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
                 mock.patch("shutil.which", return_value=None), \
                 mock.patch.dict(stt.STT_MOTORLARI["tinyasr"], {"kur": m_stt}):
             self.assertEqual(cli.ana(["kur", "--sttsiz", "--json"]), 0)
@@ -383,8 +382,7 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 2)
 
     def test_cargo_yokken_tts_korunur_ve_json_gecerli_kalir(self):
-        with mock.patch.object(stt, "VARSAYILAN_STT", "tinyasr"), \
-                mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
+        with mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
                 mock.patch("shutil.which", return_value=None):
             rc = cli.ana(["kur", "--json"])
         self.assertEqual(rc, 1)
@@ -404,8 +402,7 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         self.assertIn("; tekrar: ses stt kur; istemiyorsanız: ses kur --sttsiz", err)
 
     def test_stt_oserror_tts_bozmaz(self):
-        with mock.patch.object(stt, "VARSAYILAN_STT", "tinyasr"), \
-                mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
+        with mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
                 mock.patch("shutil.which", return_value=None), \
                 mock.patch.dict(stt.STT_MOTORLARI["tinyasr"], {"kur": mock.MagicMock(side_effect=OSError("disk dolu"))}):
             rc = cli.ana(["kur", "--json"])

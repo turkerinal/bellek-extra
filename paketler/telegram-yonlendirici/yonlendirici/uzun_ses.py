@@ -687,8 +687,6 @@ def uzun_stt_calistir(
     stt_azami = float(ayar.get("stt_azami_sn", 300))
 
     isci = None
-    if model == "whisper":
-        isci = whisper_isci_ac() if whisper_isci_ac else WhisperParcaIscisi(ayar, systemd_var=systemd_var)
     t_ayar = GOLGE._tinyasr_ayari(ayar) if model == "tinyasr" else None
     t_coz = tinyasr_coz_fn or (lambda d, g, dur: GOLGE.tinyasr_coz(d, g, systemd_var=systemd_var, dur_istegi=dur))
 
@@ -706,12 +704,14 @@ def uzun_stt_calistir(
             try:
                 basarili = False
                 son_hata = ""
-                for _deneme in range(PARCA_AZAMI_DENEME):
+                tinyasr_hatasi = ""
+                for deneme in range(PARCA_AZAMI_DENEME):
+                    cozen = "whisper" if deneme == PARCA_AZAMI_DENEME - 1 else model
                     if dur_istegi is not None and dur_istegi.is_set():
                         raise SES.SesHatasi("işlem durduruldu")
                     try:
                         cikar(ozgun, bas, son, wav_yol)
-                        if model == "tinyasr":
+                        if cozen == "tinyasr":
                             g = dict(t_ayar or {})
                             g["zaman_asimi_sn"] = max(float(g.get("zaman_asimi_sn", 15)), parca_sure * 2.0)
                             res = t_coz(wav_yol, g, dur_istegi)
@@ -719,10 +719,12 @@ def uzun_stt_calistir(
                                 raise SES.SesHatasi(str(res.get("hata") or f"tinyasr çıkış {res.get('cikis')}"))
                             metin = str(res["metin"]).strip()
                         else:
-                            assert isci is not None
+                            if isci is None:
+                                isci = (whisper_isci_ac() if whisper_isci_ac
+                                        else WhisperParcaIscisi(ayar, systemd_var=systemd_var))
                             res = isci.coz(wav_yol, sure=parca_zaman_asimi, dur_istegi=dur_istegi)
                             metin = str(res.get("text") or "").strip()
-                        kayit = {"no": no, "bas": bas, "son": son, "metin": metin, "hata": None}
+                        kayit = {"no": no, "bas": bas, "son": son, "metin": metin, "hata": None, "cozen": cozen}
                         sonuc_ekle(is_dizini, kayit)
                         sonuclar[no] = kayit
                         basarili = True
@@ -731,6 +733,10 @@ def uzun_stt_calistir(
                         if dur_istegi is not None and dur_istegi.is_set():
                             raise SES.SesHatasi("işlem durduruldu") from None
                         son_hata = f"{type(e).__name__}: {e}" if not isinstance(e, SES.SesHatasi) else str(e)
+                        if cozen == "tinyasr":
+                            tinyasr_hatasi = son_hata
+                        elif tinyasr_hatasi:
+                            son_hata = f"tinyasr: {tinyasr_hatasi[:90]}; whisper: {son_hata}"
                         if isci is not None:
                             isci.kapat(zorla=True)
                 if not basarili:
@@ -752,7 +758,9 @@ def uzun_stt_calistir(
 
     birlesik = parca_metinlerini_birlestir(parcalar, sonuclar)
     hatali = sum(1 for s in sonuclar.values() if s.get("hata"))
+    cozenler = {s.get("cozen") or model for s in sonuclar.values() if not s.get("hata")} or {model}
     return {
+        "cozen": "+".join("whisper-turbo" if c == "whisper" else c for c in sorted(cozenler)),
         "text": birlesik,
         "duration": float(bilgi.get("sure_sn") or 0.0),
         "parca_sayisi": len(parcalar),
@@ -1354,10 +1362,9 @@ class UzunSesYoneticisi:
         arsiv_bilgi = None
         if not teslim.get("arsiv"):
             if ARSIV.arsiv_ayari(self.bot.ayar) is not None and not yasak_kod and ozgun_yol.is_file():
-                model_adi = "tinyasr" if bilgi.get("model") == "tinyasr" else "whisper-turbo"
                 arsiv_bilgi = ARSIV.arsive_kaydet(
                     self.bot.ayar, ozgun_yol.read_bytes(),
-                    model_adi=model_adi, metin=transkript, sn=w_sn, cikis=0,
+                    model_adi=sonuc["cozen"], metin=transkript, sn=w_sn, cikis=0,
                     ses_obj=bilgi.get("ses_obj"), mid=mid, tarih=bilgi.get("tarih"),
                     sure_sn=sure_sn, ses_turu=str(bilgi.get("ses_turu") or "voice"),
                     kod_bekliyor=kod_bekliyor, uyari_yaz=self.bot.yaz, gunluk=self.bot.gunluk,
@@ -1686,7 +1693,7 @@ def _cli(argv: list[str] | None = None) -> int:
 
     p_coz = alt.add_parser("coz", help="Uzun ses dosyasını parçalayarak metne çevirir.")
     p_coz.add_argument("dosya", help="Çözülecek ses dosyası")
-    p_coz.add_argument("--model", choices=("whisper", "tinyasr"), default="whisper")
+    p_coz.add_argument("--model", choices=GOLGE.MODELLER, default=GOLGE.VARSAYILAN_MODEL)
     p_coz.add_argument("--is-dizini", dest="is_dizini", default=None, help="Kalıcı iş dizini (yoksa geçici)")
 
     p_ses = alt.add_parser("seslendir", help="Metin dosyasını parçalayarak OGG/Opus dosyalarına çevirir.")

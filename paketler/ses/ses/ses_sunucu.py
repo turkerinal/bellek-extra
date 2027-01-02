@@ -23,8 +23,10 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -32,6 +34,13 @@ MODEL_ID = "ema-lightning"
 VOICE = "ema"
 MAX_CHARS = 5000
 MAX_BODY = 64 * 1024
+STT_MODEL_ID = "tinyasr"
+STT_AZAMI_GOVDE = 26 * 1024 * 1024
+STT_OKUMA_SN = 60
+M_MMAP_THRESHOLD = -3
+STT_ZAMAN_ASIMI_SN = 600
+KONUSMA_YOLLARI = ("/v1/audio/speech", "/audio/speech")
+STT_YOLLARI = ("/v1/audio/transcriptions", "/audio/transcriptions")
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 # Isteğe bağlı Bearer belirteci (G-04): `BELLEK_SES_TOKEN` ya da `--token-file` ile verilirse POST için zorunlu olur.
 # Varsayılan boştur: OpenChamber'ın "Özel (OpenAI uyumlu)" alanı belirteç taşıyacak biçimde ölçülmedi, kurulu akış bozulmaz;
@@ -41,6 +50,7 @@ IDLE_SECONDS = 120 * 60  # son kullanımdan sonra model çalışanının yaşama
 IDLE_TICK = 60           # boşta denetiminin uyanma aralığı (sn)
 WORKER_CMD = None        # testler sahte bir çalışan komutu verir; None = bu dosya --worker
 
+_stt_kilidi = threading.Lock()
 _worker = None
 _lock = threading.RLock()  # çalışan yaşamı + sentez: model, istek sürerken kapatılmaz
 _last_used = 0.0
@@ -256,6 +266,14 @@ def _trim_heap() -> None:
         pass
 
 
+def buyuk_tamponlari_geri_ver() -> None:
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").mallopt(M_MMAP_THRESHOLD, 1024 * 1024)
+    except (OSError, AttributeError):
+        pass
+
+
 def _worker_call(p, payload: dict) -> tuple[bytes, str, float]:
     """Çalışana tek istek gönderir: 4 bayt uzunluk + JSON; yanıt 4 bayt başlık + JSON başlık + 4 bayt + gövde."""
     try:
@@ -375,16 +393,96 @@ def worker_main() -> None:
             return
 
 
+class GecersizIstek(ValueError):
+    pass
+
+
+def stt_modulu():
+    kok = os.path.dirname(os.path.abspath(__file__))
+    for aday in (os.path.join(kok, "paket"), os.path.dirname(kok)):
+        if os.path.isfile(os.path.join(aday, "ses", "stt.py")):
+            if aday not in sys.path:
+                sys.path.insert(0, aday)
+            from ses import stt
+            return stt
+    return None
+
+
+def stt_durumu() -> dict:
+    try:
+        stt = stt_modulu()
+        d = stt.stt_durum() if stt else {}
+    except Exception as e:
+        print("[bellek-ses] STT durumu okunamadı:", repr(e), flush=True)
+        d = {}
+    return {"ready": bool(d.get("ready")), "languages": list(d.get("languages") or [])}
+
+
+def cok_parcali(icerik_turu: str, govde: bytes) -> tuple[dict[str, str], bytes]:
+    baslik = Message()
+    baslik["Content-Type"] = icerik_turu
+    sinir = baslik.get_boundary()
+    if baslik.get_content_type() != "multipart/form-data" or not sinir:
+        raise GecersizIstek("multipart/form-data bekleniyordu")
+    alanlar: dict[str, str] = {}
+    ses = None
+    for parca in (b"\r\n" + govde).split(b"\r\n--" + sinir.encode("latin-1"))[1:]:
+        if parca.startswith(b"--"):
+            break
+        ust, ayrac, icerik = parca.partition(b"\r\n\r\n")
+        if not ayrac:
+            raise GecersizIstek("bozuk multipart gövdesi")
+        ust_bilgi = Message()
+        for satir in ust.decode("utf-8", "replace").split("\r\n"):
+            ad, iki_nokta, deger = satir.partition(":")
+            if iki_nokta and ad.strip().lower() == "content-disposition":
+                ust_bilgi["Content-Disposition"] = deger.strip()
+        alan = ust_bilgi.get_param("name", header="content-disposition")
+        if alan == "file":
+            ses = icerik
+        elif isinstance(alan, str):
+            alanlar[alan] = icerik.decode("utf-8", "replace").strip()
+    if not ses:
+        raise GecersizIstek("file alanı boş")
+    return alanlar, ses
+
+
+def istek_dili(deger: str | None) -> str | None:
+    kod = re.split(r"[-_]", (deger or "").strip().lower())[0]
+    return None if kod in ("", "auto") else kod
+
+
+def gecici_kok() -> str | None:
+    d = os.environ.get("XDG_RUNTIME_DIR", "")
+    return d if os.path.isabs(d) and os.path.isdir(d) and os.access(d, os.W_OK) else None
+
+
+def metne_cevir(ses: bytes, dil: str | None) -> dict:
+    stt = stt_modulu()
+    if stt is None:
+        raise FileNotFoundError("STT dosyaları eksik")
+    with tempfile.TemporaryDirectory(prefix="bellek-ses-", dir=gecici_kok()) as d:
+        yol = os.path.join(d, "ses")
+        with open(yol, "wb") as f:
+            f.write(ses)
+        with _stt_kilidi:
+            return stt.stt_coz(yol, dil=dil, zaman_asimi=STT_ZAMAN_ASIMI_SN)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "bellek-ses/1"
 
-    def _json(self, code: int, obj) -> None:
-        body = json.dumps(obj, ensure_ascii=False).encode()
+    def _yanit(self, code: int, tur: str, body: bytes, ek: dict[str, str] | None = None) -> None:
         self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Type", tur)
         self.send_header("Content-Length", str(len(body)))
+        for ad, deger in (ek or {}).items():
+            self.send_header(ad, deger)
         self.end_headers()
         self.wfile.write(body)
+
+    def _json(self, code: int, obj, ek: dict[str, str] | None = None) -> None:
+        self._yanit(code, "application/json; charset=utf-8", json.dumps(obj, ensure_ascii=False).encode(), ek)
 
     def _host_ok(self) -> bool:
         """Host loopback adı olmalı (DNS yeniden bağlama), Origin varsa loopback sayfası olmalı (çapraz site)."""
@@ -420,17 +518,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = self.path.split("?")[0].rstrip("/")
         if path in ("/v1/models", "/models"):
-            return self._json(200, {"object": "list", "data": [{"id": MODEL_ID, "object": "model", "owned_by": "local"}]})
+            kimlikler = [MODEL_ID] + ([STT_MODEL_ID] if stt_durumu()["ready"] else [])
+            return self._json(200, {"object": "list", "data": [
+                {"id": k, "object": "model", "owned_by": "local"} for k in kimlikler]})
         if path in ("/v1/audio/voices", "/audio/voices", "/v1/voices"):
             return self._json(200, {"voices": [{"id": VOICE, "name": VOICE}]})
         if path in ("", "/health"):
-            return self._json(200, status())
+            return self._json(200, {**status(), "stt": stt_durumu()})
         self._json(404, {"error": {"message": "bulunamadı"}})
 
     def do_POST(self) -> None:
         if not self._host_ok():
             return
-        if self.path.split("?")[0].rstrip("/") not in ("/v1/audio/speech", "/audio/speech"):
+        yol = self.path.split("?")[0].rstrip("/")
+        if yol not in KONUSMA_YOLLARI + STT_YOLLARI:
             return self._json(404, {"error": {"message": "bulunamadı"}})
         if not self._auth_ok():
             return
@@ -441,9 +542,11 @@ class Handler(BaseHTTPRequestHandler):
         if n <= 0:  # negatif ya da eksik uzunluk `rfile.read(-1)` ile bağlantı kapanana dek iş parçacığını asardı
             self.close_connection = True
             return self._json(400, {"error": {"message": "geçersiz Content-Length"}})
-        if n > MAX_BODY:
+        if n > (STT_AZAMI_GOVDE if yol in STT_YOLLARI else MAX_BODY):
             self.close_connection = True
             return self._json(413, {"error": {"message": "istek çok büyük"}})
+        if yol in STT_YOLLARI:
+            return self._metne_cevir(n)
         try:
             try:
                 req = json.loads(self.rfile.read(n))
@@ -469,6 +572,45 @@ class Handler(BaseHTTPRequestHandler):
             print("[bellek-ses] hata:", repr(e), flush=True)  # ayrıntı yalnız sunucu günlüğüne; istemciye genel ileti
             self._json(500, {"error": {"message": "sunucu hatası"}})
 
+    def _stt_hatasi(self, kod: int, ileti: str) -> None:
+        try:
+            self._json(kod, {"error": {"message": ileti}}, {"x-should-retry": "false"})
+        except ConnectionError:
+            return
+
+    def _metne_cevir(self, n: int) -> None:
+        self.close_connection = True
+        try:
+            self.connection.settimeout(STT_OKUMA_SN)
+            govde = self.rfile.read(n)
+            self.connection.settimeout(None)
+            if len(govde) != n:
+                return
+            alanlar, ses = cok_parcali(self.headers.get("Content-Type") or "", govde)
+            del govde
+            bicim = alanlar.get("response_format") or "json"
+            if bicim not in ("json", "text"):
+                raise GecersizIstek("response_format json ya da text olmalı")
+            t0 = time.time()
+            sonuc = metne_cevir(ses, istek_dili(alanlar.get("language")))
+            print(f"[bellek-ses] metne çevrildi: {float(sonuc.get('duration') or 0):.1f} sn ses, "
+                  f"{time.time() - t0:.2f} sn", flush=True)
+            if bicim == "json":
+                return self._json(200, {"text": sonuc["text"]})
+            return self._yanit(200, "text/plain; charset=utf-8", sonuc["text"].encode())
+        except GecersizIstek as e:
+            self._stt_hatasi(400, str(e))
+        except (ConnectionError, TimeoutError):
+            return
+        except Exception as e:
+            ad = type(e).__name__
+            if ad == "SttDilHatasi":
+                return self._stt_hatasi(400, str(e))
+            if ad == "SttKuruluDegil" or isinstance(e, FileNotFoundError):
+                return self._stt_hatasi(503, "STT kurulu değil (kurmak için: ses kur)")
+            print(f"[bellek-ses] STT hatası: {ad}: {e}", flush=True)
+            self._stt_hatasi(500, "ses metne çevrilemedi")
+
     def log_message(self, *a) -> None:
         pass
 
@@ -489,6 +631,7 @@ def main() -> None:
     if args.token_file:
         with open(args.token_file, encoding="utf-8") as f:
             TOKEN = f.read().strip()
+    buyuk_tamponlari_geri_ver()
     if args.idle_minutes > 0:
         start_idle_watch(args.idle_minutes * 60)
     print(f"[bellek-ses] hazır: http://127.0.0.1:{args.port}/v1 "

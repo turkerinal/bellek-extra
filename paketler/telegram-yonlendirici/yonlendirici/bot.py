@@ -2046,8 +2046,7 @@ class Bot:
               [{"text": "✖ Kapat", "callback_data": f"{tur}|{bid}|x"}]
         return ([satir] if satir else []) + [alt]
 
-    def _grup_menusu(self, hedef: str, sayfa: int = 0) -> tuple[str, list, str]:
-        """Grup (sağlayıcı/CLI) seçimi; sayfalı. Hedef oturuma geçilemeyen gruplar 🚫 ile görünür kalır."""
+    def _grup_sayfasi(self, sayfa):
         ms, uyarilar = self._model_katalogu()
         sayilar = collections.Counter(m["providerID"] for m in ms)
         gruplar = self._grup_sirasi(sayilar)
@@ -2058,6 +2057,18 @@ class Bot:
         sayfa_sayisi = max(1, math.ceil(len(gruplar) / GRUP_SAYFA))
         sayfa = min(max(0, sayfa), sayfa_sayisi - 1)
         parca = gruplar[sayfa * GRUP_SAYFA:(sayfa + 1) * GRUP_SAYFA]
+        return ms, uyarilar, gruplar, sayilar, parca, sayfa, sayfa_sayisi
+
+    def _model_sayfasi(self, p, sayfa):
+        ms, uyarilar = self._model_katalogu()
+        ms = [m for m in ms if ucretsiz_model(m)] if p == UCRETSIZ_GRUP else [m for m in ms if m["providerID"] == p]
+        sayfa_sayisi = max(1, math.ceil(len(ms) / MODEL_SAYFA))
+        sayfa = min(max(0, sayfa), sayfa_sayisi - 1)
+        return ms, uyarilar, ms[sayfa * MODEL_SAYFA:(sayfa + 1) * MODEL_SAYFA], sayfa, sayfa_sayisi
+
+    def _grup_menusu(self, hedef: str, sayfa: int = 0) -> tuple[str, list, str]:
+        """Grup (sağlayıcı/CLI) seçimi; sayfalı. Hedef oturuma geçilemeyen gruplar 🚫 ile görünür kalır."""
+        ms, uyarilar, gruplar, sayilar, parca, sayfa, sayfa_sayisi = self._grup_sayfasi(sayfa)
         mevcut = self._mevcut_ref(hedef)
         sim = (mevcut or {}).get("providerID")
         bid = self.bekleyen_ekle({"tur": "mp", "hedef": hedef, "saglayicilar": parca, "sayfa": sayfa})
@@ -2089,9 +2100,8 @@ class Bot:
 
     def _model_listesi_menusu(self, hedef: str, p: str, sayfa: int = 0) -> tuple[str, list]:
         """Bir grubun modelleri; sayfalı, kesilmeden. Geçilemeyen grupta seçim düğmesi yerine neden ve liste."""
-        ms, uyarilar = self._model_katalogu()
+        ms, uyarilar, parca, sayfa, sayfa_sayisi = self._model_sayfasi(p, sayfa)
         sanal = p == UCRETSIZ_GRUP
-        ms = [m for m in ms if ucretsiz_model(m)] if sanal else [m for m in ms if m["providerID"] == p]
         engel = None if sanal else self._gecis_engeli(hedef, p)
         ad = "Ücretsiz" if sanal else p
         if engel or not ms:
@@ -2103,9 +2113,6 @@ class Bot:
             else:
                 metin = f"{ad} grubunda şu an model yok." + "".join(f"\n⚠️ {u}" for u in uyarilar)
             return metin, self._sayfa_dugmeleri("mp", bid, 0, 1, geri=True)
-        sayfa_sayisi = max(1, math.ceil(len(ms) / MODEL_SAYFA))
-        sayfa = min(max(0, sayfa), sayfa_sayisi - 1)
-        parca = ms[sayfa * MODEL_SAYFA:(sayfa + 1) * MODEL_SAYFA]
         bid = self.bekleyen_ekle({"tur": "mm", "hedef": hedef, "saglayici": p, "sayfa": sayfa,
                                   "modeller": [[m["providerID"], m["id"]] for m in parca]})
         dugmeler, satir = [], []
@@ -2367,6 +2374,10 @@ class Bot:
                   bot_notu: str = "") -> None:
         """Her mesaj tek asistan oturumuna gider; hangi işe/oturuma gideceğine asistan karar verir."""
         ham = metin
+        tercih = KD.kalici_istek(ham) if self.ayar.get("bellek_vault") and not onay_baglami else None
+        if tercih:
+            self._arka_planda(self._kademe_soz, mid, *tercih)
+            return
         kalici_istek = SES.kalici_sesli_mod_istegi(ham)
         if kalici_istek == "ac":
             self._kalici_sesli_mod_ayarla(True, mid)
@@ -4377,29 +4388,84 @@ class Bot:
         bid = self._kademe_kaydi(mesaj_id, oneriler=[o["id"] for o in d["oneriler"]], secimler=secimler)
         self._kademe_yaz(ust + KD.sayfa_metni(d), KD.sayfa_dugmeleri(bid, d), yanitla, mesaj_id, bid)
 
-    def _kademe_listesi(self, mesaj_id: int, kademe: str, sayfa: int = 0, hepsi: bool = False) -> None:
+    def _kademe_soz(self, mid, kademe, adlar):
         try:
-            ms = KD.modeller(self.ayar.get("bellek_vault"), None if hepsi else kademe)
-        except KD.Hata as e:
-            self._kademe_gonder(None, mesaj_id, str(e))
+            ms = self._modeller()
+            hedefler = [KD.soz_hedefi(ad, ms, varyantlar) for ad in adlar]
+        except (KD.Hata, OpenCodeHata):
+            self._yaz_sessiz("Model veya efor tek bir seçenekle eşleşmedi. Değişiklik yok; /kademe ile seçin.", mid)
             return
-        sayfa_sayisi = max(1, math.ceil(len(ms) / MODEL_SAYFA))
-        sayfa = min(max(0, sayfa), sayfa_sayisi - 1)
-        parca = ms[sayfa * MODEL_SAYFA:(sayfa + 1) * MODEL_SAYFA]
-        secimler = ([f"m{i}" for i in range(len(parca))] + [f"s{n}" for n in (sayfa - 1, sayfa + 1)
-                    if 0 <= n < sayfa_sayisi] + ["o", "x"] + ([] if hepsi else ["a"]))
-        bid = self._kademe_kaydi(mesaj_id, kademe=kademe, hepsi=hepsi, refs=[m["ref"] for m in parca],
-                                 secimler=secimler)
-        dugmeler = [[{"text": _kisalt(f"{'⭐ ' if m['onerilir'] else ''}{m['ad']} ({m['cli']})"
-                                      + (f" · {m['efor']}" if m["efor"] else ""), 60),
-                      "callback_data": f"km|{bid}|m{i}"}] for i, m in enumerate(parca)]
-        alt = [] if hepsi else [{"text": "Tüm modeller", "callback_data": f"km|{bid}|a"}]
-        dugmeler.append(alt + [{"text": "◀ Geri", "callback_data": f"km|{bid}|o"}])
-        dugmeler += self._sayfa_dugmeleri("km", bid, sayfa, sayfa_sayisi)
-        metin = (f"{KD.KADEMELER[kademe]} için model seçin ({'tüm modeller' if hepsi else 'bu işe uygunlar'}, {len(ms)})"
-                 + (f" · sayfa {sayfa + 1}/{sayfa_sayisi}" if sayfa_sayisi > 1 else "")
-                 + ". Öncekiler yedek kalır.")
-        self._kademe_yaz(metin, dugmeler, None, mesaj_id, bid)
+        bid = self._kademe_kaydi(None, kademe=kademe, hedefler=hedefler, secimler=["y", "x"])
+        metin = f"{KD.KADEMELER[kademe]} için kalıcı tercih: " + " veya ".join(hedefler)
+        if len(hedefler) > 1:
+            metin += "\nÖncelik yok; işi başlatırken seçim gerekir."
+        self._kademe_yaz(metin, [[{"text": "✅ Kaydet", "callback_data": f"km|{bid}|y"},
+                                 {"text": "✖ İptal", "callback_data": f"km|{bid}|x"}]], mid, None, bid)
+
+    def _kademe_listesi(self, mid, kademe, grup=None, sayfa=0, grup_sayfa=0, model=None):
+        durum = {"kademe": kademe, "grup": grup, "grup_sayfa": grup_sayfa, "model": model}
+        uyarilar = []
+        if model:
+            m, hata = self._model_bul(model)
+            if not m:
+                raise KD.Hata(hata)
+            vs = varyantlar(m)
+            adlar = vs or ["Kaydet (efor yok)"]
+            durum["eforlar"] = vs or [None]
+            baslik, toplam = model + (" — Efor seçin" if vs else ""), 1
+        elif grup is not None:
+            _, uyarilar, parca, sayfa, toplam = self._model_sayfasi(grup, sayfa)
+            durum["modeller"] = [m["providerID"] + "/" + m["id"] for m in parca]
+            adlar = [_kisalt(m.get("name") or m["id"], 30) for m in parca]
+            baslik = "Model seçin" if parca else "Bu grupta model yok"
+        else:
+            _, uyarilar, _, sayilar, parca, sayfa, toplam = self._grup_sayfasi(sayfa)
+            durum["gruplar"] = parca
+            adlar = [("Ücretsiz" if p == UCRETSIZ_GRUP else p) + (" (CLI)" if p in ("claude-code", "agy") else "")
+                     + f" · {sayilar[p]}" for p in parca]
+            baslik = "Grup seçin"
+        secimler = [str(i) for i in range(len(adlar))] + ["o", "x"]
+        if not model:
+            secimler += [f"s{n}" for n in (sayfa - 1, sayfa + 1) if 0 <= n < toplam]
+        bid = self._kademe_kaydi(mid, **durum, sayfa=sayfa, secimler=secimler)
+        tuslar = [{"text": ad, "callback_data": f"km|{bid}|{i}"} for i, ad in enumerate(adlar)]
+        n = 3 if model else 2
+        dugmeler = [tuslar[i:i+n] for i in range(0, len(tuslar), n)]
+        if not model:
+            dugmeler += self._sayfa_dugmeleri("km", bid, sayfa, toplam)[:-1]
+        dugmeler.append([{"text": "◀ Geri", "callback_data": f"km|{bid}|o"},
+                         {"text": "✖ İptal", "callback_data": f"km|{bid}|x"}])
+        metin = f"{KD.KADEMELER[kademe]} — {baslik}" + (f" · sayfa {sayfa+1}/{toplam}" if toplam > 1 else "")
+        self._kademe_yaz(metin + "".join(f"\n⚠️ {u}" for u in uyarilar), dugmeler, None, mid, bid)
+
+    def _kademe_adim(self, k, secim, mid):
+        ad, grup, gs = k.get("kademe"), k.get("grup"), k.get("grup_sayfa", 0)
+        if secim.startswith("d"):
+            return self._kademe_listesi(mid, secim[1:])
+        if secim.startswith("s"):
+            return self._kademe_listesi(mid, ad, grup, int(secim[1:]), gs)
+        if secim == "o":
+            if k.get("model"):
+                return self._kademe_listesi(mid, ad, grup, k["sayfa"], gs)
+            if grup is not None:
+                return self._kademe_listesi(mid, ad, None, gs)
+            return self._kademe_gonder(None, mid)
+        if secim == "y":
+            hedefler = k["hedefler"]
+        else:
+            i = int(secim)
+            if "gruplar" in k:
+                return self._kademe_listesi(mid, ad, k["gruplar"][i], 0, k["sayfa"])
+            if "modeller" in k:
+                return self._kademe_listesi(mid, ad, grup, k["sayfa"], gs, k["modeller"][i])
+            efor = k["eforlar"][i]
+            hedefler = [k["model"] + ("#" + efor if efor else "")]
+        for hedef in hedefler:
+            model, _, efor = hedef.partition("#")
+            m, _ = self._model_bul(model)
+            if not m or (efor or None) not in (varyantlar(m) or [None]):
+                raise KD.Hata("Model veya efor artık geçerli değil; değişiklik yok.")
+        return ["ata", ad, *hedefler]
 
     def _kademe_secildi(self, kayit: dict, secim: str, mesaj: dict, cq: dict) -> None:
         mesaj_id = mesaj.get("message_id")
@@ -4415,27 +4481,22 @@ class Bot:
             self._arka_planda(self._kademe_isle, kayit, secim, mesaj_id)
 
     def _kademe_isle(self, kayit: dict, secim: str, mesaj_id: int) -> None:
-        kademe, no = kayit.get("kademe"), int(secim[1:]) if secim[1:].isdigit() else 0
-        if secim[0] == "d":
-            self._kademe_listesi(mesaj_id, secim[1:])
-            return
-        if secim[0] in "sa":
-            self._kademe_listesi(mesaj_id, kademe, no, hepsi=secim == "a" or kayit["hepsi"])
-            return
-        if secim == "o":
-            self._kademe_gonder(None, mesaj_id)
-            return
-        if secim[0] == "m":
-            arglar = ["sec", kademe, kayit["refs"][no]]
-        elif secim[0] in "ur":
-            arglar = ["onayla" if secim[0] == "u" else "reddet", kayit["oneriler"][no]]
-        else:
-            arglar = ["geri" if secim == "g" else "tara"]
         try:
+            if secim[0] in "ur":
+                arglar = ["onayla" if secim[0] == "u" else "reddet", kayit["oneriler"][int(secim[1:])]]
+            elif secim in ("g", "t"):
+                arglar = ["geri" if secim == "g" else "tara"]
+            elif secim.startswith(("m", "a")) or "refs" in kayit:
+                raise KD.Hata("Eski menü; yeniden seçin.")
+            else:
+                arglar = self._kademe_adim(kayit, secim, mesaj_id)
+                if not arglar:
+                    return
             sonuc = KD.degistir(self.ayar.get("bellek_vault"), *arglar)
         except KD.Hata as e:
             sonuc = str(e)
-        gunluk(f"iş modeli: {arglar[0]} → {'tamam' if sonuc.startswith('✓') else 'uygulanamadı'}")
+        except OpenCodeHata:
+            sonuc = "Model kataloğu okunamadı; değişiklik yok."
         self._kademe_gonder(None, mesaj_id, sonuc)
 
     def kademe_bildirim_tik(self, simdi: float | None = None) -> None:
