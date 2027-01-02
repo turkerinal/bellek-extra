@@ -1,5 +1,3 @@
-"""Araç kaydı, alt süreç kapısı (sudo yasağı), adım sarmalayıcısı."""
-
 import sys
 import time
 import unittest
@@ -33,7 +31,7 @@ class Kayit(Temel):
         kur = araclar.kur_komutu(yok)
         self.assertEqual(kur["gruplar"][0]["komut"], "sudo pacman -S --needed nmap lynis")
         onerilen = [p for g in kur["gruplar"] for p in g["paketler"]]
-        self.assertEqual(sorted(onerilen), sorted(p for _, p, _a in araclar.ARACLAR.values()))  # hiçbiri unutulmasın
+        self.assertEqual(sorted(onerilen), sorted(p for _, p, _a in araclar.ARACLAR.values()))
         tek = araclar.kur_komutu([{**a, "var": a["ad"] != "sqlmap"} for a in yok])
         self.assertEqual([(g["paketler"], g["mb"]) for g in tek["gruplar"]], [(["sqlmap"], 33)])
 
@@ -127,7 +125,6 @@ open(rapor, "w").write(json.dumps([{"File": "a.py", "StartLine": 3, "Secret": "g
         self.assertEqual(self.kosu.adimlar[-1]["durum"], "hata")
 
     def test_bos_stdout_basarili_kod(self):
-        """Başarılı kodla boş çıktı hata değildir."""
         self.betik("gobuster", "pass\n")
         self.path_ekle(self.ev / "bin")
         b = adim.arac(self.kosu, "gobuster", lambda y: [y], self.cikti, "/tmp/x")
@@ -140,7 +137,6 @@ open(rapor, "w").write(json.dumps([{"File": "a.py", "StartLine": 3, "Secret": "g
         self.assertEqual(adim.arac(self.kosu, "gitleaks", lambda y: [y], self.cikti, "/tmp/x"), [])
 
     def test_sifir_disi_kod_ve_bos_cikti_hata(self):
-        """Araç çökerse (stderr + sıfır olmayan kod) sonuç 'temiz' sayılmamalı."""
         self.betik("gitleaks", "import sys\nsys.stderr.write('Traceback: patladı')\nsys.exit(2)\n")
         self.path_ekle(self.ev / "bin")
         self.assertEqual(adim.arac(self.kosu, "gitleaks", lambda y: [y], self.cikti, "/tmp/x"), [])

@@ -1,9 +1,3 @@
-"""Asistan kipi (2026-12-07): Telegram'dan gelen her mesaj tek, sonsuz bir asistan oturumuna gider.
-
-Asistan işi kendisi yapmaz; `asistan-oc` ile kullanıcı adına oturum açar/yazar. Bot o işleri kuyruktan alıp izler:
-izin isteklerini Telegram'a düğmeyle sorar, iş bitince sonucu asistana iletir, asistanın özeti Telegram'a gelir.
-"""
-
 import json
 import time
 import unittest
@@ -19,8 +13,6 @@ from yonlendirici.opencode import OpenCodeHata
 
 
 class BulunamazOC(SahteOC):
-    """Gerçek API gibi: olmayan oturum SessionNotFoundError etiketiyle hata verir."""
-
     def oturum(self, sid):
         for s in self.liste:
             if s["id"] == sid:
@@ -77,7 +69,6 @@ class AsistanOturumuTest(AsistanOrtam):
         self.assertEqual(len(yanit), 1, self.tg.giden)
         self.assertFalse(yanit[0]["metin"].startswith("💬"))
         self.assertEqual(yanit[0]["yanitla"], 1)
-        # karar modeli ve "Yanlış sohbet" düğmesi yok; ilk kurulumda "yeni oturum açıldı" gürültüsü yok
         self.assertFalse(any(g["dugmeler"] for g in self.tg.giden), self.tg.giden)
         self.assertFalse(any("açıldı" in g["metin"] for g in self.tg.giden))
 
@@ -148,11 +139,9 @@ class IsTakibiTest(AsistanOrtam):
         self.assertIn("[İŞ SONUCU", metin)
         self.assertIn("yanıt: Raporu hazırla", metin)
         self.assertIn(is_sid, metin)
-        # asistanın bu sonuca yanıtı, işi başlatan Telegram mesajına yanıt olarak gelir
         son = self.tg.giden[-1]
-        self.assertIn("[İŞ SONUCU", son["metin"])  # SahteOC yanıtı gelen metni yansıtır
+        self.assertIn("[İŞ SONUCU", son["metin"])
         self.assertEqual(son["yanitla"], 7)
-        # iş sonucu bir kez iletilir
         n = len(self.oc.gonderilen)
         self.bot._isleri_yokla()
         self.assertEqual(len(self.oc.gonderilen), n)
@@ -205,8 +194,6 @@ class IsTakibiTest(AsistanOrtam):
         self.assertIn("22/22", metin)
 
     def test_silinen_is_oturumu_diger_isleri_kilitlemez(self):
-        """Silinmiş bir iş oturumu (SessionNotFoundError) yoklama döngüsünü kırmamalı; sıradaki işin sonucu gelir,
-        silinen iş izlemeden düşer ve kullanıcıya bir kez bildirilir."""
         asid = self._asistan_kur()
         self.oc.liste.append(oturum("ses_silinecek", "Silinecek iş", 1))
         self.cli("gonder", "ses_silinecek", "--metin", "uzun iş")
@@ -249,7 +236,6 @@ class IsTakibiTest(AsistanOrtam):
         self.assertEqual(self.bot._isler_oku(), 0)
 
     def test_okunan_kuyruk_bosaltilir(self):
-        # İş metinleri diskte birikmez: tamamı okunan kuyruk boşalır, ofset başa döner, yeni iş yine okunur.
         self._asistan_kur()
         self.cli("gonder", "ses_eski", "--metin", "gizli iş metni")
         self.assertEqual(self.bot._isler_oku(), 1)
@@ -263,7 +249,7 @@ class IsTakibiTest(AsistanOrtam):
         self._asistan_kur()
         self.cli("gonder", "ses_eski", "--metin", "x")
         with open(C.kuyruk_yolu(), "a", encoding="utf-8") as f:
-            f.write('{"sid": "ses_yarim"')  # yazan henüz satırı bitirmedi
+            f.write('{"sid": "ses_yarim"')
         self.assertEqual(self.bot._isler_oku(), 1)
         self.assertGreater(C.kuyruk_yolu().stat().st_size, 0)
 
@@ -291,8 +277,6 @@ class CliTest(AsistanOrtam):
 
 
 class DurdurOC(BulunamazOC):
-    """session.interrupt gibi: yalnız çalışan oturumda interrupted=True döner."""
-
     def __init__(self, oturumlar):
         super().__init__(oturumlar)
         self.calisan = set()
@@ -339,7 +323,6 @@ class DurdurTest(AsistanOrtam):
         self.assertEqual(self.oc.durdurulan, [])
 
     def test_yaris_interrupted_false_hata(self):
-        """Etkin listesinde görünüp kesme anında bitmiş tur: interrupted=false → durduruldu denmez."""
         self.oc.calisan = {"ses_is"}
         self.oc.durdur = lambda sid: False
         rc, out, err = self.calistir("durdur", "ses_is")
@@ -369,8 +352,6 @@ class DurdurTest(AsistanOrtam):
 
 
 class ModelDogrulamaTest(AsistanOrtam):
-    """ac/model: geçersiz model, efor, ajan ya da dizin oturum AÇILMADAN reddedilir (yetim oturum kalmaz)."""
-
     def setUp(self):
         super().setUp()
         self.durum.v["asistan_sid"] = "ses_asistan"
@@ -400,7 +381,7 @@ class ModelDogrulamaTest(AsistanOrtam):
         rc, _, err = self.sessiz("ac", "--baslik", "x", "--model", "claude-agent/sonnet#ultra", "--metin", "iş")
         self.assertEqual(rc, 1)
         self.assertIn("efor", err)
-        self.assertIn("high", err)  # geçerli seçenekler hata iletisinde
+        self.assertIn("high", err)
         self.assertEqual(self.oc.acilan, [])
 
     def test_asistan_ajani_ile_oturum_acilamaz(self):
@@ -459,7 +440,7 @@ class ModellerTest(AsistanOrtam):
             {"providerID": "evren-a", "id": "deepseek-v4.1-flash"},
             {"providerID": "evren-c", "id": "qwen3.8-flash-next"},
             {"providerID": "baska", "id": "m1"},
-        ] + [{"providerID": "agy", "id": m} for m in C.AGY_MODELLERI]  # CLI arka ucunun verdiği agy modelleri
+        ] + [{"providerID": "agy", "id": m} for m in C.AGY_MODELLERI]
         self.eski_evren = C.evren_saglayicilari
         C.evren_saglayicilari = lambda ayar: {"evren-a", "evren-c", "evren-b"}
 
@@ -490,10 +471,9 @@ class ModellerTest(AsistanOrtam):
         self.assertIn("indirme", next(s for s in bolum.splitlines() if s.startswith("agy/gemini-4-neon-high ")))
         self.assertIn("geliştirme", next(s for s in bolum.splitlines() if s.startswith("agy/gemini-4-neon-xhigh")))
         self.assertIn("evren-a/deepseek-v4.1-flash", out[evren:])
-        self.assertIn("baska/m1", out)  # bilinmeyen sağlayıcı kaybolmaz
+        self.assertIn("baska/m1", out)
 
     def test_takma_ad_surumu_gorunur(self):
-        """claude-agent/opus takma adı güncel sürüme çözülür (Opus 5.6); listede hangi sürüm olduğu yazar."""
         self.oc.MODELLER.append({"providerID": "claude-agent", "id": "opus", "name": "Claude Opus 5.6"})
         out = self.calistir()
         satir = next(s for s in out.splitlines() if s.startswith("claude-agent/opus"))
@@ -530,8 +510,6 @@ if __name__ == "__main__":
 
 
 class YetkiTest(AsistanOrtam):
-    """asistan-oc yetki: tam yetki durumu (durum.json `tam_yetki` {oturum: bitiş}), salt okunur."""
-
     def calistir(self, *argv):
         import contextlib
         import io

@@ -1,11 +1,9 @@
-"""G-04: yerel TTS ucu (ses/ses_sunucu.py) — Host/Origin denetimi, isteğe bağlı belirteç, Content-Length tavanı,
-iç hata metni istemciye dönmez."""
 import http.client
 import json
 import socket
 import unittest
 
-from test_ses import WorkerFixture, serve  # sys.path'e paket kökünü de ekler
+from test_ses import WorkerFixture, serve
 
 from ses import ses_sunucu
 
@@ -50,7 +48,6 @@ class SesSunucuGuvenlik(WorkerFixture):
         self.assertEqual(raw(self.port, "GET", "/health")[0], 200)
 
     def test_foreign_host_rejected_on_post_and_get(self):
-        # DNS yeniden bağlama: tarayıcı Host'u saldırgan alan adıyla gönderir.
         self.assertEqual(self.post({"Host": "evil.example"})[0], 421)
         self.assertEqual(raw(self.port, "GET", "/health", {"Host": "evil.example"})[0], 421)
         self.assertEqual(raw(self.port, "GET", "/v1/models", {"Host": "evil.example:8890"})[0], 421)
@@ -96,7 +93,6 @@ class SesSunucuGuvenlik(WorkerFixture):
         self.assertEqual(self.post()[0], 401)
         self.assertEqual(self.post({"Authorization": "Bearer yanlis"})[0], 401)
         self.assertEqual(self.post({"Authorization": "Bearer s3cret-token-value"})[0], 200)
-        # Sağlık ucu belirteçsiz kalır (`ses durum` belirteç taşımaz); yalnız Host/Origin korur.
         self.assertEqual(raw(self.port, "GET", "/health")[0], 200)
 
 

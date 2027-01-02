@@ -1,5 +1,3 @@
-"""İşlem sınıflandırma, arama formu, giriş sayfası ve gizli alan testleri (tarayıcısız)."""
-
 import re
 import unittest
 from unittest import mock
@@ -8,7 +6,6 @@ from surucu import hatalar, html_dom, siniflandirma as S, tarayici as T
 
 
 def sayfali(html, oz, rol="searchbox", ad="Ara", hedef="", url="https://iyi.com/", ic="", **kur):
-    """Tarayıcı açılmadan, verilen DOM dökümünü ve tek öğeyi (`e1`) gören sürücü."""
     t = T.Tarayici(["iyi.com"], **kur)
     t._url, t._ogeler = url, {"e1": {"ref": "e1", "rol": rol, "ad": ad, "hedef": hedef}}
 
@@ -42,13 +39,12 @@ class AramaFormu(unittest.TestCase):
                      f'<form id="f">{k}</form><input type="password" form="f">', f'<!-- <form>{k}</form> -->{k}'):
             with self.subTest(html), self.assertRaises(hatalar.EylemYasak):
                 self.bak(html)
-        with self.assertRaises(hatalar.EylemYasak):  # form="id" ile başka forma bağlı
+        with self.assertRaises(hatalar.EylemYasak):
             self.bak('<form id="p" method="post"></form><form><input type="search" name="q" form="p"></form>', self.OZ | {"form": "p"})
         with self.assertRaises(hatalar.EylemYasak):
             self.bak('<form><input name="q"></form>', {"name": "q"}, "textbox")
 
     def test_enter_ile_basilacak_dugme_islem_yapiyorsa_red(self):
-        """Enter formun İLK gönderme düğmesine basar; onun adı ve değeri de adrese yazılır."""
         k = self.KUTU
         for ic in (f'<button name="islem" value="sil">Seçilenler</button>{k}<button>Ara</button>', f"<button>Tümünü sil</button>{k}",
                    f'{k}<input type="submit" value="Satın al">', f'{k}<button onclick="deleteAll()">Ara</button>',
@@ -71,8 +67,6 @@ class AramaFormu(unittest.TestCase):
 
 
 class Siniflandirma(unittest.TestCase):
-    """Düğme sınıfı koddan: işaret, form ve sayfa bağlamı. Bilinmeyen = geri alınamaz."""
-
     def bak(self, html, ad, oz=None, rol="button", metin=None, baslik=None, url="https://iyi.com/liste", hedef=""):
         ic = re.findall({"button": r"<button[^>]*>(.*?)</button>", "combobox": r"<select[^>]*>(.*?)</select>"}.get(rol, "(?!)"), html)
         t = sayfali(html, oz or {}, rol, ad, hedef, url, ic[-1] if ic else "")
@@ -90,7 +84,6 @@ class Siniflandirma(unittest.TestCase):
                 (g, "Başvur", "<button>Başvur</button>"), (g, "SİL", "<button>SİL</button>"), (g, "Hesabı kapat", "<button>Hesabı kapat</button>"),
                 (g, "Kaydet", "<button>Kaydet</button>"), (g, "Tamam", "<button>Tamam</button>"), (g, "OK", "<button>OK</button>"),
                 (g, "", "<button><svg></svg></button>"), (g, "Devam", ""),
-                # kılık değiştirmiş düğmeler: etiket sıradan, form başka
                 (g, "Devam", f'<form method="post" action="/hesap/sil">{ara}<button>Devam</button></form>'),
                 (g, "Devam", f'<form method="post" action="/x"><input type="hidden" name="_method" value="DELETE">{ara}<button>Devam</button></form>'),
                 (g, "Devam", f'<form method="post" action="/x?islem=odemeOnayla">{ara}<button>Devam</button></form>'),
@@ -115,7 +108,6 @@ class Siniflandirma(unittest.TestCase):
                 self.assertEqual(set(s), {"tur", "neden", "etiket"})
 
     def test_formu_dokumde_gorunmeyen_dugme(self):
-        """Tablo içindeki ya da yanlış kapanmış form DOM'da düğmenin atası değildir ama düğme yine onu gönderir."""
         ara = '<input name="x">'
         for beklenen, html in [
                 ("geri_alinamaz", f'<table><form method="post" action="/hesap/sil"></form><tr><td>{ara}<button>Devam</button></td></tr></table>'),
@@ -132,7 +124,7 @@ class Siniflandirma(unittest.TestCase):
         d = '<select name="d"%s><option>Seçin</option><option value="x">%s</option></select>'
         for beklenen, html, metin in [
                 ("form", f"<form>{d % ('', 'Kırmızı')}<button>Uygula</button></form>", "x"),
-                ("geri_alinamaz", f"<form method=post>{d % ('', 'Kırmızı')}</form>", "x"),  # düğmesiz form: seçim gönderir
+                ("geri_alinamaz", f"<form method=post>{d % ('', 'Kırmızı')}</form>", "x"),
                 ("geri_alinamaz", d % ("", "Kırmızı"), "x"),
                 ("geri_alinamaz", f"<form>{d % ('', 'Hesabı sil')}<button>Uygula</button></form>", "x"),
                 ("geri_alinamaz", f"<form>{d % (' onchange=this.form.submit()', 'Kırmızı')}<button>Uygula</button></form>", "Kırmızı")]:
@@ -145,7 +137,6 @@ class Siniflandirma(unittest.TestCase):
                                   "textbox", "x")["tur"], "geri_alinamaz")
 
     def test_es_dugmeyle_gizlenemez(self):
-        """Kötü formdaki düğmenin eşi iyi formda: yapı aynıysa ikisi de değerlendirilir, farklıysa yalnız asıl öğe."""
         iyi, kotu = "<form><input name=a>%s</form>", '<form method="post" action="/sil"><input name=a>%s</form>'
         for ic, beklenen in (("Devam", "geri_alinamaz"), ("<i hidden></i>Devam", "geri_alinamaz")):
             html = iyi % "<button>Devam</button>" + kotu % f"<button>{ic}</button>"
@@ -220,7 +211,6 @@ class Siniflandirma(unittest.TestCase):
             with self.subTest(ad=ad, html=html[:60]):
                 s = self.bak(html, ad)
                 self.assertEqual(s["tur"], "geri_alinamaz", s)
-        # Zararsız çok adımlı form düğmesi hâlâ kendiliğinden geçer (sayfada ayrı riskli bölüm olsa bile).
         zararsiz = ('<main><section><h2>Adım 1: Teslimat adresi</h2><p>Şehir ve posta kodunu yazın.</p>'
                     '<form method="post" action="/adim2"><input name="sehir"><div class="alt"><button>Devam</button></div></form>'
                     '</section><section><h2>Hesabı sil</h2><form method="post" action="/sil"><button>Sil</button></form></section></main>')
@@ -273,17 +263,14 @@ class Siniflandirma(unittest.TestCase):
         t._calis = calis
         t._izin = lambda *ek: mock.MagicMock(__enter__=lambda s: None, __exit__=lambda s, *a: None)
         t._indirme = lambda: None
-        # 1) siniflandir: _alan_degerleri hiç çalışmaz (30 alanda önce 231, şimdi 19 çağrı).
         cagrilar.clear()
         self.assertEqual(t.siniflandir("e31")["tur"], "form")
         self.assertEqual(len(cagrilar), 19)
         self.assertFalse([c for c in cagrilar if c[:2] == ("get", "value")])
-        # 2) Onaysız sıradan islem: _alan_degerleri hiç çalışmaz.
         cagrilar.clear()
         t.islem("e31")
         self.assertTrue(tiklandi[0])
         self.assertFalse([c for c in cagrilar if c[:2] == ("get", "value")])
-        # 3) onay_istegi alan değerlerini okur; arada değer değişirse OnayGerek (zayıflamaz).
         cagrilar.clear()
         o = t.onay_istegi("e31")
         self.assertEqual(len(cagrilar), 231)
@@ -291,7 +278,6 @@ class Siniflandirma(unittest.TestCase):
         deger[0] = "degisti"
         with self.assertRaises(hatalar.OnayGerek):
             t.islem("e31", onay=o.onayla())
-        # 4) Arada öğe değişirse OgeDegisti hâlâ yükselir.
         o2 = t.onay_istegi("e31")
         refs["e31"] = {"role": "button", "name": "Satın al"}
         with self.assertRaises(hatalar.OgeDegisti):

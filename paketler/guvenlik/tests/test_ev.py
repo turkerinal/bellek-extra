@@ -1,5 +1,3 @@
-"""guvenlik ev: tam otomatik ev ağı denetimi. Gerçek tarama yapılmaz; ağ/araç sınırları yamalanır."""
-
 import contextlib
 import io
 import unittest
@@ -9,9 +7,9 @@ from yardim import Temel
 
 from guvenlik import ag, cihaz, cli, ev, izin, kapsam, kosu, web, yetki
 
-GECIT = "aa:bb:cc:dd:ee:ff"          # ev ağının çıkış noktası (modem) MAC'i
-BASKA = "11:22:33:44:55:66"          # başka bir ağın çıkış noktası
-TELEFON_MAC = "02:aa:bb:cc:dd:ee"    # yerel yönetimli (rastgele Wi-Fi adresi)
+GECIT = "aa:bb:cc:dd:ee:ff"
+BASKA = "11:22:33:44:55:66"
+TELEFON_MAC = "02:aa:bb:cc:dd:ee"
 
 
 def calistir(*argv):
@@ -31,11 +29,9 @@ def _tara_bilgi(acik_port):
 
 
 class Yardimci(Temel):
-    """Ağ ve tarama sınırlarını yamalayarak denetle()'yi çalıştırır; onay sahte motordan geçer."""
-
     def setUp(self):
         super().setUp()
-        self.motor(karar="True")  # blanket onay True döner; istenenler self.sorulan()'da
+        self.motor(karar="True")
         self._gecit = {GECIT}
         self._env = _envanter([
             {"ip": "192.168.1.1", "mac": GECIT, "uretici": "AVM"},
@@ -94,7 +90,6 @@ class Akis(Yardimci):
 
     def test_modem_kamera_telefon_dahil_aktif_test(self):
         s = ev.denetle()
-        # 80,443 (modem), 8080 (kamera) web portu; 62078 (iPhone) web değil -> 3 aktif deneme
         self.assertEqual(len(s["aktif"]), 3)
         portlar = sorted(a["port"] for a in s["aktif"])
         self.assertEqual(portlar, [80, 443, 8080])
@@ -108,8 +103,8 @@ class Akis(Yardimci):
         self.assertIn("# Ev ağı güvenlik raporu", metin)
 
     def test_baska_agda_tarama_reddedilir(self):
-        ev.denetle()  # ev ağında blanket yetki al
-        self._gecit = {BASKA}  # kafe/iş ağına geç
+        ev.denetle()
+        self._gecit = {BASKA}
         with self.assertRaises(kapsam.KapsamHata):
             ev.denetle()
 
@@ -122,7 +117,7 @@ class Akis(Yardimci):
         ev.denetle()
         self.assertIsNotNone(yetki.oto_kaydi())
         n = len(self.sorulan())
-        s = ev.denetle(sifirla=True)             # yalnız geri al ve çık: yeni onay YOK, tarama YOK
+        s = ev.denetle(sifirla=True)
         self.assertIsNone(yetki.oto_kaydi(), "sıfırlama blanket yetkiyi silmeli")
         self.assertEqual(s["sifirlandi"], 1)
         self.assertEqual(len(self.sorulan()), n, "sıfırlama yeniden onay sormamalı")
@@ -130,7 +125,7 @@ class Akis(Yardimci):
         self.assertEqual(s["aktif"], [])
 
     def test_sifirla_yetki_yokken_de_calisir(self):
-        s = ev.denetle(sifirla=True)             # hiç yetki yokken: hatasız, 0 silinir
+        s = ev.denetle(sifirla=True)
         self.assertEqual(s["sifirlandi"], 0)
         self.assertEqual(self.sorulan(), [])
 
@@ -151,7 +146,7 @@ class Akis(Yardimci):
 class OnayReddi(Yardimci):
     def setUp(self):
         super().setUp()
-        self.motor(karar="False")  # kullanıcı tek onayı reddediyor
+        self.motor(karar="False")
 
     def test_onay_reddedilirse_yetki_yazilmaz(self):
         from guvenlik import onay
@@ -166,8 +161,6 @@ class OnayReddi(Yardimci):
 
 
 class Yardimcilar(Temel):
-    """Ağ gerektirmeyen saf yardımcılar."""
-
     def test_yerel_yonetimli_mac(self):
         self.assertTrue(ev._yerel_yonetimli("02:11:22:33:44:55"))
         self.assertTrue(ev._yerel_yonetimli(TELEFON_MAC))
@@ -221,12 +214,11 @@ class Yardimcilar(Temel):
             metin = ev.rapor_md(s)
         self.assertIn("1. Veriler ve yedekler", metin)
         self.assertIn("2. Hesaplar ve parolalar", metin)
-        self.assertIn("bakılamadı", metin)            # görülemeyen katman "temiz" değil
-        self.assertIn("güvenli", metin)               # OpenChamber: bilerek açık, kapatmak gerekmez
+        self.assertIn("bakılamadı", metin)
+        self.assertIn("güvenli", metin)
         self.assertNotIn("## Önce şu üçünü yapın", metin)
 
     def test_rapor_yalniz_bulgu_duzeltme_yok(self):
-        # Kullanıcı isteği: rapor düzeltme/öneri yazmaz, yalnız bulguyu raporlar.
         acik = [{"id": "G-1", "ciddiyet": "yuksek", "baslik": "Açık panel", "konum": "192.168.1.1:80",
                  "durum": "acik", "kural": "tr069", "tur": "ag", "oneri": "WAN erişimini kapatın"}]
         s = {"gecit": [GECIT], "eklenen": [], "aktif": [], "tara": None}
@@ -234,20 +226,18 @@ class Yardimcilar(Temel):
             metin = ev.rapor_md(s)
         self.assertNotIn("Ne yapmalı", metin, "rapor düzeltme bölümü yazmamalı")
         self.assertNotIn("WAN erişimini kapatın", metin, "bulgunun 'oneri' düzeltmesi rapora girmemeli")
-        self.assertIn("yalnız bulguları listeler", metin)   # findings-only başlık notu
-        self.assertIn("G-1", metin)                          # bulgunun kendisi raporlanır
+        self.assertIn("yalnız bulguları listeler", metin)
+        self.assertIn("G-1", metin)
 
     def test_rapor_rastgele_mac_notu(self):
         cihaz.oto_ekle("telefon-9", "telefon", TELEFON_MAC)
         s = {"gecit": [GECIT], "eklenen": [], "aktif": [], "tara": None}
         with mock.patch.object(ev, "_toplu_bulgular", return_value=[]):
             metin = ev.rapor_md(s)
-        self.assertIn("rastgele", metin)              # telefonların değişen Wi-Fi adresi açıklanmalı
+        self.assertIn("rastgele", metin)
 
 
 class OtoYetkiKapisi(Temel):
-    """izin.oto_aktif_dogrula güvenlik kapısı: ağ kilidi, kayıtlı cihaz ve özel IP şartı (fail-closed)."""
-
     def _yerel_url(self):
         return "http://127.0.0.1:3000/"
 
@@ -266,7 +256,7 @@ class OtoYetkiKapisi(Temel):
     def test_baska_agda_reddedilir(self):
         self.cihaz(ad="pc", sinif="bilgisayar", kimlik="yerel")
         yetki.oto_ver({GECIT})
-        with mock.patch.object(izin, "gecit_macleri", return_value={BASKA}):  # kafe/iş
+        with mock.patch.object(izin, "gecit_macleri", return_value={BASKA}):
             with self.assertRaises(kapsam.KapsamHata):
                 izin.oto_aktif_dogrula(self._yerel_url())
 
@@ -275,18 +265,16 @@ class OtoYetkiKapisi(Temel):
         yetki.oto_ver({GECIT})
         with mock.patch.object(izin, "gecit_macleri", return_value={GECIT}):
             with self.assertRaises(kapsam.KapsamHata):
-                izin.oto_aktif_dogrula("http://93.184.216.34/")  # özel değil: reddedilmeli
+                izin.oto_aktif_dogrula("http://93.184.216.34/")
 
     def test_kayitsiz_ozel_ip_reddedilir(self):
-        yetki.oto_ver({GECIT})  # yetki var ama 127.0.0.1 kayıtlı cihaz değil
+        yetki.oto_ver({GECIT})
         with mock.patch.object(izin, "gecit_macleri", return_value={GECIT}):
             with self.assertRaises(kapsam.KapsamHata):
                 izin.oto_aktif_dogrula(self._yerel_url())
 
 
 class YetkiListe(Temel):
-    """Blanket onay denetlenebilir olmalı: `yetki liste`de 'geçersiz' değil, açık bir satır olarak görünür."""
-
     def test_blanket_onay_listede_dogru_gorunur(self):
         yetki.oto_ver({GECIT})
         kod, cikti, hata = calistir("yetki", "liste")

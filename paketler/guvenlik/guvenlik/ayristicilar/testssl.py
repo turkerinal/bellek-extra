@@ -1,5 +1,3 @@
-"""testssl.sh JSON çıktısı (--jsonfile düz liste ya da --jsonfile-pretty)."""
-
 from .. import bulgu
 from ._ortak import cwe_bicimle, json_coz
 

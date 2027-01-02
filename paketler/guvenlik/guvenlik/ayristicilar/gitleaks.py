@@ -1,5 +1,3 @@
-"""gitleaks JSON raporu (--report-format json)."""
-
 from .. import bulgu
 from ._ortak import goreli, json_coz
 

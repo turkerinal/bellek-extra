@@ -1,5 +1,3 @@
-"""Cihaz listesi: kimlik, servis, metin güvenliği, dosya dayanıklılığı, IP ve URL çözme."""
-
 import copy
 import json
 import os
@@ -179,7 +177,7 @@ class Dosya(CihazTemel):
         self.hata("baska", "sunucu", MAC.upper())
         self.hata("baska", "bilgisayar", "yerel")
         self.hata("MAKINEM", "sunucu", MAC2)
-        with self.assertRaises(cihaz.CihazHata):  # hazırlandıktan sonra ad kapıldı
+        with self.assertRaises(cihaz.CihazHata):
             cihaz.ekle(onceden)
         self.assertEqual(len(cihaz.oku()), 2)
 
@@ -264,7 +262,7 @@ class IpCozme(CihazTemel):
             with self.subTest(ip=ip):
                 self.assertIsNone(cihaz.coz(ip, {"192.168.1.5": MAC}))
         self.assertIsNone(cihaz.coz("192.168.1.5", {}))
-        self.assertIsNone(cihaz.coz("fd00::5", {"fd00::5": MAC, "fd00:0::5": MAC2}))  # çelişkili tablo
+        self.assertIsNone(cihaz.coz("fd00::5", {"fd00::5": MAC, "fd00:0::5": MAC2}))
 
     def test_loopback_yalniz_yerel_kayit(self):
         self.kaydet()

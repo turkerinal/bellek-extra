@@ -1,5 +1,3 @@
-"""Dış metin temizliği: terminal kaçışları, görünmez karakterler, Markdown etkisizleştirme, bulgu.yeni bağlantısı."""
-
 import hashlib
 import time
 import unittest

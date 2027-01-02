@@ -1,5 +1,3 @@
-"""`yeniden` yalnız gerçekten yeniden bakılan bulguyu düzeltilmiş sayar; genel rapor bilinen açığı gizlemez."""
-
 import contextlib
 import http.server
 import io
@@ -46,7 +44,7 @@ class Ag(YenidenTemel):
         self.cihaz("A", "sunucu", A)
         self.cihaz("B", "sunucu", B)
         self.komsu({"192.168.77.2": A, "192.168.77.3": B})
-        yama = mock.patch("guvenlik.zayif.denetle", return_value=[])  # sahte açık porta gerçek bağlantı denenmesin
+        yama = mock.patch("guvenlik.zayif.denetle", return_value=[])
         yama.start()
         self.addCleanup(yama.stop)
 
@@ -143,12 +141,10 @@ open(sys.argv[sys.argv.index("-oX") + 1], "w").write({nmap_xml(h2=[], h3=[]).rep
         with open(r["rapor"], encoding="utf-8") as f:
             metin = f.read()
         self.assertIn("192.168.77.3:23", metin)
-        self.assertNotIn("192.168.77.2:23", metin)  # onun kapandığı görüldü
+        self.assertNotIn("192.168.77.2:23", metin)
 
 
 class Kural(unittest.TestCase):
-    """bakildi_mi karar tablosu."""
-
     def karar(self, tur, bulgu, eski=None, yeni=None, adimlar=("yerlesik-web",), hedef="h", yeni_hedef="h"):
         adim = [{"ad": a, "durum": "tamam"} for a in adimlar]
         ek = {"istenen": ["http://h/"], "http_durum": 200} if tur == "web" else {}
@@ -162,11 +158,11 @@ class Kural(unittest.TestCase):
         self.assertTrue(self.karar("web", {"konum": "h:443"}))
         self.assertFalse(self.karar("web", {}, yeni_hedef="baska"))
         self.assertFalse(self.karar("web", {"konum": "http://h/eski-yonlendirme"}))
-        self.assertFalse(self.karar("web", {}, yeni={"ek": {}}))  # 5xx
+        self.assertFalse(self.karar("web", {}, yeni={"ek": {}}))
         self.assertFalse(self.karar("web", {}, yeni={"ek": {"istenen": ["http://h/"], "http_durum": 502}}))
         self.assertFalse(self.karar("web", {"arac": "nikto"}))
         self.assertTrue(self.karar("web", {"arac": "nikto"}, adimlar=("yerlesik-web", "nikto")))
-        self.assertFalse(self.karar("web", {"arac": "nikto"}, adimlar=("nikto",)))  # sunucuya ulaşılamadı
+        self.assertFalse(self.karar("web", {"arac": "nikto"}, adimlar=("nikto",)))
 
     def test_web_yetki(self):
         zap = {"arac": "zaproxy"}
@@ -177,7 +173,7 @@ class Kural(unittest.TestCase):
         dar, genis = ek(seviye="aktif", yetkiler="web-tarama"), ek(seviye="aktif", yetkiler="web-tarama, riskli")
         self.assertFalse(self.karar("web", zap, genis, dar, adimlar))
         self.assertTrue(self.karar("web", zap, dar, genis, adimlar))
-        self.assertFalse(self.karar("web", zap, ek(seviye="aktif"), dar, adimlar))  # 0.2 koşusu
+        self.assertFalse(self.karar("web", zap, ek(seviye="aktif"), dar, adimlar))
         self.assertTrue(self.karar("web", zap, ek(seviye="kesif"), ek(seviye="kesif"), adimlar))
         sql = {"arac": "sqlmap"}
         p = {"komut": ["web", "u", "--parametre", "id"]}
@@ -195,7 +191,7 @@ class Kural(unittest.TestCase):
 
     def test_kaldirilan_arac(self):
         b = {"araclar": ["bandit", "semgrep"], "arac": "bandit", "konum": "yok.py:3"}
-        self.assertTrue(self.karar("kod", b, adimlar=("bandit",)))  # destekli araç yeniden baktı
+        self.assertTrue(self.karar("kod", b, adimlar=("bandit",)))
         self.assertFalse(self.karar("kod", b, adimlar=("gitleaks",)))
         self.assertFalse(self.karar("kod", {**b, "arac": "semgrep"}, adimlar=("bandit",)))
         for tur, arac in (("kod", "semgrep"), ("kod", "trivy"), ("web", "nuclei"), ("web", "httpx")):
@@ -218,13 +214,13 @@ class Kod(YenidenTemel):
 
     def test_eski_kosunun_kaldirilan_arac_bulgusu_acik_kalir(self):
         proje = self.proje("k = 1\n")
-        k = kosu.Kosu("kod", str(proje), ["kod", str(proje), "--hizli"])  # 0.4 koşusu bu seçeneği taşıyabilir
+        k = kosu.Kosu("kod", str(proje), ["kod", str(proje), "--hizli"])
         k.tamam("semgrep", 1, 1)
         k.bitir([bulgu.yeni("semgrep", "sast", "yuksek", "Eski açık", "a.py:1", str(proje), kural="x")])
         kod, cikti = self.yeniden(self.son())
         self.assertEqual((kod, cikti["duzelen"], len(cikti["karsilastirilamayan"])), (0, [], 1))
         genel = karsilastir.guncel([(kosu.kosu_oku(p), kosu.bulgular_oku(p)) for p in kosu.kosular()])
-        self.assertIn("Eski açık", [b["baslik"] for _, liste in genel for b in liste])  # genel raporda da durur
+        self.assertIn("Eski açık", [b["baslik"] for _, liste in genel for b in liste])
 
     def test_kaldirilan_aracla_birlikte_bulunan_satiri_kayan_sir_duzelmis_sayilmaz(self):
         proje = self.proje("\n" + self.SIR)
@@ -291,7 +287,6 @@ class Kod(YenidenTemel):
         r = self.yeniden(ad)[1]
         self.assertEqual((r["hedef"], r["duzelen"]), (str(proje), []))
         self.assertGreater(r["bulgu_sayisi"], 0)
-        # Yoksayılan dosyaya bakılmadı: düzelmiş sayılmaz.
         (proje / ".guvenlik-yoksay").write_text("a.py\n", encoding="utf-8")
         self.assertEqual(self.yeniden(ad)[1]["duzelen"], [])
 

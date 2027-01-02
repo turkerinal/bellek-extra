@@ -1,4 +1,3 @@
-"""Geçici klasör temizliği, süren bir yazmayla yarışınca testi düşürmez; başka hatayı ve ürünün klasörlerini etkilemez."""
 import errno
 import tempfile
 import unittest

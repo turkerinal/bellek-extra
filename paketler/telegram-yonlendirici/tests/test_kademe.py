@@ -1,5 +1,3 @@
-"""İş kademeleri (/kademe, öneri bildirimi, asistan-oc ac --kademe): sahte bot, geçici kasa, sahte `bellek`."""
-
 import contextlib
 import io
 import json
@@ -33,7 +31,6 @@ DURUM = {
 }
 LISTE = {"modeller": [halka("claude:haiku#medium", "Haiku", onerilir=True), halka("codex:luna#medium", "Luna")]}
 
-# Argümanları günlüğe yazar; yanıtı `yanit.json`dan (ilk argümana göre) okur.
 BELLEK = """#!%s
 import json, os, sys
 assert os.environ["BELLEK_VAULT"] == os.getcwd() and sys.argv[1] == "model" and sys.argv[-1] == "--json"
@@ -86,7 +83,6 @@ class KademeOrtami(Ortam):
         self.bekle()
 
     def son(self):
-        """Son gönderilen ya da düzenlenen ileti: (kimlik, metin, düğmeler)."""
         if self.tg.duzenlenen:
             return self.tg.duzenlenen[-1]
         g = self.tg.giden[-1]
@@ -133,7 +129,7 @@ class KademeSayfasiTest(KademeOrtami):
                 self.assertTrue(metin.startswith(f"✓ Yapıldı: {' '.join(arglar)}\n\n⚙️ İş modelleri"), metin)
                 self.assertTrue(dugmeler)
                 once = self.cagrilar()
-                self.bas(yazi, ilk)  # düğme bir kez çalışır
+                self.bas(yazi, ilk)
                 self.assertEqual(self.cagrilar(), once)
 
     def test_hata_sonucu_ustte_ve_kapat(self):
@@ -273,16 +269,16 @@ class KademeBildirimiTest(KademeOrtami):
         self.tik(ogle())
         g, = self.bildirimler()
         self.assertIn("Haiku yerine Luna", g["metin"])
-        self.tik(ogle(saat=13))  # günde bir
+        self.tik(ogle(saat=13))
         self.assertEqual(len(self.cagrilar()), 1)
-        self.tik(ogle(gun=1))  # aynı öneri yeniden duyurulmaz
+        self.tik(ogle(gun=1))
         self.assertEqual((len(self.cagrilar()), len(self.bildirimler())), (2, 1))
         yeni = dict(DURUM["oneriler"][0], id="orta-1", metin="Orta: yeni öneri")
         self.yaz_yanit(**{"": [0, dict(DURUM, oneriler=DURUM["oneriler"] + [yeni])]})
         self.tik(ogle(gun=2))
         g = self.bildirimler()[-1]
         self.assertIn("Orta: yeni öneri", g["metin"])
-        self.assertNotIn("Haiku yerine Luna", g["metin"])  # duyurulmuş öneri yeni haberde yinelenmez
+        self.assertNotIn("Haiku yerine Luna", g["metin"])
         self.bas("✅ Uygula", (g["id"], g["metin"], g["dugmeler"]))
         self.assertIn(["onayla", "orta-1"], self.cagrilar())
 

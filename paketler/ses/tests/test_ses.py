@@ -1,7 +1,3 @@
-"""ses paketi: kurulum yardımcıları, sunucu sözleşmesi, CLI (ağ ve torch YOK).
-
-Çalıştırma (paket klasöründen): python3 -m unittest discover -s tests -q
-"""
 import json
 import os
 import subprocess
@@ -18,8 +14,8 @@ from unittest import mock
 PAKET = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PAKET))
 
-import ses  # noqa: E402
-from ses import cli, ses_sunucu  # noqa: E402
+import ses
+from ses import cli, ses_sunucu
 
 
 class Helpers(unittest.TestCase):
@@ -30,7 +26,7 @@ class Helpers(unittest.TestCase):
         self.assertIn(ses.TORCH_INDEX, steps[0])
         self.assertTrue(all("sudo" not in " ".join(s) for s in steps))
         self.assertEqual([p for p in ses.PIP_PACKAGES if p in steps[1]], list(ses.PIP_PACKAGES))
-        self.assertIn("normalizer-tr>=0.9.0", steps[1])  # sıra sayılarını kendisi okuyan ilk sürüm (S-123)
+        self.assertIn("normalizer-tr>=0.9.0", steps[1])
 
     def test_unit_is_user_scope_and_loopback_only(self):
         u = ses.unit_text("/v/bin/python", "/d/ses_sunucu.py", 8890)
@@ -56,8 +52,6 @@ class Helpers(unittest.TestCase):
 
 
 class Telaffuz(unittest.TestCase):
-    """S-123 telaffuz katmanı: sözlük (varsayılan + kişisel); sıra sayıları normalizer-tr>=0.9.0'a bırakılır."""
-
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.tmp.name})
@@ -76,7 +70,6 @@ class Telaffuz(unittest.TestCase):
         return p
 
     def test_ordinals_pass_through_to_normalizer_tr(self):
-        """Sıra sayıları normalizer-tr 0.9.0+ (#74) tarafından okunur; telaffuz katmanı bunlara dokunmaz."""
         t = ses_sunucu.telaffuz
         self.assertEqual(t("GPU 3. kattaki ofis, 12. taksiti.", {}), "ci pi yu 3. kattaki ofis, 12. taksiti.")
         self.assertEqual(t("2026. yıl", {}), "2026. yıl")
@@ -85,16 +78,16 @@ class Telaffuz(unittest.TestCase):
         t = ses_sunucu.telaffuz
         self.assertEqual(t("GPU'yu ve CPU'yu", {}), "ci pi yu'yu ve si pi yu'yu")
         self.assertEqual(t("Dosya 2,4 MB.", {}), "Dosya 2,4 megabayt.")
-        self.assertEqual(t("GPUS ve MBA ve gpu", {}), "GPUS ve MBA ve gpu")  # kısaltma: yalnız tam yazım
-        self.assertEqual(t("Wi-Fi ve github", {}), "vayfay ve githab")      # kısaltma değil: harf büyüklüğü serbest
+        self.assertEqual(t("GPUS ve MBA ve gpu", {}), "GPUS ve MBA ve gpu")
+        self.assertEqual(t("Wi-Fi ve github", {}), "vayfay ve githab")
 
     def test_personal_lexicon_overrides_disables_and_reloads(self):
         p = self.yaz({"OpenChamber": "opın çeymbır", "GPU": "GPU"})
         t = ses_sunucu.telaffuz
-        self.assertEqual(t("OpenChamber'da GPU"), "opın çeymbır'da GPU")  # GPU varsayılanı kapatıldı
+        self.assertEqual(t("OpenChamber'da GPU"), "opın çeymbır'da GPU")
         p.write_text(json.dumps({"kelimeler": {"OpenChamber": "opençembır"}}, ensure_ascii=False), encoding="utf-8", newline="")
         m = p.stat().st_mtime_ns + 10**9
-        os.utime(p, ns=(m, m))  # aynı anda yazımda da değişiklik görülsün
+        os.utime(p, ns=(m, m))
         self.assertEqual(t("OpenChamber GPU"), "opençembır ci pi yu")
 
     def test_longer_key_wins(self):
@@ -115,8 +108,6 @@ FAKE_WORKER = [sys.executable, str(Path(__file__).resolve().parent / "fake_ses_w
 
 
 class WorkerFixture(unittest.TestCase):
-    """Çalışan durumunu izole eder, testlerde sahte çalışan süreci kullanır (torch gerekmez)."""
-
     def setUp(self):
         self.saved = (ses_sunucu._worker, ses_sunucu.WORKER_CMD,
                       ses_sunucu._last_used, ses_sunucu._idle_s, ses_sunucu._idle_stop.is_set())
@@ -183,7 +174,7 @@ class ServerContract(WorkerFixture):
         worker = ses_sunucu._worker
         self.assertIsNone(worker.poll())
         self.assertEqual(post(self.port, {"input": "a"})[0], 200)
-        self.assertIs(ses_sunucu._worker, worker)  # hata çalışanı düşürmez
+        self.assertIs(ses_sunucu._worker, worker)
 
     def test_health_and_models(self):
         self.assertTrue(ses.info(self.port) is not None)
@@ -201,8 +192,6 @@ class ServerContract(WorkerFixture):
 
 
 class Lifecycle(WorkerFixture):
-    """S-104: model ayrı çalışanda; 2 saat kullanılmazsa kapanır, sonraki istek yeniden açar."""
-
     def test_default_idle_window_is_two_hours(self):
         self.assertEqual(ses_sunucu.IDLE_SECONDS, 7200)
 
@@ -214,7 +203,7 @@ class Lifecycle(WorkerFixture):
         self.assertTrue(ses_sunucu.status()["loaded"])
         worker = ses_sunucu._worker
         ses_sunucu.synthesize("Merhaba", 1.0, "mp3")
-        self.assertIs(ses_sunucu._worker, worker)  # sıcakken yeniden açmaz
+        self.assertIs(ses_sunucu._worker, worker)
 
     def test_idle_closes_the_worker_and_next_request_restarts_it(self):
         ses_sunucu.synthesize("Merhaba", 1.0, "mp3")
@@ -222,11 +211,11 @@ class Lifecycle(WorkerFixture):
         first = ses_sunucu._last_used
         self.assertFalse(ses_sunucu.maybe_unload(now=first + 119 * 60))
         self.assertTrue(ses_sunucu.maybe_unload(now=first + 121 * 60))
-        self.assertIsNotNone(old.poll())  # süreç gerçekten kapandı, RAM serbest
+        self.assertIsNotNone(old.poll())
         self.assertFalse(ses_sunucu.status()["loaded"])
-        ses_sunucu.synthesize("Merhaba", 1.0, "mp3")  # sonraki istek yeniden açar
+        ses_sunucu.synthesize("Merhaba", 1.0, "mp3")
         self.assertNotEqual(ses_sunucu._worker.pid, old.pid)
-        self.assertGreater(ses_sunucu._last_used, first)  # 2 saat baştan başladı
+        self.assertGreater(ses_sunucu._last_used, first)
 
     def test_window_restarts_after_each_use(self):
         ses_sunucu.synthesize("a", 1.0, "mp3")
@@ -242,7 +231,6 @@ class Lifecycle(WorkerFixture):
         self.assertTrue(ses_sunucu.status()["loaded"])
 
     def test_dead_worker_pipes_are_closed_on_restart(self):
-        # İkinci denetim 2026-12-12: ölmüş çalışanın boruları kapatılmadan bırakılıyordu (dosya tanıtıcısı sızıntısı).
         ses_sunucu.synthesize("a", 1.0, "mp3")
         dead = ses_sunucu._worker
         dead.kill()
@@ -281,9 +269,9 @@ class Lifecycle(WorkerFixture):
     def test_idle_watch_waits_until_the_exact_deadline(self):
         ses_sunucu.synthesize("a", 1.0, "mp3")
         last = ses_sunucu._last_used
-        self.assertEqual(ses_sunucu._idle_wait(7200, last), float(ses_sunucu.IDLE_TICK))  # yoklama en çok 60 sn
-        self.assertEqual(ses_sunucu._idle_wait(7200, last + 7199), 1.0)  # son saniye: tam sürede at
-        self.assertEqual(ses_sunucu._idle_wait(7200, last + 7400), 1.0)  # süre geçtiyse hemen at
+        self.assertEqual(ses_sunucu._idle_wait(7200, last), float(ses_sunucu.IDLE_TICK))
+        self.assertEqual(ses_sunucu._idle_wait(7200, last + 7199), 1.0)
+        self.assertEqual(ses_sunucu._idle_wait(7200, last + 7400), 1.0)
         ses_sunucu.stop_worker()
         self.assertEqual(ses_sunucu._idle_wait(7200, 0), float(ses_sunucu.IDLE_TICK))
 
@@ -331,7 +319,7 @@ class CliTest(unittest.TestCase):
         cfg = ses.load_config()
         self.assertEqual(cfg["port"], 8890)
         self.assertTrue(Path(cfg["server"]).is_file())
-        self.assertFalse(ses.unit_path().exists())  # systemctl yok: servis kurulmaz
+        self.assertFalse(ses.unit_path().exists())
         self.assertTrue(any("torch" in c for c in calls))
 
     def test_durum_reports_whether_the_model_is_in_ram(self):

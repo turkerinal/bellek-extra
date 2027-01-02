@@ -1,5 +1,3 @@
-"""/kota: Claude, OpenCode Go, EvrenLLM ve agy kotalarını tek mesajda gösterir (LLM çağrısı yok)."""
-
 import json
 import time
 import unittest
@@ -11,7 +9,7 @@ from test_yonlendirici import SahteOC
 
 from yonlendirici import kota as K
 
-SIMDI = 1_800_000_000.0  # sabit "şimdi": göreli süreler belirlenimci olsun
+SIMDI = 1_800_000_000.0
 
 
 def iso(t):
@@ -19,8 +17,6 @@ def iso(t):
 
 
 class SahteAg:
-    """url → (durum, gövde). İstenen başlıklar kaydedilir."""
-
     def __init__(self, yanitlar):
         self.yanitlar, self.istekler = yanitlar, []
 
@@ -126,12 +122,12 @@ class MetinTest(unittest.TestCase):
                                         K.Pencere("hesap3", None, None, hata="HTTP 500")])]
         m = K.bicimle(kaynaklar, [("agy", "zaman aşımı")], SIMDI)
         self.assertIn("🟢 5 saat: %64 · yenilenme 2 sa 5 dk", m)
-        self.assertIn("🔴 hafta: %96", m)  # aşağı yuvarlanır, renk yazıyla çelişmez
+        self.assertIn("🔴 hafta: %96", m)
         self.assertIn("🟡 hesap2: %81 (20M / 25M)", m)
         self.assertIn("⚪ hesap3: okunamadı (HTTP 500)", m)
         self.assertIn("agy: okunamadı (zaman aşımı)", m)
         self.assertNotIn("```", m)
-        self.assertIn("\n\nEvren\n", m)  # bölümler boş satırla ayrılır
+        self.assertIn("\n\nEvren\n", m)
 
     def test_uzak_yenilenme_tarihle(self):
         uzak = SIMDI + 20 * 86400
@@ -151,7 +147,7 @@ class MetinTest(unittest.TestCase):
         self.assertIn("🟢 x: %5", m)
         self.assertIn("b: okunamadı (HTTP 500)", m)
         self.assertNotIn("c:", m)
-        self.assertIn("bağlı değil: c (giriş/kimlik yok)", m)  # 2026-12-20: sessizce gizlenmez
+        self.assertIn("bağlı değil: c (giriş/kimlik yok)", m)
 
 
 class KotaKomutuTest(Ortam):
@@ -173,18 +169,18 @@ class KotaKomutuTest(Ortam):
         self.assertEqual(m["yanitla"], 9)
         veri = m["dugmeler"][0][0]["callback_data"]
         self.assertIn("Yenile", m["dugmeler"][0][0]["text"])
-        for _ in range(2):  # düğme tekrar tekrar çalışır (bekleyen kaydı tüketmez)
+        for _ in range(2):
             self.bot.geri_cagri({"id": "c", "data": veri, "from": {"id": 7},
                                  "message": {"message_id": m["id"], "chat": {"id": 42}}})
             self.bekle()
         self.assertEqual([(i, t) for i, t, _ in self.tg.duzenlenen], [(m["id"], "📊 Kotalar 2"), (m["id"], "📊 Kotalar 3")])
-        self.assertEqual(len(self.tg.giden), 1)  # oturuma mesaj gitmedi, karar modeli çağrılmadı
+        self.assertEqual(len(self.tg.giden), 1)
 
     def test_calisan_komutu_ve_yenile(self):
         from test_yonlendirici import oturum
         a = oturum("ses_a", None)
         a["title"] = "Çalışan iş"
-        a["time"]["busy"] = time.time() * 1000  # gerçekten çalışıyor (busy damgası taze)
+        a["time"]["busy"] = time.time() * 1000
         self.bot.oc.liste.append(a)
         self.bot.agy_ps = lambda: ""
         self.bot.oc.calisan = {"ses_a"}
@@ -204,10 +200,10 @@ class KotaKomutuTest(Ortam):
         ana = oturum("ses_ana", "Ana iş")
         alt = oturum("ses_alt", "Alt görev", parent="ses_ana")
         torun = oturum("ses_torun", "Torun görev", parent="ses_alt")
-        for o in (ana, alt, torun):  # alt ajanlar gerçekten çalışıyor (taze busy damgası)
+        for o in (ana, alt, torun):
             o["time"]["busy"] = time.time() * 1000
         self.bot.oc.liste.extend([ana, alt, torun])
-        self.bot.oc.calisan = {"ses_alt", "ses_torun"}  # ana sohbet beklemede
+        self.bot.oc.calisan = {"ses_alt", "ses_torun"}
         metin = self.bot._calisan_sayfasi()[0]
         self.assertNotIn("çalışan sohbet yok", metin)
         self.assertIn("Ana iş", metin)

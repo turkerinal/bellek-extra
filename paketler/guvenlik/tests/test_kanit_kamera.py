@@ -1,5 +1,3 @@
-"""Kamera kare kanıtı: imza/MJPEG ayrıştırma, sahte HTTP yanıtları, sahte ffmpeg ve RTSP soketi."""
-
 import unittest
 from unittest import mock
 
@@ -58,7 +56,6 @@ class HttpKaniti(Temel):
         self.assertEqual(dosyalar[0][0], "kamera-192.168.1.20-80.jpg")
         self.assertEqual(dosyalar[0][1], JPEG)
         self.assertEqual(dosyalar[0][2], "image/jpeg")
-        # İlk başarılı yol /image/jpeg.cgi (2. yol): ondan önceki 1 istek yapıldı, sonrasına devam edilmedi.
         self.assertEqual(istek.call_count, 2)
         self.assertEqual(istek.call_args.args[0], "http://192.168.1.20:80/image/jpeg.cgi")
         self.assertEqual(istek.call_args.args[1], "kesif")

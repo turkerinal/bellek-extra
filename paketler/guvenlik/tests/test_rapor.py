@@ -1,5 +1,3 @@
-"""Rapor: sade sonuç, öncelik sırası, eksik adım uyarısı, dış metin güvenliği, birleşik rapor, kısa özet."""
-
 import re
 import unittest
 
@@ -25,7 +23,6 @@ HATALI = {"ad": "nmap", "durum": "hata", "neden": "zaman aşımı"}
 
 
 def _bas(metin):
-    """Uyarı satırından önceki sonuç bölümü."""
     return metin.split(rapor.UYARI)[0]
 
 

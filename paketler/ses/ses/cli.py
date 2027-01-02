@@ -1,4 +1,3 @@
-"""`ses kur | durum | kaldir` (EMA Lightning TTS) ve `ses stt kur | durum | coz | kaldir` (TinyASR STT)."""
 from __future__ import annotations
 
 import argparse
@@ -221,8 +220,6 @@ def ana(argv: list[str] | None = None) -> int:
         return 0
     if args.op == "kaldir":
         removed = []
-        # Servise yalnız bizim birim dosyamız varsa dokunulur: aynı adlı, elle kurulmuş bir servis ya da yalıtılmış
-        # (XDG) bir deneme gerçek servisi durdurmamalı.
         managed = bool(systemctl) and unit_path().exists()
         birakma = _openchamber_birak()
         if managed:
@@ -239,7 +236,6 @@ def ana(argv: list[str] | None = None) -> int:
         txt = "kaldırıldı:\n" + "\n".join(removed) if removed else "kurulu değil"
         _out(args, {"removed": removed}, "\n".join(x for x in (txt, birakma) if x))
         return 0
-    # kur: sanal ortam + torch (CPU) + ema-lightning + sunucu dosyası + ayar + servis. Sistem Python'una paket kurulmaz.
     stt_acik = args.stt or (not args.sttsiz and stt.VARSAYILAN_STT is not None)
     if stt_acik:
         try:
@@ -302,5 +298,5 @@ def ana(argv: list[str] | None = None) -> int:
     return 0
 
 
-if __name__ == "__main__":  # pragma: no cover
+if __name__ == "__main__":
     sys.exit(ana())

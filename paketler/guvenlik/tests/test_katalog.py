@@ -1,5 +1,3 @@
-"""Katalog ve niyet eşleştirme: determinist, ağsız, kapsam dışı istekleri reddeder."""
-
 import contextlib
 import io
 

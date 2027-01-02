@@ -1,5 +1,3 @@
-"""/yetki ekranı: yazmadan aç/kapat, aynı ileti güncellenir, eski ekran yetki vermez."""
-
 import time
 
 import test_komut
@@ -60,7 +58,7 @@ class EkranTest(test_komut.DugmeTest):
         self.dokun(a, self.veri(a, "k"))
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
         self.assertIn("KAPALI", self.son(m)["metin"])
-        self.assertEqual(len(self.tg.giden), n)  # ileti yığılmaz
+        self.assertEqual(len(self.tg.giden), n)
         self.assertEqual(self.oc.gonderilen, [])
 
     def test_ayardaki_sureyi_asmaz(self):
@@ -78,9 +76,9 @@ class EkranTest(test_komut.DugmeTest):
         self.assertEqual(self.sonlar(m), ["k", "v360", "k0", "k1", "h"])
         self.dokun(m, self.veri(m, "k0"))
         self.assertEqual(set(self.bot._tam_yetkililer()), {"ses_cat", "ses_b"})
-        self.dokun(m, self.veri(m, "k0"))  # aynı düğmeye ikinci dokunuş sıradakini kapatmaz
+        self.dokun(m, self.veri(m, "k0"))
         self.assertEqual(set(self.bot._tam_yetkililer()), {"ses_cat", "ses_b"})
-        self.dokun(m, self.veri(m, "h"))  # eski çizimden de kapatır
+        self.dokun(m, self.veri(m, "h"))
         self.assertEqual(self.bot._tam_yetkililer(), {})
         self.assertIn("KAPALI", self.son(m)["metin"])
 
@@ -92,18 +90,18 @@ class EkranTest(test_komut.DugmeTest):
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
         y = self.son(m)
         self.assertIn("yetki verilmedi", y["metin"])
-        self.dokun(m, v)  # yenilenen iletide önceki çizimin düğmesi
+        self.dokun(m, v)
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
         self.dokun(m, self.veri(self.son(m), "v360"))
         self.assertIsNotNone(self.bot.tam_yetki_bitis("ses_cat"))
         self.dokun(m, self.veri(self.son(m), "k"))
-        self.dokun(m, v)  # kapattıktan sonra eski "aç"
+        self.dokun(m, v)
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
 
     def test_durum_degistiyse_kurcalanmissa_ya_da_kayit_yoksa_vermez(self):
         m = self.ekran()
         v = self.veri(m, "v360")
-        self.dokun(m, v.replace("v360", "v1440"))  # ekranda olmayan süre
+        self.dokun(m, v.replace("v360", "v1440"))
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
         m = self.ekran()
         self.durum.v["asistan_sid"] = "ses_dog"

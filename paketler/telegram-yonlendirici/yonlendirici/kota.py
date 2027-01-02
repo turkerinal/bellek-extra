@@ -1,17 +1,3 @@
-"""/kota: abonelik ve API kotalarını tek mesajda gösterir. LLM çağrısı yapmaz; her kaynak kendi kullanım ucundan
-okunur (OpenChamber'ın Kullanım sayfasıyla aynı kaynaklar). Kimlik bilgileri yalnız okunur, yenilenmez, günlüğe
-yazılmaz; Authorization başlığı yönlendirmeyle başka adrese taşınmaz.
-
-Kaynaklar (bağlı olmayan "bağlı değil" satırında nedeniyle görünür; sessizce gizlenmez):
-  claude      ~/.claude/.credentials.json (Claude Code girişi) → api.anthropic.com/api/oauth/usage
-  opencode-go OpenCode kimlik deposu: Console girişi (opencode) ya da Go API anahtarı (opencode-go)
-  evren       OpenCode ayarındaki EvrenLLM hesapları → <evren_base>/quota (günlük token kotası)
-  agy         Antigravity CLI'nin kendi `/usage` komutu (Google OAuth'una dokunulmaz)
-  codex       Codex CLI'nin kendi app-server arayüzü: `account/rateLimits/read` (model çağrısı yok; kimliğe
-              Codex kendisi bakar, bu modül Codex kimlik dosyasını okumaz). OpenCode `openai` grubu aynı ChatGPT
-              hesabındaysa aynı havuzdur, ayrı kaynak olarak çoğaltılmaz.
-"""
-
 from __future__ import annotations
 
 import http.client
@@ -35,25 +21,25 @@ GO_KONSOL_URL = "https://opencode.ai/console/api/go/status"
 GO_ANAHTAR_URL = "https://opencode.ai/zen/go/v1/usage"
 GO_KONSOL_SUNUCU = "https://opencode.ai/console"
 KAYNAKLAR = ("claude", "opencode-go", "evren", "agy", "codex")
-ESKI_VARSAYILAN = ("claude", "opencode-go", "evren", "agy")  # bunu aynen yazan ayar yeni kaynakları da alır
+ESKI_VARSAYILAN = ("claude", "opencode-go", "evren", "agy")
 ZAMAN_ASIMI = 15
-SARI, KIRMIZI = 80, 95  # evren-kota ile aynı eşikler
+SARI, KIRMIZI = 80, 95
 _GUNLER = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
 
 
 class KotaHata(Exception):
-    """Kaynak yapılandırılmış ama okunamadı (kullanıcıya gösterilir; anahtar içermez)."""
+    pass
 
 
 class Yapilandirilmamis(Exception):
-    """Kaynak bağlı değil (CLI kurulu değil ya da giriş yok): mesajda "bağlı değil" satırında nedeniyle görünür."""
+    pass
 
 
 @dataclass
 class Pencere:
     ad: str
-    yuzde: float | None  # kullanılan yüzde
-    sifirlanma: float | None  # epoch sn
+    yuzde: float | None
+    sifirlanma: float | None
     ek: str = ""
     hata: str = ""
 
@@ -64,9 +50,8 @@ class Kaynak:
     pencereler: list[Pencere] = field(default_factory=list)
 
 
-# ---------------------------------------------------------------- ağ ve yardımcılar
 class _YonlendirmeYok(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):  # Authorization başlığı başka adrese taşınmasın
+    def redirect_request(self, *a, **k):
         return None
 
 
@@ -78,12 +63,10 @@ def _opencode_db() -> Path:
 
 
 def _yorumsuz(metin: str) -> str:
-    """jsonc → json: dize dışındaki // ve /* */ yorumlarını ve kapanıştan önceki fazla virgülü atar."""
     return _fazla_virgulsuz(_yorumlarsiz(metin))
 
 
 def _fazla_virgulsuz(metin: str) -> str:
-    """Dize dışındaki, ardından (boşluktan sonra) } ya da ] gelen virgülü atar; dize içi ",}" korunur."""
     cikti, i, n, dize = [], 0, len(metin), False
     while i < n:
         c = metin[i]
@@ -139,7 +122,7 @@ def _yorumlarsiz(metin: str) -> str:
 
 def opencode_ayar_yolu() -> Path:
     ortam = os.environ.get("OPENCODE_CONFIG")
-    if ortam and Path(ortam).is_file():  # OpenChamber var olmayan bir "managed" yol verebiliyor
+    if ortam and Path(ortam).is_file():
         return Path(ortam)
     kok = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
     return next((p for p in (kok / "opencode.json", kok / "opencode.jsonc") if p.is_file()), kok / "opencode.json")
@@ -153,8 +136,6 @@ def _sunucu(url: str) -> str:
 
 
 def evren_hesaplari(yol: Path | None = None, taban: str | None = None) -> list[str]:
-    """OpenCode ayarındaki EvrenLLM sağlayıcıları, dosyadaki sırayla. Anahtar `taban` adresine gönderileceği
-    için yalnız sunucusu `taban` ile aynı olanlar alınır (taban yoksa sunucu adı evren-llmapi ile başlamalı)."""
     yol = yol or opencode_ayar_yolu()
     try:
         metin = yol.read_text(encoding="utf-8")
@@ -176,7 +157,6 @@ def evren_hesaplari(yol: Path | None = None, taban: str | None = None) -> list[s
 
 
 def evren_anahtari(hesap: str) -> str:
-    """OpenCode kimlik deposundan (salt okunur) hesabın API anahtarı; yoksa boş."""
     db = _opencode_db()
     if not db.is_file():
         return ""
@@ -202,8 +182,8 @@ def ag_get(url: str, basliklar: dict) -> tuple[int, object]:
             durum = r.status
     except urllib.error.HTTPError as e:
         try:
-            e.close()  # yanıt gövdesinin soketi sızmasın
-        except Exception:  # noqa: BLE001
+            e.close()
+        except Exception:
             pass
         return e.code, None
     except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
@@ -247,14 +227,13 @@ def _zaman(v) -> float | None:
         t = datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
-    return t if t > 0 else None  # agy bilinmeyeni 1970-01-01 diye verir
+    return t if t > 0 else None
 
 
 def _sinirla(p: float | None) -> float | None:
     return None if p is None else min(100.0, max(0.0, p))
 
 
-# ---------------------------------------------------------------- kaynaklar
 def claude_kimlik_yolu() -> Path:
     kok = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
     return Path(kok) / ".credentials.json"
@@ -299,7 +278,6 @@ def claude(ag=ag_get, yol: Path | None = None, simdi: float | None = None) -> Ka
 
 
 def opencode_kimligi(entegrasyon: str) -> dict | None:
-    """OpenCode kimlik deposundan (salt okunur) etkin kaydın değeri."""
     db = _opencode_db()
     if not db.is_file():
         return None
@@ -387,10 +365,9 @@ def evren(ag=ag_get, hesaplar: list[str] | None = None, anahtar=None, taban: str
                            ek=f"{_token(kul)} / {_token(sinir)}")
         except KotaHata as e:
             return Pencere(h, None, None, hata=str(e))
-        except Exception as e:  # noqa: BLE001 — bir hesap diğerlerini düşürmesin
+        except Exception as e:
             return Pencere(h, None, None, hata=f"beklenmedik {type(e).__name__}")
 
-    # Hesaplar paralel okunur: yavaş bir hesap (ZAMAN_ASIMI) diğerlerini genel süre sınırının dışına itmesin.
     sonuc: dict[int, Pencere] = {}
     isler = [threading.Thread(target=lambda i=i, h=h: sonuc.__setitem__(i, oku(h)), daemon=True,
                               name=f"evren-{i}") for i, h in enumerate(hesaplar)]
@@ -408,7 +385,6 @@ def agy_yolu() -> str | None:
 
 
 def agy_calistir(sure: float = ZAMAN_ASIMI) -> str:
-    """agy'nin kendi /usage komutu (LLM çağrısı değil). Kasadan uzak, durum klasöründe ve --sandbox ile."""
     yol = agy_yolu()
     if not yol:
         raise Yapilandirilmamis()
@@ -460,8 +436,6 @@ def codex_yolu() -> str | None:
 
 
 def codex_cagir(sure: float = ZAMAN_ASIMI) -> dict:
-    """Codex CLI app-server (stdio JSON-RPC): initialize → account/rateLimits/read. Model çağrısı yapmaz, kota
-    harcamaz; kimliğe Codex kendisi bakar. Durum klasöründe çalışır; süreç her durumda kapatılır."""
     yol = codex_yolu()
     if not yol:
         raise Yapilandirilmamis("Codex CLI kurulu değil")
@@ -534,8 +508,6 @@ def codex_cagir(sure: float = ZAMAN_ASIMI) -> dict:
 
 
 def opencode_openai_hesabi() -> tuple[str, str | None] | None:
-    """OpenCode'daki `openai` kaydının türü ve (OAuth ise) ChatGPT hesap kimliği. Yalnız bu iki alan okunur
-    (json_extract); belirteçler okunmaz. Kayıt yoksa None."""
     db = _opencode_db()
     if not db.is_file():
         return None
@@ -600,7 +572,7 @@ def codex(cagir=codex_cagir, openai_hesap=opencode_openai_hesabi) -> Kaynak:
     ad = f"OpenAI Codex ({plan})" if isinstance(plan, str) and plan else "OpenAI Codex"
     try:
         oc = openai_hesap()
-    except Exception:  # noqa: BLE001 — eşleştirme yardımcıdır; kota yine gösterilir
+    except Exception:
         oc = None
     hesap = veri.get("accountId")
     if oc and oc[0] == "oauth":
@@ -615,20 +587,17 @@ def codex(cagir=codex_cagir, openai_hesap=opencode_openai_hesabi) -> Kaynak:
 
 
 def kaynak_sirasi(ayar: dict) -> list[str]:
-    """`kota_kaynaklari` ayarı; yoksa ya da eski varsayılanın aynısıysa bütün kaynaklar (yeni kaynak kaybolmasın)."""
     liste = ayar.get("kota_kaynaklari")
     if not isinstance(liste, list) or not liste or tuple(liste) == ESKI_VARSAYILAN:
         return list(KAYNAKLAR)
     return [str(x) for x in liste]
 
 
-# Model seçicideki grup → kota kaynağı. Evren hesapları ayrıca (evren kümesi) eşlenir.
 GRUP_KAYNAGI = {"claude-agent": "claude", "claude-code": "claude", "opencode-go": "opencode-go", "agy": "agy",
                 "openai": "codex"}
 
 
 def kapsam_notu(gruplar, sira, evren=None) -> str:
-    """Model seçicide olup kota mesajında karşılığı olmayan gruplar (boşsa boş metin)."""
     evren = set(evren or ())
     eksik = []
     for g in sorted(set(gruplar)):
@@ -638,14 +607,13 @@ def kapsam_notu(gruplar, sira, evren=None) -> str:
     return ("ℹ️ Kota kaynağı olmayan model grupları: " + ", ".join(eksik)) if eksik else ""
 
 
-# ---------------------------------------------------------------- biçim
 def _sure(t: float, simdi: float) -> str:
     kalan = max(0, int(t - simdi))
     if kalan < 24 * 3600:
         sa, dk = divmod(kalan // 60, 60)
         return f"{sa} sa {dk} dk" if sa else f"{dk} dk"
     lt = time.localtime(t)
-    gun = _GUNLER[lt.tm_wday] if kalan < 6 * 86400 else f"{lt.tm_mday:02d}.{lt.tm_mon:02d}"  # hafta içi adı belirsizleşmesin
+    gun = _GUNLER[lt.tm_wday] if kalan < 6 * 86400 else f"{lt.tm_mday:02d}.{lt.tm_mon:02d}"
     return f"{gun} {lt.tm_hour:02d}:{lt.tm_min:02d}"
 
 
@@ -663,7 +631,7 @@ def bicimle(kaynaklar: list[Kaynak], hatalar: list[tuple[str, str]], simdi: floa
             if p.yuzde is None:
                 satirlar.append(f"⚪ {p.ad}: okunamadı ({p.hata or 'veri yok'})")
                 continue
-            s = f"{_isaret(p.yuzde)} {p.ad}: %{int(p.yuzde)}"  # aşağı yuvarlanır: %94,7 sarı kalır, %94 yazar
+            s = f"{_isaret(p.yuzde)} {p.ad}: %{int(p.yuzde)}"
             if p.ek:
                 s += f" ({p.ek})"
             if p.sifirlanma:
@@ -682,7 +650,6 @@ def bicimle(kaynaklar: list[Kaynak], hatalar: list[tuple[str, str]], simdi: floa
 
 def kota_metni(okuyucular: dict, sira: list[str], simdi: float | None = None, sure: float = 25,
                notlar: list[str] | None = None) -> str:
-    """Kaynakları paralel okur; biri yavaşsa ya da bozuksa diğerleri yine gösterilir."""
     sonuc: dict[str, object] = {}
 
     def oku(ad):
@@ -692,7 +659,7 @@ def kota_metni(okuyucular: dict, sira: list[str], simdi: float | None = None, su
             sonuc[ad] = e
         except KotaHata as e:
             sonuc[ad] = e
-        except Exception as e:  # noqa: BLE001 — bir kaynağın beklenmedik hatası mesajı düşürmesin
+        except Exception as e:
             sonuc[ad] = KotaHata(f"beklenmedik {type(e).__name__}")
 
     adlar = list(dict.fromkeys(a for a in sira if a in okuyucular))
@@ -718,7 +685,6 @@ def kota_metni(okuyucular: dict, sira: list[str], simdi: float | None = None, su
 
 
 def ayardan_metin(ayar: dict, gruplar=None) -> str:
-    """`gruplar`: model seçicideki gruplar (verilirse kota karşılığı olmayanlar bir satırda söylenir)."""
     okuyucular = {
         "claude": claude,
         "opencode-go": opencode_go,
@@ -732,7 +698,7 @@ def ayardan_metin(ayar: dict, gruplar=None) -> str:
         try:
             ev = set(ayar["evren_hesaplari"]) if isinstance(ayar.get("evren_hesaplari"), list) else \
                 set(evren_hesaplari(taban=ayar.get("evren_base") or None))
-        except Exception:  # noqa: BLE001
+        except Exception:
             ev = set()
         notlar.append(kapsam_notu(gruplar, sira, ev))
     return kota_metni(okuyucular, sira, notlar=notlar)

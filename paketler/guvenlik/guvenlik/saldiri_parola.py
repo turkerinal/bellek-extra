@@ -1,11 +1,3 @@
-"""Zayıf/varsayılan kullanıcı adı-parola çiftlerini hedefli ve sınırlı deneme.
-
-Yalnız sabit `DENEMELER` listesi kullanılır; dış kelime listesi, kırma ya da kullanıcı genişletmesi yoktur.
-Her hedef için önce `izin.servis_hedefi(servis, "parola-dene")` yetki kapısı sorulur. Parola değeri kanıta,
-rapora ya da deneme metnine hiçbir zaman yazılmaz; kanıtta yalnız maskeli liste sırası ve başarılı girişten
-alınan salt-okunur yanıt bulunur.
-"""
-
 import base64
 import contextlib
 import ftplib
@@ -16,7 +8,6 @@ from urllib.parse import quote, quote_plus, urlencode, urlsplit
 
 from . import araclar, bekci, izin, temiz
 
-# Küçük, sabit, yaygın varsayılan çiftler. Bu liste kullanıcı girdisiyle genişletilemez.
 DENEMELER = (
     ("admin", "admin"),
     ("admin", "password"),
@@ -95,7 +86,6 @@ def _kaynak_bul(kullanici: str, parola: str) -> str:
 
 def _payload(servis: str, arac: str, kullanici: str, parola: str, kaynak: str, yanit_metni: str,
              yanit_adi: str) -> dict:
-    """Maskeli kanıt yükü. `parola` yalnız gizleme için kullanılır, çıktıya yazılmaz."""
     n = kaynak.split("#", 1)[1] if "#" in kaynak else "0"
     kullanici_t = temiz.metin(kullanici, 200)
     deneme = (
@@ -126,7 +116,7 @@ def _http_taban(servis: str) -> str:
 
 def _http_sonuc(servis: str, host: str, port: int, kullanici: str, parola: str,
                 zaman_asimi: float, kaynak: str) -> dict:
-    if host and urlsplit(servis).hostname == "cihaz":  # MAC ile kayıtlı: adres yer tutucudur, IP o an bulunur
+    if host and urlsplit(servis).hostname == "cihaz":
         p = urlsplit(servis)
         sema = p.scheme if p.scheme in ("http", "https") else ("https" if int(port) in (443, 8443) else "http")
         h = f"[{host}]" if ":" in host and not host.startswith("[") else host
@@ -165,7 +155,6 @@ def _http_sonuc(servis: str, host: str, port: int, kullanici: str, parola: str,
 
 
 def http_kaniti(servis: str, kullanici: str, parola: str, zaman_asimi: float = 5.0) -> dict | None:
-    """HTTP Basic GET ve basit form POST ile giriş dener; başarıda kanıt yükü, değilse None."""
     return _http_sonuc(servis, "", 0, kullanici, parola, zaman_asimi,
                        _kaynak_bul(kullanici, parola))["kanit"]
 
@@ -206,7 +195,6 @@ def _ssh_sonuc(servis: str, host: str, port: int, kullanici: str, parola: str,
 
 
 def ssh_dene(host: str, port: int, kullanici: str, parola: str, zaman_asimi: float = 8.0) -> dict | None:
-    """sshpass ile parolayı SSHPASS ortamından vererek `id` çalıştırır; başarıda kanıt yükü."""
     return _ssh_sonuc(f"ssh://{host}:{port}/", host, port, kullanici, parola, zaman_asimi,
                       _kaynak_bul(kullanici, parola))["kanit"]
 
@@ -273,13 +261,11 @@ def _ftp_sonuc(servis: str, host: str, port: int, kullanici: str, parola: str,
 
 
 def ftp_dene(host: str, port: int, kullanici: str, parola: str, zaman_asimi: float = 5.0) -> dict | None:
-    """Kapsam denetimli FTP girişi; başarıda liste başı ve maskeli deneme kanıtı."""
     return _ftp_sonuc(f"ftp://{host}:{port}/", host, port, kullanici, parola, zaman_asimi,
                       _kaynak_bul(kullanici, parola))["kanit"]
 
 
 def _telnet_oku(s: socket.socket, desen: re.Pattern, bitis: float) -> tuple[str, bool, bool]:
-    """İstem gelene kadar okur. Dönüş: (metin, eşleşti, zaman_aşımı)."""
     buf = b""
     while True:
         kalan = bitis - time.monotonic()
@@ -356,7 +342,6 @@ def _telnet_sonuc(servis: str, host: str, port: int, kullanici: str, parola: str
 
 def telnet_dene(host: str, port: int, kullanici: str, parola: str,
                 zaman_asimi: float = 5.0) -> dict | None:
-    """Ham TCP telnet oturumunda login/Password istemini yanıtlar; id çıktısını kanıt yapar."""
     return _telnet_sonuc(f"telnet://{host}:{port}/", host, port, kullanici, parola, zaman_asimi,
                          _kaynak_bul(kullanici, parola))["kanit"]
 
@@ -400,7 +385,6 @@ def _rtsp_sonuc(servis: str, host: str, port: int, kullanici: str, parola: str,
 
 def rtsp_dene(host: str, port: int, kullanici: str, parola: str,
               zaman_asimi: float = 5.0) -> dict | None:
-    """Basic auth ile RTSP DESCRIBE dener; `RTSP/1.0 200` yanıtı başarıdır."""
     return _rtsp_sonuc(f"rtsp://{host}:{port}/", host, port, kullanici, parola, zaman_asimi,
                        _kaynak_bul(kullanici, parola))["kanit"]
 
@@ -439,7 +423,6 @@ def _smb_sonuc(servis: str, host: str, port: int, kullanici: str, parola: str,
 
 def smb_dene(host: str, port: int, kullanici: str, parola: str,
              zaman_asimi: float = 8.0) -> dict | None:
-    """smbclient ile paylaşım listesi/ipc$ dener; parola argv'ye değil PASSWD ortamına gider."""
     return _smb_sonuc(f"smb://{host}:{port}/", host, port, kullanici, parola, zaman_asimi,
                       _kaynak_bul(kullanici, parola))["kanit"]
 
@@ -458,7 +441,6 @@ def _deneyici(sema: str):
 
 def dene(servis: str, denemeler=DENEMELER, zaman_asimi: float = 5.0, gecikme: float = 1.0,
          en_cok: int = 20, sinyal=None) -> dict:
-    """Kayıtlı servise karşı sınırlı varsayılan parola denemesi. Kanıt kaydı yazmaz, yükü döndürür."""
     _kayit, norm, host, port = izin.servis_hedefi(servis, "parola-dene")
     sema = servis.split("://")[0].lower()
     deneyici = _deneyici(sema)

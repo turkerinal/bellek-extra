@@ -1,5 +1,3 @@
-"""Kurulum: yalnız geçici ev klasörüne yazar; kullanıcı dosyasını ezmez, sembolik bağı izlemez."""
-
 import os
 import stat
 import subprocess
@@ -19,7 +17,6 @@ class KurulumTemel(yardim.Temel):
         self.komut = self.yuva / ".local/bin/guvenlik"
         self.claude = self.yuva / ".claude/skills/guvenlik/SKILL.md"
         self.opencode = self.yuva / ".config/opencode/skills/guvenlik/SKILL.md"
-        # Boş PATH: sonuç makinede kurulu araçlara ve bellek komutuna bağlı olmasın.
         os.environ["PATH"] = str(self.kok / "bos")
 
     def ajanlar(self):
@@ -203,13 +200,12 @@ class DurumVeOzet(KurulumTemel):
         self.betik("bellek", f"open({str(iz)!r}, 'w')\n", kasa)
         self.assertIsNone(kurulum.durum(self.yuva)["bellek"]["kasa"])
         (kasa / ".bellek-vault").touch()
-        s = kurulum.kur(self.yuva)  # onay motoru olmayan kasa bağlanmaz
+        s = kurulum.kur(self.yuva)
         self.assertIn("onay sorulamadı", "\n".join(kurulum.satirlar(s)))
         motor = kasa / ".bellek" / "motor" / "bellek"
         motor.mkdir(parents=True)
         (motor / "yetki.py").write_text("", encoding="utf-8")
         s = kurulum.kur(self.yuva)
-        # Kasa ayara bağlanır (onay motoru oradan bulunur) ama kurulumda çalıştırılmaz.
         self.assertEqual(s["durum"]["bellek"], {"komut": str(kasa / "bellek"), "kasa": str(kasa),
                                                 "onay": f"hazır ({kasa})"})
         self.assertIn("hazır", "\n".join(kurulum.satirlar(s)))

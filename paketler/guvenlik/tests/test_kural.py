@@ -1,5 +1,3 @@
-"""Komut kural motoru testleri."""
-
 import unittest
 
 from yardim import Temel
@@ -128,7 +126,6 @@ class KuralTest(Temel):
         self.assertEqual(s["karar"], "ask")
         self.assertEqual(s["kural"], "git-push")
         self.assertEqual(s["argv"], ["git", "push", "origin", "main"])
-        # Bayrak önde gelirse önek eşleşmez
         s2 = kural.degerlendir("git -C /tmp push", kurallar)
         self.assertEqual(s2["karar"], "allow")
 
@@ -144,7 +141,6 @@ class KuralTest(Temel):
         s = kural.degerlendir("echo sil", kurallar)
         self.assertEqual(s["karar"], "ask")
         self.assertEqual(s["kural"], "regex-yuksek")
-        # Aynı öncelikte giriş sırası (regex önce, argv sonra) korunur
         k2 = [kurallar[2], kurallar[1]]
         self.assertEqual(kural.degerlendir("echo sil", k2)["kural"], "argv-ayni")
 

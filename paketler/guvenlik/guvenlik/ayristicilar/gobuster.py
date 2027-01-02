@@ -1,5 +1,3 @@
-"""gobuster dir metin çıktısı (-q / -o)."""
-
 import re
 
 from .. import bulgu

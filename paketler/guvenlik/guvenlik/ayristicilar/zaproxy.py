@@ -1,5 +1,3 @@
-"""OWASP ZAP baseline / quick scan geleneksel JSON raporu (-J / -quickout .json)."""
-
 from .. import bulgu
 from ._ortak import cwe_bicimle, html_temizle, json_coz, liste
 

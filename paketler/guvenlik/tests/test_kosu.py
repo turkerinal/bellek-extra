@@ -1,5 +1,3 @@
-"""Koşu klasörleri, durum takibi ve yeniden tarama akışı."""
-
 import json
 import unittest
 
@@ -64,14 +62,12 @@ class Arama(Temel):
         self.assertEqual(kosu.kosular()[0].name, self.b.ad)
 
     def test_kosu_bul_onek(self):
-        # Tam ad her zaman bulunur; önek yalnız adın başından eşleşir.
         self.assertEqual(kosu.kosu_bul(self.a.ad), self.a.dizin)
         self.assertEqual(kosu.kosu_bul(self.b.ad[:15]), self.b.dizin)
         self.assertEqual(kosu.kosu_bul(None).name, self.b.ad)
         self.assertIsNone(kosu.kosu_bul("yok-boyle"))
 
     def test_kosu_bul_ortadan_eslemez(self):
-        """Adın ortasındaki bir parça yanlış koşuyu seçmemeli."""
         self.assertIsNone(kosu.kosu_bul("web-" + self.a.ad.split("-")[-1]))
 
     def test_bulgu_bul_kimlikle(self):
@@ -114,7 +110,6 @@ class Durum(Temel):
         self.assertEqual(kosu.bulgular_oku(yeni.dizin)[0]["durum"], "acik")
 
     def test_yeniden_ac_eski_notu(self):
-        """Paketin "görülmedi" notu bulgu yeniden görülünce silinir; kullanıcının notu kalır."""
         for kaynak, beklenen in (("yeniden", None), ("elle", "x")):
             kosu.isaretle(self.b, "duzeltildi", "x", kaynak=kaynak)
             kosu.yeniden_ac([self.b["parmak_izi"]])
@@ -122,7 +117,6 @@ class Durum(Temel):
             self.assertEqual((okunan["durum"], okunan.get("durum_notu")), ("acik", beklenen))
 
     def test_duzeltildi_kosuda_acik_gibi_durur(self):
-        """Düzeltilmiş bulgu yeniden görülmezse durum dosyası korunur; eski koşu okununca düzeltildi görünür."""
         kosu.isaretle(self.b, "duzeltildi")
         self.assertEqual(kosu.bulgular_oku(self.k.dizin)[0]["durum"], "duzeltildi")
         self.assertEqual(kosu.durum_oku()["bulgular"][self.b["parmak_izi"]]["durum"], "duzeltildi")

@@ -1,5 +1,3 @@
-"""Kanıt ve açıklamada bilinen sır biçimleri ham kalmaz (tek merkez: bulgu.yeni)."""
-
 import unittest
 
 from yardim import Temel

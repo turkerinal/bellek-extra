@@ -1,5 +1,3 @@
-"""Kapsam bekçisi: özel/genel ayrımı, CIDR, seviye, onay, eşleşme."""
-
 import unittest
 
 from yardim import Temel
@@ -186,7 +184,6 @@ class Dogrula(Temel):
             kapsam.dogrula("192.168.1.10", "aktif")
 
     def test_alan_adi_ip_ile_eslesmez(self):
-        """Ad çözümlemesi yapılmaz: IP kaydı alan adını kapsamaz."""
         kapsam.ekle(kapsam.hazirla("192.168.1.10", "kesif"))
         with self.assertRaises(kapsam.KapsamHata):
             kapsam.dogrula("http://nas.local/", "kesif")

@@ -1,5 +1,3 @@
-"""Çift yönlü sesli mesaj testleri (STT + TTS + multipart + durum kalıcılığı; ağ ve gerçek model yok)."""
-
 import io
 import json
 import os
@@ -26,8 +24,6 @@ from yonlendirici.telegram import DOSYA_AZAMI_BAYT, DosyaCokBuyuk, Telegram, Tel
 
 
 class SahteYanit:
-    """urllib opener için küçük context manager yanıtı."""
-
     def __init__(self, veri: bytes, status: int = 200, headers: dict | None = None):
         self._buf = io.BytesIO(veri)
         self.status = status
@@ -102,7 +98,6 @@ class MultipartVeTelegramSesTest(unittest.TestCase):
         self.assertTrue(govde.endswith(b"--SINIR123--\r\n"))
         self.assertIn(b'Content-Disposition: form-data; name="chat_id"\r\n\r\n42\r\n', govde)
         self.assertIn(b'Content-Disposition: form-data; name="reply_parameters"\r\n\r\n{"message_id": 5}\r\n', govde)
-        # dosya adındaki tırnak ve satır sonu enjeksiyonu temizlenir
         self.assertIn(b'Content-Disposition: form-data; name="voice"; filename="yanit_1.ogg"\r\n'
                       b'Content-Type: audio/ogg\r\n\r\n' + ogg + b'\r\n', govde)
 
@@ -129,7 +124,6 @@ class MultipartVeTelegramSesTest(unittest.TestCase):
         self.assertIn(b"OggS-veri", istekler[0][2])
         self.assertIn(b'name="duration"\r\n\r\n3\r\n', istekler[0][2])
 
-        # Ağ hatasında token hata mesajına sızmaz
         def bozuk(req, timeout=30):
             raise urllib.error.URLError(f"bağlanamadı: {req.full_url}")
 
@@ -161,12 +155,10 @@ class MultipartVeTelegramSesTest(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(hedef.stat().st_mode), 0o600)
             self.assertIn(f"/file/bot{token}/voice/file_1.oga", url_gecmisi[-1])
 
-            # Akış sırasında sınır aşımı: yarım dosya silinir, DosyaCokBuyuk fırlatılır
             with self.assertRaises(DosyaCokBuyuk):
                 tg.dosya_indir("f1", Path(td) / "buyuk.oga", azami_bayt=5)
             self.assertFalse((Path(td) / "buyuk.oga").exists())
 
-        # getFile file_size eksik ama akış çok büyük
         def buyuk_akis(req, timeout=30):
             if req.full_url.endswith("/getFile"):
                 return SahteYanit(b'{"ok": true, "result": {"file_id": "f2", "file_path": "voice/b.oga"}}')
@@ -179,7 +171,6 @@ class MultipartVeTelegramSesTest(unittest.TestCase):
                 tg_b.dosya_indir("f2", p, azami_bayt=10)
             self.assertFalse(p.exists())
 
-        # Yol geçişi (..) reddedilir
         def kotu_yol(req, timeout=30):
             return SahteYanit(b'{"ok": true, "result": {"file_id": "f3", "file_path": "../secret"}}')
 
@@ -188,7 +179,6 @@ class MultipartVeTelegramSesTest(unittest.TestCase):
             with self.assertRaises(TelegramHata):
                 tg_y.dosya_indir("f3", Path(td) / "c.oga")
 
-        # İndirme ağ hatası token içermez
         def indirme_hatasi(req, timeout=30):
             if req.full_url.endswith("/getFile"):
                 return SahteYanit(b'{"ok": true, "result": {"file_id": "f4", "file_path": "voice/x.oga"}}')
@@ -237,7 +227,7 @@ class MetinTemizlemeTest(unittest.TestCase):
 
     def test_uzun_metin_cumle_sonundan_kesilir(self):
         cumle = "Bu Türkçe bir test cümlesidir ve nokta ile biter. "
-        uzun = cumle * 50  # ~2500 karakter
+        uzun = cumle * 50
         sonuc = SES.tts_metin_temizle(uzun, azami=1500)
         self.assertLessEqual(len(sonuc), 1500)
         self.assertTrue(sonuc.endswith("."), sonuc[-20:])
@@ -261,7 +251,6 @@ class SttVeTtsAltSistemTest(unittest.TestCase):
         self.assertEqual(cmd_kapali[0], os.path.expanduser("~/proj/venv/bin/python"))
 
     def test_stt_coz_json_ve_zaman_asimi(self):
-        # Mock alt süreç: önde uyarı satırı olsa da JSON'u okur
         a = ayar(stt_systemd_run=False, stt_azami_sn=10)
         sonuc = SES.stt_coz(
             "/yol/a.oga", a,
@@ -269,11 +258,9 @@ class SttVeTtsAltSistemTest(unittest.TestCase):
         )
         self.assertEqual(sonuc, {"text": "merhaba dünya", "duration": 2.5})
 
-        # Sıfır dışı çıkış → SesHatasi
         with self.assertRaises(SES.SesHatasi):
             SES.stt_coz("/yol/a.oga", a, calistir=lambda cmd, sure, dur: (1, "", "model bulunamadı"))
 
-        # Gerçek alt süreç zaman aşımı öldürülür
         with self.assertRaises(SES.SesHatasi) as c:
             SES._alt_surec_calistir([sys.executable, "-c", "import time; time.sleep(10)"], sure=0.2)
         self.assertIn("zaman aşımı", str(c.exception))
@@ -303,7 +290,7 @@ class SttVeTtsAltSistemTest(unittest.TestCase):
         sahte_np = types.SimpleNamespace(int16="i2", float32="f4", frombuffer=lambda buf, dtype=None: SahteDizi([0] * (len(buf) // 2)))
         sahte_fw = types.SimpleNamespace(WhisperModel=SahteModel)
 
-        pcm = b"\x00\x01" * 1600  # 0.1 sn
+        pcm = b"\x00\x01" * 1600
         with mock.patch.object(stt_isci, "pcm_coz", return_value=pcm), \
                 mock.patch.dict(sys.modules, {"numpy": sahte_np, "faster_whisper": sahte_fw}):
             sonuc = stt_isci.ses_coz("/sahte/ses.oga")
@@ -327,7 +314,6 @@ class SttVeTtsAltSistemTest(unittest.TestCase):
         self.assertEqual(istekler[0][0], "http://127.0.0.1:8890/v1/audio/speech")
         self.assertEqual(istekler[0][1], {"input": "Merhaba dünya.", "speed": 1.0, "response_format": "wav"})
 
-        # Non-200 HTTP
         def hata_503(req, timeout=30):
             raise urllib.error.HTTPError(req.full_url, 503, "Unavailable", hdrs={}, fp=io.BytesIO(b""))
 
@@ -348,7 +334,7 @@ class SttVeTtsAltSistemTest(unittest.TestCase):
             with mock.patch("yonlendirici.ses.subprocess.run", side_effect=sahte_run):
                 ogg = SES.wav_opus_cevir(b"RIFFwav", kok)
             self.assertEqual(ogg, b"OggS-donusturuldu")
-            self.assertEqual(list(kok.iterdir()), [])  # geçici dizin temizlendi
+            self.assertEqual(list(kok.iterdir()), [])
             self.assertIn("-c:a", ffmpeg_cmd[0])
             self.assertIn("libopus", ffmpeg_cmd[0])
             self.assertIn("32k", ffmpeg_cmd[0])
@@ -423,13 +409,11 @@ class BotSesAkisiTest(Ortam):
         self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
         self.bekle_hepsi()
 
-        # İndirme özel durum dizini altındaki ses_tmp klasörüne yapıldı ve ardından silindi
         self.assertEqual(len(self.stt_dosyalar), 1)
         self.assertTrue(str(self.stt_dosyalar[0]).startswith(str(self.yol.parent / "ses_tmp")))
         self.assertFalse(self.stt_dosyalar[0].exists())
         self.assertEqual(list((self.yol.parent / "ses_tmp").iterdir()), [])
 
-        # Önce typing eylemi gönderildi, sonra 🎤 yankı, sonra asistanın metin yanıtı, sonra sendVoice
         self.assertIn((42, "typing"), self.tg.eylemler)
         self.assertIn((42, "record_voice"), self.tg.eylemler)
         metinler = [g["metin"] for g in self.tg.giden]
@@ -437,12 +421,10 @@ class BotSesAkisiTest(Ortam):
         yanit_i = next(i for i, m in enumerate(metinler) if m.startswith("yanıt:"))
         self.assertLess(yanki_i, yanit_i)
 
-        # Oturuma giden metin sesli mesaj notunu taşır
         self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
         self.assertIn("testleri çalıştır", self.oc.gonderilen[-1][1])
         self.assertIn(SES_NOTU.strip(), self.oc.gonderilen[-1][1])
 
-        # Metin yanıtından sonra sendVoice ile sesli yanıt da gönderildi ve oturumla eşlendi
         self.assertEqual(len(self.tg.sesler), 1)
         self.assertEqual(self.tg.sesler[0]["ogg"], b"OggS-sesli-yanit")
         self.assertEqual(self.tg.sesler[0]["yanitla"], 10)
@@ -464,18 +446,15 @@ class BotSesAkisiTest(Ortam):
         self.stt_sonucu = {"text": "/serbest", "duration": 1.0}
         self.bot.isle(self.ses_guncelleme(uid=4, mid=13))
         self.bekle_hepsi()
-        # /serbest komut olarak çalışmaz; metin olduğu gibi asistan oturumuna gider
         self.assertEqual(self.durum.v["asistan_sid"], "ses_cat")
         self.assertEqual(len(self.oc.gonderilen), 1)
         self.assertTrue(self.oc.gonderilen[0][1].startswith("/serbest"))
 
     def test_sesli_yonlendirme_kurallari_yanitla_ve_etiket(self):
-        # Yanıtla ile yönlendirme
         self.durum.esle([500], "ses_mid")
         self.stt_sonucu = {"text": "midasa git", "duration": 1.0}
         self.bot.isle(self.ses_guncelleme(uid=5, mid=14, reply_to=500))
         self.bekle_hepsi()
-        # Asistan kipi: yanıtlanan iş oturumu doğrudan hedef olmaz; mesaj asistana o oturumun notuyla gider
         sid, metin = self.oc.gonderilen[-1]
         self.assertEqual(sid, "ses_cat")
         self.assertTrue(metin.startswith("midasa git"))
@@ -519,7 +498,6 @@ class BotSesAkisiTest(Ortam):
         self.tts_hatasi = SES.SesHatasi("TTS bağlantı hatası (ConnectionRefusedError)")
         self.bot.isle(self.ses_guncelleme(uid=11, mid=20))
         self.bekle_hepsi()
-        # Metin yanıtı gönderildi, sendVoice yok, ekstra hata mesajı yok
         yanitlar = [g["metin"] for g in self.tg.giden if g["metin"].startswith("yanıt:")]
         self.assertEqual(len(yanitlar), 1)
         self.assertEqual(self.tg.sesler, [])
@@ -538,7 +516,6 @@ class BotSesAkisiTest(Ortam):
         self.bot = self.yeni_bot()
         self._kancala(self.bot)
         self.bot.isle(self.ses_guncelleme(uid=13, mid=22))
-        # Mesaj oturuma gidip izlenen kaydı diske yazılana kadar bekle
         son = time.time() + 5
         while time.time() < son and not self.durum.v.get("izlenen"):
             time.sleep(0.01)
@@ -546,7 +523,6 @@ class BotSesAkisiTest(Ortam):
         iz_kayit = next(iter(self.durum.v["izlenen"].values()))
         self.assertTrue(iz_kayit.get("sesli"))
 
-        # Servis durdu, yanıt bu sırada geldi, yeni süreç diskteki durum.json'dan sürdürdü
         self.bot.dur_istegi.set()
         self.bekle_hepsi(self.bot)
         self.oc.yanitla("ses_cat", 1, "Sesli turun cevabı hazır.")
@@ -559,7 +535,6 @@ class BotSesAkisiTest(Ortam):
         self.assertEqual(len(self.tg.sesler), 1)
 
     def test_yalniz_kod_yanitinda_send_voice_gonderilmez(self):
-        # Gerçek tts_uret temizliği boş dönerse (ör. yalnız bash bloğu) sendVoice çağrılmaz, gürültü olmaz
         self.oc = SessizOC([oturum("ses_cat", "CatBoost", 1)])
         self.bot = self.yeni_bot()
         self._kancala(self.bot)
@@ -739,8 +714,6 @@ class SesliYanitIstegiTest(unittest.TestCase):
 
 
 class _CokTurSessizOC(SessizOC):
-    """Birden çok turda benzersiz asistan/idle kimliği üreten SessizOC."""
-
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         self._tur_n = 0
@@ -813,20 +786,17 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.bot.isle(self.metin_guncelleme("bugünkü işleri sesli özetle", uid=101, mid=101))
         self.bekle_hepsi()
 
-        # Ses kararı koddadır: asistana sesle ilgili hiçbir not gitmez
         giden_metin = self.oc.gonderilen[-1][1]
         self.assertIn("bugünkü işleri sesli özetle", giden_metin)
         self.assertNotIn(SES_NOTU.strip(), giden_metin)
         self.assertNotIn("TTS", giden_metin)
         self.assertNotIn("sesli yanıt", giden_metin)
 
-        # Hem metin yanıtı hem sendVoice gelir
         self.assertTrue(any(g["metin"].startswith("yanıt:") for g in self.tg.giden))
         self.assertEqual(len(self.tg.sesler), 1)
         self.assertEqual(self.tg.sesler[0]["ogg"], b"OggS-sesli-yanit")
         self.assertEqual(self.tg.sesler[0]["yanitla"], 101)
 
-        # Sonraki normal yazılı mesajda ses üretilmez (tek tur kapsamı)
         self.tg.giden.clear()
         self.tg.sesler.clear()
         self.tts_cagrilar.clear()
@@ -932,7 +902,6 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertEqual(len(self.tg.sesler), 1)
 
     def test_is_oturumuna_iletilen_sesli_istek_is_sonucu_ozetini_de_sesli_getirir(self):
-        # 1) Kullanıcı yazılı olarak sesli özet ister; asistan turu sürerken asistan-oc ac ile iş oturumu açar.
         self.oc = _CokTurSessizOC([oturum("ses_cat", "🤖 Telegram Asistanı", 1), oturum("ses_mid", "#34 Midas API", 1)])
         self.bot = self.yeni_bot()
         self._kancala(self.bot)
@@ -941,26 +910,22 @@ class YaziliSesliYanitAkisTest(Ortam):
         while time.time() < son and not self.durum.v.get("izlenen"):
             time.sleep(0.01)
 
-        # --kullanici-mesaji ham metni bozulmadan taşır ve kuyruk kaydı sesli_istek=True taşır
         rc = C.ana(["ac", "--baslik", "Depo özeti", "--kullanici-mesaji", "--metin", "Bağlam"], oc=self.oc)
         self.assertEqual(rc, 0)
         is_sid = self.oc.liste[0]["id"]
         self.assertIn("depoyu incele ve sesli özetle", self.oc.gonderilen[-1][1])
         self.assertNotIn("TTS", self.oc.gonderilen[-1][1])
 
-        # Asistan başlangıç yanıtını verir
         self.oc.yanitla("ses_cat", 1, "Depo özeti oturumunu açtım.")
         self.bekle_hepsi()
         self.assertEqual(len(self.tg.sesler), 1)
         self.tg.sesler.clear()
         self.tg.giden.clear()
 
-        # 2) İş oturumu tamamlanır -> bot sonucu asistana iletir -> asistan özetini verir -> sesli de gelir
         self.bot._isler_oku()
         self.assertTrue(self.durum.v["isler"][is_sid].get("sesli_istek"))
         self.oc.yanitla(is_sid, 1, "Depoda 3 dosya değişti, tüm testler yeşil.")
         self.bot._isleri_yokla()
-        # Asistana iletilen [İŞ SONUCU] mesajında ses notu yoktur; sesi bot kendi üretir
         self.assertIn("[İŞ SONUCU", self.oc.gonderilen[-1][1])
         self.assertNotIn("TTS", self.oc.gonderilen[-1][1])
 
@@ -971,7 +936,6 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertEqual(len(self.tg.sesler), 1)
         self.assertEqual(self.tg.sesler[0]["yanitla"], 130)
         self.assertEqual(self.durum.v["mesaj_oturum"].get(str(self.tg.sesler[0]["id"])), is_sid)
-        # İş takip evresine geçince sesli_istek temizlenir (saatler sonraki arka plan turları ses üretmez)
         self.assertEqual(self.durum.v["isler"][is_sid]["evre"], "takip")
         self.assertNotIn("sesli_istek", self.durum.v["isler"][is_sid])
 
@@ -1012,30 +976,25 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertIn("/ses ac", YARDIM_KONULARI["ses"])
         self.assertIn("/ses kapat", YARDIM_KONULARI["ses"])
         sablon = (Path(__file__).resolve().parent.parent / "sablon" / "asistan.md").read_text(encoding="utf-8")
-        self.assertNotIn("TTS", sablon)  # ses kararı koddadır; yönergede yalnız sabit kural var
+        self.assertNotIn("TTS", sablon)
         self.assertIn("Ses senin işin değil", sablon)
         self.assertIn("/ses", sablon)
 
     def test_komutla_acma_durum_aktif_ve_yeniden_baslatma_kaliciligi(self):
-        # Başlangıçta kapalı
         self.bot.isle(self.metin_guncelleme("/ses", uid=201, mid=201))
         self.assertIn("kapalı", self.tg.giden[-1]["metin"])
 
-        # /ses ac ile açılır ve diske yazılır
         self.bot.isle(self.metin_guncelleme("/ses ac", uid=202, mid=202))
         self.assertTrue(self.bot.kalici_sesli_mod())
         self.assertIn("açıldı", self.tg.giden[-1]["metin"])
 
-        # /aktif komutunda görünür
         self.bot.isle(self.metin_guncelleme("/aktif", uid=203, mid=203))
         self.assertIn("Kalıcı sesli yanıt: açık", self.tg.giden[-1]["metin"])
 
-        # Yeniden başlatma: yeni Bot aynı durum.json'dan kalıcı modu korur
         yeni = self.yeni_bot(A.Durum(self.yol))
         self._kancala(yeni)
         self.assertTrue(yeni.kalici_sesli_mod())
 
-        # Normal yazılı mesajda metin + ses gelir
         self.tg.giden.clear()
         self.tg.sesler.clear()
         yeni.isle(self.metin_guncelleme("durum nedir", uid=204, mid=204))
@@ -1044,19 +1003,16 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertEqual(len(self.tg.sesler), 1)
         self.assertEqual(self.tg.sesler[0]["yanitla"], 204)
 
-        # /sesli kapat eş adıyla kapanır
         self.tg.sesler.clear()
         yeni.isle(self.metin_guncelleme("/sesli kapat", uid=205, mid=205))
         self.assertFalse(yeni.kalici_sesli_mod())
         self.assertIn("kapatıldı", self.tg.giden[-1]["metin"])
 
-        # Kapatınca normal yazılı mesaj yalnız metin olur
         yeni.isle(self.metin_guncelleme("tekrar bakalım", uid=206, mid=206))
         self.bekle_hepsi(yeni)
         self.assertEqual(self.tg.sesler, [])
 
     def test_dogal_cumleyle_ac_kapat_ve_karma_istek(self):
-        # Kullanıcının kendi mesajı: tek başına kalıcı modu açar, asistana boşuna gitmez
         self.bot.isle(self.metin_guncelleme(
             "Ve ben sesli yanıt vermeyi kes diyene kadar her seferinde ses kaydı da gönder okumak bazen yorucu oluyor",
             uid=210, mid=210,
@@ -1065,24 +1021,20 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertEqual(self.oc.gonderilen, [])
         self.assertIn("açıldı", self.tg.giden[-1]["metin"])
 
-        # Sonraki normal mesaj sesli + metin gelir
         self.bot.isle(self.metin_guncelleme("bugünkü görevlerim neler?", uid=211, mid=211))
         self.bekle_hepsi()
         self.assertEqual(len(self.tg.sesler), 1)
 
-        # Tek seferlik olumsuz istek kalıcı modu kapatmaz, yalnız o turu susturur
         self.tg.sesler.clear()
         self.bot.isle(self.metin_guncelleme("bu sefer sesli istemiyorum, sadece yaz", uid=212, mid=212))
         self.bekle_hepsi()
         self.assertTrue(self.bot.kalici_sesli_mod())
         self.assertEqual(self.tg.sesler, [])
 
-        # Bir sonraki normal mesaj yeniden sesli gelir
         self.bot.isle(self.metin_guncelleme("peki sıradaki iş ne?", uid=213, mid=213))
         self.bekle_hepsi()
         self.assertEqual(len(self.tg.sesler), 1)
 
-        # Doğal cümleyle kapatma (karma: hem kapatır hem soruyu asistana iletir)
         self.tg.sesler.clear()
         self.bot.isle(self.metin_guncelleme("sesli yanıt vermeyi kes, son durumu yaz", uid=214, mid=214))
         self.bekle_hepsi()
@@ -1091,7 +1043,6 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertTrue(any("son durumu yaz" in m for _, m in self.oc.gonderilen))
 
     def _is_sorusu(self):
-        """Telegram'dan açılmış işin (ses_mid) iki soruluk formu; bot iletiyi yazar."""
         self.durum.v["tg_oturum"] = {"ses_mid": {"acan": True, "m": []}}
         secenek = [{"value": "sil", "label": "Dalı sil"}, {"value": "koru", "label": "Dalı koru"}]
         f = {"id": "frm_1", "sessionID": "ses_mid", "title": "Questions", "metadata": {"kind": "question"}, "fields": [
@@ -1105,7 +1056,6 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.bekle_hepsi()
 
     def test_kalici_modda_is_oturumunun_sorusu_da_sesli_gelir(self):
-        """2026-12-28: iş oturumunun sorusu (form) ses kaydı olmadan geldi; form iletisi yanıt yolundan geçmiyordu."""
         self.durum.v["sesli_yanit_modu"] = True
         self._is_sorusu()
         [ses] = self.tg.sesler
@@ -1113,10 +1063,9 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertEqual(ses["yanitla"], r["mid"])
         for parca in ("Nasıl ilerleyeyim?", "Seçenek 1: Dalı sil.", "Seçenek 2: Dalı koru.", "Yeniden başlatılsın mı?"):
             self.assertIn(parca, self.tts_cagrilar[0])
-        self.bot.form_ilet.tik()  # aynı soru ikinci kez seslendirilmez
+        self.bot.form_ilet.tik()
         self.bekle_hepsi()
         self.assertEqual(len(self.tg.sesler), 1)
-        # Ses kaydına yazılan yanıt oturuma yeni mesaj olmaz, formu yanıtlar.
         n = len(self.oc.gonderilen)
         self.bot.isle(self.metin_guncelleme("önce yedek al", uid=230, mid=230, reply_to=ses["id"]))
         self.assertEqual((self.durum.v["formlar"]["frm_1"]["yanit"], len(self.oc.gonderilen)), ({"q0": "önce yedek al"}, n))
@@ -1138,7 +1087,6 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertEqual(self.durum.v["formlar"]["frm_1"]["durum"], "acik")
 
     def test_bot_sesi_kod_ve_komut_okumaz(self):
-        """Soru metnindeki onay kodu ve çitsiz komut da seslendirilmez; yazılı iletide zaten görünür."""
         self.durum.v["sesli_yanit_modu"] = True
         for metin in ("Kod: 4821", "4821 kodunu yazın", "Kodu yazın: 4 8 2 1", "PIN'i girin (4821)", "Şifre 482193",
                       "Hangisi?\nSeçenek 1: 4821.", "Onaylıyor musunuz?\nKod\n4821"):
@@ -1164,7 +1112,7 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.bot._izin_sor("ses_mid", {"id": "p1", "action": "bash", "resources": ["rm -r /gizli/yol"]}, 5)
         self.bekle_hepsi()
         self.assertIn("izninizi bekliyor", self.tts_cagrilar[-1])
-        self.assertNotIn("gizli", self.tts_cagrilar[-1])  # komut okunmaz
+        self.assertNotIn("gizli", self.tts_cagrilar[-1])
 
         self.ayar["izleme_azami_sn"] = 86400
         self.durum.v["isler"] = {"ses_mid": {"sid": "ses_mid", "baslik": "Midas", "mesaj_id": "m", "metin": "x", "mid": 5,
@@ -1186,11 +1134,9 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.bot = self.yeni_bot()
         self._kancala(self.bot)
 
-        # Kalıcı modu aç
         self.bot.isle(self.metin_guncelleme("/ses ac", uid=220, mid=220))
         self.assertTrue(self.bot.kalici_sesli_mod())
 
-        # Kullanıcı normal (ses istemeden) mesaj yazar; asistan iş açar
         self.bot.isle(self.metin_guncelleme("depoyu kontrol et", uid=221, mid=221))
         son = time.time() + 5
         while time.time() < son and not self.durum.v.get("izlenen"):
@@ -1204,7 +1150,6 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertEqual(len(self.tg.sesler), 1)
         self.tg.sesler.clear()
 
-        # İş bitince asistanın iş sonucu özeti de sesli gelir
         self.bot._isler_oku()
         self.oc.yanitla(is_sid, 1, "Depo temiz, sorun yok.")
         self.bot._isleri_yokla()
@@ -1220,7 +1165,6 @@ class YaziliSesliYanitAkisTest(Ortam):
         self._kancala(self.bot)
         self.bot.isle(self.metin_guncelleme("/ses ac", uid=230, mid=230))
 
-        # PIN içeren yanıt: metin gider, TTS çağrılmaz ve ses gönderilmez
         self.bot.isle(self.metin_guncelleme("onay durumu nedir", uid=231, mid=231))
         son = time.time() + 5
         while time.time() < son and not self.durum.v.get("izlenen"):
@@ -1231,7 +1175,6 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertEqual(self.tts_cagrilar, [])
         self.assertEqual(self.tg.sesler, [])
 
-        # TTS hatası: metin yine gider, kalıcı modda her turda gürültülü hata mesajı basılmaz
         self.tg.giden.clear()
         self.tts_hatasi = SES.SesHatasi("TTS bağlantı hatası (ConnectionRefusedError)")
         self.bot.isle(self.metin_guncelleme("kısa bir özet ver", uid=232, mid=232))
@@ -1255,7 +1198,7 @@ class YaziliSesliYanitAkisTest(Ortam):
         ac = m["dugmeler"][0][0]["callback_data"]
         giden = len(self.tg.giden)
         self._ses_dugmesi(ac, 251)
-        self._ses_dugmesi(ac, 252)  # çift dokunuş geri almaz
+        self._ses_dugmesi(ac, 252)
         self.assertTrue(self.bot.kalici_sesli_mod())
         self.assertTrue(A.Durum(self.yol).v["sesli_yanit_modu"])
         mid, metin, dugmeler = self.tg.duzenlenen[-1]
@@ -1263,12 +1206,12 @@ class YaziliSesliYanitAkisTest(Ortam):
         self.assertIn("Kalıcı sesli yanıt: açık", metin)
         self._ses_dugmesi(dugmeler[0][0]["callback_data"], 253)
         self.assertFalse(self.bot.kalici_sesli_mod())
-        self._ses_dugmesi(ac, 254, kim=8)  # yabancı
+        self._ses_dugmesi(ac, 254, kim=8)
         self._ses_dugmesi("sm|0|z", 255)
         self.assertFalse(self.bot.kalici_sesli_mod())
         self._ses_dugmesi("sm|0|x", 256)
         self.assertIsNone(self.tg.duzenlenen[-1][2])
-        self.assertEqual(len(self.tg.giden), giden)  # yeni ileti yok
+        self.assertEqual(len(self.tg.giden), giden)
 
     def test_menu_ayar_kapaliyken_acmaz(self):
         self.ayar["sesli_yanit"] = False

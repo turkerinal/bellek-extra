@@ -1,5 +1,3 @@
-"""CLI: guvenlik parola, komut, onar (yetki kapısı, parola kaynağı, plan, kuru uygulama)."""
-
 import contextlib
 import io
 import json

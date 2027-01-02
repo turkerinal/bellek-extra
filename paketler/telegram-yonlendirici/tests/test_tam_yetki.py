@@ -1,5 +1,3 @@
-"""Tam yetki: ajan isteyince düğme, /yetki komutu, izin satırındaki tam yetki ve süreli otomatik izin."""
-
 import time
 import unittest
 
@@ -13,7 +11,6 @@ from yonlendirici.karar import Karar
 
 
 def kosul_bekle(kosul, sn=3.0):
-    """Sabit sleep yerine: koşul gerçekleşene kadar (en çok sn) bekler."""
     son = time.time() + sn
     while time.time() < son and not kosul():
         time.sleep(0.005)
@@ -23,7 +20,7 @@ def kosul_bekle(kosul, sn=3.0):
 class IstekAlgilamaTest(unittest.TestCase):
     def test_son_cumlede_istek(self):
         self.assertTrue(tam_yetki_istegi("Hazırım.\n\nDevam etmek için tam yetki verir misiniz?"))
-        self.assertTrue(tam_yetki_istegi("TAM YETKİ GEREKLİ."))  # Türkçe büyük İ
+        self.assertTrue(tam_yetki_istegi("TAM YETKİ GEREKLİ."))
         self.assertTrue(tam_yetki_istegi("Bu sohbete 4 saatlik tam yetki verir misiniz?"))
 
     def test_ortadaki_soz_dugme_acmaz(self):
@@ -32,7 +29,6 @@ class IstekAlgilamaTest(unittest.TestCase):
         self.assertFalse(tam_yetki_istegi("Satamyetki yok"))
 
     def test_olumsuz_ve_bilgi_cumlesi_dugme_acmaz(self):
-        # agy #2: kısa yanıtta bilgi/olumsuz cümle düğme açıyor, evet/hayır düğmesini gölgeliyordu.
         for m in ("Tam yetki gerekmiyor. Dosyayı sileyim mi?", "Tam yetki özelliği eklendi.",
                   "Tam yetki zaten açık; devam ediyorum.", "Tam yetki verildi, iş bitti.",
                   "Tam yetki geri alındı."):
@@ -48,11 +44,10 @@ class DugmeAkisiTest(test_komut.DugmeTest):
         m = self.yanit_al("Planı hazırladım. Devam için tam yetki verir misiniz?")
         etiketler = [d["text"] for s in m["dugmeler"] for d in s]
         self.assertTrue(etiketler[0].startswith("🔓 Tam yetki ver"), etiketler)
-        self.assertNotIn("✅ Onayla", etiketler)  # evet/hayır düğmesi yerine tam yetki düğmesi
+        self.assertNotIn("✅ Onayla", etiketler)
         self.bas(m, "v")
         self.assertIsNotNone(self.bot.tam_yetki_bitis("ses_cat"))
         self.assertIn("tam yetki verdim", self.oc.gonderilen[-1][1])
-        # düğme bir kez çalışır
         n = len(self.oc.gonderilen)
         self.bas(m, "v")
         self.assertEqual(len(self.oc.gonderilen), n)
@@ -94,7 +89,7 @@ class AsistanNotuTest(test_komut.DugmeTest):
         self.durum.v["asistan_sid"] = "ses_cat"
         self.assertNotIn("Bot notu", self.ilet("bir"))
         self.bot.tam_yetki_ver("ses_cat")
-        self.assertEqual(self.oc.gonderilen[-1][1], "bir")  # ayrı ileti gönderilmez
+        self.assertEqual(self.oc.gonderilen[-1][1], "bir")
         self.assertIn("tam yetki açık", self.ilet("iki"))
         self.assertEqual(self.ilet("üç"), "üç")
         self.bot.tam_yetki_al("ses_cat")
@@ -109,8 +104,8 @@ class AsistanNotuTest(test_komut.DugmeTest):
         self.assertIn("tam yetki kapandı", self.ilet("iki"))
 
     def test_dugmeyle_istekte_not_yinelenmez(self):
-        m = self.yanit_al("Tam yetki verir misiniz?")  # düğme iş oturumunda çıkar
-        self.durum.v["asistan_sid"] = "ses_cat"         # karar asistan yolundan iletilsin
+        m = self.yanit_al("Tam yetki verir misiniz?")
+        self.durum.v["asistan_sid"] = "ses_cat"
         self.bas(m, "v")
         self.assertIn("tam yetki verdim", self.oc.gonderilen[-1][1])
         self.assertNotIn("Bot notu", self.oc.gonderilen[-1][1])
@@ -126,7 +121,6 @@ class KomutTest(test_komut.DugmeTest):
         return self.tg.giden[-1]
 
     def test_asistana_erisilemezse_uyarir_yetki_vermez(self):
-        # Eski "aktif sohbet yok" durumu: /yetki asistan oturumuna uygulanır; erişilemezse net uyarı, yetki yok.
         self.durum.v["asistan_sid"] = "ses_yok"
         self.assertIn("erişilemiyor", self.komut_yaz("/yetki")["metin"])
         self.assertEqual(self.bot._tam_yetkililer(), {})
@@ -136,7 +130,7 @@ class KomutTest(test_komut.DugmeTest):
         m = self.komut_yaz("/yetki")
         self.bas(m, "v360")
         self.assertIsNotNone(self.bot.tam_yetki_bitis("ses_cat"))
-        self.assertEqual(self.oc.gonderilen, [])  # komuttan verilen yetki oturuma mesaj göndermez
+        self.assertEqual(self.oc.gonderilen, [])
         m2 = self.komut_yaz("/yetki")
         self.assertIn("kalan", m2["metin"])
         self.bas(m2, "k")
@@ -196,7 +190,7 @@ class BekleyenIzinTest(Ortam):
         soru = self.tg.giden[-1]
         self.durum.v["asistan_sid"] = "ses_cat"
         self.bot.tam_yetki_ver("ses_cat")
-        bekle(self.bot)  # agy #13b: askıdaki izinler arka planda onaylanır (ana döngü beklemez)
+        bekle(self.bot)
         self.assertEqual(self.oc.izin_yanit, [("ses_cat", "per_7", "once")])
         self.assertFalse(any(v.get("tur") == "izin" for v in self.durum.v["bekleyen"].values()))
         self.assertTrue(any(m == soru["id"] and "tam yetkiyle" in t for m, t, _ in self.tg.duzenlenen))
@@ -208,7 +202,6 @@ class BekleyenIzinTest(Ortam):
         self.assertEqual(self.oc.izin_yanit, [])
 
     def test_hassas_askidaki_izin_onaylanmaz_ve_soru_acik_kalir(self):
-        # Hassas yol 600 karakterden sonra da gelse yakalanmalı; ham kaynak kayda yazılmamalı.
         uzun_hassas = "a" * 650 + " /srv/u/.ssh/id_ed25519"
         self.bot._izin_sor("ses_cat", {"id": "per_hassas", "action": "read", "resources": [uzun_hassas]}, 5)
         hassas_soru = self.tg.giden[-1]
@@ -222,7 +215,6 @@ class BekleyenIzinTest(Ortam):
         kalan = [v for v in self.durum.v["bekleyen"].values() if v.get("izin") == "per_hassas"]
         self.assertEqual(len(kalan), 1)
         self.assertFalse(any(m == hassas_soru["id"] for m, _, _ in self.tg.duzenlenen))
-        # Kullanıcı hassas soruya düğmeyle tek başına karar verebilmeli.
         self.tg.cevapla = lambda cid, metin=None: None
         ret = next(d["callback_data"] for s in hassas_soru["dugmeler"] for d in s if d["callback_data"].endswith("|reject"))
         self.bot.geri_cagri({"id": "c", "data": ret, "from": {"id": 7},
@@ -268,18 +260,16 @@ class DugmeGolgeTest(test_komut.DugmeTest):
 
 class SinirTest(Ortam):
     def test_nan_ve_bool_sure(self):
-        # agy #3: NaN süresiz yetki veriyor, _sure_metni çöküyordu.
         for v in (float("nan"), float("inf"), True, "nan"):
             self.ayar["tam_yetki_saat"] = v
             self.assertEqual(self.bot._tam_yetki_saat(), 6, v)
         self.durum.v["tam_yetki"] = {"ses_cat": float("nan")}
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
-        self.durum.v["tam_yetki"] = {"ses_cat": time.time() + 10 ** 9}  # 24 saati aşan elle yazılmış kayıt
+        self.durum.v["tam_yetki"] = {"ses_cat": time.time() + 10 ** 9}
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_cat"))
         self.assertEqual(self.bot._sure_metni(float("nan")), "0 dk")
 
     def test_sure_metni_yuvarlar(self):
-        # agy #13a: 4 saat verince "3 sa 59 dk" yazıyordu.
         self.assertEqual(self.bot._sure_metni(time.time() + 4 * 3600), "4 sa")
         self.assertEqual(self.bot._sure_metni(time.time() + 30), "1 dk")
 
@@ -289,7 +279,7 @@ class SinirTest(Ortam):
                                             "patterns": ["/srv/u/.config/telegram-yonlendirici/token"]}, 5)
         self.assertEqual(self.oc.izin_yanit, [])
         self.assertIn("🔐", self.tg.giden[-1]["metin"])
-        self.assertIn("token", self.tg.giden[-1]["metin"])  # patterns alanı da gösterilir
+        self.assertIn("token", self.tg.giden[-1]["metin"])
 
     def test_izin_metni_sirri_maskeler(self):
         self.bot._izin_sor("ses_cat", {"id": "per_m", "action": "bash",
@@ -297,7 +287,6 @@ class SinirTest(Ortam):
         self.assertNotIn("sk-" + "ant-api03-abcdefghijklmnop", self.tg.giden[-1]["metin"])
 
     def test_izin_dugmesi_mesaj_kimligine_bagli(self):
-        # agy #18: izin (tam yetki açan) düğmesi başka mesajdan da çalışıyordu.
         self.tg.cevapla = lambda cid, metin=None: None
         self.bot._izin_sor("ses_cat", {"id": "per_k", "action": "bash", "resources": ["ls"]}, 5)
         soru = self.tg.giden[-1]
@@ -308,7 +297,6 @@ class SinirTest(Ortam):
         self.assertEqual(self.oc.izin_yanit, [])
 
     def test_izin_yanitlanamazsa_yeniden_sorulur(self):
-        # agy #5b: OpenCode hatasında izin "bildirildi" sayılıp oturum takılı kalıyordu.
         from yonlendirici.opencode import OpenCodeHata
 
         def bozuk(*a):
@@ -334,8 +322,6 @@ class DurumDogrulamaTest(unittest.TestCase):
 
 
 class YetkiSenaryoTest(Ortam):
-    """agy #33: yetkilendirme, kalıcılık, süre dolumu, hata kurtarma ve toplu onay boşlukları."""
-
     def setUp(self):
         super().setUp()
         self.tg.cevapla = lambda cid, metin=None: None
@@ -389,7 +375,7 @@ class YetkiSenaryoTest(Ortam):
         self.oc.izin_yanitla = bozuk
         self.assertTrue(self.bot._ilk_kez("ses_cat", "per_o"))
         self.bot._izin_otomatik("ses_cat", {"id": "per_o", "action": "bash", "resources": ["ls"]}, 5)
-        self.assertTrue(self.bot._ilk_kez("ses_cat", "per_o"))  # unutuldu: sonraki yoklamada yeniden ele alınır
+        self.assertTrue(self.bot._ilk_kez("ses_cat", "per_o"))
 
     def test_tam_dugmesi_ayni_oturumun_diger_izinlerini_de_onaylar_digerine_dokunmaz(self):
         self.bot._izin_sor("ses_cat", {"id": "per_a", "action": "bash", "resources": ["ls"]}, 5)
@@ -414,7 +400,6 @@ class YetkiSenaryoTest(Ortam):
         bekle(self.bot)
         self.assertEqual(sorted(self.oc.izin_yanit), [("ses_cat", "per_a", "once"), ("ses_cat", "per_b", "once")])
         self.assertTrue(any(v.get("izin") == "per_s" for v in self.durum.v["bekleyen"].values()))
-        # Hassas sorunun kendi düğmesi hâlâ çalışır.
         bir_kez = next(d["callback_data"] for s in hassas_soru["dugmeler"] for d in s if d["callback_data"].endswith("|once"))
         self.guncelle({"data": bir_kez, "message": {"message_id": hassas_soru["id"]}})
         self.assertIn(("ses_cat", "per_s", "once"), self.oc.izin_yanit)

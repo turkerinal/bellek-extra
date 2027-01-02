@@ -1,5 +1,3 @@
-"""Güvenilmeyen çıktı çerçevesi testleri."""
-
 import re
 import unittest
 

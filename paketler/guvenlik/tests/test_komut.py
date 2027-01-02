@@ -1,5 +1,3 @@
-"""Hedefte komut çalıştırma: SSH/Telnet oturumu, güvenlik filtresi, kanıt-yükü ve sınırlar."""
-
 import json
 import socket
 import threading
@@ -13,8 +11,6 @@ from guvenlik import izin, kanit_cihaz, komut, kapsam
 
 
 class _TelnetSunucu:
-    """Localhost'ta küçük sahte Telnet sunucusu; login/parola ve komutları karşılar."""
-
     def __init__(self):
         self.soket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.soket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -198,7 +194,6 @@ sys.exit(2)
             self.assertNotIn("\x1b", r2["stdout"])
             self.assertIn("satir2", r2["stdout"])
             self.assertEqual(len(r2["stdout"].splitlines()), 2)
-            # Soket oturum boyunca açık: ikinci komut aynı bağlantıda çalıştı.
             r3 = o.calistir("selam")
             self.assertEqual(r3["stdout"], "cevap:selam")
 
@@ -267,7 +262,6 @@ sys.exit(2)
         self.assertEqual(bilgi["argv"][-1], "echo BAGLANTI_TAMAM")
         self.assertNotIn("parola", bilgi["argv"])
 
-        # Başarısız komut: ok False, hata dolu.
         self._sahte_sshpass(kayit, False)
         r2 = komut.dene_baglanti("ssh://127.0.0.1:2222/", "kullanici", "parola")
         self.assertFalse(r2["ok"])

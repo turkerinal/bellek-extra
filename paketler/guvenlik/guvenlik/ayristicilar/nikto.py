@@ -1,5 +1,3 @@
-"""nikto JSON çıktısı (-Format json)."""
-
 import re
 
 from .. import bulgu
@@ -21,7 +19,7 @@ def ayristir(metin, hedef, kok=None, ham=""):
             continue
         taban = f"{site.get('host') or site.get('ip') or ''}:{site.get('port', '')}".strip(":")
         for v in liste(site.get("vulnerabilities")):
-            if not isinstance(v, dict) or v.get("id") == "FAIL":  # FAIL: hedefe bağlanamadı
+            if not isinstance(v, dict) or v.get("id") == "FAIL":
                 continue
             msg = str(v.get("msg", ""))
             url = str(v.get("url", ""))

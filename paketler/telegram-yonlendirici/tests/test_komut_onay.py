@@ -1,5 +1,3 @@
-"""Komut düğmesi yeni akışı: onay/red bot tarafından ÇALIŞTIRILMAZ, kodu isteyen oturuma iletilir."""
-
 import time
 import unittest
 
@@ -49,7 +47,7 @@ class KomutOnayAkisiTest(Ortam):
     def test_onay_bot_calistirmaz_oturuma_iletir(self):
         m = self.yanit_al(f"Push sizde.\n\n```bash\n{KOMUT}\n```")
         self.bas(m, "e")
-        self.assertEqual(self.calisan, [])  # bot komutu kendisi çalıştırmadı
+        self.assertEqual(self.calisan, [])
         hedef, metin = self.oc.gonderilen[-1]
         self.assertEqual(hedef, "ses_cat")
         self.assertIn("Kullanıcı onay verdi", metin)
@@ -75,7 +73,6 @@ class KomutOnayAkisiTest(Ortam):
         self.assertIn("zaten yanıtladınız: ✅ Onaylandı", self.cevaplar[-1])
 
     def test_eski_calistir_dugmesi_cokmez_ve_yeni_akisa_uyar(self):
-        # Önceki sürümün bıraktığı kayıt ve eski düğme verisi (c|bid|r): bot komutu çalıştırmaz, oturuma iletir.
         bid = self.bot.bekleyen_ekle({"tur": "komut", "oturum": "ses_cat", "komut": "echo eski",
                                       "dizin": self.tmp.name, "mesaj_id": 77})
         self.bot.geri_cagri({"id": "c", "data": f"c|{bid}|r", "from": {"id": 7},
@@ -97,7 +94,7 @@ class KomutOnayAkisiTest(Ortam):
         self.assertIn("kararı: ret", self.oc.gonderilen[-1][1])
 
     def test_bozuk_eski_kayit_cokmez(self):
-        bid = self.bot.bekleyen_ekle({"tur": "komut", "oturum": "ses_cat", "mesaj_id": 79})  # komut alanı yok
+        bid = self.bot.bekleyen_ekle({"tur": "komut", "oturum": "ses_cat", "mesaj_id": 79})
         self.bot.geri_cagri({"id": "c", "data": f"c|{bid}|r", "from": {"id": 7},
                              "message": {"message_id": 79, "chat": {"id": 42}}})
         self.assertTrue(any("artık geçerli değil" in c for c in self.cevaplar), self.cevaplar)

@@ -1,5 +1,3 @@
-"""Ortak bulgu biçimi: ciddiyet, eşik, maskeleme, parmak izi, tekilleştirme."""
-
 import unittest
 
 from yardim import Temel

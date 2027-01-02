@@ -1,14 +1,8 @@
-// EvrenLLM kota servisi — OpenChamber "quota" rolü (wire 1).
-// OpenChamber her yenilemede POST /quota çağırır ve manifestte (package.json → contributes.quota.providers)
-// sayılan sağlayıcıların OpenCode'da duran anahtarlarını gövdede verir. Hesap adları kodda yazılı değildir:
-// gelen her anahtar bir hesaptır, satır adı sağlayıcının adıdır. Servis her hesap için GET /v1/quota sorar; anahtarı hiçbir
-// yere yazmaz, günlüğe basmaz. Bağımlılık yok: Node'un kendi http ve fetch'i.
 import http from 'node:http';
 
 const BASE = process.env.EVREN_BASE_URL || 'https://evren-llmapi.ssyz.org.tr/v1';
 const TIMEOUT_MS = 12_000;
 
-/** OpenCode'un sakladığı kimlik kaydından anahtarı çıkarır: düz metin, JSON metni ya da { key | apiKey | token | access | value }. */
 export function keyOf(credential) {
   let c = credential;
   if (typeof c === 'string') {
@@ -29,25 +23,17 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 
 const ms = (iso) => { const t = typeof iso === 'string' ? Date.parse(iso) : NaN; return Number.isFinite(t) && t >= 0 ? Math.round(t) : null; };
 const percent = (used, cap) => Math.min(100, Math.max(0, (used / cap) * 100));
 
-// OpenChamber çubuğu usedPercent'e göre boyar ve eşikleri sabittir: ≥50 sarı, ≥80 kırmızı. Bizim eşiklerimiz
-// %80 sarı, %95 kırmızı olduğu için gerçek yüzde parça parça doğrusal olarak o ölçeğe taşınır:
-// [0,80) → [0,50), [80,95) → [50,80), [95,100] → [80,100]. Gerçek yüzde valueLabel'da yazar.
 export const WARN = 80;
 export const CRITICAL = 95;
 export function tonePercent(p) {
   const scaled = p < WARN ? (p / WARN) * 50 : p < CRITICAL ? 50 + ((p - WARN) / (CRITICAL - WARN)) * 30 : 80 + ((p - CRITICAL) / (100 - CRITICAL)) * 20;
-  // Bant sınırındaki yuvarlama rengi erkenden değiştirmesin.
   const band = p < WARN ? 49.9 : p < CRITICAL ? 79.9 : 100;
   return Math.min(band, Math.round(scaled * 10) / 10);
 }
-// Aşağı yuvarlanır: %94,7 "%94" yazar ve sarı kalır; yazı ile renk hiç çelişmez.
 const pctLabel = (p) => `%${Math.floor(p)}`;
 
-// Kısa hız sınırı penceresi varsayılan olarak pasif: modeller yavaş yanıt verdiği için sınıra pratikte hiç ulaşılmaz.
-// Yeniden göstermek için EVREN_HIZ_SINIRI=1.
 export const SHOW_RATE_LIMIT = process.env.EVREN_HIZ_SINIRI === '1';
 
-/** Bir hesabın /v1/quota yanıtını Kullanım sayfasının pencerelerine çevirir. */
 export function windowsOf(account, q, showRate = SHOW_RATE_LIMIT) {
   const out = {};
   const limit = num(q?.daily_limit_tokens);
@@ -83,7 +69,6 @@ async function readAccount(account, key, fetchImpl) {
   return windows;
 }
 
-/** usage.read yanıtı: her hesap kendi pencereleriyle; okunamayan hesap boş pencere ve nedeniyle görünür. */
 export async function readUsage(credentials, fetchImpl = fetch) {
   const accounts = credentials && typeof credentials === 'object' ? Object.keys(credentials).sort() : [];
   const keyed = accounts.map((a) => [a, keyOf(credentials[a])]).filter(([, key]) => key);
@@ -96,7 +81,6 @@ export async function readUsage(credentials, fetchImpl = fetch) {
   }));
   if (Object.keys(windows).length === 0) return { ok: false, configured: true, error: `Kota okunamadı — ${failed.map(([a, m]) => `${a}: ${m}`).join('; ')}`, usage: null };
   for (const [account, msg] of failed) windows[`${account} · okunamadı`] = { usedPercent: null, valueLabel: msg };
-  // Hesap sırası sabit; her hesapta önce günlük kota, sonra kısa pencere.
   const rank = (name) => {
     const idx = accounts.findIndex((a) => name === a || name.startsWith(`${a} `));
     return (idx >= 0 ? idx : accounts.length) * 2 + (name.endsWith('günlük') ? 0 : 1);

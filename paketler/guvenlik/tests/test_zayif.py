@@ -1,5 +1,3 @@
-"""Zayıf ayar denetimi: panel, SSH, UPnP, nmap betikleri, düşmanca yanıtlar (yalnız testin açtığı sunucular)."""
-
 import contextlib
 import gzip
 import inspect
@@ -29,7 +27,6 @@ def yanit(govde="", durum="200 OK", *basliklar) -> bytes:
 
 
 def kexinit(*listeler: str, tur=20) -> bytes:
-    """Verilmeyen listeler güçlü örnekle dolar."""
     tam = ["curve25519-sha256", "ssh-ed25519", *["aes256-gcm@" "openssh.com"] * 2, *["hmac-sha2-256"] * 2,
            "none", "none", "", ""]
     tam[:len(listeler)] = listeler
@@ -59,19 +56,19 @@ class TemelZayif(Temel):
     def setUp(self):
         super().setUp()
         self.yamala(izin, "host_dogrula", lambda *a: None)
-        self.sahip = lambda: self.kayit  # IP'nin şu anki cihazı
+        self.sahip = lambda: self.kayit
         self.yamala(izin, "ip_cihazi", lambda ip: self.sahip())
         self.yamala(zayif, "SSDP_BEKLEME", 0.3)
         self.yamala(zayif, "ISTEK_SURESI", 1.0)
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.bind((IP, 0))
         self.yamala(zayif, "SSDP_PORT", s.getsockname()[1])
-        s.close()  # kapalı UDP portu: UPnP yok
+        s.close()
         self.istekler: list[bytes] = []
         suz = warnings.catch_warnings()
         suz.__enter__()
         self.addCleanup(suz.__exit__, None, None, None)
-        warnings.simplefilter("ignore", DeprecationWarning)  # eski TLS sürümünü bilerek deniyoruz
+        warnings.simplefilter("ignore", DeprecationWarning)
 
     def yamala(self, nesne, ad, deger):
         p = mock.patch.object(nesne, ad, deger)
@@ -79,7 +76,6 @@ class TemelZayif(Temel):
         self.addCleanup(p.stop)
 
     def tcp(self, isle, tls=None) -> int:
-        """Her bağlantıda `isle(soket)`; istemci kapatınca biter."""
         s = socket.create_server((IP, 0))
         self.addCleanup(s.close)
 
@@ -111,7 +107,6 @@ class TemelZayif(Temel):
         return self.istekler[-1]
 
     def http(self, cevap, tls=None) -> int:
-        """`cevap`: sabit bayt ya da istek -> bayt işlevi."""
         return self.tcp(lambda c: c.sendall(cevap(self.oku(c)) if callable(cevap) else (self.oku(c), cevap)[1]), tls)
 
     def udp(self, cevap) -> int:
@@ -134,7 +129,6 @@ class TemelZayif(Temel):
         return self.udp([f"HTTP/1.1 200 OK\r\nST: upnp:rootdevice\r\nLOCATION: {a}\r\n\r\n".encode() for a in adresler])
 
     def denetle(self, *portlar, kayit=None, **cihaz) -> dict:
-        """portlar: (port, servis) ya da (port, servis, ek alanlar). Dönüş: kural -> bulgu."""
         self.yanitsiz = []
         c = {"ip": IP, "mac": "", "portlar": [
             {"port": p[0], "proto": "tcp", "durum": "open", "servis": p[1], "urun": "", "surum": "", "betikler": {},
@@ -228,7 +222,6 @@ class Panel(TemelZayif):
             self.assertEqual(self.denetle((p, "http")), {})
 
     def test_openwrt_parola_yok(self):
-        """LuCI: kök sayfa meta yenileme, giriş sayfası 403."""
         def cevap(istek):
             if istek.startswith(b"GET / "):
                 return yanit('<meta http-equiv="refresh" content="0; URL=cgi-bin/luci/" />')
@@ -417,13 +410,13 @@ class Tls(TemelZayif):
     def sunucu(self):
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.maximum_version = ssl.TLSVersion.TLSv1_2
-        ctx.set_ciphers("aNULL:@SECLEVEL=0")  # sertifikasız: teste özel anahtar koymadan
+        ctx.set_ciphers("aNULL:@SECLEVEL=0")
         return ctx
 
     def test_https_sayfa_okunur(self):
         p = self.http(yanit(PANEL), self.sunucu())
         self.assertIn("panel-parolasiz", self.denetle((p, "https")))
-        self.assertEqual(self.yanitsiz, [f"{IP}:{p}"])  # sertifika okunamadı
+        self.assertEqual(self.yanitsiz, [f"{IP}:{p}"])
 
     def test_tls_yavas_damla(self):
         def isle(c):
@@ -529,7 +522,6 @@ class Ssh(TemelZayif):
 
 class Upnp(TemelZayif):
     def kutu(self, kayitlar=(), tanim=None):
-        """Tanım sayfası ve SOAP yanıtı veren sahte modem; SSDP onu gösterir."""
         def cevap(istek):
             if istek.startswith(b"POST"):
                 i = int(re.search(rb"Index>(\d+)<", istek)[1])
@@ -815,7 +807,7 @@ class Dusmanca(TemelZayif):
         s.close()
         p = self.http(yanit(PANEL))
         self.assertIn("panel-parolasiz", self.denetle((kapali, "ssh"), (p, "http")))
-        self.assertEqual(self.yanitsiz, [f"{IP}:{kapali}", f"{IP}:{p}"])  # marka SSH yazısında olabilirdi
+        self.assertEqual(self.yanitsiz, [f"{IP}:{kapali}", f"{IP}:{p}"])
 
 
 if __name__ == "__main__":

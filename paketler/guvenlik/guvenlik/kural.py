@@ -1,9 +1,3 @@
-"""Komut çalıştırma onayını deterministik `allow / deny / ask` kararına bağlayan kural motoru.
-
-Tek basit komutlar için argv önek kuralları, her metin için regex/dize kuralları ve her zaman yasak
-olan tehlikeli dizilimler değerlendirilir. Yalnız stdlib kullanır.
-"""
-
 from __future__ import annotations
 
 import re
@@ -18,12 +12,8 @@ KABUKLAR = frozenset({"sh", "bash", "zsh", "dash", "fish"})
 
 
 class KuralHata(ValueError):
-    """Geçersiz kural ya da varsayılan karar."""
+    pass
 
-
-# ---------------------------------------------------------------------------
-# Her zaman yasak dizilimler
-# ---------------------------------------------------------------------------
 
 _YASAK_RM_KOK = re.compile(
     r"\brm\s+(?:(?:-[a-zA-Z]*[rfRF][a-zA-Z]*|--recursive|--force|--no-preserve-root)\s+)+/\*?(?:\s|$|[;&|])")
@@ -38,7 +28,6 @@ _YASAK_SQL_TRUNCATE = re.compile(r"\btruncate\s+table\b")
 _YASAK_REDIS = re.compile(r"\bflush(?:all|db)\b")
 _YASAK_FABRIKA = re.compile(
     r"/(?:factory[_-]?reset|reset[_-]?all|firmware[_-]?reset)\b")
-# Ters tırnak ya da komut ikamesi içinde tehlikeli dizilim
 _YASAK_GOMULU = re.compile(
     r"(?:`[^`]*\b(?:rm\s+(?:-[rfRF]+|--recursive|--force)|mkfs|dd\b[^`]*\bof=/dev/)[^`]*`)"
     r"|(?:\$\([^)]*\b(?:rm\s+(?:-[rfRF]+|--recursive|--force)|mkfs|dd\b[^)]*\bof=/dev/)[^)]*\))")
@@ -56,10 +45,6 @@ YASAK_REGEX = [
     ("fabrika-ayari", _YASAK_FABRIKA, "cihazı fabrika ayarına döndürme yolu yasak"),
     ("gomulu-tehlikeli", _YASAK_GOMULU, "komut ikamesi içinde tehlikeli komut yasak"),
 ]
-
-# ---------------------------------------------------------------------------
-# Yalnız guclu=True ile izin verilen dizilimler
-# ---------------------------------------------------------------------------
 
 _GUCLU_YENIDEN_BASLAT = re.compile(
     r"(?:^|[;&|])\s*(?:sudo\s+)?(?:/\S*/)?(?:reboot|shutdown|poweroff|halt)\b")
@@ -98,7 +83,6 @@ GUCLU_REGEX = [
 
 
 def _derlenmis_desenleri_uyarla():
-    """Tüm metin desenlerini büyük/küçük harf duyarsız yapar."""
     global YASAK_REGEX, GUCLU_REGEX
     YASAK_REGEX = [
         (ad, re.compile(r.pattern, r.flags | re.IGNORECASE), neden)
@@ -116,12 +100,7 @@ _ATAMA = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _AKSIYONLAR = ("allow", "deny", "ask")
 
 
-# ---------------------------------------------------------------------------
-# Komut ayrıştırma
-# ---------------------------------------------------------------------------
-
 def komut_coz(komut: str) -> list[str] | None:
-    """Tek basit komutu argv listesine çevirir; karmaşık/riskli biçimlerde None döner."""
     if not isinstance(komut, str) or not komut.strip():
         return None
     if any(ch in komut for ch in ("\n", "\r", ";", "&", "|", ">", "<", "`", "{", "}", ",")):
@@ -150,7 +129,6 @@ def komut_coz(komut: str) -> list[str] | None:
 
 
 def onek_eslesir(argv: list[str], onek: list[str]) -> bool:
-    """argv, önek listesiyle birebir başlıyor mu? Önek 1-8 boş olmayan dize olmalı."""
     if not isinstance(onek, (list, tuple)) or not 1 <= len(onek) <= 8:
         return False
     if not all(isinstance(x, str) and x for x in onek):
@@ -160,12 +138,7 @@ def onek_eslesir(argv: list[str], onek: list[str]) -> bool:
     return list(argv[:len(onek)]) == list(onek)
 
 
-# ---------------------------------------------------------------------------
-# Kural doğrulama
-# ---------------------------------------------------------------------------
-
 def kural_dogrula(kural: dict) -> str | None:
-    """Kuralı doğrular; hata varsa Türkçe nedeni, geçerliyse None döner."""
     if not isinstance(kural, dict):
         return "kural bir sözlük olmalı"
     tur = kural.get("tur")
@@ -195,14 +168,13 @@ def kural_dogrula(kural: dict) -> str | None:
             re.compile(desen)
         except re.error as e:
             return f"regex derlenemedi: {e}"
-    else:  # string
+    else:
         if not isinstance(desen, str) or not desen:
             return "string deseni boş olmayan bir dize olmalı"
     return None
 
 
 def _kural_derle(kural: dict):
-    """Doğrulanmış kuralı eşleştirme için hazırlar."""
     tur = kural["tur"]
     desen = kural["desen"]
     if tur == "regex":
@@ -212,12 +184,7 @@ def _kural_derle(kural: dict):
     return ("argv", list(desen))
 
 
-# ---------------------------------------------------------------------------
-# Değerlendirme
-# ---------------------------------------------------------------------------
-
 def degerlendir(komut: str, kurallar=(), guclu: bool = False, varsayilan: str = "allow") -> dict:
-    """Komutu kurallara göre değerlendirir; deny/ask/allow kararı döner."""
     if varsayilan not in _AKSIYONLAR:
         raise KuralHata("varsayilan 'allow', 'ask' ya da 'deny' olmalı")
     hazir = []
@@ -244,7 +211,6 @@ def degerlendir(komut: str, kurallar=(), guclu: bool = False, varsayilan: str = 
             if desen.search(komut):
                 return sonuc("deny", ad, neden, argv)
 
-    # Önceliğe göre azalan; eşit öncelikte giriş sırası korunur (kararlı sıralama).
     sirali = sorted(hazir, key=lambda x: (-x[1].get("oncelik", 0), x[0]))
     for _sira, kural, (tur, derlenmis) in sirali:
         if tur == "string":
@@ -262,7 +228,6 @@ def degerlendir(komut: str, kurallar=(), guclu: bool = False, varsayilan: str = 
 
 
 def komut_tehlikeli_mi(komut: str, guclu: bool = False) -> str | None:
-    """Komut reddedilecekse nedenini, değilse None döner."""
     sonuc = degerlendir(komut, guclu=guclu)
     if sonuc["karar"] == "deny":
         return sonuc["neden"]

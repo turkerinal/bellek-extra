@@ -1,5 +1,3 @@
-"""CLI uçtan uca: çıkış kodları, kısa çıktı, --json, alt komutlar, sarmalayıcı."""
-
 import contextlib
 import io
 import os
@@ -15,7 +13,7 @@ def calistir(argv):
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
             kod = cli.ana(argv)
-        except SystemExit as e:  # argparse --help / --surum
+        except SystemExit as e:
             kod = e.code or 0
     return kod, out.getvalue(), err.getvalue()
 
@@ -205,7 +203,6 @@ json.dump([{"File": sys.argv[2] + "/a.py", "StartLine": 1, "Secret": "ghp_""" ""
 
 class Sarmalayici(Temel):
     def test_sarmalayici_calisir(self):
-        """Sablon sarmalayıcı, yer tutucu doldurulunca CLI'yı çalıştırır."""
         import subprocess
         import tempfile
         sablon = KOK / "sablon" / "guvenlik"
@@ -234,7 +231,7 @@ class Sarmalayici(Temel):
         import tempfile
         sablon = (KOK / "sablon" / "guvenlik").read_text(encoding="utf-8")
         with tempfile.NamedTemporaryFile("w", delete=False, suffix=".sh") as f:
-            f.write(sablon)  # yer tutucu doldurulmadan
+            f.write(sablon)
             yol = f.name
         os.chmod(yol, 0o755)
         try:

@@ -1,5 +1,3 @@
-"""Her karar yalnız kendi sorusuna gider: düğme, "Yanıtla", düz evet, ikinci basış, yeniden başlatma, /bekleyen."""
-
 import time
 import unittest
 from unittest import mock
@@ -103,7 +101,7 @@ class OnayKimligiTest(Ortam):
         self.yaz("evet", m1)
         self.assertEqual([g[0] for g in self.oc.gonderilen], ["ses_cat"])
         self.assertIn("Servisi yeniden", self.oc.gonderilen[0][1])
-        self.yaz("evet", m1)  # yanıtlanmış soru
+        self.yaz("evet", m1)
         self.assertEqual(len(self.oc.gonderilen), 1)
         self.assertIn("zaten yanıtladınız", self.tg.giden[-1]["metin"])
         self.yaz("hayır", m2)

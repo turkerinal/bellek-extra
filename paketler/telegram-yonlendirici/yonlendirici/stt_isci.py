@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Bağımsız konuşmadan metne (STT) işçisi: faster-whisper ile tek ses dosyasını çözer ve çıkar.
-
-Botun kendisi yalnız stdlib kullandığından bu betik ayrı bir Python ortamıyla (ayar: `stt_python`)
-ve gerekirse kendi bellek sınırına sahip transient systemd birimiyle çalıştırılır.
-Çıktı (stdout): {"text": "...", "duration": 1.23}
-"""
 
 from __future__ import annotations
 
@@ -20,7 +14,6 @@ ORNEK_HIZI = 16000
 
 
 def pcm_coz(dosya: str, ffmpeg: str = VARSAYILAN_FFMPEG) -> bytes:
-    """ffmpeg ile ses/video dosyasını 16 kHz mono s16le ham PCM baytlarına çevirir."""
     p = subprocess.run(
         [ffmpeg, "-v", "error", "-i", dosya, "-f", "s16le", "-ac", "1", "-ar", str(ORNEK_HIZI), "-"],
         stdin=subprocess.DEVNULL,
@@ -70,7 +63,6 @@ def ses_coz(dosya: str, model_adi: str = VARSAYILAN_MODEL, dil: str = VARSAYILAN
 
 def parcalar_coz(model_adi: str = VARSAYILAN_MODEL, dil: str = VARSAYILAN_DIL,
                  ffmpeg: str = VARSAYILAN_FFMPEG, girdi=None, cikti=None) -> int:
-    """Modeli bir kez yükler; stdin'den satır satır JSON parça yolu okuyup tek JSON satırı basar."""
     import numpy as np
     from faster_whisper import WhisperModel
 
@@ -93,7 +85,7 @@ def parcalar_coz(model_adi: str = VARSAYILAN_MODEL, dil: str = VARSAYILAN_DIL,
                 raise ValueError("parça yolu boş")
             sonuc = _parca_coz(model, np, yol, dil, ffmpeg, onceki_baglam=False)
             c.write(json.dumps({"ok": True, **sonuc}, ensure_ascii=False) + "\n")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             c.write(json.dumps({"ok": False, "error": str(e)[:300]}, ensure_ascii=False) + "\n")
         c.flush()
     return 0
@@ -115,7 +107,7 @@ def ana(argv: list[str] | None = None) -> int:
             print("stt hatası: dosya yolu gerekli", file=sys.stderr, flush=True)
             return 2
         sonuc = ses_coz(args.dosya, model_adi=args.model, dil=args.language, ffmpeg=args.ffmpeg)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"stt hatası: {e}", file=sys.stderr, flush=True)
         return 1
     print(json.dumps(sonuc, ensure_ascii=False), flush=True)

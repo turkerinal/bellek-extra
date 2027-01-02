@@ -1,5 +1,3 @@
-"""Saldırı yetkileri: web dışı servisler, parola-dene ve cihaz-komut yetkileri, servis_hedefi kapısı."""
-
 import unittest
 from unittest import mock
 
@@ -63,7 +61,6 @@ class SaldiriYetkileri(Temel):
         v = yetki.ver(y)
         self.assertTrue(yetki.var_mi(k["id"], "ssh://cihaz:22/", "parola-dene"))
         self.assertIsNotNone(v["bitis"])
-        # süreli tür süresiz kabul edilmez
         self.assertEqual(yetki._sure_denetle("parola-dene", None), 60)
 
     def test_parola_dene_eski_web_tipleri_kapali_kalir(self):

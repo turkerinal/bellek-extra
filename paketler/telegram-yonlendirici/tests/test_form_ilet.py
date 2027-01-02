@@ -1,5 +1,3 @@
-"""Formların (iş oturumunun soruları) Telegram'a iletilmesi ve oradan yanıtlanması."""
-
 import unittest
 from unittest import mock
 
@@ -39,7 +37,6 @@ class FormTest(unittest.TestCase):
         self.durumlar[fid] = "answered"
 
     def telegram_isi(self, sid="ses_cat"):
-        """Asistan Telegram'dan açtığı işi kuyruğa yazmış gibi."""
         from yonlendirici.asistan_cli import KUYRUK_ADI
         import json
         k = {"tur": "ac", "sid": sid, "mesaj_id": "msg_tg", "baslik": "iş", "metin": "iş", "gonderim_ms": 0}
@@ -54,7 +51,6 @@ class FormTest(unittest.TestCase):
         return self.tg.giden[n:]
 
     def son(self):
-        """Form iletisinin güncel hâli: (metin, düğmeler)."""
         if self.tg.duzenlenen:
             _, metin, dugmeler = self.tg.duzenlenen[-1]
         else:
@@ -81,7 +77,6 @@ class FormTest(unittest.TestCase):
         self.ileti = yeni[0]["id"]
         return yeni[0]
 
-    # -------------------------------------------------------------- hangi sohbet
     def test_telegram_isinin_sorusu_dugmeli_ve_aciklamali_gelir(self):
         g = self.iletildi()
         for parca in ("Renk", "Hangi renk?", "1. Mavi", "deniz gibi", "2. Kırmızı"):
@@ -120,7 +115,6 @@ class FormTest(unittest.TestCase):
         self.bot.form_ilet.tohumla()
         self.assertEqual(len(self.sor()), 1)
 
-    # -------------------------------------------------------------- yanıtlama
     def test_tek_secim_bir_kez_gider(self):
         self.iletildi()
         veri = self.bas("Mavi")
@@ -145,7 +139,7 @@ class FormTest(unittest.TestCase):
         onceki = len(self.oc.gonderilen)
         self.yaz("mor", istem["id"])
         self.assertEqual(self.yanitlar, [("ses_cat", "frm_1", {"q0": "mor"})])
-        self.assertEqual(len(self.oc.gonderilen), onceki)  # asistana gitmedi
+        self.assertEqual(len(self.oc.gonderilen), onceki)
 
     def test_coklu_secim_ve_birden_cok_soru(self):
         self.iletildi(alanlar=[
@@ -155,7 +149,7 @@ class FormTest(unittest.TestCase):
             {"key": "q2", "title": "Sayı", "type": "integer", "maximum": 5},
             {"key": "q3", "title": "Emin misin", "type": "boolean"}])
         self.assertIn("Soru 1/4", self.son()[0])
-        self.bas("Tamam")  # hiç seçim yok: ilerlemez
+        self.bas("Tamam")
         self.bas("A")
         self.bas("B")
         self.bas("C")
@@ -164,10 +158,10 @@ class FormTest(unittest.TestCase):
         self.bas("Tamam")
         self.assertIn("Soru 2/4", self.son()[0])
         self.yaz("deneme", self.ileti)
-        self.yaz("9", self.ileti)  # sınır dışı
+        self.yaz("9", self.ileti)
         self.yaz("3", self.ileti)
         self.bas("Evet")
-        self.assertEqual(self.yanitlar, [])  # özet: önce onay
+        self.assertEqual(self.yanitlar, [])
         self.assertIn("A, C, D", self.son()[0])
         self.bas("Geri")
         self.bas("Hayır")
@@ -228,13 +222,11 @@ class FormTest(unittest.TestCase):
         yeni = self.tg.giden[-1]
         self.assertIn("Hangi renk?", yeni["metin"])
         self.assertEqual(yeni["yanitla"], self.ileti)
-        self.assertTrue(yeni["dugmeler"])  # aynı form, çalışan düğmeleriyle aşağıya taşınır
+        self.assertTrue(yeni["dugmeler"])
         self.assertEqual([k["mesaj_id"] for _, k in self.bot.form_ilet.acik_sorular()], [yeni["id"]])
 
 
 class TurSonuSorusuTest(unittest.TestCase):
-    """CLI oturumunun ve öteki cihaz işinin sorusu: form yok, yanıt aynı oturuma/işe yeni ileti olarak gider."""
-
     SORULAR = [{"soru": "Hangisi?", "secenekler": ["A", "B"], "coklu": False}]
     setUp, tearDown = FormTest.setUp, FormTest.tearDown
     msj, esle, bekle, yanitla, son, bas = (FormTest.msj, FormTest.esle, FormTest.bekle, FormTest.yanitla,
@@ -282,14 +274,14 @@ class TurSonuSorusuTest(unittest.TestCase):
         r = {"id": "2026-12-27-1200-yedek-x-abcdef", "baslik": "x", "sorular": self.SORULAR}
         self.bot.form_ilet.is_sor(r, None)
         self.ileti = self.tg.giden[-1]["id"]
-        self.bot.form_ilet.is_sor(r, None)  # ikinci bildirimde yinelenmez
+        self.bot.form_ilet.is_sor(r, None)
         self.assertEqual(self.tg.giden[-1]["id"], self.ileti)
-        self.bot.form_ilet.tik()  # sunucuda form yok diye kapanmaz
+        self.bot.form_ilet.tik()
         with mock.patch.object(cihazlar, "durum", return_value={}), mock.patch.object(cihazlar, "is_bul", return_value=r), \
                 mock.patch.object(cihazlar, "surdur", return_value={"id": "yeni"}) as surdur, \
                 mock.patch.object(self.bot, "_kutu_c", {"rol": "tek", "ad": "a", "es_ad": "yedek"}):
             self.bas("A")
-        self.assertIn("yeni", self.bot.durum.v["kutu_isler"])  # süren işin sonucu da izlenir
+        self.assertIn("yeni", self.bot.durum.v["kutu_isler"])
         self.assertIn("- Hangisi?: A", surdur.call_args.args[2])
         self.assertEqual(self.yanitlar, [])
 

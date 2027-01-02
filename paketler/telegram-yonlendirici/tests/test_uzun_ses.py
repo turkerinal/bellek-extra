@@ -1,5 +1,3 @@
-"""Uzun ses tanıma, uzun seslendirme, indirme dayanıklılığı ve akışlı multipart testleri (ağ ve ağır model yok)."""
-
 import io
 import contextlib
 import json
@@ -97,7 +95,6 @@ class IndirmeDayaniklilikTest(unittest.TestCase):
             self.assertEqual(sayac["get"], 3)
             self.assertEqual(beklemeler, [1.0, 2.0])
 
-        # 403 gibi öteki 4xx hemen hata verir (yeniden denemez)
         cagri = {"n": 0}
 
         def opener_403(req, timeout=30):
@@ -131,7 +128,6 @@ class IndirmeDayaniklilikTest(unittest.TestCase):
             self.assertEqual(hedef.read_bytes(), b"HELLO")
             self.assertEqual(deneme["n"], 2)
 
-        # Her denemede yarım gelirse hata verir ve diskte yarım dosya bırakmaz
         def hep_yarim(req, timeout=30):
             if req.full_url.endswith("/getFile"):
                 return SahteYanit(b'{"ok": true, "result": {"file_id": "f1", "file_path": "voice/a.oga"}}')
@@ -183,7 +179,6 @@ class IndirmeDayaniklilikTest(unittest.TestCase):
 
 class BolmeVeOrtusmeTest(unittest.TestCase):
     def test_sessizlikli_bolme_en_uzun_sessizligin_ortasindan_ve_ortusmesiz(self):
-        # 210 sn ses; 60-120 aralığında iki sessizlik: [70, 71] (1 sn) ve [95, 99] (4 sn) → orta 97.0
         parcalar = UZUN.parcalari_planla(210.0, [(70.0, 71.0), (95.0, 99.0)], parca_sn=90.0)
         self.assertEqual(len(parcalar), 2)
         self.assertEqual(parcalar[0]["bas"], 0.0)
@@ -206,15 +201,12 @@ class BolmeVeOrtusmeTest(unittest.TestCase):
         self.assertEqual((parcalar[0]["bas"], parcalar[0]["son"]), (0.0, 120.0))
 
     def test_ortusme_birlestir_yineleneni_tekillestirir_gercek_tekrari_silmez(self):
-        # Çok sözcüklü örtüşme tekilleşir
         self.assertEqual(
             UZUN.ortusme_birlestir("yarın sabah toplantı var", "sabah toplantı var ama geç kalma"),
             "yarın sabah toplantı var ama geç kalma",
         )
-        # Gerçek tekrar "evet evet" SİLİNMEZ
         self.assertEqual(UZUN.ortusme_birlestir("tamam dedim evet", "evet devam edelim"), "tamam dedim evet evet devam edelim")
         self.assertEqual(UZUN.ortusme_birlestir("evet evet", "evet evet tamam"), "evet evet evet evet tamam")
-        # Örtüşme yoksa hiçbir sözcük düşmez
         self.assertEqual(UZUN.ortusme_birlestir("birinci cümle bitti", "ikinci cümle başladı"),
                          "birinci cümle bitti ikinci cümle başladı")
 
@@ -253,12 +245,11 @@ class SttIsciParcalarTest(unittest.TestCase):
                 mock.patch.object(stt_isci, "pcm_coz", return_value=b"\x00\x01" * 100):
             rc = stt_isci.parcalar_coz(girdi=girdi, cikti=cikti)
         self.assertEqual(rc, 0)
-        self.assertEqual(yukleme["n"], 1)  # model yalnız 1 kez yüklendi
+        self.assertEqual(yukleme["n"], 1)
         satirlar = [json.loads(s) for s in cikti.getvalue().splitlines()]
         self.assertEqual([s["text"] for s in satirlar], ["parça 1", "parça 2"])
         self.assertTrue(all(kw.get("condition_on_previous_text") is False for kw in cagrilar))
 
-        # Tek dosyalı eski kip condition_on_previous_text geçirmez
         cagrilar.clear()
         with mock.patch.dict(sys.modules, {"faster_whisper": sahte_fw, "numpy": sahte_np}), \
                 mock.patch.object(stt_isci, "pcm_coz", return_value=b"\x00\x01" * 100):
@@ -310,15 +301,14 @@ class UzunSttHataVeKurtarmaTest(unittest.TestCase):
             sonuc = UZUN.uzun_stt_calistir(
                 is_d, ayar(), whisper_isci_ac=SahteIsci, parca_cikar_fn=sahte_cikar,
             )
-            self.assertEqual(denemeler[0], 2)  # 1 çökme → yeniden başlatılıp 2. denemede başardı
-            self.assertEqual(denemeler[1], 3)  # 3 kez denendi → işaret kaldı
-            self.assertEqual(denemeler[2], 1)  # 3. parça korundu
+            self.assertEqual(denemeler[0], 2)
+            self.assertEqual(denemeler[1], 3)
+            self.assertEqual(denemeler[2], 1)
             self.assertGreaterEqual(kapatildi["n"], 4)
             self.assertIn("metin 0", sonuc["text"])
             self.assertIn("[… 01:30-03:00 arası çözülemedi]", sonuc["text"])
             self.assertIn("metin 2", sonuc["text"])
             self.assertEqual(sonuc["hatali_parca"], 1)
-            # Geçici wav dosyaları silinmiş olmalı
             self.assertEqual(list(is_d.glob("parca_*.wav")), [])
 
     def test_cozum_ortasinda_dur_ve_yeniden_baslama(self):
@@ -336,7 +326,7 @@ class UzunSttHataVeKurtarmaTest(unittest.TestCase):
                     no = int(dosya.stem.split("_")[1])
                     cozulen.append(no)
                     if no == 0:
-                        dur.set()  # 0. parça bitince dur isteği gelsin
+                        dur.set()
                     return {"text": f"parca_{no}", "duration": 90.0}
 
                 def kapat(self, zorla=False):
@@ -350,7 +340,6 @@ class UzunSttHataVeKurtarmaTest(unittest.TestCase):
                 UZUN.uzun_stt_calistir(is_d, ayar(), dur_istegi=dur, whisper_isci_ac=SahteIsci, parca_cikar_fn=sahte_cikar)
             self.assertEqual(cozulen, [0])
 
-            # Yeniden başlama: 0. parça tekrar çözülmeden yalnız 1. parça çözülür
             dur.clear()
             sonuc = UZUN.uzun_stt_calistir(is_d, ayar(), dur_istegi=dur, whisper_isci_ac=SahteIsci, parca_cikar_fn=sahte_cikar)
             self.assertEqual(cozulen, [0, 1])
@@ -436,7 +425,7 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
         with gecici.Klasor() as td:
             try:
                 yield td
-            finally:  # botun arka plan işleri klasöre yazar; bitmeden silmek yarıştır
+            finally:
                 for b in self._botlar:
                     b.dur_istegi.set()
                 son = time.monotonic() + 15
@@ -464,7 +453,6 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
     def test_20mb_ustu_ileti_ve_indirme_vs_stt_hata_ayrimi(self):
         with self._gecici() as td:
             bot, tg, _ = self._bot_kur(td)
-            # 25 MB, 3000 sn ses → oranla 20 MB ≈ 40 dk
             bot._ses_isle({"file_id": "f_big", "file_size": 25 * 1024 * 1024, "duration": 3000}, 10, None, None)
             mesaj = tg.giden[-1]["metin"]
             self.assertIn("25.0 MB", mesaj)
@@ -472,12 +460,10 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
             self.assertIn("40 dk", mesaj)
             self.assertIn("bölüp", mesaj)
 
-            # İndirme hatası ayrı ileti verir
             tg.indirme_hatasi = IndirmeHatasi("dosya_indir: HTTP 502", kod=502)
             bot._ses_isle({"file_id": "f_err", "file_size": 100, "duration": 10}, 11, None, None)
             self.assertIn("indirilemedi", tg.giden[-1]["metin"])
 
-            # STT hatası ayrı ileti verir
             tg.indirme_hatasi = None
             bot.stt_coz = lambda d: (_ for _ in ()).throw(SES.SesHatasi("boom"))
             bot.uzun_ses.sure_bul_fn = lambda d: 10.0
@@ -510,17 +496,14 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
             self.assertTrue(ilk_basladi.wait(timeout=3.0))
             bot._ses_isle({"file_id": "u2", "duration": 200}, 21, None, None)
 
-            # İkinci iş sırada beklediğini bildirir
             self.assertTrue(any("sıraya eklendi" in g["metin"] for g in tg.giden))
 
-            # Uzun iş çalışırken yazılı kısa ileti HİÇ BEKLEMEDEN asistana gider
             bot.isle({"update_id": 99, "message": {
                 "message_id": 22, "chat": {"id": 42, "type": "private"},
                 "from": {"id": 7}, "text": "kısa yazılı mesaj",
             }})
             self.assertTrue(any("kısa yazılı mesaj" in m[1] for m in oc.gonderilen))
 
-            # Uzun işleri serbest bırak ve bitmelerini bekle
             devam_et.set()
             son = time.monotonic() + 5.0
             while (len(sirasi) < 4 or bot.uzun_ses._isleri_listele("stt")) and time.monotonic() < son:
@@ -528,7 +511,6 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
             bot.dur_istegi.set()
             if bot.uzun_ses._calisan_t is not None:
                 bot.uzun_ses._calisan_t.join(timeout=2.0)
-            # İlk işin 2 parçası bitmeden ikinci işin parçası başlamaz (sıralı)
             self.assertEqual(len(sirasi), 4)
             self.assertEqual(sirasi[0], sirasi[1])
             self.assertEqual(sirasi[2], sirasi[3])
@@ -540,7 +522,7 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
             bot, tg, oc = self._bot_kur(td, {
                 "ses": {"uzun_metin_karakter": 100, "arsiv": {"acik": True, "dizin": str(arsiv_kok)}},
             })
-            uzun_soz = " ".join(f"kelime{i}" for i in range(40))  # >100 karakter
+            uzun_soz = " ".join(f"kelime{i}" for i in range(40))
 
             class SahteIsci:
                 def coz(self, dosya, sure, dur_istegi=None):
@@ -554,7 +536,6 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
             bot.uzun_ses.sessizlik_bul_fn = lambda d: ([], 150.0)
             bot.uzun_ses.parca_cikar_fn = lambda src, b, s, dst: (Path(dst).write_bytes(b"W"), Path(dst))[1]
 
-            # Onaylar.yazili çağrılmamalı (uzun ses onay/"evet" sayılmaz)
             onay_cagrildi = []
             bot.onaylar.yazili = lambda *a, **k: (onay_cagrildi.append(a), "")[1]
 
@@ -569,13 +550,11 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
                 self.assertIn("transkript_30.txt", tg.belgeler[0]["dosya_adi"])
                 self.assertIn("kelime0", tg.belgeler[0]["veri"].decode("utf-8"))
                 self.assertIn("tamamını", oc.gonderilen[-1][1])
-                # Yerel 0600 dosya yazılmış olmalı
                 satir = [s for s in oc.gonderilen[-1][1].splitlines() if s.startswith("Dosya: ")][0]
                 dosya_yol = Path(satir.split("Dosya: ", 1)[1].strip())
                 self.assertTrue(dosya_yol.is_file())
                 self.assertEqual(stat.S_IMODE(dosya_yol.stat().st_mode), 0o600)
 
-                # PIN içeren uzun ses arşivlenmez
                 arsiv_once = list(arsiv_kok.glob("*")) if arsiv_kok.exists() else []
                 oc_once = len(oc.gonderilen)
 
@@ -597,7 +576,6 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
     def test_teslim_oncesi_ve_sonrasi_yeniden_baslama_ve_7_gun_temizlik(self):
         with self._gecici() as td:
             bot, tg, oc = self._bot_kur(td)
-            # Yankısı yapılmış ama yönlendirmesi yarım kalmış iş
             _, is_d = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
             (is_d / "ozgun.ogg").write_bytes(b"OggS")
             UZUN.is_yaz(is_d, {
@@ -610,7 +588,6 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
             })
             UZUN.sonuc_ekle(is_d, {"no": 0, "bas": 0.0, "son": 150.0, "metin": "kurtarılan metin", "hata": None})
 
-            # 8 günlük eski yarım iş
             _, eski_d = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
             UZUN.is_yaz(eski_d, {
                 "tur": "stt", "kimlik": eski_d.name, "olusturma_ts": time.time() - 8 * 86400,
@@ -624,7 +601,6 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
 
             self.assertFalse(eski_d.exists())
             self.assertTrue(any("7 günden eski" in g["metin"] for g in tg.giden))
-            # Yankı ikinci kez gönderilmedi, yönlendirme tamamlandı, iş dizini silindi
             self.assertFalse(any("🎤 kurtarılan metin" in g["metin"] for g in tg.giden))
             self.assertTrue(any("kurtarılan metin" in m[1] for m in oc.gonderilen))
             self.assertFalse(is_d.exists())
@@ -632,10 +608,8 @@ class BotUzunSesEntegrasyonTest(unittest.TestCase):
 
 class UzunTtsTest(unittest.TestCase):
     def test_tts_parcala_eksiksiz_ve_otomatik_sinir_ve_pin(self):
-        # PIN içeriyorsa boş
         self.assertEqual(UZUN.tts_parcala("PIN kodunuz 482915."), [])
 
-        # Uzun metinde tek sözcük düşmez
         cumleler = [f"Bu {i}. cümledir ve yeterince uzundur." for i in range(1, 25)]
         metin = " ".join(cumleler)
         parcalar = UZUN.tts_parcala(metin, parca_boyu=120, azami_toplam=0)
@@ -643,13 +617,11 @@ class UzunTtsTest(unittest.TestCase):
         self.assertEqual(" ".join(parcalar), metin)
         self.assertTrue(all(len(p) <= 120 for p in parcalar))
 
-        # Sığmayan tek cümle virgül/boşluktan bölünür, metin düşmez
         uzun_cumle = ", ".join(f"bölüm {i}" for i in range(30))
         p2 = UZUN.tts_parcala(uzun_cumle, parca_boyu=60, azami_toplam=0)
         self.assertGreater(len(p2), 2)
         self.assertEqual(" ".join(p2).replace(" ,", ","), uzun_cumle)
 
-        # Otomatik yanıtta 6000 (burada 150) üstü kesilip "Devamı yazılı iletide." eklenir
         p_oto = UZUN.tts_parcala(metin, parca_boyu=120, azami_toplam=150, devam_notu=True)
         self.assertTrue(p_oto[-1].endswith(UZUN.DEVAM_NOTU))
 
@@ -685,7 +657,6 @@ class UzunTtsTest(unittest.TestCase):
             toplam = len(tg.sesler)
             self.assertEqual([s["aciklama"] for s in tg.sesler], [f"{i}/{toplam}" for i in range(1, toplam + 1)])
 
-            # 2. parçada hata: 3 kez denenir, o ana dek üretilen 1. parça ve açık uyarı gider
             tg.sesler.clear()
             tg.giden.clear()
             cagri = {"n": 0}
@@ -743,7 +714,6 @@ class UzunTtsTest(unittest.TestCase):
                 uzun_aldi.set()
                 kisa_bekliyor.wait(timeout=2.0)
                 time.sleep(0.05)
-            # İkinci parça kısa işten sonra girmeli
             with kilit.uzun():
                 olaylar.append("uzun2")
 
@@ -851,7 +821,6 @@ class DenetimTur2Test(unittest.TestCase):
             self.assertFalse(d1.exists())
             self.assertFalse(d2.exists())
             self.assertEqual(olaylar.count(d1.name), 3)
-            # d1 ilk hatada beklerken d2 hemen işlendi (d1'in 3. denemesinden önce)
             self.assertLess(olaylar.index(d2.name), len(olaylar) - 1)
             self.assertTrue(any("3 kez başarısız" in g["metin"] for g in tg.giden))
             self.assertTrue(any("ikinci iş bitti" in m[1] for m in oc.gonderilen))
@@ -859,8 +828,6 @@ class DenetimTur2Test(unittest.TestCase):
     def test_2_uyandirma_yarisi_kilit_altinda(self):
         with gecici.Klasor() as td:
             bot, _, oc = self._bot_kur(td)
-            # İşçi boş döngüden çıkarken aynı kilit altında _calisan_t=None yapılır;
-            # hemen ardından eklenen iş yeni işçi başlatır ve tamamlanır.
             bot.uzun_ses._stt_isci_baslat()
             if bot.uzun_ses._calisan_t is not None:
                 bot.uzun_ses._calisan_t.join(timeout=2.0)
@@ -909,7 +876,6 @@ class DenetimTur2Test(unittest.TestCase):
             self.assertIn("çözülemedi", res["text"])
             self.assertEqual(res["hatali_parca"], 1)
 
-            # Bütün parçalar hatalıysa asistana gitmez, "çözülemedi" iletisi verilir
             bot, tg, oc = self._bot_kur(td)
             _, d_tum = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
             (d_tum / "ozgun.ogg").write_bytes(b"OggS")
@@ -959,14 +925,12 @@ class DenetimTur2Test(unittest.TestCase):
         self.assertIsNotNone(birim)
         self.assertIn(f"--unit={birim}", yakalanan["cmd"])
 
-        # Zorla kapatmada systemctl stop çağrılır
         isci.kapat(zorla=True)
         self.assertEqual(durdurulan, [birim])
 
     def test_6_yonlendir_basladi_kurtarma_ve_yanki_yeniden_deneme(self):
         with gecici.Klasor() as td:
             bot, tg, oc = self._bot_kur(td)
-            # A) Açılışta teslim.yonlendir=="basladi" → yeniden iletme, kullanıcıya bildir, işi kapat
             _, d1 = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
             (d1 / "ozgun.ogg").write_bytes(b"O")
             UZUN.is_yaz(d1, {
@@ -981,7 +945,6 @@ class DenetimTur2Test(unittest.TestCase):
             self.assertTrue(any("doğrulanamadı" in g["metin"] for g in tg.giden))
             self.assertFalse(d1.exists())
 
-            # B) Yankı 3 kez başarısız olursa yine de asistana iletir ve kısa uyarı yazar
             _, d2 = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
             (d2 / "ozgun.ogg").write_bytes(b"O")
             UZUN.is_yaz(d2, {
@@ -1013,7 +976,6 @@ class DenetimTur2Test(unittest.TestCase):
             gecici_ses.write_bytes(b"OggS")
             arsiv_eklendi = []
 
-            # Yeni uzun STT işi varmış gibi kesinti yarat
             _, yeni_stt = UZUN.is_dizini_olustur(bot.durum.yol.parent, "stt")
             UZUN.is_yaz(yeni_stt, {"tur": "stt", "kimlik": yeni_stt.name, "olusturma_ts": time.time(), "dosya": "a.ogg"})
 
@@ -1025,7 +987,6 @@ class DenetimTur2Test(unittest.TestCase):
                 "arsiv": {"dizin": Path(td), "sha256": "abc"},
             }
             bot.uzun_ses._golge_kuyruk.append(paket)
-            # İlk kontrolden geçip döngü içinde yeni iş geldiğini simüle et
             sayac = {"n": 0}
             orijinal_bekleyen = bot.uzun_ses._bekleyen_is_var_mi
 
@@ -1037,12 +998,11 @@ class DenetimTur2Test(unittest.TestCase):
             with mock.patch.object(UZUN.ARSIV, "arsiv_metin_ekle", side_effect=lambda *a, **k: arsiv_eklendi.append(a)):
                 bot.uzun_ses._golge_dongusu()
 
-            self.assertEqual(arsiv_eklendi, [])  # eksik metin yazılmadı
-            self.assertEqual(len(bot.uzun_ses._golge_kuyruk), 1)  # paket kuyruğun başına geri kondu
-            self.assertTrue(gecici_ses.is_file())  # sil_sonra dosyası silinmedi
+            self.assertEqual(arsiv_eklendi, [])
+            self.assertEqual(len(bot.uzun_ses._golge_kuyruk), 1)
+            self.assertTrue(gecici_ses.is_file())
 
     def test_8_akisli_multipart_kilit_almaz_ve_timeout_yeniden_denenmez(self):
-        # 1) _gonder_kilit başka thread'de tutulurken dosya yolundan akışlı gönderim beklemez
         tg = Telegram("123:TOKEN", opener=lambda req, timeout=30: SahteYanit(b'{"ok": true, "result": {"message_id": 9}}'),
                       uyku=lambda s: None)
         with gecici.Klasor() as td:
@@ -1066,7 +1026,6 @@ class DenetimTur2Test(unittest.TestCase):
                 birak.set()
                 t.join(timeout=2.0)
 
-        # 2) Kısa sesli yanıtta (bytes) 5xx/ağ hatasında yeniden denenmez (main'deki gibi)
         cagri_kisa = {"n": 0}
 
         def hep_502(req, timeout=30):
@@ -1078,7 +1037,6 @@ class DenetimTur2Test(unittest.TestCase):
             tg_k.ses_gonder(42, b"OggS")
         self.assertEqual(cagri_kisa["n"], 1)
 
-        # 3) Akışlıda TimeoutError'da YENİDEN DENENMEZ ve zaman_asimi=True olur
         cagri_to = {"n": 0}
 
         def hep_timeout(req, timeout=30):
@@ -1102,7 +1060,6 @@ class DenetimTur2Test(unittest.TestCase):
             bot.uzun_ses.opus_cevir_fn = lambda w, dst: (Path(dst).write_bytes(b"OggS123456"), Path(dst))[1]
             bot.uzun_ses.birlestir_fn = lambda xs, dst: (Path(dst).write_bytes(b"".join(Path(x).read_bytes() for x in xs)), Path(dst))[1]
 
-            # A) Başarılı gönderimde her dosya için isaretler.kaydet ve günlük satırı
             gunlukler = []
             isaret_kayitlari = []
             bot.gunluk = lambda *a: gunlukler.append(" ".join(str(x) for x in a))
@@ -1119,7 +1076,6 @@ class DenetimTur2Test(unittest.TestCase):
             self.assertTrue(any(m == ses_mid and "Birinci metin." in t for m, t in isaret_kayitlari))
             self.assertTrue(any("sesli ileti gönderildi:" in g for g in gunlukler))
 
-            # B) Gönderim hatasında 1 + 3 deneme, kaç dosya gittiğini bildirir ve klasörü siler
             tg.ses_hatasi = TelegramHata("sendVoice: HTTP 502", kod=502)
             deneme = {"n": 0}
             orijinal_sg = tg.ses_gonder
@@ -1134,11 +1090,10 @@ class DenetimTur2Test(unittest.TestCase):
                      "mid": 902, "hata_bildir": True, "parcalar": ["A.", "B."], "gonderilen": 0}
             UZUN.is_yaz(is_err, b_err)
             bot.uzun_ses._tts_isi_kos(is_err, b_err)
-            self.assertEqual(deneme["n"], 4)  # ilk deneme + 3 aralıklı yineleme
+            self.assertEqual(deneme["n"], 4)
             self.assertFalse(is_err.exists())
             self.assertTrue(any("0/1 dosya gönderildi" in g["metin"] for g in tg.giden))
 
-            # C) TimeoutError'da yineleme YOK, hemen bildirip siler
             deneme["n"] = 0
             tg.ses_hatasi = TelegramHata("sendVoice: ağ hatası (TimeoutError)", zaman_asimi=True)
             _, is_to = UZUN.is_dizini_olustur(bot.durum.yol.parent, "tts")

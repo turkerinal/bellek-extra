@@ -1,10 +1,3 @@
-"""Onarım ve yeni amaç planı: eski/güvensiz cihazı güvenli hale getirmek ya da başka amaçla kullanmak.
-
-Planlar deterministik şablonlardır; değişiklikler yedekle-uygula-geri al düzenindedir. Komutlar cihazda
-`komut.Oturum` ile çalıştırılır; güçlü/elle onay isteyen adımlar varsayılan olarak atlanır. Ağa kendiliğinden
-çıkılmaz, onay bu modülde sorulmaz: yetki kapısı `komut.Oturum` içindedir.
-"""
-
 import re
 
 from . import kanit, temiz
@@ -13,10 +6,9 @@ AMACLAR = ("sikilastir", "openwrt", "ev-sunucusu", "sunucu", "ozet")
 
 
 class KomutYok(ImportError):
-    """Cihaz komutu modülü (komut.py) yok."""
+    pass
 
 
-# Tehlikeli kabuk komutları: plan şablonu dışından gelen adımlara karşı son savunma.
 _TEHLIKELI = (
     re.compile(r"(?:^|[;&|]\s*)rm\s+(?:-[a-zA-Z]*[rf][a-zA-Z]*\s+)+/(?:\s|$|[;*&|])"),
     re.compile(r"(?:^|[;&|]\s*)mkfs(?:\.[a-z0-9]+)?\b"),
@@ -31,7 +23,6 @@ _SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def oturum_ac(servis: str, kullanici: str, parola: str, oturum_fabrikasi=None):
-    """Cihaz oturumu açar: testlerde fabrika kullanılır, yoksa `komut.Oturum` yetkiyi denetleyerek açılır."""
     if oturum_fabrikasi is not None:
         return oturum_fabrikasi(servis, kullanici, parola)
     try:
@@ -189,7 +180,6 @@ def _ozet_adimlari() -> list[dict]:
 
 
 def plan_uret(servis: str, amac: str, bilgi: dict | None = None) -> dict:
-    """Deterministik şablon plan döner; aynı girdi hep aynı planı verir."""
     if amac not in AMACLAR:
         raise ValueError(f"bilinmeyen amaç: {amac!r} ({'|'.join(AMACLAR)})")
     if not isinstance(servis, str) or not servis.strip():
@@ -236,7 +226,7 @@ def plan_uret(servis: str, amac: str, bilgi: dict | None = None) -> dict:
 def _calistir(oturum, komut: str, guclu: bool) -> dict:
     try:
         sonuc = oturum.calistir(komut, guclu=guclu)
-    except Exception as e:  # noqa: BLE001 - sahte/gerçek oturum hatası tek biçime getirilir
+    except Exception as e:
         return {"kod": 1, "stdout": "", "stderr": temiz.metin(str(e), 500)}
     if not isinstance(sonuc, dict):
         sonuc = {"kod": 0, "stdout": "" if sonuc is None else str(sonuc), "stderr": ""}
@@ -260,7 +250,6 @@ def _tehlikeli(metin: str) -> str | None:
 
 
 def bilgi_topla(oturum) -> dict:
-    """Cihazdan salt okunur bilgi toplar; sahte oturumla da çalışır."""
     komutlar = {
         "uname": "uname -a",
         "os_release": "cat /etc/os-release 2>/dev/null",
@@ -325,7 +314,6 @@ def _sinyal_cagir(sinyal, adim: dict):
 
 
 def uygula(oturum, plan: dict, guclu: bool = False, kuru: bool = False, sinyal=None, en_cok: int = 50) -> dict:
-    """Plan adımlarını sırayla uygular; hata olunca durur ve geri_al komutlarını toplar."""
     adimlar = plan.get("adimlar") if isinstance(plan, dict) else None
     if not isinstance(adimlar, list):
         return {"adimlar": [], "durur": True, "geri_al": []}
@@ -427,7 +415,6 @@ def _rapor_metni(servis: str, plan: dict, sonuc: dict) -> str:
 
 
 def kanit_yuku(servis: str, plan: dict, sonuc: dict) -> dict:
-    """Plan ve uygulama sonucunu sade bir onarim.txt raporu olarak kanıt deposuna yazar."""
     metin = _rapor_metni(servis, plan if isinstance(plan, dict) else {}, sonuc if isinstance(sonuc, dict) else {})
     baslik = plan.get("baslik") if isinstance(plan, dict) else ""
     amac = plan.get("amac") if isinstance(plan, dict) else ""
@@ -448,7 +435,6 @@ def kanit_yuku(servis: str, plan: dict, sonuc: dict) -> dict:
 
 
 def geri_al(oturum, sonuc: dict) -> dict:
-    """`sonuc['geri_al']` komutlarını ters sırayla güçlü yetkiyle çalıştırır."""
     komutlar = sonuc.get("geri_al") if isinstance(sonuc, dict) else None
     if not isinstance(komutlar, list):
         return {"adimlar": [], "tamam": True}

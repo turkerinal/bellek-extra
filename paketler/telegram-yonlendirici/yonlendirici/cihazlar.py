@@ -1,9 +1,3 @@
-"""İki cihaz ayarı, ileti/düğme etiketleri ve cihazlar arası iş/ileti.
-
-Taşıma bellek'in kasa kutusudur (`bellek kutu`, S-198): özel GitHub kasası üzerinden, imzalı ve SSH'siz. Cihazlar ayrı
-ağlarda olabilir. Bu modül yalnız yerel `bellek kutu` komutunu çağırır; ağ işini kutu servisi yapar.
-"""
-
 from __future__ import annotations
 
 import json
@@ -32,7 +26,6 @@ class CihazHata(Exception):
 
 
 def iki_cihaz(ayar: dict) -> dict | None:
-    """Doğrulanmış `iki_cihaz` ayarı; blok yoksa None (tek cihaz, eski davranış)."""
     c = ayar.get("iki_cihaz")
     if c is None:
         return None
@@ -54,8 +47,6 @@ def iki_cihaz(ayar: dict) -> dict | None:
 
 
 def kutu_cihazi(ayar: dict) -> dict | None:
-    """`iki_cihaz` ayarı olmadan (tek bot) iş verilebilecek cihazlar: `bellek kutu`da eşleşmiş olanlar. Yoksa None.
-    Nöbeti açmaz; yalnız iş vermeye ve izlemeye yarar."""
     kasa = os.path.expanduser(str(ayar.get("bellek_vault") or (ayar.get("dizinler") or [""])[0]))
     c = {"rol": "tek", "ajan": "claude", "bellek": os.path.join(kasa, "bellek")}
     if not kasa or not os.path.isfile(c["bellek"]):
@@ -74,7 +65,6 @@ ARAC = {"opencode": "OpenCode", "claude": "Claude Code", "codex": "Codex", "agy"
 
 
 def okuma_adlari(c, d):
-    """Nöbetin tek eşini değiştirmeden diğer eşlerin de özetlerini oku."""
     return list(dict.fromkeys([*es_adlari(c), *(e["ad"] for e in d.get("esler", [])
                                                   if _AD.fullmatch(e.get("ad") or ""))]))
 
@@ -102,13 +92,10 @@ def oturumlar(d, ad):
 
 
 def ad_bul(cihaz: dict, ad: str) -> str | None:
-    """Yazılan ad (büyük/küçük harf fark etmez) → cihazın asıl adı."""
     return next((a for a in (cihaz["ad"], *es_adlari(cihaz)) if a.lower() == ad.lower()), None)
 
 
 class CihazTelegram(Telegram):
-    """Giden düğmelere cihaz harfi, yedeğin iletilerine cihaz adı ekler; gelen basışın sahibi böyle bilinir."""
-
     def __init__(self, token: str, cihaz: dict, **ek):
         super().__init__(token, **ek)
         self._onek = f"{ISARET}{cihaz['ad']}\n" if cihaz["rol"] == "yedek" else ""
@@ -126,13 +113,11 @@ class CihazTelegram(Telegram):
 
 
 def dugme_sahibi(veri: str) -> tuple[str, str]:
-    """callback_data → (rol, etiketsiz veri). Etiketsiz düğme ana cihazındır (bellek'in ve eski sürümün düğmeleri)."""
     if veri[:2] == "y~":
         return "yedek", veri[2:]
     return "ana", veri[2:] if veri[:2] == "a~" else veri
 
 
-# -------------------------------------------------------------------- kasa kutusu
 def _kutu(cihaz: dict, *argv: str, girdi: str = "", sure: float = 40) -> str:
     try:
         p = subprocess.run([cihaz["bellek"], "kutu", *argv], input=girdi, capture_output=True, text=True, errors="replace",
@@ -157,7 +142,6 @@ def _json(metin: str, tur):
 
 
 def durum(cihaz: dict) -> dict:
-    """{"esler": [...], "isler": [...], "hata", "izle"}; ağa çıkmaz."""
     return _json(_kutu(cihaz, "durum", "--json"), dict)
 
 
@@ -194,7 +178,6 @@ def gorulme(cihaz: dict, d: dict) -> str:
 
 
 def gecen(zaman, bicim) -> str:
-    """Kutu kaydındaki ISO zamandan bu yana geçen süre; okunamazsa boş."""
     try:
         return bicim(time.time() - datetime.fromisoformat(str(zaman)).timestamp())
     except ValueError:
@@ -208,7 +191,6 @@ def is_satiri(r: dict) -> str:
 
 
 def is_bul(d: dict, iid: str) -> dict:
-    """Tam kimlik ya da sondaki 6 haneli kısa ad."""
     r = [x for x in d.get("isler") or [] if x["id"] == iid or (len(iid) == 6 and x["id"].endswith("-" + iid))]
     if len(r) != 1:
         raise CihazHata(f"böyle bir iş yok: {iid}")
@@ -216,7 +198,6 @@ def is_bul(d: dict, iid: str) -> dict:
 
 
 def surdur(cihaz: dict, r: dict, metin: str, anahtar: str = "") -> dict:
-    """Bitmiş işin devamı, işi yapan cihazda. Projeli iş kendi dalından sürer."""
     if r["durum"] not in SON_DURUMLAR:
         raise CihazHata(f"iş {r['yapan_ad']} üzerinde henüz bitmedi; bitince yanıtlayın ya da durdurun")
     devam = r["id"] if r.get("dal") else ""
@@ -227,19 +208,16 @@ def surdur(cihaz: dict, r: dict, metin: str, anahtar: str = "") -> dict:
 
 
 def coz(cihaz: dict, r: dict) -> dict:
-    """Çakışan ya da testi geçmeyen işi bir kez daha dener (aynı düğmeye iki kez basmak ikinci iş açmaz)."""
     return surdur(cihaz, r, f"'{r['baslik']}' işi birleştirilemedi. Değişiklikler bu dalda. Çakışma işaretleri varsa iki tarafın "
                             f"amacını koruyarak çöz; test kaldıysa nedenini düzelt.\n\nSonuç:\n{(r.get('ozet') or '')[:3000]}",
                   anahtar=f"coz:{r['id'][-40:]}")
 
 
-# -------------------------------------------------------------------- öteki cihazdan gelen güncellemeler
 def gelen_dizini():
     return A.DURUM_DIZINI / "gelen"
 
 
 def gelen_yaz(u) -> int:
-    """Güncellemeyi yerel sıraya koyar. Aynı update_id bir kez durur."""
     if not isinstance(u, dict) or not A._tam_sayi(u.get("update_id")) or u["update_id"] < 0:
         raise ValueError("güncelleme değil")
     d = gelen_dizini()
@@ -249,13 +227,12 @@ def gelen_yaz(u) -> int:
 
 
 def gelenleri_al(cihaz: dict) -> int:
-    """Kutudaki iletileri yerel sıraya taşır; sıraya yazılmadan "gördüm" denmez."""
     n = 0
     for i in _json(_kutu(cihaz, "gelen"), list):
         try:
             gelen_yaz(i.get("veri"))
             n += 1
         except ValueError:
-            pass  # bozuk ileti kutuda dönüp durmasın
+            pass
         _kutu(cihaz, "gordu", i["kimden"], "--anahtar", i["anahtar"])
     return n

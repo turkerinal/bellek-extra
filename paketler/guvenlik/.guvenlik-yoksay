@@ -1,4 +1,1 @@
-# guvenlik: bilinçli sahte sırlar
-# Testler gerçek biçimli ama sahte anahtarlarla (AWS'in belgelerindeki örnek anahtar gibi) sır taramasını sınar.
-# Bunlar sızıntı değildir; tarama sonucunu kirletmesinler.
 tests/

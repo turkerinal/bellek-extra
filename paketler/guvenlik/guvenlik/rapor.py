@@ -1,5 +1,3 @@
-"""rapor.md, birleşik rapor ve kısa özet satırları."""
-
 from . import bulgu, kanit
 from .temiz import md, md_kod, metin
 
@@ -38,7 +36,6 @@ def _acik_kapali(liste: list[dict]) -> tuple[list[dict], list[dict]]:
 
 
 def _eksikler(bilgi: dict) -> list[str]:
-    """Sonucu eksik bırakan adımlar (Markdown'a hazır). Boş liste: bilinen bir eksik yok."""
     adimlar = bilgi.get("adimlar") or []
     if bilgi.get("tur") == "denetim":
         ek = bilgi.get("ek") or {}
@@ -55,7 +52,6 @@ def _eksikler(bilgi: dict) -> list[str]:
 
 
 def _sonuc(acik: list[dict], eksik: list[str]) -> str:
-    """Raporun başındaki 2-4 cümle."""
     s = sayim(acik)
     acil = s["kritik"] + s["yuksek"]
     dagilim = sayim_metni(s).replace("yuksek", "yüksek").replace("dusuk", "düşük")
@@ -149,15 +145,11 @@ def rapor_md(bilgi: dict, liste: list[dict]) -> str:
     return "\n".join(satir).rstrip() + "\n"
 
 
-# --- birleşik rapor ---------------------------------------------------------------------------------------
-
 def _ana_tur(bilgi: dict) -> str:
-    """'ag-kesfet' ve 'ag-tara' aynı bölümdedir."""
     return str(bilgi.get("tur") or "").split("-")[0]
 
 
 def _birlestir(kosular: list[tuple[dict, list[dict]]]) -> dict[tuple[str, str], list[dict]]:
-    """(tür, hedef) -> bulgular. Yinelenen bulguda ilk (en yeni) kayıt kalır; ciddiyet ve açıklık düşürülmez."""
     gruplar: dict[tuple[str, str], list[dict]] = {}
     gorulen: dict[str, dict] = {}
     for bilgi, liste in kosular:
@@ -179,7 +171,6 @@ def _birlestir(kosular: list[tuple[dict, list[dict]]]) -> dict[tuple[str, str], 
 
 
 def genel_md(kosular: list[tuple[dict, list[dict]]]) -> str:
-    """Verilen koşuların (bilgi, bulgular) tek raporu."""
     kosular = sorted(kosular, key=lambda k: str(k[0].get("baslangic") or ""), reverse=True)
     gruplar = _birlestir(kosular)
     acik, _ = _acik_kapali([b for grup in gruplar.values() for b in grup])
@@ -220,12 +211,11 @@ def genel_md(kosular: list[tuple[dict, list[dict]]]) -> str:
 
 
 def kisa_ozet(bilgi: dict, liste: list[dict], en_cok: int = 8) -> list[str]:
-    """Varsayılan CLI çıktısı: en çok ~20 satır."""
     s = sayim(liste)
     satir = [f"koşu: {metin(bilgi['ad'])}", f"açık bulgular: {sayim_metni(s)}"]
     adimlar = bilgi.get("adimlar", [])
     tamam = [metin(a["ad"]) for a in adimlar if a["durum"] == "tamam"]
-    nedenler: dict[str, list[str]] = {}  # aynı neden bir kez yazılır: "nmap, lynis (yok)"
+    nedenler: dict[str, list[str]] = {}
     for a in adimlar:
         if a["durum"] == "atlandi":
             ad = metin(a["ad"])

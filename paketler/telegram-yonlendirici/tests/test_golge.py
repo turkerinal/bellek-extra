@@ -1,5 +1,3 @@
-"""Sessiz gölge STT, ses arşivi ve ses.model testleri (gerçek model, Telegram ve systemd yok)."""
-
 from __future__ import annotations
 
 import hashlib
@@ -77,7 +75,6 @@ class AyarVeKomutTest(unittest.TestCase):
         self.assertEqual(g["bellek_siniri"], "2G")
         self.assertTrue(g["systemd_run"])
 
-        # PATH'te ses yoksa ~/.local/bin/ses
         with mock.patch("shutil.which", return_value=None):
             g2 = GOLGE.golge_ayari({"ses": {"golge": True}})
         self.assertTrue(g2["ses_komutu"].endswith("/.local/bin/ses"))
@@ -208,19 +205,15 @@ class PinVeYasakDizinTest(unittest.TestCase):
                 "XDG_STATE_HOME": str(ev / ".local/state"),
                 "XDG_DATA_HOME": str(ev / ".local/share"),
             }):
-                # /tmp (varsayılan _TMP_KOK ile)
                 self.assertIsNotNone(ARSIV.yasak_dizin_nedeni("/tmp/ses-arsivi"))
-                # Diğer yasak dizinler (_TMP_KOK'u dışlayarak her kuralı ayrı doğrula)
                 with mock.patch.object(ARSIV, "_TMP_KOK", Path("/__yasak_tmp_yok__")):
                     self.assertIn(".local/share/telegram-yonlendirici",
                                   ARSIV.yasak_dizin_nedeni(ev / ".local/share/telegram-yonlendirici/arsiv"))
                     self.assertIn(".local/state", ARSIV.yasak_dizin_nedeni(ev / ".local/state/arsiv"))
                     self.assertIn(".config", ARSIV.yasak_dizin_nedeni(ev / ".config/arsiv"))
                     self.assertIn("git deposu", ARSIV.yasak_dizin_nedeni(git_alt))
-                    # Güvenli dizin kabul edilir
                     self.assertIsNone(ARSIV.yasak_dizin_nedeni(ev / ".local/share/ses-arsivi"))
 
-                    # Yasak dizine kayıt yapılmaz, uyarı günlüğe yazılır
                     notlar = []
                     sonuc = ARSIV.arsive_kaydet(
                         {"ses": {"arsiv": {"acik": True, "dizin": str(ev / ".config/arsiv")}}},
@@ -272,7 +265,6 @@ class ArsivBirimTest(unittest.TestCase):
         self.assertIsNone(k["metinler"]["whisper-turbo"]["tepe_mb"])
         self.assertEqual(k["metinler"]["whisper-turbo"]["cikis"], 0)
 
-        # Bilinmeyen ek alan ve bozuk satır ekle, sonra tinyasr sonucu ekle → ikisi de korunur
         k["degerlendirme"] = "kusursuz"
         dizin_yol.write_text("{bozuk json satiri\n" + json.dumps(k, ensure_ascii=False) + "\n", encoding="utf-8")
         ok = ARSIV.arsiv_metin_ekle(
@@ -288,7 +280,6 @@ class ArsivBirimTest(unittest.TestCase):
         self.assertEqual(guncel["metinler"]["tinyasr"]["metin"], "Merhaba")
         self.assertEqual(guncel["metinler"]["tinyasr"]["tepe_mb"], 120.2)
 
-        # Aynı sha256 ve aynı file_unique_id tekrar yazılmaz
         r_dup1 = ARSIV.arsive_kaydet(
             ayar, veri, model_adi="whisper-turbo", metin="farklı", sn=1.0,
             ses_obj={"file_unique_id": "uid-baska"}, mid=43,
@@ -341,12 +332,10 @@ class GolgeKuyrukTest(unittest.TestCase):
         notlar = []
         ev0 = kuyruk.ekle(g, b"0", calistir=calistir, gunluk=lambda *a: notlar.append(a))
         self.assertTrue(ilk_basladi.wait(5))
-        # 1 çalışıyor + 3 kuyrukta kabul edilir
         ev1 = kuyruk.ekle(g, b"1", calistir=calistir, gunluk=lambda *a: notlar.append(a))
         ev2 = kuyruk.ekle(g, b"2", calistir=calistir, gunluk=lambda *a: notlar.append(a))
         ev3 = kuyruk.ekle(g, b"3", calistir=calistir, gunluk=lambda *a: notlar.append(a))
         self.assertTrue(all(e is not None for e in (ev0, ev1, ev2, ev3)))
-        # 5. iş atlanır
         ev4 = kuyruk.ekle(g, b"4", calistir=calistir, gunluk=lambda *a: notlar.append(a))
         self.assertIsNone(ev4)
         self.assertTrue(any("atlandı" in " ".join(map(str, n)) for n in notlar))
@@ -359,7 +348,6 @@ class GolgeKuyrukTest(unittest.TestCase):
 
 
 class BotUctanUcaSesTest(Ortam):
-    """Gerçek Bot._ses_isle üzerinden uçtan uca gölge, arşiv, PIN, 1 GB ve ses.model testleri."""
     oc_sinifi = SahteOC
     setUp = test_ses.BotSesAkisiTest.setUp
     _kancala = test_ses.BotSesAkisiTest._kancala
@@ -417,7 +405,6 @@ class BotUctanUcaSesTest(Ortam):
             self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
             self.bekle_hepsi()
             gecen = time.monotonic() - bas
-            # Ana yol gölgeyi beklemeden bitti!
             self.assertLess(gecen, 2.0)
             self.assertTrue(golge_basladi.wait(5))
             self.assertEqual(sira[:3], ["whisper_bas", "whisper_son", "golge_bas"])
@@ -428,7 +415,6 @@ class BotUctanUcaSesTest(Ortam):
         self.assertEqual(satirlar[0]["metinler"]["whisper-turbo"]["metin"], "testleri çalıştır")
         self.assertEqual(satirlar[0]["metinler"]["tinyasr"]["metin"], "Testleri çalıştır.")
         self.assertEqual(satirlar[0]["metinler"]["tinyasr"]["tepe_mb"], 110.5)
-        # Ek Telegram iletisi veya düğmesi yok
         self.assertTrue(all(g.get("dugmeler") is None for g in self.tg.giden))
         self.assertEqual(sum(1 for g in self.tg.giden if g["metin"].startswith("🎤")), 1)
 
@@ -447,7 +433,6 @@ class BotUctanUcaSesTest(Ortam):
         self._arsiv_hazirla(golge={"acik": True, "ses_komutu": "/sahte/ses", "systemd_run": False})
         self._yeni_kuyruk()
 
-        # 1) Whisper metninde PIN → arşivlenmez
         self.bot.stt_coz = lambda d: {"text": "onay kodu 4829", "duration": 1.0}
         with mock.patch.object(GOLGE, "alt_surec_calistir") as cal:
             self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
@@ -455,13 +440,11 @@ class BotUctanUcaSesTest(Ortam):
         cal.assert_not_called()
         self.assertEqual(_dizin_satirlari(self.arsiv_dizin), [])
 
-        # 2) Whisper hata verirse → arşivlenmez
         self.bot.stt_coz = mock.Mock(side_effect=SES.SesHatasi("çöktü"))
         self.bot.isle(self.ses_guncelleme(uid=2, mid=11))
         self.bekle_hepsi()
         self.assertEqual(_dizin_satirlari(self.arsiv_dizin), [])
 
-        # 3) Uzak onay kodu beklenirken gelen ses → normal metin olsa bile arşivlenmez
         self.bot.stt_coz = lambda d: {"text": "tamam devam et", "duration": 1.0}
         self.bot.uzak_onay.kod_bekleyen["istek1"] = {"id": "istek1", "sohbet": self.bot.chat, "bitis": time.time() + 60}
         self.bot.isle(self.ses_guncelleme(uid=3, mid=12))
@@ -469,7 +452,6 @@ class BotUctanUcaSesTest(Ortam):
         self.bot.uzak_onay.kod_bekleyen.clear()
         self.assertEqual(_dizin_satirlari(self.arsiv_dizin), [])
 
-        # 4) Whisper temiz, arşivlendi; sonra TinyASR PIN buldu → kayıt ve ses dosyası silinir!
         silindi = threading.Event()
         eski_sil = ARSIV.arsiv_sil
 
@@ -492,10 +474,8 @@ class BotUctanUcaSesTest(Ortam):
     def test_bir_gb_haberi_yalniz_bir_kez_gider_ve_silmez(self):
         self._arsiv_hazirla()
         with mock.patch.object(ARSIV, "BOYUT_UYARI_BAYT", 5):
-            # İlk ses → 1 GB eşiği aşılır, bir kez haber gider
             self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
             self.bekle_hepsi()
-            # İkinci farklı ses → haber tekrar gitmez, hiçbir dosya silinmez
             self.tg.dosya_bayt = b"OggS-ikinci-farkli-ses-dosyasi"
             u2 = self.ses_guncelleme(uid=2, mid=11)
             u2["message"]["voice"]["file_unique_id"] = "uniq-2"
@@ -540,7 +520,6 @@ class BotUctanUcaSesTest(Ortam):
         whisper_mock = mock.Mock(return_value={"text": "whisper yedek", "duration": 1.5})
         self.bot.stt_coz = whisper_mock
 
-        # 1) TinyASR başarılı → whisper hiç koşmaz, gölge durur, arşiv sürer
         with mock.patch.object(GOLGE, "alt_surec_calistir",
                                return_value=(0, _sarma_cikti("tinyasr metni", duration=2.2, tepe_rss_mb=95.0), "")):
             self.bot.isle(self.ses_guncelleme(uid=1, mid=10))
@@ -553,7 +532,6 @@ class BotUctanUcaSesTest(Ortam):
         self.assertEqual(list(satirlar[0]["metinler"]), ["tinyasr"])
         self.assertEqual(satirlar[0]["metinler"]["tinyasr"]["tepe_mb"], 95.0)
 
-        # 2) TinyASR çökerse / kurulu değilse → o iletide whisper'a düşer
         self.tg.dosya_bayt = b"OggS-ikinci-ses"
         u2 = self.ses_guncelleme(uid=2, mid=11)
         u2["message"]["voice"]["file_unique_id"] = "uniq-2"
@@ -568,7 +546,6 @@ class BotUctanUcaSesTest(Ortam):
         self.assertEqual(len(satirlar), 2)
         self.assertEqual(satirlar[1]["metinler"]["whisper-turbo"]["metin"], "whisper yedek")
         self.assertEqual(satirlar[1]["metinler"]["tinyasr"]["cikis"], 127)
-        # Hiçbir ek Telegram düğmesi yok
         self.assertTrue(all(g.get("dugmeler") is None for g in self.tg.giden))
 
     def test_kuyruk_dolunca_golge_atlandi_ama_ses_yine_arsivlenir(self):

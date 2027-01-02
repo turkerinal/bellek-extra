@@ -1,10 +1,3 @@
-"""Kod taraması: gitleaks, osv-scanner, bandit ve yerleşik sır deseni taraması.
-
-Ağ hedefine gitmez; kapsam kaydı gerekmez. osv-scanner OSV'ye paket adı ve sürümü, git commit
-kimliği, projeye kopyalanmış C/C++ kitaplıkları için de dosya yolu ve özeti sorar; kimi bildirim dosyasında geçişli
-bağımlılıkları bulmak için deps.dev'e de paket adı gider. Hiçbiri kaynak kodu göndermez.
-"""
-
 import fnmatch
 import glob
 import math
@@ -20,7 +13,6 @@ ATLANAN_DIZINLER = {".git", "node_modules", ".venv", "venv", "__pycache__", ".to
 AZAMI_BOYUT = 1_000_000
 AZAMI_DOSYA = 20_000
 
-# (kural, desen, ciddiyet, başlık). Desenlerin sır grubu 'sir' adını taşır.
 SIR_DESENLERI = [
     ("aws-erisim-anahtari", re.compile(r"\b(?P<sir>(?:AKIA|ASIA)[0-9A-Z]{16})\b"), "yuksek", "AWS erişim anahtarı"),
     ("github-belirteci", re.compile(r"\b(?P<sir>gh[pousr]_[A-Za-z0-9]{36,})\b"), "yuksek", "GitHub belirteci"),
@@ -50,7 +42,6 @@ YOKSAY_DOSYASI = ".guvenlik-yoksay"
 
 
 def yoksay_desenleri(kok: Path) -> list[str]:
-    """`<proje>/.guvenlik-yoksay`: her satır bir desen; `#` yorum, `dizin/` dizin önekidir."""
     try:
         metin = (kok / YOKSAY_DOSYASI).read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -64,7 +55,6 @@ def yoksay_desenleri(kok: Path) -> list[str]:
 
 
 def yoksayilan(goreli_yol: str, desenler: list[str]) -> bool:
-    """Göreli yol desenlerden birine uyuyor mu? `tests/` dizin öneki, `**` her derinlik, `*` tek parça."""
     yol = str(goreli_yol or "").replace("\\", "/")
     while yol.startswith("./"):
         yol = yol[2:]
@@ -84,7 +74,6 @@ def yoksayilan(goreli_yol: str, desenler: list[str]) -> bool:
 
 
 def _konum_yolu(konum: str) -> str:
-    """`src/a.py:12` → `src/a.py` (yalnız sondaki sayı satır numarasıdır)."""
     parca = str(konum or "").rsplit(":", 1)
     return parca[0] if len(parca) == 2 and parca[1].isdigit() else str(konum or "")
 
@@ -99,7 +88,6 @@ def entropi(s: str) -> float:
 
 
 def _dosyalar(kok: Path, desenler: list[str] | None = None, kesildi: list | None = None):
-    """Taranacak dosyalar; sınır aşılıp yarıda kalırsa `kesildi`ye işaret konur."""
     desenler = desenler or []
     sayac = 0
     for dizin, altlar, dosyalar in os.walk(kok):
@@ -123,7 +111,6 @@ def _dosyalar(kok: Path, desenler: list[str] | None = None, kesildi: list | None
 
 def sir_tara(kok: Path, hedef: str, ham: str = "", desenler: list[str] | None = None,
              kesildi: list | None = None) -> list[dict]:
-    """Yerleşik sır deseni taraması. Kanıtta sır maskelenir; `.guvenlik-yoksay` desenleri elenir."""
     if desenler is None:
         desenler = yoksay_desenleri(kok)
     sonuc = []
@@ -155,14 +142,12 @@ def sir_tara(kok: Path, hedef: str, ham: str = "", desenler: list[str] | None = 
 
 
 def _python_var(kok: Path) -> bool:
-    """Bakılamayan dosya kaldıysa da True: bandit çalışıp kendisi görsün."""
     kesildi: list = []
     return any(yol.suffix == ".py" for yol in _dosyalar(kok, kesildi=kesildi)) or bool(kesildi)
 
 
 def _bandit_haric(hedef: str) -> str:
-    """bandit deseni tam yolla eşler: `*/build/*`, ~/build altındaki projenin bütün dosyalarını atlardı."""
-    kok = glob.escape(hedef).replace(",", "?")  # virgül desen ayracı
+    kok = glob.escape(hedef).replace(",", "?")
     return ",".join(f"{kok}/{ara}{d}/*" for d in sorted(ATLANAN_DIZINLER) for ara in ("", "*/"))
 
 
@@ -188,7 +173,7 @@ def tara(dizin: str, argv: list[str] | None = None) -> dict:
                                                    "-x", _bandit_haric(hedef)],
                        h("bandit.json"), hedef, kok=hedef)
     else:
-        kosu.tamam("bandit", not_="Python dosyası yok")  # bakılacak dosya kalmadı: eski bulgular kapanabilir
+        kosu.tamam("bandit", not_="Python dosyası yok")
 
     import time
     bas = time.monotonic()
@@ -200,6 +185,5 @@ def tara(dizin: str, argv: list[str] | None = None) -> dict:
         kosu.tamam("yerlesik-sir", round(time.monotonic() - bas, 2), len(yerlesik))
     b += yerlesik
     if desenler:
-        # Dış araçlar yoksayma dosyasını bilmez: bulguları konuma göre burada eleriz.
         b = [x for x in b if not yoksayilan(_konum_yolu(x.get("konum", "")), desenler)]
     return kosu.bitir(b)

@@ -1,5 +1,3 @@
-"""onay.py: sahte bellek motoruyla onay köprüsü. Gerçek motor hiç çalışmaz."""
-
 import json
 import os
 import sys
@@ -41,7 +39,6 @@ class OnayTest(Temel):
         ayar.json_yaz(ayar.ayar_dosyasi(), a)
 
     def motor_yaz(self, govde, tam=False, **moduller):
-        """`govde` ask_consent'in gövdesidir; `tam` ise yetki.py'nin tamamı."""
         self.motor.mkdir(parents=True, exist_ok=True)
         (self.motor / "__init__.py").write_text("", encoding="utf-8")
         if not tam:
@@ -108,7 +105,7 @@ with open({str(self.kayit)!r}, "w", encoding="utf-8") as f:
         ortam = json.loads(self.kayit.read_text(encoding="utf-8"))["ortam"]
         self.assertEqual((ortam["BELLEK_ONAY_KODU"], ortam["BELLEK_ONAY_BEKLE"]), ("0042", "1"))
         self.assertNotIn("/sahte", [ortam.get(k) for k in onay.ENGELLI_ORTAM])
-        self.assertEqual(set(onay.ENGELLI_ORTAM) & set(ortam), {"HOME"})  # hesabın gerçek ev klasörü
+        self.assertEqual(set(onay.ENGELLI_ORTAM) & set(ortam), {"HOME"})
 
     def test_kod_iletisi_aynen_tasinir(self):
         ileti = "kullanıcı onayı gerekiyor. Onay kodu: 0042.\nRun `BELLEK_ONAY_BEKLE=1 ` \"in front\" — ‹şimdi›"
@@ -154,7 +151,7 @@ return False""")
                 os.dup2(fd, i)
                 os.close(fd)
         self.assertIn("onay verilmedi", ileti)
-        self.assertIn("onaylandı", cikti.read_text(encoding="utf-8"))  # soru kullanıcının terminaline ulaşır
+        self.assertIn("onaylandı", cikti.read_text(encoding="utf-8"))
 
     def test_stdin_motora_acik(self):
         self.motor_yaz("import sys; return sys.stdin.readline() == '4821\\n'")
@@ -179,7 +176,6 @@ return False""")
             os.kill(int(pid.read_text()), 0)
 
     def test_motorun_ayrik_sureci_bekletmez(self):
-        # Motor Telegram bekleyicisini ayrık başlatır; sonuç borusu ona geçerse iste() onun bitmesini beklerdi.
         self.motor_yaz("import subprocess, sys\nsubprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)'], "
                        "close_fds=False, start_new_session=True)\nreturn True")
         basla = time.monotonic()

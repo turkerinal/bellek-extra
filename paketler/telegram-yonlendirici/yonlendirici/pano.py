@@ -1,5 +1,3 @@
-"""Eşleşmiş kullanıcıya bellek durumunun yalnız sabit etiketli, sayısal özeti."""
-
 import json
 import os
 import stat
@@ -8,7 +6,6 @@ from pathlib import Path
 
 ZAMAN_ASIMI_SN = 10
 _DURUM = {"yeşil": "🟢 yeşil", "sarı": "🟡 sarı", "kırmızı": "🔴 kırmızı"}
-# Kısa bir metin bile hassas olabilir; tanınmayan senkron ifadelerini aktarma.
 _SENKRON = {"güncel", "eşit", "ileride", "geride", "ayrışmış", "bekliyor", "kapalı", "açık",
             "yerel", "uzak yok", "çakışma", "hata", "bilinmiyor", "kritik", "okunamadı", "uyarı", "tamam"}
 _KASA_UYARISI = "⚠️ Pano için bellek_vault ayarında güvenilir bir kasa belirtin ve izinlerini kontrol edin."
@@ -67,7 +64,6 @@ def pano_metni(bellek_vault: str | None) -> str:
     except (OSError, ValueError, RuntimeError):
         return _KASA_UYARISI
 
-    # Öneri kanalındaki insan yetkilerini isteme, stderr'i JSON'a karıştırma.
     try:
         sonuc = subprocess.run(["./bellek", "status", "--json"], cwd=kasa,
                                env=dict(os.environ, BELLEK_VAULT=str(kasa)), stdin=subprocess.DEVNULL,

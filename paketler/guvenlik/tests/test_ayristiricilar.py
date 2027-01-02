@@ -1,5 +1,3 @@
-"""Her dış aracın ayrıştırıcısı: gerçekçi örnek çıktı, bozuk girdi, sır maskesi, göreli yol."""
-
 import json
 import unittest
 

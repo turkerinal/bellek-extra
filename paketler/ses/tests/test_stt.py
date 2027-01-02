@@ -1,7 +1,3 @@
-"""ses stt (TinyASR) birim testleri (ağ ve cargo gerekmez) ve SES_STT_CANLI=1 canlı testi.
-
-Çalıştırma (paket klasöründen): python3 -m unittest discover -s tests -q
-"""
 import gzip
 import hashlib
 import io
@@ -20,8 +16,8 @@ from unittest import mock
 PAKET = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PAKET))
 
-import ses  # noqa: E402
-from ses import cli, stt, stt_isci  # noqa: E402
+import ses
+from ses import cli, stt, stt_isci
 
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -43,7 +39,6 @@ class _SahteYanit:
 
 
 def _sahte_indirici_yap(cagrilar: list[str], *, boz_url: str | None = None):
-    """Gerçek ağ olmadan kilit doğrulamasına uyumlu geçici dosyalar yazar."""
     def indir(url: str, hedef: Path, beklenen_sha256: str, azami_boyut: int, *, tam_boyut=None, zaman_asimi=60):
         cagrilar.append(url)
         if boz_url and boz_url in url:
@@ -83,7 +78,7 @@ class KilitSemaTesti(unittest.TestCase):
             self.assertRegex(sha, HEX64, yol)
 
         modeller = k["modeller"]
-        self.assertEqual(len(modeller), 39)  # 38 dil paketi + silero_vad.onnx.gz
+        self.assertEqual(len(modeller), 39)
         self.assertIn(stt.VAD_GZ_AD, modeller)
         self.assertEqual(modeller[stt.VAD_GZ_AD]["diller"], [])
 
@@ -235,7 +230,7 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         self.assertFalse(any(p.name.startswith(".ses-stt-hazirlik-") for p in stt.stt_data_dir().parent.iterdir()))
 
         c2, d2 = [], []
-        with mock.patch("shutil.which", return_value=None):  # kitaplık kurulu: cargo bile gerekmez
+        with mock.patch("shutil.which", return_value=None):
             cfg2 = stt.stt_kur("tr,en", indirici=_sahte_indirici_yap(c2), derleyici=_sahte_derleyici_yap(d2))
         self.assertEqual(d2, [])
         self.assertEqual(len(c2), 1)
@@ -274,7 +269,6 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         self.assertIsNotNone(stt.stt_load_config())
         self.assertTrue((stt.stt_data_dir() / stt.LIB_AD).is_file())
 
-        # TTS yeniden kurulup bu kez STT kaldırılır -> TTS sağlam kalır
         self._temiz_cikti()
         with mock.patch("subprocess.run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)), \
                 mock.patch("shutil.which", return_value=None):
@@ -332,7 +326,6 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         indir1, derle1 = [], []
 
         def sahte_kur(dil="tr"):
-            # TTS ayarı ve sunucu dosyası STT başlamadan önce yazılmış olmalı
             self.assertIsNotNone(ses.load_config())
             self.assertTrue((ses.data_dir() / "ses_sunucu.py").is_file())
             sira.append("stt")
@@ -353,7 +346,6 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         self.assertTrue(out["stt"]["enabled"])
         self.assertEqual(out["stt"]["models"], ["tr-az.tzf"])
 
-        # Yeniden `ses kur` kurulu STT'yi yeniden indirmez
         self._temiz_cikti()
         indir2, derle2 = [], []
         with mock.patch("subprocess.run", fake_run), \
@@ -386,16 +378,13 @@ class SttKurulumVeCliTesti(unittest.TestCase):
                 mock.patch("shutil.which", return_value=None):
             rc = cli.ana(["kur", "--json"])
         self.assertEqual(rc, 1)
-        # TTS ayarı ve sunucu dosyası sağlam durur
         cfg = ses.load_config()
         self.assertIsNotNone(cfg)
         self.assertTrue(Path(cfg["server"]).is_file())
-        # --json çıktısı geçerli JSON ve STT hatasını taşır
         out = json.loads(self.stdout.getvalue())
         self.assertTrue(out["enabled"])
         self.assertFalse(out["stt"]["enabled"])
         self.assertIn("cargo", out["stt"]["error"])
-        # stderr ön koşul uyarısı ve istenen hata biçimini içerir
         err = self.stderr.getvalue()
         self.assertIn("uyarı", err)
         self.assertIn("seslendirme kuruldu ama STT kurulamadı:", err)
@@ -460,7 +449,6 @@ class SttKurulumVeCliTesti(unittest.TestCase):
         ses_dosya = Path(self.tmp.name) / "ornek.wav"
         ses_dosya.write_bytes(b"RIFF")
 
-        # Sahte işçi ile normal ve --sozcukler çıktısı
         def sahte_run(cmd, **kw):
             d = {"text": "Merhaba dünya.", "duration": 1.25, "language": "tr"}
             if "--sozcukler" in cmd:
@@ -482,13 +470,11 @@ class SttKurulumVeCliTesti(unittest.TestCase):
             j2 = json.loads(self.stdout.getvalue())
             self.assertIn("words", j2)
 
-        # İşçi sinyalle çökerse kısa hata + çıkış 1
         with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], -signal.SIGSEGV, stdout="", stderr="")):
             self._temiz_cikti()
             self.assertEqual(cli.ana(["stt", "coz", str(ses_dosya)]), 1)
             self.assertIn("sinyal", self.stderr.getvalue())
 
-        # Kitaplık bozulursa işçi başlatılmadan reddedilir
         (stt.stt_data_dir() / stt.LIB_AD).write_bytes(b"BOZUK")
         self._temiz_cikti()
         self.assertEqual(cli.ana(["stt", "coz", str(ses_dosya)]), 1)
@@ -529,7 +515,6 @@ class IsciBirimTesti(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "ffmpeg hatası"):
                     stt_isci.coz_dosya("/x/libtinyasr.so", "/x/tr-az.tzf", "/x/vad.onnx", "tr", 1, str(ses_dosya),
                                        ffmpeg_yolu="/usr/bin/ffmpeg")
-                # '-' ile başlayan dosya adı mutlak yol olarak verilir
                 ffmpeg_cmd = m_popen.call_args[0][0]
                 i_idx = ffmpeg_cmd.index("-i")
                 self.assertTrue(os.path.isabs(ffmpeg_cmd[i_idx + 1]))

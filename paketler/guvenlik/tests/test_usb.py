@@ -1,5 +1,3 @@
-"""guvenlik usb: USB ile bağlı kendi telefon/tabletinin salt-okunur duruş denetimi. Gerçek cihaz yok; yamalı."""
-
 import unittest
 from datetime import date
 from unittest import mock
@@ -53,7 +51,7 @@ class AndroidDurus(Temel):
         self.assertIn("usb-android-eski-surum", kurallar)
         self.assertIn("usb-android-eski-yama", kurallar)
         self.assertIn("usb-android-sifrelenmemis", kurallar)
-        self.assertIn("usb-android-adb-tcp", kurallar)      # kablosuz hata ayıklama açık
+        self.assertIn("usb-android-adb-tcp", kurallar)
         self.assertIn("usb-android-rootlu", kurallar)
 
     def test_saglam_cihaz_temiz(self):
@@ -63,14 +61,12 @@ class AndroidDurus(Temel):
         self.assertEqual(usb.android_bulgular(c, props), [])
 
     def test_bos_props_temiz_degil_bakilamadi(self):
-        # Yetkili cihaz boş/eksik getprop döndürürse "0 bulgu = temiz" denmemeli: "bakılamadı" bilgisi.
         c = {"seri": "S3", "ad": "Pixel"}
         b = usb.android_bulgular(c, {"_su_var": "0"})
         self.assertEqual([x["kural"] for x in b], ["usb-android-durus-okunamadi"])
         self.assertEqual(b[0]["ciddiyet"], "bilgi")
 
     def test_salt_okunur_oneri_yok(self):
-        # Kullanıcı isteği: yalnız açık raporlanır; düzeltme önerisi üretilmez.
         c = {"seri": "S1", "ad": "t"}
         props = usb._getprop_ayristir(GETPROP_ZAYIF)
         for b in usb.android_bulgular(c, props):
@@ -97,7 +93,6 @@ class IosDurus(Temel):
 
 class Denetle(Temel):
     def test_arac_yoksa_atlanir(self):
-        # Test PATH'inde adb/ideviceinfo yok → denetim atlanır, hata değil.
         bilgi = usb.denetle(["usb"])
         self.assertEqual(bilgi["bulgu_sayisi"], 0)
         self.assertEqual(bilgi["hatalar"], [])
@@ -108,7 +103,7 @@ class Denetle(Temel):
              mock.patch.object(usb, "bagli_cihazlar", return_value=cihazlar), \
              mock.patch.object(usb, "_adb") as adb:
             bilgi = usb.denetle(["usb"])
-        adb.assert_not_called()   # güven vermemiş cihaza hiçbir okuma/komut gönderilmez
+        adb.assert_not_called()
         from guvenlik import kosu
         bulgular = kosu.bulgular_oku(kosu.kosu_bul(bilgi["ad"]))
         self.assertEqual([b["kural"] for b in bulgular], ["usb-yetkisiz"])

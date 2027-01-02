@@ -1,5 +1,3 @@
-"""Ayrıştırıcıların ortak yardımcıları."""
-
 import json
 import os
 import re
@@ -38,6 +36,5 @@ def liste(v):
 
 
 def cwe_bicimle(v):
-    """78, '78', 'CWE-78', 'CWE-78: OS Command...' -> 'CWE-78'."""
     m = re.search(r"(\d+)", str(v or ""))
     return f"CWE-{m.group(1)}" if m and str(v).strip() not in ("0", "-1") else ""

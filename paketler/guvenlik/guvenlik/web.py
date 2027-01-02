@@ -1,12 +1,3 @@
-"""Web taraması: yerleşik başlık/çerez/CORS/TLS denetimi + seviyeye göre dış araçlar.
-
-pasif: yalnız yerleşik denetimler (birkaç GET isteği, TLS el sıkışması)
-kesif: + testssl.sh, ZAP pasif tarama (spider + pasif kurallar)
-aktif: yalnız kayıtlı cihazın servisinde ve türüne yetki verilmişse:
-       web-tarama: nikto, gobuster (küçük liste) · web-enjeksiyon: sqlmap (yalnız --parametre)
-       riskli: ZAP aktif tarama
-"""
-
 import json
 import os
 import re
@@ -64,7 +55,6 @@ def _hepsi(basliklar, ad):
 
 
 def _csp_betik(csp: str) -> str:
-    """CSP'de betikleri yöneten yönerge: script-src, yoksa default-src."""
     yonergeler = {}
     for parca in csp.split(";"):
         p = parca.strip().split(None, 1)
@@ -185,14 +175,13 @@ def cors_denetimi(url, seviye, hedef) -> list[dict]:
 
 
 def _sertifika_coz(der: bytes) -> dict:
-    """Doğrulanamayan sertifikanın alanlarını okur (stdlib iç yardımcısı; yoksa boş)."""
     try:
         pem = ssl.DER_cert_to_PEM_cert(der)
         with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as f:
             f.write(pem)
             yol = f.name
         try:
-            return ssl._ssl._test_decode_cert(yol)  # noqa: SLF001
+            return ssl._ssl._test_decode_cert(yol)
         finally:
             os.unlink(yol)
     except Exception:
@@ -239,7 +228,6 @@ def tls_denetimi(url, seviye, hedef) -> list[dict]:
             elif kalan < 30:
                 sonuc.append(_b(hedef, "dusuk", "tls-sure-yaklasiyor", f"Sertifika {int(kalan)} gün içinde bitiyor",
                                 f"notAfter={son}", "Otomatik yenilemenin çalıştığını doğrulayın.", yer))
-    # Eski protokol denemesi: yerel OpenSSL izin vermezse sessizce atlanır.
     try:
         eski = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         eski.check_hostname = False
@@ -302,20 +290,14 @@ def yerlesik(url, seviye, hedef, kosu) -> list[dict]:
 
 
 def arac_hedefi(url: str) -> str:
-    """Dış araçlara verilecek hedef: yol normalize, özel karakterler yüzde kodlu.
-
-    Virgül kodlanmazsa nikto bunu hedef listesi, `*` kodlanmazsa sqlmap ek deneme noktası sayar.
-    """
     c = kapsam.hedef_coz(url)
     hedef = c["deger"][:len(c["deger"]) - len(c["sorgu"])]
-    # Yönlendirme izlenmez: sunucu /app ile /app/ adresini ayırıyorsa sondaki eğik çizgi korunmalı.
     if urlsplit(url).path.endswith("/") and not hedef.endswith("/"):
         hedef += "/"
     return hedef + quote(c["sorgu"], safe="%/:@!$&'()+;=?")
 
 
 def _zap_deseni(url: str) -> str:
-    """ZAP'ın dışına çıkamayacağı adresler: hedefin kendisi, sorgusu ve altındaki yollar."""
     c = kapsam.hedef_coz(url)
     host = f"[{c['host']}]" if ":" in c["host"] else c["host"]
     port = f":{c['port']}"
@@ -332,16 +314,9 @@ def _parametre_denetle(url: str, parametre: str) -> None:
 
 
 def _izin(kosu, arac: str, url: str, turler: list[str], tur: str, oto: bool = False) -> bool | None:
-    """True: `tur` yetkisiyle, False: yalnız keşif düzeyinde çalışabilir, None: izin düştü, çalışmasın.
-
-    Araçlar dakikalarca sürebilir: süreli yetki dolmuş ya da IP el değiştirmiş olabilir, her araçtan önce bakılır.
-    O ana kadarki bulgular kaybolmasın diye koşu düşürülmez.
-    """
     try:
         izin.dogrula(url, "kesif")
         if tur in turler:
-            # oto'da ağ kilidi (çıkış noktası MAC'i) + cihaz + özel IP her araçtan önce yeniden doğrulanır:
-            # tarama sürerken başka ağa geçilirse (ör. dizüstü kafeye bağlanır) kalan araçlar çalışmaz.
             izin.oto_aktif_dogrula(url) if oto else izin.aktif_dogrula(url, tur)
             return True
     except kapsam.KapsamHata as e:
@@ -358,7 +333,6 @@ def _yanit_veriyor(url: str, seviye: str) -> bool:
 
 
 def _zap_gezdi(rapor: Path) -> bool:
-    """ZAP hiç yanıt alamadığı hedefi raporunda site olarak yazmaz."""
     try:
         veri = json.loads(rapor.read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError, RecursionError):
@@ -372,7 +346,6 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
         raise kapsam.KapsamHata(f"bilinmeyen seviye: {seviye}")
     if oto and seviye != "aktif":
         raise kapsam.KapsamHata("oto yalnız aktif seviyede kullanılır")
-    # Hiçbir istek bu denetimden önce gitmez.
     aktif = seviye == "aktif"
     turler = ((izin.oto_aktif_dogrula(url) if oto else izin.aktif_dogrula(url)) if aktif else [])
     taban = "kesif" if aktif else seviye
@@ -391,12 +364,11 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
     if aktif:
         kosu.ek["yetkiler"] = ", ".join(turler)
     y = yerlesik(url, taban, hedef, kosu)
-    if not any(a["durum"] == "hata" for a in kosu.adimlar):  # ulaşılamayan sunucu "temiz" sayılmasın
+    if not any(a["durum"] == "hata" for a in kosu.adimlar):
         kosu.tamam("yerlesik-web", round(time.monotonic() - bas, 2), len(y))
     b += y
 
     def ulasti() -> bool:
-        """Araç bittikten sonra hedef hâlâ yanıt veriyor mu?"""
         return _yanit_veriyor(url, taban)
 
     def sure(tur: str) -> int:
@@ -411,7 +383,7 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
         elif _izin(kosu, "testssl", url, [], "") is not None:
             b += adim.arac(kosu, "testssl", lambda yol: [yol, "--jsonfile", str(h("testssl.json")), "--quiet",
                                                           "--warnings", "off", "--color", "0", arac],
-                           h("testssl.json"), hedef, basarili_kodlar=range(50))  # belirsiz bulgu başına kod artar
+                           h("testssl.json"), hedef, basarili_kodlar=range(50))
         yetkili = _izin(kosu, "zaproxy", url, turler, "riskli", oto)
         if yetkili is not None:
             b += _zap(kosu, hedef, arac, lambda: _zap_gezdi(h("zaproxy.json")) and ulasti(), aktif=yetkili,
@@ -434,7 +406,6 @@ def tara(url: str, seviye: str = "pasif", parametre: str | None = None,
     if not kapali("gobuster", "web-tarama"):
         liste = h("kelimeler.txt")
         ayar.metin_yaz(liste, KELIME_LISTESI)
-        # Yönlendirme izlememek gobuster'ın varsayılanıdır; kapatan bayrağı yoktur.
         b += adim.arac(kosu, "gobuster", lambda yol: [yol, "dir", "-u", arac, "-w", str(liste), "-q", "--no-color",
                                                        *sinir.arac_bayraklari("gobuster"),
                                                        "-o", str(h("gobuster.txt"))],
@@ -455,8 +426,6 @@ _ZAP_SH_ADAYLARI = ("/usr/share/zaproxy/zap.sh",)
 
 
 def _zap_komutu() -> str | None:
-    """zaproxy çalıştırılabilir yolu. Arch'taki `/usr/bin/zaproxy` sarmalayıcısı `./zap.sh` çağrısına `$@`
-    aktarmaz; öyle bir sarmalayıcıysa doğrudan `zap.sh` kullanılır."""
     zap = shutil.which("zaproxy")
     if not zap:
         return None
@@ -475,7 +444,6 @@ def _zap_komutu() -> str | None:
 
 
 def _zap(kosu, hedef: str, arac: str, kanit, aktif: bool, sure: int | None = None) -> list[dict]:
-    """ZAP otomasyon planı: spider + pasif kurallar (baseline eşdeğeri); aktif seviyede aktif tarama da."""
     h = kosu.ham_yol
     rapor = h("zaproxy.json")
     zap = _zap_komutu()
@@ -495,7 +463,6 @@ def _zap(kosu, hedef: str, arac: str, kanit, aktif: bool, sure: int | None = Non
                      "    parameters: {maxScanDurationInMins: 10, threadPerHost: 2, delayInMs: 100}\n")
     isler.append("  - type: report\n    parameters:\n      template: traditional-json\n"
                  f"      reportDir: {json.dumps(str(kosu.ham))}\n      reportFile: zaproxy\n")
-    # Değerler YAML'e JSON dizesi olarak yazılır: tırnak/kontrol karakteri planı bozamaz.
     plan = ("env:\n  contexts:\n    - name: guvenlik\n"
             f"      urls: [{json.dumps(arac)}]\n"
             f"      includePaths: [{json.dumps(kapsam_deseni)}]\n"

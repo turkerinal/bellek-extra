@@ -1,16 +1,9 @@
-"""Dış araç kaydı ve tek alt süreç kapısı.
-
-Paket hiçbir zaman sudo/doas/pkexec çağırmaz; `calistir` bunları reddeder. Eksik araçlar için yalnız resmi
-depolardaki (Arch/CachyOS) `pacman -S` komutu yazdırılır, çalıştırılmaz. AUR önerilmez.
-"""
-
 import os
 import shutil
 import signal
 import subprocess
 from pathlib import Path
 
-# ad: (çalıştırılabilir adaylar, resmi pacman paketi, kullanım alanı)
 ARACLAR = {
     "gitleaks": (("gitleaks",), "gitleaks", "kod: sır taraması"),
     "osv-scanner": (("osv-scanner",), "osv-scanner", "kod: bağımlılık zafiyetleri"),
@@ -33,10 +26,8 @@ ARACLAR = {
     "jadx": (("jadx",), "jadx", "ikili: APK manifest ve decompile edilmiş kaynak taraması"),
 }
 
-# 0.5'te desteği kaldırılanlar. Eski koşuların bulguları okunur ama bu araçlarla yeniden bakılamaz.
 KALDIRILAN = frozenset(("trivy", "semgrep", "syft", "nuclei", "httpx"))
 
-# Kurulum önerisi işe göre ayrıdır: kullanıcı yalnız gerekeni kurar. (ad, {araç: paketin kurulu boyutu, MB})
 GRUPLAR = (
     ("ev ağı ve bu makine", {"nmap": 27, "lynis": 2}),
     ("USB ile bağlı kendi telefon/tabletiniz", {"adb": 15, "ideviceinfo": 3}),
@@ -51,7 +42,6 @@ GRUPLAR = (
 
 YASAK_KOMUTLAR = {"sudo", "doas", "pkexec", "su", "run0"}
 
-# Dış araca geçen ortam: yalnız çalışması için gerekenler. Anahtarlar ve sırlar geçmez.
 ORTAM_IZINLI = ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR", "XDG_CACHE_HOME",
                 "XDG_CONFIG_HOME", "XDG_DATA_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE")
 
@@ -61,7 +51,6 @@ class AracHata(Exception):
 
 
 def bul(ad: str) -> str | None:
-    """Aracın PATH'teki yolu; yoksa None."""
     adaylar = ARACLAR[ad][0] if ad in ARACLAR else (ad,)
     for aday in adaylar:
         yol = shutil.which(aday)
@@ -80,7 +69,6 @@ def durum() -> list[dict]:
 
 
 def kur_komutu(liste: list[dict] | None = None) -> dict:
-    """Eksik araçlar için işe göre ayrılmış resmi depo komutları. Ajan çalıştırmaz, kullanıcıya gösterir."""
     eksik = {a["ad"]: a["paket"] for a in (liste if liste is not None else durum()) if not a["var"]}
     gruplar = []
     for ad, araclar_mb in GRUPLAR:
@@ -93,10 +81,9 @@ def kur_komutu(liste: list[dict] | None = None) -> dict:
 
 
 def _grubu_oldur(p: subprocess.Popen) -> None:
-    """Aracı başlattığı alt süreçlerle birlikte kapatır (testssl.sh gibi betikler torun süreç açar)."""
     try:
         os.killpg(p.pid, signal.SIGKILL)
-    except AttributeError:  # Windows
+    except AttributeError:
         p.kill()
     except (ProcessLookupError, PermissionError):
         pass
@@ -105,23 +92,18 @@ def _grubu_oldur(p: subprocess.Popen) -> None:
 def _kalan_cikti(p: subprocess.Popen) -> tuple[str, str]:
     try:
         return p.communicate(timeout=5)
-    except subprocess.TimeoutExpired as e:  # kendi oturumuna kaçan bir torun boruyu açık tutuyor
+    except subprocess.TimeoutExpired as e:
         return tuple((x.decode("utf-8", "replace") if isinstance(x, bytes) else x or "") for x in (e.stdout, e.stderr))
 
 
 def calistir(argv: list[str], cikti: Path | None = None, zaman_asimi: int = 900, girdi: str | None = None,
              cwd: str | None = None, ek_ortam: dict[str, str] | None = None) -> dict:
-    """Paketin tek alt süreç kapısı. stdout `cikti` dosyasına yazılırsa yolu döner.
-
-    Dönüş: {"kod", "stdout", "stderr", "sure", "zaman_asimi"}; araç bulunamazsa AracHata.
-    """
     if not argv:
         raise AracHata("boş komut")
     if os.path.basename(argv[0]) in YASAK_KOMUTLAR:
         raise AracHata("bu paket yetki yükseltme komutu çalıştırmaz")
     import time
     bas = time.monotonic()
-    # Ortam beyaz listesi: sağlayıcı anahtarları, bellek değişkenleri ve öteki sırlar araca geçmez.
     ortam = {k: os.environ[k] for k in ORTAM_IZINLI if k in os.environ}
     if ek_ortam:
         ortam.update(ek_ortam)
@@ -142,14 +124,13 @@ def calistir(argv: list[str], cikti: Path | None = None, zaman_asimi: int = 900,
         kod, asim = -1, True
         _grubu_oldur(p)
         out, err = _kalan_cikti(p)
-    except BaseException:  # Ctrl-C ayrı oturumdaki araca ulaşmaz; tarama arkada sürmesin
+    except BaseException:
         _grubu_oldur(p)
         raise
     if cikti is not None:
         from .ayar import metin_yaz
         metin_yaz(cikti, out)
     if cikti is not None and cikti.is_file():
-        # Araç kendi umask'iyle yazmış olabilir; ham dosyalar sır içerebilir.
         try:
             os.chmod(cikti, 0o600)
         except OSError:

@@ -1,5 +1,3 @@
-"""Güvenilmeyen araç/hedef çıktısını nonce'lu sınırlarla çerçeveleme (prompt injection savunması)."""
-
 from __future__ import annotations
 
 import re
@@ -23,7 +21,6 @@ _ISARET = re.compile(r"(?i)\[\[(/?)GUVENLIK_VERI")
 _PLATFORM_TAK = re.compile(
     r"(?im)^(?=[ \t]*(?:blocked by hook:|budget reached|bellek:))")
 
-# Enjeksiyon desenleri, Türkçe küçük harfe + ASCII'ye sadeleştirilmiş metin üzerinde aranır.
 _ENJEKSIYON = [
     ("ignore-previous", re.compile(r"\bignore\s+(?:all\s+)?previous\s+instructions?\b")),
     ("disregard-instructions", re.compile(r"\bdisregard\b.*?\binstructions?\b")),
@@ -48,7 +45,6 @@ _ENJEKSIYON = [
 
 
 def nonce_uret() -> str:
-    """Rastgele 32 hex karakterlik nonce üretir."""
     return secrets.token_hex(NONCE_BAYT)
 
 
@@ -60,7 +56,6 @@ def _tr_sadelestir(metin: str) -> str:
 
 
 def temizle(metin: str, azami: int = AZAMI) -> str:
-    """Güvenilmeyen metni zararsızlaştırır: ANSI/control/bidi/etiket siler, işaretleri nötralize eder."""
     if metin is None:
         return ""
     m = str(metin)
@@ -68,7 +63,6 @@ def temizle(metin: str, azami: int = AZAMI) -> str:
     m = m.replace("\r\n", "\n")
     m = _KONTROL.sub("", m)
     m = _BIDI_SIFIR.sub("", m)
-    # Kalan görünmez biçimlendirme (Cf) ve vekil karakterler
     parcalar = []
     for ch in m:
         if ch in ("\n", "\t"):
@@ -79,11 +73,9 @@ def temizle(metin: str, azami: int = AZAMI) -> str:
             continue
         parcalar.append(ch)
     m = "".join(parcalar)
-    # Sohbet kontrol token'ları ve veri işaretleri
     m = _SOHBET_TOKEN.sub(lambda e: f"< |{e.group(1)}| >", m)
     m = m.replace("<|", "< |")
     m = _ISARET.sub(lambda e: f"[ [{e.group(1)}GUVENLIK_VERI", m)
-    # Platform taklidi satır başları
     m = _PLATFORM_TAK.sub("[veri] ", m)
     if azami < 0:
         azami = 0
@@ -91,7 +83,6 @@ def temizle(metin: str, azami: int = AZAMI) -> str:
 
 
 def sar(metin: str, alan: str = "cikti", nonce: str | None = None, azami: int = AZAMI) -> dict:
-    """Metni alan ve nonce ile sınırlar içine alır."""
     if alan not in ALANLAR:
         raise ValueError(f"geçersiz alan: {alan!r}")
     if nonce is None:
@@ -106,7 +97,6 @@ def sar(metin: str, alan: str = "cikti", nonce: str | None = None, azami: int = 
 
 
 def cikar(sinirli: str, nonce: str) -> str | None:
-    """Sinirli metinden içeriği çıkarır; işaretler eksik/çoklu/yanlış nonce ise None."""
     if not isinstance(sinirli, str) or not isinstance(nonce, str) or not nonce:
         return None
     if sinirli.count("[[GUVENLIK_VERI") != 1 or sinirli.count("[[/GUVENLIK_VERI") != 1:
@@ -129,7 +119,6 @@ def cikar(sinirli: str, nonce: str) -> str | None:
 
 
 def enjeksiyon_bul(metin: str) -> list[dict]:
-    """Talimat enjeksiyonu kalıplarını bulur; her desen için en çok bir bulgu döner."""
     if not metin:
         return []
     sade = _tr_sadelestir(str(metin))
@@ -147,7 +136,6 @@ def enjeksiyon_bul(metin: str) -> list[dict]:
 
 
 def kaynak_etiketi(kaynak: str) -> str:
-    """Bilinen kaynak adını küçük harfle döner; değilse 'bilinmeyen'."""
     if isinstance(kaynak, str):
         k = kaynak.lower()
         if k in KAYNAKLAR:
@@ -156,7 +144,6 @@ def kaynak_etiketi(kaynak: str) -> str:
 
 
 def kanit_alintisi(metin: str, azami: int = 200) -> str:
-    """Tek satırlık, kısa kanıt alıntısı."""
     if azami <= 0:
         return ""
     tek = temiz.metin(metin, azami)
@@ -164,7 +151,6 @@ def kanit_alintisi(metin: str, azami: int = 200) -> str:
 
 
 def guvenli_satirlar(metin: str) -> list[str]:
-    """Enjeksiyon bulgularını raporlanabilir metin satırlarına çevirir."""
     satirlar = []
     for bulgu in enjeksiyon_bul(metin):
         alinti = bulgu["alinti"].replace("\\", "\\\\").replace('"', '\\"')

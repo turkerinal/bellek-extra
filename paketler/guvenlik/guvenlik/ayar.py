@@ -1,10 +1,3 @@
-"""Veri yerleri ve küçük dosya yardımcıları.
-
-- Ayar ve kapsam: $XDG_CONFIG_HOME/guvenlik/ (kapsam.json 0600)
-- Koşular, ağ envanteri, durum: $XDG_DATA_HOME/guvenlik/
-- GUVENLIK_EV verilirse hepsi o köke taşınır (testler bunu kullanır).
-"""
-
 import contextlib
 import json
 import os
@@ -69,7 +62,6 @@ def dizin_hazirla(yol: Path) -> Path:
 
 @contextlib.contextmanager
 def kilit(yol: Path):
-    """`yol` için oku-değiştir-yaz boyunca tek süreç."""
     dizin_hazirla(yol.parent)
     fd = os.open(yol.with_suffix(".kilit"), os.O_RDWR | os.O_CREAT, 0o600)
     try:
@@ -91,7 +83,6 @@ def json_oku(yol: Path, varsayilan=None):
 
 
 def _atomik_yaz(yol: Path, metin: str, izin: int) -> None:
-    """Yeni bir dosyaya yazıp yerine koyar: `yol` bir araçtan kalmış sembolik bağ ya da FIFO olsa da izlenmez."""
     dizin_hazirla(yol.parent)
     gecici = yol.with_name(f".{secrets.token_hex(8)}.gecici")
     fd = os.open(gecici, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), izin)
@@ -106,7 +97,6 @@ def _atomik_yaz(yol: Path, metin: str, izin: int) -> None:
 
 
 def json_yaz(yol: Path, veri, izin=0o600):
-    """Atomik yazım; dosya izni varsayılan 0600."""
     _atomik_yaz(yol, json.dumps(veri, ensure_ascii=False, indent=1) + "\n", izin)
 
 
@@ -115,6 +105,5 @@ def metin_yaz(yol: Path, metin: str, izin=0o600):
 
 
 def ayar_oku() -> dict:
-    """İsteğe bağlı ayar.json: {"bellek_komutu": "...", "bellek_vault": "...", "zaman_asimi_sn": 900}."""
     veri = json_oku(ayar_dosyasi(), {}) or {}
     return veri if isinstance(veri, dict) else {}

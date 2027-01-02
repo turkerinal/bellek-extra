@@ -1,12 +1,3 @@
-"""Tarayıcının tek çıkışı: site listesini ve IP'yi denetleyen yerel HTTP/CONNECT süzgeç vekili (yalnız stdlib).
-
-`Vekil`: her bağlantıda alan adını listeyle karşılaştırır, DNS'i KENDİSİ çözer, dönen adreslerin HEPSİ açık internet
-adresi değilse reddeder ve denetlediği IP'ye bağlanır. Tarayıcı ikinci bir DNS sorgusu yapmadığı için DNS yeniden
-bağlama (rebinding) penceresi yoktur. TLS çözülmez: yol ve içerik görülmez.
-
-Kapsam dışı: listedeki bir sitenin kendisi kötüyse (ya da liste dışına kendi sunucusundan aktarıyorsa) vekil bunu göremez.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -25,16 +16,10 @@ class _BozukIstek(Exception):
     pass
 
 
-# Bağlantının kendisine ait başlıklar: ne siteye ne tarayıcıya geçer.
 _BAGLANTI_BASLIK = ("proxy-", "connection:", "keep-alive:", "upgrade:", "te:", "http2-settings:")
 
 
 class Vekil:
-    """Tarayıcının tek çıkışı: CONNECT ve düz http isteklerini süzen, IP sabitleyen yerel vekil.
-
-    `dinleyici` kafesin içinde açılmış bir TCP soketidir (çağıran verir); dış bağlantıyı bu süreç kurar. `kimlik`
-    verilirse (kafes yoksa) her istek `Proxy-Authorization` taşımalıdır. Yalnız alan ADI kaydedilir, yol kaydedilmez."""
-
     def __init__(self, liste: SiteListesi, *, coz=dns_coz, kimlik: tuple[str, str] | None = None,
                  bayt_tavani: int = 256 * 1024 * 1024, denetle=ip_disari):
         self.liste, self._coz, self._denetle = liste, coz, denetle
@@ -48,10 +33,8 @@ class Vekil:
         self._dinleyici: socket.socket | None = None
         self._kapali = False
 
-    # --- durum ---
     @property
     def engellenen(self) -> list[str]:
-        """Engellenen alan adları (yalnız ad; yol ve sorgu tutulmaz)."""
         with self._kilit:
             return list(dict.fromkeys(h for h, _ in self._engel))
 
@@ -64,7 +47,6 @@ class Vekil:
             return list(dict.fromkeys(h for h, _ in self._engel[-n:])) if n > 0 else []
 
     def bekliyor(self) -> bool:
-        """Yanıtı henüz gelmemiş istek var mı? (TLS'te son gönderilen baytların yanıtı beklenir.)"""
         with self._kilit:
             return bool(self._bekleyen)
 
@@ -75,9 +57,7 @@ class Vekil:
             self._engel.append((ad, neden))
             del self._engel[:-500]
 
-    # --- karar ---
     def adresler(self, host: str, port: int) -> list[tuple[str, int]]:
-        """Bağlanılabilecek denetlenmiş adresler. Liste dışı ya da bir adresi bile kapalı ağda olan ad reddedilir."""
         if not self.liste.izinli(host, port):
             raise AdresHatasi(f"{host} izinli site listesinde değil")
         try:
@@ -86,7 +66,7 @@ class Vekil:
             raise OSError(f"{host} çözülemedi (DNS)") from None
         if not bulunan:
             raise OSError(f"{host} çözülemedi (DNS)")
-        if all(ip in ("0.0.0.0", "::") for ip, _ in bulunan):  # reklam/izleme süzen DNS: site listesiyle ilgisi yok
+        if all(ip in ("0.0.0.0", "::") for ip, _ in bulunan):
             raise OSError(f"{host} bu bilgisayarın DNS süzgecinde kapalı")
         if not all(self._denetle(ip) for ip, _ in bulunan):
             raise AdresHatasi(f"{host} yerel ya da özel bir ağ adresine çözülüyor")
@@ -101,7 +81,6 @@ class Vekil:
                 hata = e
         raise hata
 
-    # --- sunucu ---
     def baslat(self, dinleyici: socket.socket) -> None:
         self._dinleyici = dinleyici
         threading.Thread(target=self._kabul, name="bellek-vekil", daemon=True).start()
@@ -176,8 +155,6 @@ class Vekil:
                 if govde:
                     ust.sendall(govde)
             else:
-                # Tarayıcı düz http'de vekil bağlantısını BAŞKA siteler için de yeniden kullanır. Bağlantı bu tek istekle
-                # sınırlanır, yoksa sonraki istek süzgeçten geçmeden bu siteye giderdi.
                 basliklar = [x for x in satirlar[1:]
                              if not (x.partition(":")[0].strip().lower() + ":").startswith((*_BAGLANTI_BASLIK, "host:"))]
                 ust.sendall((f"{yontem} {yol} HTTP/1.1\r\nHost: {u.netloc}\r\n" + "".join(x + "\r\n" for x in basliklar)
@@ -207,7 +184,6 @@ class Vekil:
 
     @staticmethod
     def _govde_boyu(basliklar: list[str]) -> int:
-        """İstek gövdesinin boyu. Tarayıcı HTTP/1.1'de her zaman tek `Content-Length` yazar; belirsiz olan reddedilir."""
         alan = [(ad.strip().lower(), v.strip()) for ad, _, v in (x.partition(":") for x in basliklar)]
         boy = [v for ad, v in alan if ad == "content-length"]
         if any(ad == "transfer-encoding" for ad, _ in alan) or len(boy) > 1 or not all(re.fullmatch(r"[0-9]{1,15}", v) for v in boy):
@@ -215,7 +191,6 @@ class Vekil:
         return int(boy[0]) if boy else 0
 
     def _say(self, s: socket.socket, n: int, *, yanit: bool) -> bool:
-        """Aktarılan baytı ve yanıt bekleyen isteği işler; veri sınırı aşıldıysa her şeyi kapatır ve False döner."""
         with self._kilit:
             if yanit:
                 self._bekleyen.pop(id(s), None)
@@ -228,9 +203,7 @@ class Vekil:
         return not self.asildi
 
     def _tek_istek(self, s: socket.socket, ust: socket.socket, kalan: int) -> None:
-        """Düz http: gövdenin kalanını ve tek yanıtı aktarır. İstemcinin sonraki baytları gönderilmez; yanıt başlığı
-        "Connection: close" olur ki tarayıcı bağlantıyı yeniden kullanmasın."""
-        bas: bytes | None = b""  # yanıt başlığı bitince None
+        bas: bytes | None = b""
         oku = [ust, s]
         s.settimeout(60)
         ust.settimeout(60)
@@ -260,7 +233,7 @@ class Vekil:
                 while bas is not None and b"\r\n\r\n" in bas:
                     baslik, _, sonra = bas.partition(b"\r\n\r\n")
                     satir = baslik.split(b"\r\n")
-                    if re.match(rb"HTTP/1\.[01] 1\d\d\b", satir[0]):  # ara yanıt; asıl yanıt arkadan gelir
+                    if re.match(rb"HTTP/1\.[01] 1\d\d\b", satir[0]):
                         veri, bas = veri + baslik + b"\r\n\r\n", sonra
                         continue
                     kalanlar = [x for x in satir if not x.lower().startswith(tuple(b.encode() for b in _BAGLANTI_BASLIK))]

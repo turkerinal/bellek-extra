@@ -1,5 +1,3 @@
-"""onar.py testleri: şablon planlar, sahte oturumla uygulama, geri alma ve kanıt raporu."""
-
 from unittest import mock
 
 from yardim import Temel
@@ -8,8 +6,6 @@ from guvenlik import kanit, onar
 
 
 class SahteOturum:
-    """Ağa çıkmayan sahte oturum: çağrıları kaydeder, komuta göre yanıt döner."""
-
     def __init__(self, yanitlar=None, hata_komutu=None):
         self.cagrilar = []
         self.yanitlar = yanitlar or {}
@@ -92,7 +88,6 @@ class PlanTestleri(Temel):
         self.assertFalse(sysup[0].get("elle_onay", False))
         self.assertIn(sha, sysup[0]["komut"])
         self.assertIn("sha256sum -c", sysup[0]["komut"])
-        # Geçersiz sha256 / firmware yolu elle onaya düşer.
         bozuk = onar.plan_uret("ssh://modem:22", "openwrt",
                                {"firmware": "/tmp/x; rm -rf /", "sha256": "kisa"})
         sysup2 = [a for a in bozuk["adimlar"] if "sysupgrade -n" in a["komut"]]
@@ -292,7 +287,6 @@ class BilgiVeKanitTestleri(Temel):
         sahte_modul.Oturum.return_value = sahte
         with mock.patch("guvenlik.komut", sahte_modul, create=True):
             self.assertIs(onar.oturum_ac("s", "u", "p"), sahte)
-        # oturum_fabrikasi verilmediğinde ve komut modülü gerçekten yoksa ImportError yükselir.
         import guvenlik
         with mock.patch.dict("sys.modules", {"guvenlik.komut": None}), \
                 mock.patch.object(guvenlik, "komut", None, create=True):

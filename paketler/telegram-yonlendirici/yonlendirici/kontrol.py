@@ -1,9 +1,3 @@
-"""`python3 -m yonlendirici kontrol`: kurulumu baştan sona salt okunur denetler, her sorun için ne yapılacağını söyler.
-
-Hiçbir dosya yazmaz, hiçbir ayarı değiştirmez. Token yazdırılmaz; Telegram'a yalnız `getMe` sorulur (botun adını
-göstermek için, `--cevrimdisi` ile atlanır). Çıkış kodu: sorun (✗) yoksa 0, varsa 1.
-"""
-
 from __future__ import annotations
 
 import json
@@ -108,7 +102,7 @@ def _arka_uclar(r: Rapor, ayar: dict, which) -> list[str]:
     from .arka_uc import ARKA_UCLAR
     ikili = {"opencode": "opencode", "claude-code": "claude", "agy": "agy"}
     liste = ayar.get("arka_uclar")
-    if isinstance(liste, list) and liste:  # arka_uc.etkin_arka_uclar ile aynı kural, which dışarıdan
+    if isinstance(liste, list) and liste:
         etkin = [a for a in liste if a in ARKA_UCLAR]
         bilinmeyen = [str(a) for a in liste if a not in ARKA_UCLAR]
         if bilinmeyen:
@@ -238,7 +232,7 @@ def denetle(cevrimdisi: bool = False, which=shutil.which, calistir=_calistir, tg
     token = _token(r)
     if token and not cevrimdisi:
         if tg_yap is None:
-            from .telegram import Telegram as tg_yap  # noqa: N813
+            from .telegram import Telegram as tg_yap
         _telegram(r, token, tg_yap)
     if ayar is not None:
         _cihazlar(r, ayar)
@@ -257,5 +251,5 @@ def ana(argv: list[str]) -> int:
     return 1 if r.hata_var else 0
 
 
-if __name__ == "__main__":  # pragma: no cover
+if __name__ == "__main__":
     sys.exit(ana(sys.argv[1:]))

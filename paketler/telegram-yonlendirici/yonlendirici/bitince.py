@@ -1,13 +1,3 @@
-"""Süren iş bitince gönderilecek ek işler (`asistan-oc gonder --bitince`).
-
-Kayıtlar botun durum.json'undaki `bitince` alanında durur: {oturum: [kayıt, …]} (yeniden başlatmada kaybolmaz, sıra
-korunur). asistan-oc durum.json'a yazmaz; ekleme, iptal ve elle gönderme asistan_isler.jsonl satırıyla bota gelir.
-
-OpenCode'un kendi sırası (`delivery: queue`) tek başına yetmez: iş hata verse de, sonuç kullanıcıya ulaşmadan da
-gönderir. Bu yüzden mesajı bot tutar; `queue` yalnız gönderim anında kullanılır (o arada açılan bir tur bölünmesin).
-Aynı kimlikle ikinci gönderim yeni mesaj eklemez; bot gönderim sırasında kapansa da mesaj iki kez gitmez.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -20,8 +10,8 @@ from . import cihazlar as CIHAZ
 from .opencode import OpenCodeHata, hata_ozeti, son_metin
 
 ALAN = "bitince"
-AZAMI = 20  # bir oturumda bekleyebilecek ek iş
-YARIM_AZAMI = 3  # art arda bu kadar yoklamada tur sonu görünmezse tur yarıda kalmış sayılır
+AZAMI = 20
+YARIM_AZAMI = 3
 HATA_AZAMI = 5
 UZAK_ARALIK_SN = 30
 UZAK_IS_RE = re.compile(r"\d{4}-\d{2}-\d{2}-\d{4}-")
@@ -29,12 +19,11 @@ BASARILI = (None, "", "succeeded")
 
 
 def gunluk(*a) -> None:
-    from .bot import gunluk as yaz  # bot bu modülü yükler: döngüsel içe aktarma olmasın
+    from .bot import gunluk as yaz
     yaz(*a)
 
 
 def kimlik(sid: str, mid, metin: str) -> str:
-    """Asistan aynı ileti için komutu yinelerse aynı kimlik çıkar: ek iş iki kez sıraya girmez."""
     tohum = f"{sid}\0{mid}\0{metin}" if mid else f"{sid}\0{os.urandom(12).hex()}"
     return hashlib.sha256(tohum.encode()).hexdigest()[:8]
 
@@ -56,7 +45,6 @@ def _tumu(v: dict) -> list[dict]:
 
 
 def _satir_uygula(v: dict, k: dict) -> tuple[str, dict | None]:
-    """Kuyruk satırını `v`ye işler → (sonuç, kayıt). Bot ve (okunmamış satırlar için) asistan-oc aynı kuralı kullanır."""
     tur = k["tur"]
     if tur == "bitince":
         if not isinstance(k.get("sid"), str) or not isinstance(k.get("metin"), str) or not isinstance(k.get("id"), str):
@@ -80,7 +68,7 @@ def _satir_uygula(v: dict, k: dict) -> tuple[str, dict | None]:
     if tur == "bitince-iptal":
         _cikar(v, kayit)
         return "iptal", kayit
-    kayit.update(evre="bekliyor", onay=True)  # bitince-gonder: kullanıcı durmuş ek işi bilerek sürdürür
+    kayit.update(evre="bekliyor", onay=True)
     kayit.pop("neden", None)
     return "sürdürüldü", kayit
 
@@ -93,9 +81,7 @@ def _cikar(v: dict, kayit: dict) -> None:
         v[ALAN].pop(kayit["sid"], None)
 
 
-# ------------------------------------------------------------------------------------------ asistan-oc tarafı (okur)
 def gorunum(v: dict, kuyruk) -> tuple[list[dict], set[str]]:
-    """(bekleyen ek işler, sonucu henüz iletilmemiş oturumlar): durum.json + botun daha okumadığı kuyruk satırları."""
     v = json.loads(json.dumps({a: v.get(a) or {} for a in (ALAN, "isler", "isler_ofset")}))
     isler = v["isler"] if isinstance(v["isler"], dict) else {}
     surenler = {s for s, i in isler.items() if isinstance(i, dict) and i.get("evre") != "takip"}
@@ -129,7 +115,6 @@ def satir(k: dict) -> str:
     return f"{k['id']} | {durum} | {_kisa(k.get('baslik'), 40)} | {_kisa(k.get('metin'), 80)}"
 
 
-# ------------------------------------------------------------------------------------------------------ bot tarafı
 class Bitince:
     def __init__(self, bot):
         self.bot = bot
@@ -143,7 +128,6 @@ class Bitince:
         self.bot._yaz_sessiz(metin, k.get("mid"))
 
     def kuyruk_satiri(self, k) -> list[tuple[str, dict]] | None:
-        """asistan-oc satırı bu modülünse işler (durum kilidi çağırandadır; kaydı da o yapar)."""
         if not isinstance(k, dict) or k.get("tur") not in SATIRLAR:
             return None
         v = self.durum.v
@@ -157,14 +141,13 @@ class Bitince:
         return []
 
     def _izlemeye_al(self, sid: str, kayit: dict, izle: dict) -> None:
-        """Botun izlemediği süren tur (ör. OpenChamber'da başlamış): sonucu önce kullanıcıya gelsin diye izlenir."""
         v = self.durum.v
         isler = v.setdefault("isler", {})
         eski = isler.get(sid)
         if isinstance(eski, dict) and (eski.get("evre") != "takip" or izle.get("evre") == "takip"):
             return
         if any(isinstance(i, dict) and i.get("sid") == sid for i in (v.get("izlenen") or {}).values()):
-            return  # yanıtı zaten doğrudan Telegram'a gelecek
+            return
         ortak = {"sid": sid, "baslik": kayit.get("baslik") or "", "mid": kayit.get("mid"), "basla": time.time()}
         if izle.get("evre") == "takip":
             saat = float(self.bot.ayar.get("takip_saat", 6) or 0)
@@ -176,7 +159,6 @@ class Bitince:
                           "gonderim_ms": float(izle.get("gonderim_ms") or 0)}
 
     def durdur(self, sid: str, neden: str) -> None:
-        """Süren iş olağan bitmedi: bekleyenler gönderilmez, silinmez; kullanıcı karar verir."""
         with self.durum.kilit:
             liste = [k for k in _liste(self.durum.v, sid) if k["evre"] != "durdu"]
             for k in liste:
@@ -189,7 +171,7 @@ class Bitince:
                       + "\n".join(f"• {_kisa(k['metin'], 120)}" for k in liste)
                       + "\nSürdürmek için \"ek işi gönder\", silmek için \"ek işi iptal et\" yazın; /calisan içinden de iptal "
                       "edebilirsiniz.", liste[0])
-            with self.durum.kilit:  # bu iletiye yazılan düz "evet" daha eski bir onay sorusuna kendiliğinden bağlanmasın
+            with self.durum.kilit:
                 self.durum.v["araya_giren_t"] = time.time()
                 self.durum.kaydet()
 
@@ -226,7 +208,6 @@ class Bitince:
                     self.durum.kaydet()
 
     def _sonuc_yolda(self, sid: str) -> bool:
-        """Süren işin sonucu (ya da asistanın o sonuç özeti) kullanıcıya henüz ulaşmadı mı?"""
         with self.durum.kilit:
             iz = (self.durum.v.get("isler") or {}).get(sid)
             return (isinstance(iz, dict) and iz.get("evre") != "takip") or any(
@@ -245,10 +226,10 @@ class Bitince:
             return False
         if k.get("onay"):
             return True
-        if oc.gelen_kutusu(sid):  # oturuma ulaşmış ama daha okunmamış bir mesaj önce işlensin
+        if oc.gelen_kutusu(sid):
             return False
         son = [m for m in oc.mesajlar(sid, 30) if m.get("type") in ("idle", "assistant", "user")]
-        if son and son[0]["type"] != "idle":  # çalışmıyor ama tur sonu da yok
+        if son and son[0]["type"] != "idle":
             n = int(k.get("yarim") or 0) + 1
             self._isaretle(k, yarim=n)
             if n >= YARIM_AZAMI:
@@ -259,7 +240,7 @@ class Bitince:
         with self.durum.kilit:
             iz = (self.durum.v.get("isler") or {}).get(sid)
             if isinstance(iz, dict) and iz.get("bakilan_idle") != son[0].get("id"):
-                return False  # arka plan turunun sonucu daha iletilmedi
+                return False
         neden = self._engel(son)
         if neden:
             self.durdur(sid, neden)
@@ -280,7 +261,6 @@ class Bitince:
         return ""
 
     def _calisiyor(self, sid: str) -> bool:
-        """Oturumun kendisi ya da arka planda çalışan bir alt ajanı."""
         from .asistan_cli import _calisan_kokler
         oc = self.bot.oc
         if hasattr(oc, "calisiyor") and oc.calisiyor(sid):
@@ -293,11 +273,11 @@ class Bitince:
         with self.durum.kilit:
             g = next((x for x in _liste(self.durum.v, sid) if x["id"] == k["id"]), None)
             if g is None or g["evre"] == "durdu":
-                return  # bu arada iptal edildi
+                return
             g["evre"] = "gidiyor"
             g.setdefault("mesaj_id", _kimlik("msg_"))
             g.setdefault("gonderim_ms", time.time() * 1000)
-            self.durum.kaydet()  # kimlik gönderimden ÖNCE diske yazılır: yeniden başlayan bot aynı kimliği kullanır
+            self.durum.kaydet()
             k = dict(g)
         try:
             mesaj = self.bot.oc.gonder(sid, k["metin"], k["mesaj_id"], teslim="queue")
@@ -328,7 +308,6 @@ class Bitince:
         self._yaz(f"▶️ Bekleyen ek iş gönderildi: {_kisa(k.get('baslik'))}\n{_kisa(k['metin'], 120)}", k)
 
     def _uzak(self, kayitlar: list[dict]) -> None:
-        """Öteki cihazın işi: bitip sonucu Telegram'a yazıldıktan sonra kutudan devam işi açılır."""
         c = self.bot.kutu_gerek()
         d = CIHAZ.durum(c)
         for k in kayitlar:
@@ -343,7 +322,7 @@ class Bitince:
             with self.durum.kilit:
                 kay = (self.durum.v.get("kutu_mesaj") or {}).get(sid) or {}
             if not r.get("soylendi") and kay.get("durum") != r["durum"]:
-                continue  # sonuç daha kullanıcıya yazılmadı
+                continue
             if not k.get("onay") and k["evre"] != "gidiyor" and (r["durum"] != "bitti" or r.get("sorular")):
                 self.durdur(sid, "iş sizden yanıt bekliyor" if r.get("sorular") else
                             f"iş olağan bitmedi ({CIHAZ.DURUM_ADI.get(r['durum'], r['durum'])})")
@@ -354,7 +333,7 @@ class Bitince:
                     continue
                 g["evre"] = "gidiyor"
                 self.durum.kaydet()
-            try:  # aynı anahtar kutuda ikinci iş açmaz
+            try:
                 j = self.bot.is_izle(CIHAZ.surdur(c, r, k["metin"], anahtar=f"bitince:{k['id']}"))
             except CIHAZ.CihazHata as e:
                 n = int(k.get("hata") or 0) + 1
@@ -366,13 +345,12 @@ class Bitince:
                 continue
             with self.durum.kilit:
                 _cikar(self.durum.v, k)
-                kalan = self.durum.v[ALAN].pop(sid, None) or []  # sonrakiler yeni açılan devam işini bekler
+                kalan = self.durum.v[ALAN].pop(sid, None) or []
                 if kalan:
                     self.durum.v[ALAN][j["id"]] = [{**x, "sid": j["id"]} for x in kalan]
                 self.durum.kaydet()
             self._yaz(f"▶️ Bekleyen ek iş {r['yapan_ad']} cihazına verildi: {_kisa(k['metin'], 120)}", k)
 
-    # --- /calisan
     def panel(self) -> tuple[str, list]:
         with self.durum.kilit:
             tum = [dict(k) for k in _tumu(self.durum.v)]

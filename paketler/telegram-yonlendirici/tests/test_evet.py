@@ -1,5 +1,3 @@
-"""Evet/hayır onay sorusuyla biten yanıta Onayla / Reddet düğmeleri (yazmak yerine dokunmak)."""
-
 import unittest
 
 from test_komut import DugmeTest
@@ -48,7 +46,7 @@ class EvetDugmeTest(DugmeTest):
         self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
         self.assertTrue(self.oc.gonderilen[-1][1].startswith("Hayır, reddediyorum; yapma."))
         n = len(self.oc.gonderilen)
-        self.bas(m, "e")  # ikinci dokunuş: soru yanıtlandı, bir şey gönderilmez
+        self.bas(m, "e")
         self.assertEqual(len(self.oc.gonderilen), n)
 
     def test_komutlu_yanitta_calistir_onceliklidir(self):

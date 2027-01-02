@@ -1,5 +1,3 @@
-"""/oneriler: bellek önerilerini Onayla / Reddet düğmeleriyle karara bağlama (bellek S-124 Telegram kanalı)."""
-
 import json
 import os
 import time
@@ -106,7 +104,7 @@ class OneriDugmeTest(Ortam):
         self.bas(g, "a", kimden=999)
         self.bas(g, "a", sohbet=1234)
         self.assertFalse(any(a[1] in ("approve", "reject") for a, _ in self.cagrilar))
-        self.komut(kimden=999)  # yabancının /oneriler'i listelenmez
+        self.komut(kimden=999)
         self.assertEqual(len(self.dugmeli()), 1)
 
     def test_kurcalanmis_veri_reddedilir(self):

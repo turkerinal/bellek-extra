@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Kısa ömürlü TinyASR çözüm işçisi (`python -I ses/stt_isci.py`).
-
-Yalnız Python standart kütüphanesi (ctypes, array, subprocess, json) kullanır.
-ffmpeg ile sesi 16 kHz mono s16le olarak akışla okur, 1 saniyelik parçalarla TinyASR'a iter ve her itişten sonra
-çıkan sözcükleri boşaltır. Transkript hiçbir günlüğe yazılmaz.
-"""
 from __future__ import annotations
 
 import argparse
@@ -18,12 +12,11 @@ import tempfile
 from pathlib import Path
 
 ORNEK_HIZI = 16000
-PARCA_BAYT = ORNEK_HIZI * 2  # 1 saniye, s16le mono
+PARCA_BAYT = ORNEK_HIZI * 2
 BEAM = 4
 
 
 def metin_birlestir(kelimeler: list[dict]) -> str:
-    """TinyASR sözcük listesini `join` ve satır sonu (`\\n`) kuralına uyarak birleştirir."""
     parcalar: list[str] = []
     for k in kelimeler:
         t = k.get("text", "")
@@ -59,7 +52,6 @@ def _kutuphane_yukle(lib_yolu: str) -> ctypes.CDLL:
 
 
 def _parca_oku(stream, boyut: int) -> bytes:
-    """Borudan tam `boyut` bayta kadar (ya da EOF'a kadar) okur."""
     parcalar = []
     kalan = boyut
     while kalan > 0:
@@ -105,7 +97,7 @@ def coz_dosya(
     lib.tinyasr_set_threads(models, max(1, int(is_parcacigi)))
     f_handle = None
     proc = None
-    hata = tempfile.TemporaryFile()  # boru olsaydı çok hata yazan ffmpeg dolunca kilitlenirdi
+    hata = tempfile.TemporaryFile()
     kelimeler: list[dict] = []
     toplam_ornek = 0
     olcek = 1.0 / 32768.0

@@ -1,9 +1,3 @@
-"""/yetki ekranı: durum üstte, aç/kapat düğmeleri altta; her dokunuş aynı iletiyi yeni durumla günceller.
-
-Yetki veren düğme yalnız ekranın son çizimindeyse, tazeyken ve durum değişmemişken geçerlidir; değilse ekran yenilenir,
-yetki verilmez. Kapatma güvenli yöndür: eski ekrandan da hemen uygulanır.
-"""
-
 from __future__ import annotations
 
 import re
@@ -13,7 +7,7 @@ from .telegram import TelegramHata
 
 ALAN = "yetki_ekranlari"
 EKRAN_AZAMI = 10
-TAZE_SN = 600  # bu süreden eski ekrandaki "aç" yetki vermez
+TAZE_SN = 600
 KISA_DK = (30, 60, 120)
 LISTE_AZAMI = 8
 
@@ -27,14 +21,12 @@ class YetkiEkrani:
         self.bot = bot
 
     def _kayitlar(self) -> dict:
-        """durum.kilit altında."""
         d = self.bot.durum.v.get(ALAN)
         if not isinstance(d, dict):
             d = self.bot.durum.v[ALAN] = {}
         return d
 
     def _ciz(self, sid: str, ozel_dk: int | None = None, bilgi: str = "") -> tuple[str, list, dict]:
-        """(metin, düğmeler, ekran kaydı)"""
         b = self.bot
         yetkili = b._tam_yetkililer()
         bitis = yetkili.pop(sid, None)
@@ -92,7 +84,6 @@ class YetkiEkrani:
             self._kaydet(idler[-1], kayit)
 
     def yenile(self, mid, bilgi: str = "") -> None:
-        """Var olan iletiyi güncel durumla yeniden çizer (kayıt düzenlemeden önce yazılır: düğme hemen basılabilir)."""
         with self.bot.durum.kilit:
             sid = self.bot.durum.v.get("asistan_sid")
         if not sid or not mid:
@@ -102,7 +93,6 @@ class YetkiEkrani:
         self.bot._duzenle_sessiz(mid, metin, dugmeler)
 
     def geri_cagri(self, cq: dict, no: str, secim: str) -> None:
-        """Çağıran, dokunanın yetkili kullanıcı ve sohbetin eşleşmiş sohbet olduğunu denetlemiştir."""
         b = self.bot
         mid = (cq.get("message") or {}).get("message_id")
         with b.durum.kilit:
@@ -120,7 +110,7 @@ class YetkiEkrani:
             bilgi = "Kapatıldı" if b.tam_yetki_al(e["diger"][int(secim[1:])]) else "Zaten kapalıydı"
         elif re.fullmatch(r"v\d{1,4}", secim):
             dk = int(secim[1:])
-            with b.durum.kilit:  # denetim ve verme tek adımda: çift dokunuş ikinci kez vermez
+            with b.durum.kilit:
                 e = self._kayitlar().get(str(mid))
                 uygun = (isinstance(e, dict) and e.get("no") == no and dk in (e.get("sureler") or [])
                          and 0 <= time.time() - float(e.get("t") or 0) <= TAZE_SN

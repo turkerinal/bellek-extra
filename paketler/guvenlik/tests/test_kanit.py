@@ -1,5 +1,3 @@
-"""Kanıt çekirdeği: kayıt, indeks, okuma, doğrulama ve rapor satırları."""
-
 import hashlib
 import json
 import re

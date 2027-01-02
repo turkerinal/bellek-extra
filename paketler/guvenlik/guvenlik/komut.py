@@ -1,11 +1,3 @@
-"""Cihazda komut oturumu: kullanıcının kendi cihazına kimlik doğrulamalı SSH ya da Telnet ile komut çalıştırır.
-
-Her bağlantı ve her komut önce `izin.servis_hedefi(servis, "cihaz-komut")` kapısından geçer. Parola SSH'ta
-komut satırına yazılmaz (`SSHPASS` ortam değişkeni), Telnet'te yalnız kimlik doğrulama sırasında gönderilir.
-Tehlikeli komutlar varsayılan olarak reddedilir; yalnız açık `guclu=True` ile yeniden başlatma, firmware yazımı,
-güvenlik duvarı temizliği ve heredoc'a izin verilir.
-"""
-
 import re
 import socket
 import time
@@ -34,24 +26,11 @@ def _semayi_bul(norm: str, port: int) -> str:
     return "telnet" if int(port) == 23 else "ssh"
 
 
-# ---------------------------------------------------------------------------
-# Güvenlik filtresi
-# ---------------------------------------------------------------------------
-
 def _tehlikeli_mi(komut: str, guclu: bool) -> str | None:
-    """Komut tehlikeli mi? Reddedilecekse nedenini, değilse None döner.
-
-    Karar `kural` motorundan gelir: her zaman yasak dizilimler, guclu=True isteyen dizilimler
-    ve argv önek / regex / dize kuralları. `passwd` ve boruyla kabuk çalıştırma her zaman yasaktır.
-    """
     if not isinstance(komut, str) or not komut.strip():
         return "boş komut"
     return kural.komut_tehlikeli_mi(komut, guclu=guclu)
 
-
-# ---------------------------------------------------------------------------
-# Çıktı temizliği
-# ---------------------------------------------------------------------------
 
 def _sinirla(metin: str, azami: int) -> str:
     if len(metin.encode("utf-8", "replace")) <= azami:
@@ -61,7 +40,6 @@ def _sinirla(metin: str, azami: int) -> str:
 
 
 def _temizle(deger, azami: int = CIKTI_AZAMI) -> str:
-    """ANSI/kaçış ve görünmez karakterleri siler; satır sonlarını korur."""
     if deger is None:
         return ""
     metin = deger.decode("utf-8", "replace") if isinstance(deger, bytes) else str(deger)
@@ -70,10 +48,6 @@ def _temizle(deger, azami: int = CIKTI_AZAMI) -> str:
     satirlar = [temiz.metin(s, azami=azami) for s in metin.split("\n")]
     return _sinirla("\n".join(satirlar), azami)
 
-
-# ---------------------------------------------------------------------------
-# Oturum
-# ---------------------------------------------------------------------------
 
 class Oturum:
     def __init__(self, servis: str, kullanici: str, parola: str, zaman_asimi: float = 10.0):
@@ -108,8 +82,6 @@ class Oturum:
             self._soket = None
             self._telnet_host_port = None
 
-    # -- SSH ---------------------------------------------------------------
-
     def _ssh_calistir(self, komut: str, zaman: float) -> dict:
         if not araclar.bul("sshpass"):
             raise KomutHata("sshpass yok")
@@ -134,8 +106,6 @@ class Oturum:
             "stderr": _temizle(r["stderr"]),
             "sure": float(r["sure"]),
         }
-
-    # -- Telnet ------------------------------------------------------------
 
     def _telnet_ac(self) -> None:
         if self._soket is not None and self._telnet_host_port == (self.host, self.port):
@@ -214,7 +184,6 @@ class Oturum:
         satirlar = hazir.split("\n")
         if satirlar and satirlar[0].strip() == komut.strip():
             satirlar = satirlar[1:]
-        # Sondaki kabuk istemini (ör. "router# ") çıkar; çıktı gövdesi kalır.
         if len(satirlar) > 1 and re.search(r"[#$>]\s*$", satirlar[-1]) and satirlar[-1].strip():
             satirlar.pop()
         stdout = "\n".join(satirlar).strip("\n")
@@ -226,10 +195,7 @@ class Oturum:
             "sure": round(time.monotonic() - bas, 2),
         }
 
-    # -- Ortak -------------------------------------------------------------
-
     def calistir(self, komut: str, zaman_asimi: float | None = None, guclu: bool = False) -> dict:
-        # Her çağrıda yetki yeniden sorulur: süre dolmuş ya da kapsam değişmiş olabilir.
         kayit, norm, host, port = izin.servis_hedefi(self.servis, "cihaz-komut")
         self.kayit, self.norm, self.host, self.port = kayit, norm, host, int(port)
         neden = _tehlikeli_mi(komut, guclu)
@@ -241,12 +207,7 @@ class Oturum:
         return self._telnet_calistir(komut, zaman)
 
 
-# ---------------------------------------------------------------------------
-# Yardımcı akışlar
-# ---------------------------------------------------------------------------
-
 def profiller_bilgi(oturum) -> list[tuple[str, str]]:
-    """Salt okunur bilgi komutları; her biri oturum.calistir ile çalışır."""
     komutlar = (
         "uname -a",
         "cat /etc/os-release",
@@ -264,7 +225,6 @@ def profiller_bilgi(oturum) -> list[tuple[str, str]]:
 
 
 def kanit_yuku(servis: str, komut: str, sonuc: dict) -> dict:
-    """Komut çalıştırma sonucunu kanıt-yükü sözleşmesine çevirir; parola içermez."""
     sema = (urlsplit(servis).scheme or "").lower()
     if sema not in ("ssh", "telnet"):
         sema = "ssh"
@@ -297,7 +257,6 @@ def kanit_yuku(servis: str, komut: str, sonuc: dict) -> dict:
 
 
 def dene_baglanti(servis: str, kullanici: str, parola: str, zaman_asimi: float = 10.0) -> dict:
-    """Kısa bir komutla bağlantıyı dener. KapsamHata yutulmaz."""
     sema = (urlsplit(servis).scheme or "").lower()
     if sema not in ("ssh", "telnet"):
         sema = "ssh"

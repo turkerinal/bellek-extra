@@ -1,11 +1,3 @@
-"""Telegram model menüsü (2026-12-20).
-
-Kök neden: açılıştan hemen sonra OpenCode `/api/model` hata vermeden OpenCode modelsiz bir liste döndürdü;
-`Bilesik.modeller` bunu sessizce CLI modelleriyle birleştirdi ve menüde yalnız `agy` ile `claude-code` kaldı.
-Bu testler: katalog eksikliği görünür, OpenCode hatası CLI modellerini düşürmez, bütün gruplar ve modeller sayfalı,
-süren oturumda desteklenmeyen geçiş nedeniyle gösterilir, iş iletisine yanıtlanan /model o işi hedefler.
-"""
-
 import contextlib
 import io
 import unittest
@@ -32,7 +24,6 @@ OC_KATALOG = [oc_modeli("claude-agent", "sonnet", "Sonnet 5.5", ("low", "high"))
 
 
 def grup_adi(dugme_metni: str) -> str:
-    """'• 🚫 claude-code (CLI) · 4' → 'claude-code'."""
     return dugme_metni.replace("• ", "").replace("🚫 ", "").split(" ")[0]
 
 
@@ -56,7 +47,7 @@ class KayitTG(SahteTG):
     def __init__(self):
         super().__init__()
         self.cevaplar = []
-        self.son_olay = None  # en son gönderilen ya da düzenlenen mesaj (id, metin, düğmeler)
+        self.son_olay = None
 
     def gonder(self, chat_id, metin, yanitla=None, dugmeler=None):
         r = super().gonder(chat_id, metin, yanitla, dugmeler)
@@ -107,7 +98,6 @@ class MenuOrtam(Ortam):
             "message": {"message_id": m["id"], "chat": {"id": 42}}}})
 
     def tum_sayfalar(self, m, gezinme=("◀", "▶", "✖", "Gruplar")):
-        """İleri düğmesiyle bütün sayfaları gezip seçenek düğmelerinin metinlerini toplar."""
         metinler = []
         for _ in range(50):
             metinler += [x["text"] for x in self.dugmeler(m) if not any(g in x["text"] for g in gezinme)]
@@ -120,7 +110,6 @@ class MenuOrtam(Ortam):
 
 class KatalogGorunurlukTest(MenuOrtam):
     def test_bos_opencode_katalogu_menude_uyari_olarak_gorunur(self):
-        # Kök neden: boş katalog sessizce kabul ediliyordu; menüde yalnız agy ve claude-code kalıyordu.
         self.kur([])
         self.msj("/model")
         m = self.son()
@@ -145,7 +134,7 @@ class KatalogGorunurlukTest(MenuOrtam):
         self.kur(OC_KATALOG)
         self.msj("/model")
         self.assertNotIn("⚠️", self.son()["metin"])
-        self.oc.katalog = [OC_KATALOG[1]]  # kısmi katalog: claude-agent ve evren1 gelmedi
+        self.oc.katalog = [OC_KATALOG[1]]
         self.msj("/model")
         metin = self.son()["metin"]
         self.assertIn("⚠️", metin)
@@ -174,7 +163,7 @@ class AgyListedeYokTest(MenuOrtam):
         self.assertIn(kalkan, self.bot._grup_menusu("ses_asis")[0])
         self.assertIn(kalkan, self.bot._model_listesi_menusu("ses_asis", "agy")[0])
         self.assertIn("listesinde yok", self.bot._model_bul(f"agy/{kalkan}")[1])
-        self.assertIn("agy", self.durum.v["model_gruplari"])  # kalıcı uyarı grup kaydını engellemez
+        self.assertIn("agy", self.durum.v["model_gruplari"])
 
 
 class KotaGruplariTest(MenuOrtam):
@@ -182,7 +171,7 @@ class KotaGruplariTest(MenuOrtam):
         self.kur(OC_KATALOG)
         g = self.bot._kota_gruplari()
         self.assertIn("claude-agent", g)
-        self.assertIn("agy", g)  # CLI grupları da kota kapsamına sorulur
+        self.assertIn("agy", g)
         self.kur(OpenCodeHata("bağlantı reddedildi"))
         self.assertNotIn("claude-agent", self.bot._kota_gruplari() or [])
 
@@ -197,7 +186,6 @@ class SayfalamaTest(MenuOrtam):
         gruplar = {grup_adi(t) for t in metinler}
         beklenen = {f"hesap{i:02d}" for i in range(25)} | {"buyuk", "claude-code", "agy"}
         self.assertEqual(gruplar, beklenen)
-        # büyük grubun 120 modelinin hepsi (eski sınır 98) sayfalarda; "+N model daha" ile kesilmez
         self.msj("/model")
         m = self.son()
         for _ in range(10):
@@ -222,7 +210,6 @@ class GecisYetenegiTest(MenuOrtam):
         self.assertFalse(dugmeler["claude-code"].startswith("🚫"), dugmeler)
         self.assertFalse(dugmeler["agy"].startswith("🚫"), dugmeler)
         self.assertNotIn("🚫", m["metin"])
-        # OpenCode → Claude Code CLI + efor seçimi
         self.dokun(m, "claude-code")
         self.assertIn("Farklı arka uç", self.son()["metin"])
         self.dokun(self.son(), "opus")
@@ -234,7 +221,6 @@ class GecisYetenegiTest(MenuOrtam):
         self.dokun(self.son(), "high", tam=True)
         self.assertEqual(self.bilesik.oturum(cc_sid)["model"].get("variant"), "high")
         self.assertEqual(self.a["asistan_model"], self.asistan_varsayilan)
-        # Claude Code CLI → OpenCode geri dönüş: eski ses_asis yeniden kullanılır, yeni OpenCode oturumu açılmaz
         acilan_once = len(self.oc.acilan)
         self.msj("/model")
         self.dokun(self.son(), "claude-agent")
@@ -244,7 +230,6 @@ class GecisYetenegiTest(MenuOrtam):
         self.assertEqual(self.oc.degisen[-1], ("ses_asis", {"providerID": "claude-agent", "id": "sonnet"}))
         self.dokun(self.son(), "high", tam=True)
         self.assertEqual(self.oc.degisen[-1], ("ses_asis", {"providerID": "claude-agent", "id": "sonnet", "variant": "high"}))
-        # Tekrar Claude Code CLI: önceki cc_sid yeniden kullanılır
         self.msj("/model claude-code/haiku")
         self.assertEqual(self.durum.v["asistan_sid"], cc_sid)
         self.assertEqual(self.bilesik.oturum(cc_sid)["model"], {"providerID": "claude-code", "id": "haiku"})
@@ -256,8 +241,7 @@ class GecisYetenegiTest(MenuOrtam):
         self.dokun(self.son(), "gemini-4-neon-low")
         onay_msj = self.son()
         self.assertIn("Google SSS", onay_msj["metin"])
-        self.assertEqual(self.durum.v["asistan_sid"], "ses_asis")  # henüz geçmedi
-        # Yanlış mesaj kimliğiyle onay düğmesi çalışmaz (fail-closed)
+        self.assertEqual(self.durum.v["asistan_sid"], "ses_asis")
         onay_veri = [x["callback_data"] for x in self.dugmeler(onay_msj) if "kabul" in x["text"]][0]
         self.uid += 1
         self.bot.isle({"update_id": self.uid, "callback_query": {
@@ -265,11 +249,9 @@ class GecisYetenegiTest(MenuOrtam):
             "message": {"message_id": onay_msj["id"] + 99, "chat": {"id": 42}}}})
         self.assertEqual(self.durum.v["asistan_sid"], "ses_asis")
         self.assertNotIn("agy_asistan_onay", self.durum.v)
-        # Vazgeç: değişiklik yok
         self.dokun(onay_msj, "Vazgeç")
         self.assertEqual(self.durum.v["asistan_sid"], "ses_asis")
         self.assertNotIn("agy_asistan_onay", self.durum.v)
-        # Doğrudan komutla /model agy/... yine onay sorar; onaylanınca bağlanır
         self.msj("/model agy/gemini-4-neon-low")
         onay_msj = self.son()
         self.assertIn("Google SSS", onay_msj["metin"])
@@ -278,7 +260,6 @@ class GecisYetenegiTest(MenuOrtam):
         self.assertTrue(agy_sid.startswith("agy_"), agy_sid)
         self.assertTrue(self.durum.v.get("agy_asistan_onay"))
         self.assertEqual(self.bilesik.oturum(agy_sid)["model"], {"providerID": "agy", "id": "gemini-4-neon-low"})
-        # İkinci agy seçimi tekrar onay sormaz
         self.msj("/model agy/gemini-4-neon-medium")
         self.assertEqual(self.durum.v["asistan_sid"], agy_sid)
         self.assertEqual(self.bilesik.oturum(agy_sid)["model"], {"providerID": "agy", "id": "gemini-4-neon-medium"})
@@ -309,11 +290,9 @@ class GecisYetenegiTest(MenuOrtam):
         self.msj("/model claude-code/sonnet")
         cc_sid = self.durum.v["asistan_sid"]
         self.assertTrue(cc_sid.startswith("cc_"))
-        # Eski OpenCode asistan mesajına yanıtla /model → güncel asistanı hedefler (iş oturumu değil)
         self.msj("/model", yanit=400)
         self.assertIn("asistan oturumu", self.son()["metin"])
         self.assertIn("claude-code/sonnet", self.son()["metin"])
-        # asistan-oc liste ve gonder eski asistan oturumunu iş saymaz
         self.durum.kaydet()
         cikti = io.StringIO()
         with contextlib.redirect_stdout(cikti):
@@ -322,7 +301,6 @@ class GecisYetenegiTest(MenuOrtam):
         self.assertNotIn(cc_sid, cikti.getvalue())
         with self.assertRaises(ValueError):
             C.k_gonder(self.bilesik, self.a, SimpleNamespace(sid="ses_asis", metin="x", kullanici_mesaji=False))
-        # /calisan panelinde eski asistan oturumu gösterilmez
         import time
         self.oc.oturum("ses_asis")["time"]["busy"] = time.time() * 1000
         self.oc.calisan = {"ses_asis"}
@@ -359,7 +337,7 @@ class GecisYetenegiTest(MenuOrtam):
         self.dokun(m, "opencode-go")
         self.dokun(self.son(), "DeepSeek")
         self.assertEqual(self.oc.degisen[-1], ("ses_is", {"providerID": "opencode-go", "id": "deepseek-v4.1-flash"}))
-        self.assertEqual(self.oc.oturum("ses_asis")["model"]["id"], "deepseek-v4.1-flash")  # asistan değişmedi
+        self.assertEqual(self.oc.oturum("ses_asis")["model"]["id"], "deepseek-v4.1-flash")
         self.assertEqual(self.a["asistan_model"], self.asistan_varsayilan)
 
     def test_cli_isinde_yalniz_kendi_cli_modelleri_secilebilir(self):
@@ -376,11 +354,10 @@ class GecisYetenegiTest(MenuOrtam):
         self.dokun(m, "agy")
         neden = self.son()
         self.assertIn("yeni", neden["metin"])
-        self.dokun(neden, "Gruplar")  # geri dönüş: grup menüsü yeniden çizilir
+        self.dokun(neden, "Gruplar")
         self.dokun(self.son(), "claude-code")
         self.dokun(self.son(), "opus")
         self.assertEqual(self.bilesik.oturum(s["id"])["model"]["id"], "opus")
-        # CLI eforları düz metin listesi: eskiden varyantlar() burada çöküyordu
         self.assertIn("Efor seçin", self.son()["metin"])
         self.dokun(self.son(), "high", tam=True)
         self.assertEqual(self.bilesik.oturum(s["id"])["model"].get("variant"), "high")

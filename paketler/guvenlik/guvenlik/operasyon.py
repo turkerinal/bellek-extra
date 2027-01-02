@@ -1,12 +1,3 @@
-"""Operasyon: birden çok hedefi tek koşuda topla, katmanla ve erişim zincirine bağla (Decepticon fikrinden).
-
-Decepticon'un "gerçek saldırı zinciri" yaklaşımının bu paketteki karşılığı: ayrı ayrı koşuları (yerel, USB, kod,
-istenirse ev ağı) tek bir operasyon klasöründe toplar ve bulguları en içten (veri) en dışa (internet kapısı)
-altı katmana yerleştirir. Plan bir JSON/metin dosyasıdır (OPPLAN benzeri). Yeni saldırı yüzeyi eklemez: yalnız
-kullanıcının açıkça verdiği dizinleri ve `--ag` verildiyse kapsamdaki ev ağını çağırır; `--ag` yoksa ağa dokunmaz.
-Bulgular yalnız açık olarak listelenir; düzeltme/öneri operasyon raporuna yazılmaz.
-"""
-
 import time
 from pathlib import Path
 
@@ -33,7 +24,6 @@ _CIHAZ_KURALLARI = {"usb-android-eski-surum", "usb-android-eski-yama", "usb-andr
 
 
 def katman(b: dict) -> str:
-    """Bulgunun katmanı: veri, hesap, cihaz, servis, ag, modem."""
     kural = (b.get("kural") or "").split("|")[0]
     if kural.startswith("veri-"):
         return "veri"
@@ -64,7 +54,6 @@ def katman(b: dict) -> str:
 
 def plan(dizinler: list[str] | None, ag: bool, urls: list[str] | None = None,
          dosyalar: list[str] | None = None) -> list[dict]:
-    """Operasyon planı: sıra, ad, hedef. Yalnız kullanıcının verdiği hedefleri içerir."""
     p = [
         {"ad": "veri", "hedef": "veri ve hesaplar (bu makine)"},
         {"ad": "yerel", "hedef": "bu makine"},
@@ -82,7 +71,6 @@ def plan(dizinler: list[str] | None, ag: bool, urls: list[str] | None = None,
 
 
 def _varsayilan_calistir(ad: str, hedef: str) -> dict:
-    """Adımı gerçek koşuyla çalıştırır. Yalnız gerekli modülü çağırır; ağa dokunan tek adım `ev`'dir."""
     if ad == "yerel":
         from . import yerel
         return yerel.tara(["yerel"])
@@ -109,10 +97,6 @@ def _varsayilan_calistir(ad: str, hedef: str) -> dict:
 
 def baslat(dizinler: list[str] | None = None, ag: bool = False, argv: list[str] | None = None,
            calistir=None, urls: list[str] | None = None, dosyalar: list[str] | None = None) -> dict:
-    """Operasyonu yürütür: planı yazar, her adımı çalıştırır, bulguları katmanlı rapora birleştirir.
-
-    `calistir(ad, hedef)` testlerde sahte koşu bilgisi döndürmek için verilebilir.
-    """
     calistir = calistir or _varsayilan_calistir
     p = plan(dizinler, ag, urls, dosyalar)
     adlar = [x["ad"] for x in p]
@@ -130,14 +114,13 @@ def baslat(dizinler: list[str] | None = None, ag: bool = False, argv: list[str] 
         bas = time.monotonic()
         try:
             bilgi = calistir(x["ad"], x["hedef"])
-        except Exception as e:  # bir adım patlarsa operasyon kalan adımlarla sürer; eksik açıkça yazılır
+        except Exception as e:
             adimlar.append({"ad": x["ad"], "hedef": x["hedef"], "durum": "hata",
                             "neden": f"{type(e).__name__}: {e}", "kosu": None, "bulgu": 0})
             kos.hata(x["ad"], f"{type(e).__name__}: {e}")
             continue
         yol = kosu.kosu_bul(bilgi["ad"]) if bilgi and bilgi.get("ad") else None
         liste = kosu.bulgular_oku(yol) if yol else []
-        # Operasyon kendi bulgu listesini birleştirir; adımın kendi koşusu yerinde kalır.
         tum_bulgular += [b for b in liste if b.get("durum") == "acik"]
         adimlar.append({"ad": x["ad"], "hedef": x["hedef"], "durum": "tamam" if not (bilgi or {}).get("hatalar")
                         else "hata", "kosu": bilgi.get("ad") if bilgi else None, "bulgu": len(liste),
@@ -149,7 +132,6 @@ def baslat(dizinler: list[str] | None = None, ag: bool = False, argv: list[str] 
     bilgi = kos.bitir(birlesik)
     bilgi["ek"]["adimlar"] = adimlar
     bilgi["ek"]["katman_sayilari"] = {ad: sum(1 for b in birlesik if katman(b) == ad) for ad, _ in KATMANLAR}
-    # Kanıt: kapsamdaki web adreslerinde açık sayfa kanıtı (anonim, salt okunur; hata operasyonu durdurmaz)
     kanitlar = []
     for u in urls or []:
         try:
@@ -191,7 +173,6 @@ def _erisim_zinciri(katmanlar: dict) -> list[str]:
 
 
 def rapor_md(bulgular: list[dict], adimlar: list[dict], kanitlar: list[dict] | None = None) -> str:
-    """Yalnız açık bulguları katman katman yazar; düzeltme/öneri yok. Dış metin temizlenir."""
     acik = [b for b in bulgular if b.get("durum") == "acik"]
     gruplar = {ad: [] for ad, _ in KATMANLAR}
     for b in acik:

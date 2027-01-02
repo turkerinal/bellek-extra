@@ -1,5 +1,3 @@
-"""Canlı akış pompası, son-kare tutucu, iş parçacığı güvenliği, kafessiz kip ve yeniden bağlanma testleri."""
-
 import base64
 import hashlib
 import json
@@ -21,7 +19,6 @@ JPEG_ORNEK = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\
 
 
 def _ws_sunucu_cerceve(opcode: int, veri: bytes) -> bytes:
-    """Sunucudan istemciye maskesiz RFC 6455 çerçevesi."""
     uz = len(veri)
     bas = bytearray([0x80 | (opcode & 0x0F)])
     if uz < 126:
@@ -36,7 +33,6 @@ def _ws_sunucu_cerceve(opcode: int, veri: bytes) -> bytes:
 
 
 def _ws_istemci_cerceve_oku(s: socket.socket) -> tuple[int, bytes] | None:
-    """İstemciden gelen maskeli tek RFC 6455 çerçevesini okur."""
     def oku_tam(n):
         buf = bytearray()
         while len(buf) < n:
@@ -74,8 +70,6 @@ def _ws_istemci_cerceve_oku(s: socket.socket) -> tuple[int, bytes] | None:
 
 
 class SahteWsSunucu:
-    """Test için yerel 127.0.0.1 RFC 6455 sunucusu; gelen her isteği ve istemci çerçevesini kaydeder."""
-
     def __init__(self, mesajlar: list[tuple[int, bytes]], *, aralik: float = 0.0, bekle: float = 0.0):
         self.mesajlar = mesajlar
         self.aralik = aralik
@@ -204,12 +198,12 @@ class PompaTesti(unittest.TestCase):
             (0x1, json.dumps({"type": "status", "enabled": True}).encode()),
             (0x1, json.dumps({"type": "tabs", "tabs": []}).encode()),
             (0x1, json.dumps({"type": "console", "text": "gizli"}).encode()),
-            (0x9, b"ping-veri"),  # ping -> pong
-            (0x1, json.dumps({"type": "frame", "seq": 1, "data": b64_png}).encode()),    # PNG -> ret
-            (0x1, json.dumps({"type": "frame", "seq": 2, "data": "!!!bozuk!!!"}).encode()),  # bozuk base64 -> ret
-            (0x1, json.dumps({"type": "frame", "seq": 3, "data": b64_buyuk}).encode()),  # >2 MiB -> ret
-            (0x1, json.dumps({"type": "frame", "seq": 4, "data": b64_ok}).encode()),     # geçerli #1
-            (0x1, json.dumps({"type": "frame", "seq": 5, "data": b64_ok2}).encode()),    # geçerli #2 (0.25s sonra)
+            (0x9, b"ping-veri"),
+            (0x1, json.dumps({"type": "frame", "seq": 1, "data": b64_png}).encode()),
+            (0x1, json.dumps({"type": "frame", "seq": 2, "data": "!!!bozuk!!!"}).encode()),
+            (0x1, json.dumps({"type": "frame", "seq": 3, "data": b64_buyuk}).encode()),
+            (0x1, json.dumps({"type": "frame", "seq": 4, "data": b64_ok}).encode()),
+            (0x1, json.dumps({"type": "frame", "seq": 5, "data": b64_ok2}).encode()),
         ]
         ws = SahteWsSunucu(mesajlar, aralik=0.25)
         self.addCleanup(ws.kapat)
@@ -224,7 +218,6 @@ class PompaTesti(unittest.TestCase):
         self.assertEqual(ws.istek_yolu, "/?pacing=ack&maxFps=5")
         self.assertNotIn("origin", ws.gelen_basliklar)
         self.assertEqual(kareler, [JPEG_ORNEK + b"\x01", JPEG_ORNEK + b"\x02"])
-        # WebSocket'e yalnız pong, ack ve close yazılmış olmalı
         ponglar = [v for op, v in ws.gelen_cerceveler if op == 0xA]
         self.assertIn(b"ping-veri", ponglar)
         for op, v in ws.gelen_cerceveler:
@@ -237,7 +230,7 @@ class PompaTesti(unittest.TestCase):
     def test_en_cok_5_fps_siniri(self):
         b64 = base64.b64encode(JPEG_ORNEK).decode("ascii")
         mesajlar = [(0x1, json.dumps({"type": "frame", "seq": i, "data": b64}).encode()) for i in range(1, 26)]
-        ws = SahteWsSunucu(mesajlar, aralik=0.01)  # 25 kare ~0.25 sn içinde
+        ws = SahteWsSunucu(mesajlar, aralik=0.01)
         self.addCleanup(ws.kapat)
         p, oku = self._pompa_baslat(ws.port, fps=5)
         self.addCleanup(oku.close)
@@ -251,7 +244,7 @@ class PompaTesti(unittest.TestCase):
         kareler = [JPEG_ORNEK + bytes([i]) for i in range(1, 6)]
         mesajlar = [(0x1, json.dumps({"type": "frame", "seq": i, "data": base64.b64encode(k).decode("ascii")}).encode())
                     for i, k in enumerate(kareler, 1)]
-        ws = SahteWsSunucu(mesajlar, bekle=10.0)  # hepsi birden gelir, sonra sayfa durağan
+        ws = SahteWsSunucu(mesajlar, bekle=10.0)
         self.addCleanup(ws.kapat)
         p, oku = self._pompa_baslat(ws.port, fps=5)
         gelen = self._kareleri_oku(oku, sure=1.5)
@@ -269,7 +262,6 @@ class PompaTesti(unittest.TestCase):
         akis = canli.CanliAkis()
         akis.bagla(oku)
         self.addCleanup(akis.durdur)
-        # Ana süreç pompaya yazamaz (SHUT_WR)
         with self.assertRaises(OSError):
             oku.sendall(b"x")
         son = time.monotonic() + 5.0
@@ -291,7 +283,6 @@ class PompaTesti(unittest.TestCase):
             for i in range(1, 51):
                 k = JPEG_ORNEK + f"-{i:03d}".encode()
                 yaz.sendall(struct.pack("!I", len(k)) + k)
-            # Geçersiz JPEG atlanır, son geçerli kare bozulmaz
             yaz.sendall(struct.pack("!I", 6) + b"NOTJPG")
             son = time.monotonic() + 3.0
             while time.monotonic() < son:
@@ -409,12 +400,10 @@ class TarayiciCanliBirimTesti(unittest.TestCase):
         ))
         t._canli_komut = t._calis
         self.assertTrue(t.canli_baslat())
-        # Kilitlenme: _durdur çalışır, ama _canli_istendi korunur
         with mock.patch.object(kafes, "surecleri_oldur"):
             t._durdur()
         self.assertTrue(t._canli_istendi)
         self.assertIsNone(t._kafes)
-        # Sonraki _hazirla yeni kafesi açar ve canlı akışı kendiliğinden yeniden bağlar
         def sahte_baslat():
             t._kafes = k2
             t._vekil = mock.Mock(engellenen=[], asildi=False)
@@ -435,14 +424,13 @@ class TarayiciCanliBirimTesti(unittest.TestCase):
         t._bitis, t._kafes, t._acik = time.monotonic() + 60, mock.Mock(ayrik=True), True
         t._canli_bagla = mock.Mock(return_value=False)
         t._hazirla()
-        t._canli_bagla.assert_not_called()  # izleyen yok
+        t._canli_bagla.assert_not_called()
         t._canli_istendi = True
         for _ in range(5):
             t._hazirla()
         self.assertEqual(t._canli_bagla.call_count, 3)
 
     def test_onay_beklerken_baglanan_ya_da_ayrilan_izleyici_tarayiciyi_kapatmaz(self):
-        """Onay sürerken görev saati geçmiş görünür (`_bitis` sonradan uzar); izleme bunu süre aşımı saymamalı."""
         t = T.Tarayici(["iyi.com"])
         t._acik, t._taban, t._bitis = True, ["ab"], time.monotonic() - 5
         oku, yaz = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)

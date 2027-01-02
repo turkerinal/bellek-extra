@@ -1,5 +1,3 @@
-"""sqlmap metin çıktısı (--batch stdout). Enjeksiyon noktası blokları ayrıştırılır."""
-
 import re
 
 from .. import bulgu

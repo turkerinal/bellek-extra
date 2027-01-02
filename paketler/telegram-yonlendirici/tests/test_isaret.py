@@ -1,5 +1,3 @@
-"""İşaretlenen ileti: Yanıtla, alıntı, emoji tepkisi, sabitleme → asistana veri olarak gider; onay akışı değişmez."""
-
 import json
 import time
 import unittest
@@ -205,7 +203,7 @@ class IsaretTest(Ortam):
         self.tepki(self.tg.giden[-1]["id"], "👍")
         self.bot.durum.kaydet()
         yol = self.bot.isaretler.yol
-        self.assertEqual((yol.parent.name, yol.stat().st_mode & 0o777), ("cache", 0o600))  # yedek `cache`i atlar
+        self.assertEqual((yol.parent.name, yol.stat().st_mode & 0o777), ("cache", 0o600))
         self.assertEqual(yol.parent.stat().st_mode & 0o777, 0o700)
         self.assertIn("Gizli kalacak", yol.read_text(encoding="utf-8"))
         self.assertNotIn("Gizli kalacak", self.bot.durum.yol.read_text(encoding="utf-8"))

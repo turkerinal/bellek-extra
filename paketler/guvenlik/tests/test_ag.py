@@ -1,5 +1,3 @@
-"""Ev ağı: keşif (sahte nmap/ip), port kuralları, envanter farkı, kapsam kapısı."""
-
 import json
 import unittest
 from unittest import mock
@@ -43,7 +41,6 @@ elif "-j" in sys.argv and "neigh" in sys.argv:
                       {"dst": "10.1.1.1", "lladdr": "DD:00:00:00:00:00", "state": ["REACHABLE"]}]))
 """)
         self.path_ekle(self.ev / "bin")
-        # Sahte taramanın "açık" portlarına gerçek bağlantı denenmesin.
         for ad in ("guvenlik.zayif.denetle", "guvenlik.ag._panel_denetimi"):
             yama = mock.patch(ad, return_value=[])
             yama.start()
@@ -106,7 +103,6 @@ class Kesfet(TemelAg):
         bilgi = ag.kesfet(CIDR)
         env = ag.son_envanter()
         ipler = [c["ip"] for c in env["cihazlar"]]
-        # nmap iki cihaz + ip neigh'ten yalnız ağ içindeki ARP kaydı
         self.assertEqual(ipler, ["192.168.77.2", "192.168.77.3", "192.168.77.8"])
         self.assertEqual(env["kaynak"], "nmap")
         self.assertEqual(env["cidr"], CIDR)
@@ -255,7 +251,6 @@ sys.exit(1)
         c = next(c for c in env["cihazlar"] if c["ip"] == "192.168.77.2")
         self.assertTrue(c["portlar_tarandi"])
         self.assertEqual({p["port"] for p in c["portlar"]}, {22, 23, 445})
-        # taranmayan cihaz korunur
         self.assertIn("192.168.77.3", [x["ip"] for x in env["cihazlar"]])
 
     def test_kapsam_disi_host(self):

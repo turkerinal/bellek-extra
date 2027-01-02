@@ -1,5 +1,3 @@
-"""asistan-oc gonder --hemen / --bitince: araya girme, kalıcı bekleyen kuyruğu, güvenli gönderim ve iptal."""
-
 import contextlib
 import io
 import json
@@ -7,7 +5,7 @@ import time
 import unittest
 from unittest import mock
 
-import test_is_sonucu_tekil as T  # sınıf adıyla alınmaz: testleri burada ikinci kez koşmasın
+import test_is_sonucu_tekil as T
 from test_yonlendirici import oturum
 
 from yonlendirici import asistan_cli as C
@@ -20,8 +18,6 @@ UZAK = "2026-12-28-1200-is-abc123"
 
 
 class OC(T.GecikmeliOC):
-    """Çalışma durumu, teslim kipi ve (gerçek API gibi) mesaj kimliğiyle tekilleştirme."""
-
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.calisan, self.teslimler, self.form_, self.hata = set(), [], {}, None
@@ -94,7 +90,6 @@ class BitinceTest(unittest.TestCase):
     def telegram(self):
         return "\n".join(m["metin"] for m in self.tg.giden)
 
-    # --- kip
     def test_hemen_araya_girer_ve_kip_acikca_yazilir(self):
         self.cli("gonder", "ses_is", "--metin", "ana iş")
         kod, c = self.cli("gonder", "ses_is", "--hemen", "--metin", "düzelt")
@@ -120,7 +115,6 @@ class BitinceTest(unittest.TestCase):
         oc.gonder("ses_a", "x")
         self.assertEqual(govdeler, [{"text": "x", "delivery": "queue", "id": "msg_1"}, {"text": "x"}])
 
-    # --- sıra
     def test_once_sonuc_sonra_ekler_sirayla_ve_birer_kez(self):
         self.is_ve_ek("ek 1", "ek 2")
         self.assertEqual(self.metinler(), ["ana iş"])
@@ -178,7 +172,6 @@ class BitinceTest(unittest.TestCase):
         self.yokla(1)
         self.assertEqual(len(self.kayitlar()), 1)
 
-    # --- kalıcılık
     def test_yeniden_baslatmada_kaybolmaz(self):
         self.is_ve_ek("ek 1", "ek 2")
         self.durum = A.Durum(A.DURUM_DIZINI / "durum.json")
@@ -199,7 +192,7 @@ class BitinceTest(unittest.TestCase):
         def cok(sid, metin, *a, **k):
             r = asil(sid, metin, *a, **k)
             if metin == "ek":
-                raise KeyboardInterrupt  # mesaj ulaştı, bot kaydı düşüremeden kapandı
+                raise KeyboardInterrupt
             return r
         with mock.patch.object(self.oc, "gonder", cok), self.assertRaises(KeyboardInterrupt):
             self.yokla()
@@ -224,7 +217,6 @@ class BitinceTest(unittest.TestCase):
         with mock.patch.object(self.bot, "_kuyrugu_bosalt", bosalt):
             self.bot._isler_oku()
 
-    # --- olağan bitmeyen iş
     def _gitmedi(self, neden):
         self.assertEqual(self.metinler(), ["ana iş"])
         self.assertEqual(self.kayitlar()[0]["evre"], "durdu")
@@ -264,7 +256,7 @@ class BitinceTest(unittest.TestCase):
     def test_yarida_kalan_turda_gitmez(self):
         self.is_ve_ek("ek")
         self.durum.v["isler"].clear()
-        self.oc.calisan.clear()  # sunucu kapandı: tur sonu kaydı yok
+        self.oc.calisan.clear()
         self.yokla()
         self._gitmedi("yarıda kalmış")
 
@@ -286,14 +278,13 @@ class BitinceTest(unittest.TestCase):
         self.yokla(8)
         self._gitmedi("iletilemedi")
 
-    # --- görünüm ve iptal
     def test_durum_ve_calisanda_gorunur_asistan_oc_ile_iptal(self):
         self.is_ve_ek("ek iş metni")
         self.assertIn("ek iş metni", self.cli("durum", "ses_is")[1])
         self.assertIn("ek iş metni", self.bot._calisan_sayfasi()[0])
         kid = self.kayitlar()[0]["id"]
         self.assertEqual(self.cli("sira", "iptal", kid)[0], 0)
-        self.assertIn("bekleyen ek iş yok", self.cli("sira", "liste")[1])  # bot okumadan da doğru
+        self.assertIn("bekleyen ek iş yok", self.cli("sira", "liste")[1])
         self.oc.tur_bitir("ses_is", "bitti")
         self.yokla()
         self.assertEqual(self.metinler(), ["ana iş"])
@@ -307,7 +298,6 @@ class BitinceTest(unittest.TestCase):
         self._bekle()
         self.assertEqual(self.kayitlar(), [])
 
-    # --- araya giremeyen arka uçlar
     def test_cli_calisirken_hemen_reddedilir_is_durmaz(self):
         self.oc.liste.append(oturum("cc_is", "CLI işi", 1))
         self.oc.bekleyen_sidler.add("cc_is")
@@ -333,7 +323,6 @@ class BitinceTest(unittest.TestCase):
         cli.gonder(s, "x", "msg_ayni")
         self.assertFalse(cli.depo.kuyruk_var(s))
 
-    # --- öteki cihaz
     def _uzak(self, durum="suruyor", **ek):
         c = {"ad": "ev", "rol": "tek", "bellek": "/yok/bellek", "ajan": "opencode", "esler": []}
         self.r = {"id": UZAK, "durum": durum, "yapan_ad": "ofis", "baslik": "Uzak iş", "ajan": "claude", "yon": "verilen", **ek}
@@ -363,7 +352,7 @@ class BitinceTest(unittest.TestCase):
         self._uzak_yokla()
         self.r["durum"] = "bitti"
         self._uzak_yokla()
-        self.assertEqual(self.verilen, [])  # sonuç daha Telegram'a yazılmadı
+        self.assertEqual(self.verilen, [])
         self.r["soylendi"] = True
         self._uzak_yokla()
         self.assertEqual([m for _, m, _ in self.verilen], ["ek 1"])

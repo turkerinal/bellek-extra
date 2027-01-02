@@ -1,5 +1,3 @@
-"""Operasyon: katmanlama, plan, yalnız açık bulgular, adım hatasında devam, CLI."""
-
 import contextlib
 import io
 import json
@@ -56,7 +54,6 @@ class Katmanlama(Temel):
         self.assertIn("4. Açık servisler", metin)
         self.assertIn("Erişim zinciri", metin)
         self.assertNotIn("Ne yapmalı", metin)
-        # düzeltme/öneri alanı bulgudan kırpılmış olmalı: rapor yalnız bulgu
         self.assertIn("anahtar", metin)
         self.assertTrue((Path(a1["dizin"]) / "plan.json").is_file())
         plan = json.loads((Path(a1["dizin"]) / "plan.json").read_text(encoding="utf-8"))
@@ -91,7 +88,6 @@ class Katmanlama(Temel):
 
 
 def _sahte_kosu(kok: Path, ad: str, liste: list[dict]) -> str:
-    """Geçici kökte adımın koşusunu kurar ve adını döner."""
     from guvenlik import kosu as k_mod
     k = k_mod.Kosu(ad if ad in ("yerel", "usb") else "kod", ad, [ad])
     bilgi = k.bitir(liste)

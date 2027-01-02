@@ -1,5 +1,3 @@
-"""Yanıtın sonundaki komutu Telegram'dan çalıştırma (OpenChamber'daki Çalıştır düğmesinin karşılığı)."""
-
 import time
 import unittest
 from pathlib import Path
@@ -46,7 +44,7 @@ class DugmeTest(Ortam):
 
     def setUp(self):
         super().setUp()
-        self.ayar["komut_dogrudan_calistir"] = True  # bu sınıf eski doğrudan çalıştırma yolunu sınar
+        self.ayar["komut_dogrudan_calistir"] = True
         self.calisan = []
         self.bot.komut_calistir = lambda komut, dizin, sure, **k: (self.calisan.append((komut, dizin)), (0, "Everything up-to-date"))[1]
         self.cevaplar = []
@@ -68,7 +66,7 @@ class DugmeTest(Ortam):
                     if d["callback_data"].endswith("|" + secim))
         self.bot.geri_cagri({"id": "c", "data": veri, "from": {"id": 7},
                              "message": {"message_id": dugme_mesaji["id"], "chat": {"id": 42}}})
-        son = time.time() + 5  # komut iş parçacığı yeni izleyici başlatır: hepsi bitene kadar bekle
+        son = time.time() + 5
         while time.time() < son and any(t.is_alive() for t in self.bot.izleyiciler):
             for t in list(self.bot.izleyiciler):
                 t.join(0.1)
@@ -91,7 +89,6 @@ class DugmeTest(Ortam):
         self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
         self.assertIn("Everything up-to-date", self.oc.gonderilen[-1][1])
         self.assertTrue(any(x[0] == m["id"] and "→ ▶ Çalıştır seçildi" in x[1] and not x[2] for x in self.tg.duzenlenen))
-        # Oturumun bu çıktıya verdiği yanıt da Telegram'a gelir (normal izleme).
         self.assertTrue(any(g["metin"].startswith("💬") and "Everything up-to-date" in g["metin"]
                             for g in self.tg.giden[-3:]), self.tg.giden[-3:])
 

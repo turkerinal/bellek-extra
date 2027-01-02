@@ -1,5 +1,3 @@
-"""Ortak bulgu biçimi, ciddiyet eşlemesi, sır maskeleme ve tekilleştirme."""
-
 import hashlib
 import re
 
@@ -8,15 +6,12 @@ from . import temiz
 CIDDIYETLER = ("bilgi", "dusuk", "orta", "yuksek", "kritik")
 TURLER = ("sir", "sast", "bagimlilik", "yapilandirma", "web", "ag", "yerel", "denetim")
 DURUMLAR = ("acik", "duzeltildi", "yanlis-pozitif", "kabul")
-# Kanıt gücü ve doğrulama (PentAGI/ARTEX bulgu şemasından uyarlanan isteğe bağlı alanlar).
 POE_SEVIYELERI = (0, 1, 2, 3, 4)
 DOGRULAMA = ("dogrulandi", "dogrulanmadi", "engellendi", "degerlendirilmedi", "yanlis-pozitif")
 KAYNAK_TURLERI = ("hedef_yaniti", "arac_ciktisi", "operator_girdisi", "ucuncu_taraf", "cikarim")
 
-# Maskelemeden önceki kesme sırrı ortadan bölüp tanınmaz yapabilir; asıl kısaltma maskelemeden sonradır.
 TEMIZ_AZAMI = 100_000
 
-# Araçtan araca ciddiyet eşleme tablosu (anahtarlar küçük harfe çevrilerek aranır).
 _ORTAK = {"critical": "kritik", "high": "yuksek", "medium": "orta", "moderate": "orta", "low": "dusuk",
           "info": "bilgi", "informational": "bilgi", "unknown": "bilgi", "negligible": "bilgi", "none": "bilgi"}
 CIDDIYET_ESLEME = {
@@ -62,7 +57,6 @@ def ciddiyet_sira(c: str) -> int:
 
 
 def esik_coz(metin: str) -> tuple[int, bool]:
-    """'orta+' -> (2, True) en az orta; 'orta' -> (2, False) tam eşit."""
     arti = metin.endswith("+")
     ad = metin.rstrip("+")
     if ad not in CIDDIYETLER:
@@ -71,7 +65,6 @@ def esik_coz(metin: str) -> tuple[int, bool]:
 
 
 def maskele(deger: str) -> str:
-    """Sır değeri: ilk 4 karakter + '…'."""
     deger = str(deger or "")
     if not deger:
         return ""
@@ -79,31 +72,28 @@ def maskele(deger: str) -> str:
 
 
 def sir_gizle(metin: str, sir: str) -> str:
-    """Metin içindeki sır değerini maskeler; ayrıca kısa tutar."""
     metin = str(metin or "")
     if sir and len(sir) >= 4:
         metin = metin.replace(sir, maskele(sir))
     return kisalt(metin)
 
 
-# Bilinen belirteç biçimleri: araç çıktısı bunları ham taşıyorsa kanıtta maskelenir.
 _BILINEN_SIRLAR = [
-    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),                      # AWS
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),                      # GitHub
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{40,}\b"),
-    re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"),                        # GitLab
-    re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b"),                    # Slack
-    re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),                           # Google
-    re.compile(r"\bsk_live_[0-9A-Za-z]{20,}\b"),                        # Stripe
-    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}\b"),            # LLM API
-    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b"),                   # Telegram bot
+    re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
+    re.compile(r"\bsk_live_[0-9A-Za-z]{20,}\b"),
+    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
 ]
 
 
 def bilinen_sirlari_maskele(metin) -> str:
-    """Kanıt/açıklamadaki tanınmış belirteç biçimlerini `maskele` ile değiştirir (özel anahtar gövdesi dahil)."""
     metin = str(metin or "")
     for desen in _BILINEN_SIRLAR:
         metin = desen.sub(lambda m: maskele(m.group(0)), metin)
@@ -111,11 +101,6 @@ def bilinen_sirlari_maskele(metin) -> str:
 
 
 def _maskeli(deger) -> str:
-    """Temizlenmiş ve maskelenmiş metin.
-
-    Maske iki kez uygulanır: kaçış dizisini silmek sırrı önündeki harfe yapıştırıp tanınmaz yapabilir (ilk tarama),
-    araya karakter sokulmuş sır ise ancak temizlikten sonra tanınır (ikinci tarama).
-    """
     ayrik = temiz.KACIS.sub("\x00", str(deger or ""))
     return bilinen_sirlari_maskele(temiz.metin(bilinen_sirlari_maskele(ayrik), TEMIZ_AZAMI))
 
@@ -137,7 +122,6 @@ def yeni(arac: str, tur: str, ciddiyet: str, baslik: str, konum: str, hedef: str
         tur = "yapilandirma"
     if ciddiyet not in CIDDIYETLER:
         ciddiyet = "orta"
-    # Parmak izi ham girdiden hesaplanır: temizlik kuralları değişse de geçmiş bulgu durumları eşleşir.
     pi = parmak_izi(arac, kural or baslik, konum, hedef)
     b = {"id": "G-" + pi[:8], "parmak_izi": pi, "arac": arac, "tur": tur, "ciddiyet": ciddiyet,
          "baslik": kisalt(temiz.metin(baslik), 160), "aciklama": kisalt(_maskeli(aciklama), 600),
@@ -173,10 +157,6 @@ def _satirli_konum(konum: str) -> bool:
 
 
 def tekillestir(bulgular: list[dict]) -> list[dict]:
-    """Aynı parmak izi tek bulgudur; ayrıca aynı dosya:satır + aynı CWE araçlar arası birleştirilir.
-
-    Birleşen bulgu en yüksek ciddiyeti alır; öteki araçlar `araclar` alanına eklenir.
-    """
     sonuc: list[dict] = []
     izler: dict[str, dict] = {}
     capraz: dict[tuple, dict] = {}

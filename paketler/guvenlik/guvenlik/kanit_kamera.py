@@ -1,10 +1,3 @@
-"""Açık kameranın gerçekten erişilebilir olduğunu bir kare görüntüyle kanıtlar.
-
-Salt okunur: yalnız anonim (kimlik doğrulamasız) GET ve RTSP DESCRIBE denenir; parola denenmez,
-hedefe yazılmaz, hedefte kod çalıştırılmaz. Bütün ağ çağrıları `bekci` üzerinden geçer; ffmpeg çağrısı
-`araclar.calistir` kapısından yapılır. Bu modül dosyaya yazmaz; kanıt-yükü sözlüklerini döndürür.
-"""
-
 import base64
 import re
 import sys
@@ -42,8 +35,6 @@ RTSP_YOLLAR = (
     "/live/ch0",
 )
 
-# aracilar.calistir metin çıktısı döndürür; ikili JPEG baytları bozulmasın diye ffmpeg'i saran küçük
-# Python betiği çıktıyı base64 olarak taşır. ffmpeg yine aracilar.calistir alt süreç kapısından çalışır.
 _SARMALAYICI = (
     "import base64,subprocess,sys\n"
     "r=subprocess.run(sys.argv[1:],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)\n"
@@ -52,17 +43,14 @@ _SARMALAYICI = (
 
 
 def jpeg_mi(veri: bytes) -> bool:
-    """Bayt dizisi JPEG çerçevesi mi (SOI `ffd8` ile başlar, EOI `ffd9` içerir)?"""
     return isinstance(veri, (bytes, bytearray)) and bytes(veri).startswith(b"\xff\xd8") and b"\xff\xd9" in bytes(veri)[2:]
 
 
 def png_mi(veri: bytes) -> bool:
-    """Bayt dizisi PNG imzasıyla mı başlıyor?"""
     return isinstance(veri, (bytes, bytearray)) and bytes(veri).startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def mjpeg_kare(govde: bytes) -> bytes | None:
-    """Gövdedeki (tek JPEG ya da çok parçalı MJPEG akışı) ilk JPEG karesini döndürür; yoksa None."""
     if not isinstance(govde, (bytes, bytearray)):
         return None
     veri = bytes(govde)
@@ -76,7 +64,6 @@ def mjpeg_kare(govde: bytes) -> bytes | None:
 
 
 def _kare_cikar(govde: bytes, icerik_turu: str) -> tuple[bytes, str, str] | None:
-    """Gövdeden gerçek JPEG/PNG karesi çıkarır: (baytlar, uzantı, mime) ya da None."""
     if not isinstance(govde, (bytes, bytearray)) or not govde:
         return None
     veri = bytes(govde)
@@ -84,12 +71,9 @@ def _kare_cikar(govde: bytes, icerik_turu: str) -> tuple[bytes, str, str] | None
         if len(veri) > AZAMI_KARE:
             return None
         return veri, "png", "image/png"
-    # Tek JPEG, çok parçalı MJPEG akışı ya da gömülü kare: her durumda gerçek imza aranır.
-    # HTML/JSON/boş gövdede `ffd8`/`ffd9` olmadığı için burada elenir; content-type tek başına yetmez.
     kare = mjpeg_kare(veri)
     if kare:
         if len(kare) > AZAMI_KARE:
-            # Çerçeve sınırının ötesine taşan dolguyu at; yine büyükse geçerli kare sayma.
             kare = mjpeg_kare(kare[:AZAMI_KARE])
         if kare and len(kare) <= AZAMI_KARE:
             return kare, "jpg", "image/jpeg"
@@ -136,7 +120,6 @@ def _http_kaniti(ip: str, port: int, sema: str, zaman_asimi: float) -> list[dict
 
 
 def http_kamera_kaniti(ip: str, port: int, sema: str = "http", zaman_asimi: float = 5.0) -> list[dict]:
-    """Yaygın snapshot/MJPEG yollarını anonim GET ile dener; ilk gerçek karede durur."""
     try:
         return _http_kaniti(ip, int(port), sema, float(zaman_asimi))
     except Exception:
@@ -172,7 +155,6 @@ def _rtsp_yaniti(ip: str, port: int, url: str, zaman_asimi: float) -> bytes:
 
 
 def _stdout_bayt(cikti) -> bytes:
-    """aracilar.calistir çıktısından ham bayt: bytes ise aynen, base64 metin ise çözülür."""
     if isinstance(cikti, (bytes, bytearray)):
         return bytes(cikti)
     if not isinstance(cikti, str) or not cikti.strip():
@@ -210,7 +192,6 @@ def _ffmpeg_kare(ffmpeg: str, url: str) -> bytes | None:
 
 
 def rtsp_kamera_kaniti(ip: str, port: int, zaman_asimi: float = 5.0, ffmpeg: str | None = None) -> list[dict]:
-    """RTSP portunda anonim DESCRIBE dener; 200 ise ffmpeg ile tek JPEG kare çeker."""
     try:
         if ffmpeg is None:
             ffmpeg = araclar.bul("ffmpeg")
@@ -225,7 +206,6 @@ def rtsp_kamera_kaniti(ip: str, port: int, zaman_asimi: float = 5.0, ffmpeg: str
             except Exception:
                 continue
             if not re.match(rb"RTSP/\d\.\d 200\b", yanit):
-                # 401 (kimlik istiyor) ya da başka yanıt: bu yolda anonim akış yok.
                 continue
             kare = _ffmpeg_kare(ffmpeg, url)
             if not kare:
@@ -256,7 +236,6 @@ def _sema_sec(port: int, sema: str | None) -> str:
 
 
 def kamera_kanitlari(ip: str, portlar, zaman_asimi: float = 5.0, ffmpeg: str | None = None) -> list[dict]:
-    """Açık portları sırayla dener, her portta ilk başarılı yolda durur; kanıt-yükü sözlükleri döndürür."""
     if isinstance(portlar, dict):
         girisler = [(int(p), _sema_sec(int(p), s)) for p, s in portlar.items()]
     else:

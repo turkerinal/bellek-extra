@@ -1,8 +1,3 @@
-"""bellek-extra katalog ve gizlilik testleri (yalnız Python standart kütüphanesi).
-
-Çalıştırma (depo kökünden):  python3 -m unittest discover -s tests -q
-"""
-
 import hashlib
 import json
 import re
@@ -25,7 +20,6 @@ PAKET_ANAHTARLARI = {
     "kurulum": str,
 }
 
-# Örnek ve github noreply adresleri dışındaki e-posta adresleri yasak.
 EPOSTA = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 EPOSTA_IZINLI = re.compile(r"@users\.noreply\.github\.com$|@example\.com$|@example\.org$")
 EV_YOLU = re.compile(r"(?<![A-Za-z0-9_.-])/(?:home|Users)/[^/\s\"'`]+")
@@ -42,7 +36,6 @@ def katalog_oku():
 
 
 def izlenen_dosyalar():
-    """git ls-files çıktısı; git yoksa tüm dosyalar."""
     try:
         out = subprocess.run(
             ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True
@@ -140,7 +133,6 @@ class KatalogTestleri(unittest.TestCase):
 
 class GizlilikTestleri(unittest.TestCase):
     def test_inceleme_kayitlari_birebir_ve_gerekceli(self):
-        """Yayın kapısının okuduğu kayıtlar: her biri var olan bir satırı (ya da dosya yolunu) adediyle gösterir."""
         kayitlar = json.loads((ROOT / ".gizlilik-incelenen.json").read_text(encoding="utf-8"))
         yollar = {str(y.relative_to(ROOT)) for y in izlenen_dosyalar()}
         for k in kayitlar:

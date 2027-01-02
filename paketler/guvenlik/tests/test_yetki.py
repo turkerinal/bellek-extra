@@ -1,5 +1,3 @@
-"""Yetki: sınıf/servis/süre reddi, belirlenimci onay metni, fail-closed okuma, yenileme, geri alma."""
-
 import json
 import multiprocessing
 import os

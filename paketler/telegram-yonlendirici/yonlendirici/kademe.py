@@ -1,8 +1,3 @@
-"""İş kademeleri (hafif, orta, güçlü): kasadaki `bellek model` komutunu çalıştırır, çıktısını denetler, metni kurar.
-
-Model çağırmaz. Motorun her alanı doğrulanır; tanınmayan biçim atlanır ya da tek satırlık hataya dönüşür.
-"""
-
 import json
 import math
 import os
@@ -12,8 +7,8 @@ from pathlib import Path
 
 from .pano import _guvenilir
 
-ZAMAN_ASIMI_SN = 120  # döküm yoksa komut önce araçları tarar; olağan yanıt bir saniyeden kısadır
-YOKLAMA_SN = 20 * 3600  # öneri bildirimi için "günde bir" (pencere dışına kaymasın diye 24 saatten kısa)
+ZAMAN_ASIMI_SN = 120
+YOKLAMA_SN = 20 * 3600
 KADEMELER = {"hafif": "Hafif", "orta": "Orta", "guclu": "Güçlü"}
 _DURUM = {"yok": "kurulu değil ya da listede yok", "giris": "giriş gerekli", "kota": "kota dolu",
           "engel": "kullanılamıyor", "bilinmiyor": "durumu bilinmiyor"}
@@ -25,11 +20,10 @@ _ESKI_MOTOR = "ℹ️ Bu bellek sürümünde iş modelleri yok. Kullanmak için 
 
 
 class Hata(Exception):
-    """İletisi kullanıcıya gösterilebilir."""
+    pass
 
 
 def kalici_istek(metin: str):
-    """Yalnız bağımsız bir tercih cümlesi; onay gelmeden tabloya yazılmaz."""
     s = metin.lower().replace("̇", "").strip().rstrip(".! ")
     if re.search(r"bu (?:iş|görev|sefer)|tek sefer|şimdilik|sadece|yalnız|geçici|değiştirme|kullanma", s):
         return None
@@ -89,13 +83,12 @@ def _liste(deger) -> list:
 
 
 def calistir(bellek_vault, *arglar: str) -> dict:
-    """`./bellek model … --json`; başarıda JSON nesnesi, yoksa Hata."""
     kasa = kasa_bul(bellek_vault)
     try:
         p = subprocess.run(["./bellek", "model", *arglar, "--json"], cwd=kasa,
                            env=dict(os.environ, BELLEK_VAULT=str(kasa)), stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=ZAMAN_ASIMI_SN)
-        if p.returncode == 2 and not p.stdout.strip():  # komutu tanımayan motor (argparse)
+        if p.returncode == 2 and not p.stdout.strip():
             raise Hata(_ESKI_MOTOR)
         veri = json.loads(p.stdout)
     except subprocess.TimeoutExpired:
@@ -110,7 +103,6 @@ def calistir(bellek_vault, *arglar: str) -> dict:
 
 
 def degistir(bellek_vault, *arglar: str) -> str:
-    """sec / onayla / reddet / geri / tara; sonuç satırı döner."""
     veri = calistir(bellek_vault, *arglar)
     if veri.get("ok") is not True:
         raise Hata(_OKUNAMADI)
@@ -118,7 +110,6 @@ def degistir(bellek_vault, *arglar: str) -> str:
 
 
 def _halka(x: dict) -> dict | None:
-    """Zincir halkası ya da model satırı; cli, model ve efor yalnız `ref`ten okunur."""
     ref = x.get("ref")
     m = _REF.match(ref) if isinstance(ref, str) and len(ref) <= 200 and ref.isprintable() else None
     if not m:
@@ -143,7 +134,6 @@ def coz(bellek_vault, kademe: str) -> list[dict]:
     veri = calistir(bellek_vault, "coz", kademe)
     if veri.get("kademe") != kademe or not isinstance(veri.get("zincir"), list):
         raise Hata(_OKUNAMADI)
-    # Eski/eksik motor çıktısı seçim izni sayılmaz.
     return [h for x in _liste(veri["zincir"])
             if x.get("abonelik") is True and x.get("durum") == "hazir" and (h := _halka(x))
             and (h["cli"] != "opencode" or h["model"].startswith("opencode-go/"))]
@@ -173,7 +163,7 @@ def durum(bellek_vault) -> dict:
     oneriler = []
     for o in _liste(veri.get("oneriler")):
         if isinstance(o.get("id"), str) and _KIMLIK.match(o["id"]) and len(oneriler) < 6:
-            oneriler.append({"id": o["id"], "metin": _metin(o.get("metin"), 500) or o["id"]})  # metin nedeni de taşır
+            oneriler.append({"id": o["id"], "metin": _metin(o.get("metin"), 500) or o["id"]})
     hedefler = {k["ad"]: [_metin(h) for h in k["hedefler"] if _metin(h)] for k in _liste(veri["kademeler"])
                 if isinstance(k.get("ad"), str) and isinstance(k.get("hedefler"), list)}
     return {"hedefler": hedefler, "zincirler": zincirler, "simdi": simdi, "kota": kota[:6], "oneriler": oneriler, "geri_var": veri.get("geri_var") is True}
@@ -202,7 +192,7 @@ def sayfa_metni(d: dict) -> str:
             satirlar.append("Yedek: " + ", ".join(map(_ad, zincir[1:4])))
         satirlar += [f"⚠️ {h['ad']}: {h['not'] or _DURUM.get(h['durum'], 'hazır değil')}"
                      for h in zincir[:4] if h["durum"] != "hazir"]
-        if zincir and ad in d["simdi"]:  # kota bitince motor geçici olarak başka modele geçer
+        if zincir and ad in d["simdi"]:
             h = d["simdi"][ad]
             if not h:
                 satirlar.append("Şu an kullanılabilir model yok")

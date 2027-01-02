@@ -1,5 +1,3 @@
-"""Döngü bekçisi, hız sınırlayıcı ve dış araç hız bayrakları."""
-
 import contextlib
 import io
 import json
@@ -55,7 +53,7 @@ class DonguBekcisi(Temel):
         self.assertNotIn("127.0.0.1", ileti)
 
     def test_ilk_basarili_kosu_sonucsuz_sayilmaz(self):
-        for _ in range(4):  # ilki karşılaştırma tabanı, sonraki üçü değişmeyen
+        for _ in range(4):
             self.kos(["a", "b"])
         self.reddedilir()
 
@@ -91,7 +89,7 @@ class DonguBekcisi(Temel):
         self.reddedilir(T0 + 3599)
         sinir.denetle(KOMUT, T0 + 3600)
         self.kos(hatali=True, simdi=T0 + 3600)
-        sinir.denetle(KOMUT, T0 + 3600)  # sayaç 4'e değil 1'e çıktı
+        sinir.denetle(KOMUT, T0 + 3600)
 
     def test_ret_beklemeyi_uzatmaz(self):
         self.kilitle()
@@ -130,7 +128,7 @@ class DonguBekcisi(Temel):
                 self.yol.write_bytes(icerik)
                 self.assertIn("sıfırlandı", self.sessiz(sinir.denetle, KOMUT, T0))
                 self.assertEqual(self.yol.with_name("sinir.json.bozuk").read_bytes(), icerik)
-                self.assertEqual(self.sessiz(sinir.denetle, KOMUT, T0), "")  # bir kez bildirilir
+                self.assertEqual(self.sessiz(sinir.denetle, KOMUT, T0), "")
         self.kilitle()
         self.reddedilir()
 

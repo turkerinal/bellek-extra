@@ -1,5 +1,3 @@
-"""Yerel HTTP/CONNECT süzgeç vekili testleri (tarayıcısız)."""
-
 import socket
 import threading
 import time
@@ -9,8 +7,6 @@ from surucu import adres, vekil
 
 
 class YankiSunucu:
-    """İlk satırı kaydedip kısa yanıt veren TCP sunucusu."""
-
     def __init__(self, yanit=b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"):
         self.yanit, self.gelen = yanit, []
         self.s = socket.create_server(("127.0.0.1", 0))
@@ -93,12 +89,11 @@ class VekilTesti(unittest.TestCase):
         self.assertNotIn(b"YTpi", self.sunucu.gelen[0])
 
     def test_ayni_baglantida_ikinci_istek_suzgecten_kacamaz(self):
-        """Tarayıcı düz http'de vekil bağlantısını başka siteler için de yeniden kullanır; ikinci istek ilk siteye gitmemeli."""
         gelen = []
         srv = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(srv.close)
 
-        def don():  # "Connection: close" isteğini saymayan site
+        def don():
             while True:
                 try:
                     c, _ = srv.accept()

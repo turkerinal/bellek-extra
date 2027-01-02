@@ -1,5 +1,3 @@
-"""Tek komutta ağ denetimi: keşif + kayıtlı cihaz taraması + zayıf ayar + bir öncekine göre fark. Gerçek nmap yok."""
-
 import contextlib
 import gzip
 import io
@@ -27,7 +25,6 @@ def calistir(*argv):
 
 
 def host(ip, *portlar, kapali=True):
-    """`portlar`: numara ya da (numara, servis, ürün, sürüm)."""
     metin = f'<host><status state="up"/><address addr="{ip}" addrtype="ipv4"/><ports>'
     metin += f'<extraports state="{"closed" if kapali else "filtered"}" count="990"/>'
     for p in portlar:
@@ -144,7 +141,6 @@ class Zayif(Taban):
         ag.tara()
         a = self.cagrilar()[0]
         betikler = a[a.index("--script") + 1]
-        # Kaynağı okunmuş açık liste: yeni ad ancak betiğin kaynağı okunup buraya da yazılarak eklenir.
         self.assertEqual(set(betikler.split(",")), {"smb-protocols", "smb2-security-mode", "smb-security-mode",
                                                     "ftp-anon", "ssl-cert", "http-title"})
         for yasak in ("jdwp", "ftp-bounce", "*", " or ", "default", "safe", "version,", "discovery", "external",
@@ -152,7 +148,7 @@ class Zayif(Taban):
                       "vuln", "dos", "auth", "malware", "fuzzer", "enum", "mqtt", "-A", "-sC"):
             self.assertNotIn(yasak, " ".join(a))
         self.assertEqual(a[a.index("--script-args") + 1], "smbnoguest=1")
-        self.assertLess(int(a[a.index("--version-intensity") + 1]), 7)  # -sV'nin kendi betikleri 7'de başlar
+        self.assertLess(int(a[a.index("--version-intensity") + 1]), 7)
 
     def test_yeniden_basarisiz_zayif_denetim_bulguyu_kapatmaz(self):
         self.nmap(host("192.168.77.2", 9999))
@@ -194,7 +190,7 @@ class Yalitim(Taban):
             sahte.side_effect = None
 
     def test_panel_istegi_oncesi_kimlik(self):
-        self.kapsa()  # kapsamdaki ağda istek IP kime geçerse geçsin izinlidir
+        self.kapsa()
         self.nmap(host("192.168.77.2", 80, 443, 8080))
 
         def istek(ip, port, *a):
@@ -259,8 +255,6 @@ class SiraliHavuz:
 
 
 class YerlesikTarama(Taban):
-    """nmap yok; bekci.tcp_yokla sahte. `durum`: port -> art arda dönecek yanıtlar (sonuncusu yinelenir)."""
-
     def setUp(self):
         super().setUp()
         self.cihaz("Modem", "modem", A)
@@ -309,7 +303,7 @@ class ParmakIzi(Taban):
 
     def test_eski_kabul_isareti_arac_ve_hedef_degisince_gecer(self):
         self.nmap(host("192.168.77.2", (23, "telnet", "X", "1")))
-        for arac in ("nmap", "yerlesik"):  # 0.3 iki adı da yazabiliyordu
+        for arac in ("nmap", "yerlesik"):
             for hedef in ("192.168.77.2", "kayitli-cihazlar"):
                 eski = bulgu.yeni(arac, "ag", "yuksek", "Telnet", "192.168.77.2:23", hedef, kural="telnet")
                 for h in (None, "192.168.77.2"):
@@ -361,14 +355,13 @@ class Denetle(Taban):
         r = json.loads(cikti)
         self.assertEqual(kod, 0)
         self.assertEqual(set(r["tara"]["ek"]["taranan"]), {"192.168.77.2", "127.0.0.1"})
-        self.assertEqual(len(r["kayitsiz"]), 1)  # bu makinenin kendi ağ adresi (.9) kayıtsız sayılmaz
+        self.assertEqual(len(r["kayitsiz"]), 1)
         self.assertIn("192.168.77.3", r["kayitsiz"][0])
         self.assertEqual(r["bakilamayan_cihaz"], [])
         self.assertFalse(r["fark"]["yeterli"])
         self.assertTrue(r["tara"]["bulgular"])
         tarama = [a for a in self.cagrilar() if "-sT" in a]
         self.assertEqual(tarama[0][-2:], ["192.168.77.2", "127.0.0.1"])
-        # Bekçi iki alt adımı ayrı anahtarla birer kez tanır.
         self.assertEqual(len(sinir._oku()), 2)
         self.assertEqual({k["sayac"] for k in sinir._oku().values()}, {0})
 
@@ -453,7 +446,6 @@ print("LISTEN 0 128 0.0.0.0:23 0.0.0.0:*")
         self.assertEqual([b["kural"] for b in r["bulgular"]], ["telnet"])
         self.assertTrue(any("6379" in x for x in r["atlananlar"]))
         self.assertEqual([p["port"] for p in self.zayif.call_args.args[0]["portlar"]], [23])
-        # Farkta da görünmez; ağa açılınca yeni porttur.
         self.nmap(host("127.0.0.1", 23, 6379, 5432))
         self.ss("127.0.0.1:6379", "0.0.0.0:23", "127.0.0.1:5432")
         self.assertEqual(json.loads(calistir("ag", "denetle", "--json")[1])["fark"]["yeni_port"], [])
@@ -575,7 +567,6 @@ class Fark(Taban):
             self.assertEqual((f["gorulmeyen_bulgu"], len(f["bakilamayan_bulgu"])), ([], 1))
             self.zayif.side_effect = lambda c, *a: [self.bulgu("192.168.77.2:9999")]
             self.tara(9999)
-        # Bakılamayan koşudan sonra görülen bulgu "yeni çıktı" değildir.
         f = ag.fark()
         self.assertEqual((f["yeni_bulgu"], len(f["ilk_kez_bakilan"])), ([], 1))
 
@@ -590,7 +581,6 @@ class Fark(Taban):
         self.assertEqual((f["yeterli"], f["yeni_port"], f["kapanan_port"]), (False, [], []))
         self.assertIn("farklı araçla", f["karsilastirilamayan"][0])
         self.assertIn("karşılaştırılamadı", calistir("ag", "fark")[1])
-        # Araya giren yerleşik tarama atlanır; son nmap taraması bir önceki nmap taramasıyla karşılaştırılır.
         self.tara(22, 5555, 6666)
         self.assertEqual(ag.fark()["yeni_port"], ["192.168.77.2:6666"])
         self.tara(22, host="192.168.77.2", derin=True)
@@ -623,7 +613,6 @@ class Fark(Taban):
         self.assertEqual((f["yeni_port"], f["kapanan_port"], f["yeni_cihaz"], f["kaybolan_cihaz"]),
                          (["192.168.77.5:80"], [], [], []))
         self.assertEqual([x["ip"] for x in f["karsilastirilan"]], ["192.168.77.2", "192.168.77.5"])
-        # Yalnız biri taranırsa öteki envanterde kalır; IP'lerden biri düşerse söylenir.
         self.tara(22, host="192.168.77.2")
         self.assertEqual(len(ag.son_envanter()["cihazlar"]), 2)
         self.komsu({"192.168.77.2": A})
@@ -668,7 +657,7 @@ class Fark(Taban):
             "cihazlar": [{"ip": "127.0.0.1", "mac": "", "portlar_tarandi": True, "portlar": [{"port": 22}]}]})
         self.tara(22, 80, ip="127.0.0.1", ad="Bilgisayar")
         f = ag.fark()
-        self.assertEqual((f["yeterli"], f["yeni_port"]), (False, []))  # derinliği bilinmeyen taramayla fark üretilmez
+        self.assertEqual((f["yeterli"], f["yeni_port"]), (False, []))
         self.assertIn("derinliği bilinmiyor", f["karsilastirilamayan"][0])
 
     def test_silinen_kosunun_bulgusu_karsilastirilmaz(self):
@@ -727,7 +716,6 @@ class PanelDeseni(unittest.TestCase):
 
 
 class PanelOkuma(TemelZayif):
-    """Yalnız testin 127.0.0.1'de açtığı sunucular."""
     GIRIS = '<title>Kutu</title><form><input type="password"></form>'
 
     def setUp(self):
@@ -768,7 +756,6 @@ class PanelOkuma(TemelZayif):
 
 
 class IpDevri(Taban):
-    """192.168.77.2 önce modemindir, sonra kameraya geçer; ikisinde de 23 açıktır."""
     def setUp(self):
         super().setUp()
         self.modem = self.cihaz("Modem", "modem", A)
@@ -807,7 +794,7 @@ class IpDevri(Taban):
     def test_numarasiz_eski_isaret(self):
         b, = self.tara()
         kosu.isaretle(b, "kabul")
-        veri = kosu.durum_oku()  # önceki sürüm numara yazmıyordu
+        veri = kosu.durum_oku()
         del veri["bulgular"][b["parmak_izi"]]["cihaz"]
         veri["bulgular"][b["parmak_izi"]]["zaman"] = "2020-01-02T00:00:00"
         kosu.durum_yaz(veri)
@@ -830,7 +817,6 @@ class IpDevri(Taban):
 
 
 class YanitsizPort(Taban):
-    """Önceden açık port nmap'te bu kez filtered: kapanmış ya da düzelmiş sayılmaz."""
     def setUp(self):
         super().setUp()
         self.cihaz("Modem", "modem", A)
@@ -889,7 +875,7 @@ class FarkKimlik(Taban):
     def test_konumu_degisen_ayni_bulgu_yeni_sayilmaz(self):
         self.cihaz("Modem", "modem", A)
 
-        def denetle(c, k, h, y):  # kimliği porttan bağımsız, konumu en küçük web portu
+        def denetle(c, k, h, y):
             b = self.bulgu(f"{c['ip']}:{min(p['port'] for p in c['portlar'])}", "varsayilan-parola-riski", h)
             b["parmak_izi"] = bulgu.parmak_izi("yerlesik", b["kural"], c["ip"], "")
             return [b]

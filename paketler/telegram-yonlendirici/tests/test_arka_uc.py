@@ -1,6 +1,3 @@
-"""Arka uçtan bağımsızlık (2026-12-08): Claude Code ve agy oturumları OpenCode arayüzüyle; birleşik yönlendirme;
-CLI izin köprüleri; asistan-oc bellek geçidi; bot entegrasyonu (asistan ve iş oturumu CLI'de)."""
-
 import contextlib
 import io
 import argparse
@@ -25,8 +22,6 @@ from yonlendirici.opencode import OpenCodeHata
 
 
 class SahteCLI:
-    """`_surec` yerine: komutları kaydeder, sıradaki yanıtı döndürür (rc, stdout, stderr)."""
-
     def __init__(self, yanitlar):
         self.yanitlar = list(yanitlar)
         self.komutlar = []
@@ -85,7 +80,7 @@ class DepoVeMesajTest(Ortam):
         self.assertEqual(s["location"]["directory"], str(self.proje.resolve()))
         g = self.cli.gonder(s["id"], "selam")
         self.assertEqual(self.baslatilan, [s["id"]])
-        self.assertIn(s["id"], self.cli.calisanlar())  # kuyrukta: çalışıyor sayılır
+        self.assertIn(s["id"], self.cli.calisanlar())
         sahte = SahteCLI([claude_json("merhaba"), claude_json("ikinci")])
         self.isci(s["id"], sahte)
         msj = self.cli.mesajlar(s["id"], 10)
@@ -109,7 +104,7 @@ class DepoVeMesajTest(Ortam):
         self.cli.gonder(s["id"], "bir")
 
         def tur_sirasinda_yaz(cmd):
-            self.cli.gonder(s["id"], "iki")  # tur sürerken ikinci mesaj
+            self.cli.gonder(s["id"], "iki")
             return claude_json("birin yanıtı")
 
         sahte = SahteCLI([tur_sirasinda_yaz, claude_json("ikinin yanıtı")])
@@ -133,7 +128,7 @@ class DepoVeMesajTest(Ortam):
             self.cli.oturum("cc_00000000aaaa")
         self.assertEqual(e.exception.etiket, "SessionNotFoundError")
         with self.assertRaises(OpenCodeHata):
-            self.cli.oturum("cc_../../etc")  # yol kaçışı
+            self.cli.oturum("cc_../../etc")
 
     def test_kuyrukta_bekleyen_tur_durdurulur(self):
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, None)
@@ -148,7 +143,7 @@ class DepoVeMesajTest(Ortam):
         self.isci(s["id"], SahteCLI([(1, "", "ANTHROPIC_API_KEY=sk-ant-abc123def456 hata")]))
         son = self.cli.mesajlar(s["id"], 2)
         self.assertEqual(son[0]["outcome"], "failed")
-        self.assertNotIn("abc123def456", son[1]["content"][0]["text"])  # sır maskelenir
+        self.assertNotIn("abc123def456", son[1]["content"][0]["text"])
 
     def test_model_degistir_ayni_cli_icinde(self):
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "claude-code", "id": "sonnet"}, None)
@@ -169,7 +164,7 @@ class AsistanKomutTest(Ortam):
         yonerge = cmd[cmd.index("--append-system-prompt") + 1]
         self.assertIn("asistan-oc bellek recall", yonerge)
         self.assertNotIn("./bellek", yonerge)
-        self.assertNotIn("permissions:", yonerge)  # ön bilgi (frontmatter) atılır
+        self.assertNotIn("permissions:", yonerge)
 
     def test_agy_asistani_sandbox_suz_accept_edits_ve_yazma_yasagi(self):
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, "asistan")
@@ -196,8 +191,6 @@ class AsistanKomutTest(Ortam):
         self.assertEqual(sahte.cwd[0], str(A.DURUM_DIZINI / "asistan-agy"))
 
     def test_agy_asistani_reddedilince_notla_surer_ve_yanit_verir(self):
-        """agy reddedilen ilk eylemde turu boş yanıtla keser: asistan kullanıcının öteki sorularını yanıtlayabilsin
-        diye konuşma "bu izinli değil, kalanını bitir" notuyla sürdürülür (en çok 3 kez)."""
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, "asistan")
         ret = agy_json("", denied_actions=[{"action": "command", "display_name": "Bash"}])
         sahte = SahteCLI([ret, agy_json("ls izinli değil; modeller: …")])
@@ -210,8 +203,7 @@ class AsistanKomutTest(Ortam):
         self.assertIn("izinli değil", ikinci[2])
         self.assertEqual(ikinci[ikinci.index("--conversation") + 1], "g-1")
         izin = json.loads(ikinci[ikinci.index("--settings") + 1])["permissions"]
-        self.assertEqual(izin["allow"], ["command(asistan-oc)"])  # not izin genişletmez
-        # hep reddedilirse 3 denemeden sonra durur
+        self.assertEqual(izin["allow"], ["command(asistan-oc)"])
         sahte = SahteCLI([ret, ret, ret, ret])
         with mock.patch.object(Path, "home", return_value=Path(self.tmp.name) / "ev"):
             yanit, _ = CO.AgySurucu(s["id"], self.depo, self.ayar, sahte).tur("ls")
@@ -295,9 +287,9 @@ class AgyIzinTest(Ortam):
         self.assertNotIn("allow", json.loads(ilk[ilk.index("--settings") + 1])["permissions"])
         izin = json.loads(ikinci[ikinci.index("--settings") + 1])["permissions"]
         self.assertEqual(izin["allow"], ["command(*)"])
-        self.assertIn("command(git push)", izin["deny"])  # yıkıcı ret izinden önce gelir
+        self.assertIn("command(git push)", izin["deny"])
         self.assertEqual(ikinci[ikinci.index("--conversation") + 1], "g-1")
-        self.assertEqual(self.cli.izinler(s["id"]), [])  # yanıtlanan izin bir daha görünmez
+        self.assertEqual(self.cli.izinler(s["id"]), [])
 
     def test_reddedilirse_is_durur_ve_her_zaman_kalici_olur(self):
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-medium"}, "build")
@@ -360,7 +352,6 @@ class ClaudeIzinMcpTest(Ortam):
 
         k = IM.karar_ver(d, "Bash", {"command": "pytest -q", "description": "testler"}, uyu=uyu)
         self.assertEqual(k, {"behavior": "allow", "updatedInput": {"command": "pytest -q", "description": "testler"}})
-        # "her zaman": aynı komut öneki bir daha sorulmaz (bütün araç değil: G5)
         self.assertEqual(IM.karar_ver(d, "Bash", {"command": "pytest tests/a.py"},
                                       uyu=lambda _: self.fail("soruldu"))["behavior"], "allow")
         kararlar.append("reject")
@@ -412,7 +403,7 @@ class IsciBaslatTest(Ortam):
         for beklenen in ("--setenv=ASISTAN_OC_DIZIN=/depo", "--setenv=XDG_STATE_HOME=/s", "--setenv=LC_ALL=tr_TR.UTF-8",
                          "--setenv=PATH=/b"):
             self.assertIn(beklenen, cmd)
-        self.assertFalse([c for c in cmd if "gizli" in c])  # sırlar birim özelliklerine yazılmaz
+        self.assertFalse([c for c in cmd if "gizli" in c])
 
 
 class BilesikTest(Ortam):
@@ -439,13 +430,10 @@ class BilesikTest(Ortam):
             b.oturum("ses_abc")
         self.assertEqual(e.exception.etiket, "SessionNotFoundError")
         with self.assertRaises(OpenCodeHata):
-            b.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, None)  # agy kapalı
-        self.assertEqual(b.servis_aktif(), [])  # OpenCode yokken uyarı yok
+            b.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, None)
+        self.assertEqual(b.servis_aktif(), [])
 
     def test_agy_asistani_acik_onay_ister(self):
-        """Google SSS'si agy'yi üçüncü taraf yazılıma sarmayı kişisel planlarda desteklemiyor (hesap askıya alınabilir):
-        her Telegram mesajı agy'ye gideceği için agy asistanı yalnız ayarda açık onayla açılır. agy iş oturumu
-        (kullanıcının tek tek istediği iş) onaysız açılır."""
         b = Bilesik(dict(self.ayar, arka_uclar=["agy"]), cli=self.cli)
         with self.assertRaises(OpenCodeHata) as e:
             b.oturum_ac(str(self.proje), {"providerID": "agy", "id": "gemini-4-neon-low"}, "asistan")
@@ -493,18 +481,14 @@ class BellekGecidiTest(Ortam):
 
 
 class IncelemeDuzeltmeTest(Ortam):
-    """Bağımsız inceleme (2026-12-08) bulguları: G1-G5, D1, D2, B1, B2."""
-
     def test_g1_claude_asistani_kullanici_ayarlarini_devralmaz(self):
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "claude-code", "id": "sonnet"}, "asistan")
         cmd = CO.ClaudeSurucu(s["id"], self.depo, self.ayar).komut("selam", self.depo.meta(s["id"]))
-        self.assertIn("--restricted", cmd)  # ~/.claude/settings.json izinleri (git diff *, python3 -m unittest *) yok
+        self.assertIn("--restricted", cmd)
         self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "dontAsk")
         self.assertEqual(cmd[cmd.index("--tools") + 1], "Bash")
 
     def test_b4_claude_asistani_bos_ayri_dizinde_calisir(self):
-        """Claude Code çalışma dizinindeki salt okunur komutları (git log, cat) kendiliğinden onaylar (canlı
-        sınandı): asistan vault'ta değil, boş ayrı dizinde çalışır."""
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "claude-code", "id": "haiku"}, "asistan")
         self.cli.gonder(s["id"], "selam")
         sahte = SahteCLI([claude_json("merhaba")])
@@ -526,7 +510,7 @@ class IncelemeDuzeltmeTest(Ortam):
             sahte = SahteCLI([ret])
             with mock.patch.object(Path, "home", return_value=Path(self.tmp.name) / "ev"):
                 yanit, sonuc = CO.AgySurucu(s["id"], self.depo, self.ayar, sahte, uyu=uyu).tur("x")
-            self.assertEqual(len(sahte.komutlar), 1, eylem)  # izin sorulmadan, genişletmeden durur
+            self.assertEqual(len(sahte.komutlar), 1, eylem)
             self.assertIn("verilemez", yanit)
         self.assertEqual(soruldu, [])
         self.assertEqual((self.depo.meta(s["id"]).get("_cli") or {}).get("izinli"), [])
@@ -558,13 +542,12 @@ class IncelemeDuzeltmeTest(Ortam):
                 self.cli.izin_yanitla(s["id"], iz["id"], "always")
 
         self.assertEqual(IM.karar_ver(d, "Bash", {"command": "git status -s"}, uyu=uyu)["behavior"], "allow")
-        self.assertIn("git status", sorular[0]["message"])  # Telegram'da kapsam yazar
-        hayir = lambda _: self.fail("soruldu")  # noqa: E731
+        self.assertIn("git status", sorular[0]["message"])
+        hayir = lambda _: self.fail("soruldu")
         self.assertEqual(IM.karar_ver(d, "Bash", {"command": "git status"}, uyu=hayir)["behavior"], "allow")
         for cmd in ("git push origin", "git status && rm -rf x", "git status; curl x", "git status $(id)", "rm x"):
             self.assertEqual(IM.karar_ver(d, "Bash", {"command": cmd}, uyu=lambda _: None, bekleme=0)["behavior"],
                              "deny", cmd)
-        # dosya araçlarında "her zaman" yalnız o yol
         IM.karar_ver(d, "Write", {"file_path": "/p/a.txt"}, uyu=uyu)
         self.assertEqual(IM.karar_ver(d, "Write", {"file_path": "/p/a.txt"}, uyu=hayir)["behavior"], "allow")
         self.assertEqual(IM.karar_ver(d, "Write", {"file_path": "/p/b.txt"}, uyu=lambda _: None, bekleme=0)["behavior"],
@@ -573,21 +556,21 @@ class IncelemeDuzeltmeTest(Ortam):
     def test_d1_cokmus_isci_turu_kapatilir_ve_izinler_dusurulur(self):
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "claude-code", "id": "sonnet"}, None)
         self.cli.gonder(s["id"], "x")
-        self.depo.mesaj_ekle(s["id"], self.depo.kuyruktan_al(s["id"])[0])  # işçi aldı, sonra öldü
+        self.depo.mesaj_ekle(s["id"], self.depo.kuyruktan_al(s["id"])[0])
         CO._json_yaz(self.depo.dizin(s["id"]) / "izin" / "izn_00000000aaaa.json", {"id": "izn_00000000aaaa"})
         self.cli.uyandir()
         self.assertEqual(self.cli.mesajlar(s["id"], 1, tur="idle")[0]["outcome"], "failed")
         self.assertEqual(self.cli.izinler(s["id"]), [])
-        self.assertEqual(self.baslatilan, [s["id"]])  # gonder'in başlatması; kurtarma yeni işçi açmaz
+        self.assertEqual(self.baslatilan, [s["id"]])
         self.cli.uyandir()
-        self.assertEqual(len(self.cli.mesajlar(s["id"], 10, tur="idle")), 1)  # bir kez
+        self.assertEqual(len(self.cli.mesajlar(s["id"], 10, tur="idle")), 1)
 
     def test_d2_yoklama_kilidi_isciyi_kacirmaz(self):
         s = self.cli.oturum_ac(str(self.proje), {"providerID": "claude-code", "id": "sonnet"}, None)
         self.cli.gonder(s["id"], "x")
         kilit = CO._DosyaKilidi(self.depo.dizin(s["id"]) / "isci.kilit", bloklama=False)
         kilit.__enter__()
-        threading.Timer(0.1, kilit.__exit__).start()  # yoklama kısa süre tutar
+        threading.Timer(0.1, kilit.__exit__).start()
         sahte = SahteCLI([claude_json("tamam")])
         self.isci(s["id"], sahte)
         self.assertEqual(len(sahte.komutlar), 1)
@@ -615,7 +598,6 @@ class IncelemeDuzeltmeTest(Ortam):
 
 class ServisBirimiTest(Ortam):
     def test_cli_ikililerinin_klasoru_servis_path_ine_girer(self):
-        """Yalnız Claude Code (npm ile ~/.npm-global/bin) ya da agy kuran kullanıcıda servis CLI'yi bulabilmeli."""
         from yonlendirici import bot as B
         yollar = {"opencode": None, "claude": "/srv/npm/bin/claude", "agy": "/opt/agy/bin/agy"}
         birim_dizini = Path(self.tmp.name) / "config" / "systemd" / "user"
@@ -642,9 +624,6 @@ class BellekSecenekGecidiTest(BellekGecidiTest):
 
 
 class BotCliEntegrasyonTest(unittest.TestCase):
-    """Asistan Claude Code'da: bot mesajı CLI oturumuna verir, işçi (burada eşzamanlı sahte) yanıtı yazar, yanıt
-    Telegram'a gelir. asistan-oc'un açtığı agy işi kuyrukta bekler, bot uyandırır, sonuç asistana iletilir."""
-
     def setUp(self):
         self.tmp = gecici.Klasor()
         kok = Path(self.tmp.name)
@@ -697,7 +676,7 @@ class BotCliEntegrasyonTest(unittest.TestCase):
         self.assertTrue(any("Merhaba." in g["metin"] for g in self.tg.giden), self.tg.giden)
 
     def test_asistan_oc_agy_isi_acar_bot_uyandirir_ve_izler(self):
-        cli_oc = Bilesik(self.ayar, cli=CO.CliArkaUc(self.ayar, self.depo))  # asistan-oc: işçi başlatmaz
+        cli_oc = Bilesik(self.ayar, cli=CO.CliArkaUc(self.ayar, self.depo))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             rc = C.ana(["ac", "--baslik", "Testler", "--model", "agy/gemini-4-neon-medium", "--metin", "testleri koş"],
@@ -705,15 +684,15 @@ class BotCliEntegrasyonTest(unittest.TestCase):
         self.assertEqual(rc, 0, out.getvalue())
         sid = out.getvalue().split()[1]
         self.assertTrue(sid.startswith("agy_"))
-        self.assertEqual(self.sahte.komutlar, [])  # asistan-oc işçi başlatmadı
+        self.assertEqual(self.sahte.komutlar, [])
         self.sahte.yanitlar += [agy_json("testler geçti"), claude_json("Testler geçti.")]
         with mock.patch.object(Path, "home", return_value=Path(self.tmp.name) / "ev"):
-            self.bot._isleri_yokla()  # kuyruğu okur, işçiyi uyandırır
+            self.bot._isleri_yokla()
             for _ in range(200):
                 if self.cli.mesajlar(sid, 1, tur="idle"):
                     break
                 time.sleep(0.01)
-            self.bot._isleri_yokla()  # sonucu asistana iletir
+            self.bot._isleri_yokla()
             self.bekle()
         self.assertEqual(self.sahte.komutlar[0][2], "testleri koş")
         asistana = self.sahte.komutlar[1][2]
@@ -722,8 +701,6 @@ class BotCliEntegrasyonTest(unittest.TestCase):
 
 
 class AgyCanliListe(Ortam):
-    """Sunulan agy modeli `agy models` çıktısında yoksa adıyla bildirilir; liste okunamazsa bir şey elenmez."""
-
     def yok(self, rc=0, cikti="", hata=None):
         self.ayar["agy_modelleri"] = ["gemini-var", "gemini-kalkti"]
         sonuc = subprocess.CompletedProcess([], rc, cikti, "")

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { agyBin, createServer, handleQuota, parseUsage, readUsage, resetCache, tonePercent, windowsOf } from '../service/main.js';
 
-// 2026-11-25'te agy 1.5.17'den alınan gerçek çıktı.
 const SAMPLE = [
   'Gemini Models\tWeekly Limit Remaining\t0%\t2026-11-30T20:07:17Z',
   'Gemini Models\tFive Hour Limit Remaining\t100%\t2026-11-26T00:42:57Z',
@@ -24,7 +23,6 @@ test('çıktı satırları ayrıştırılır, gürültü atlanır', () => {
 test('kalan yüzde kullanılan yüzdeye çevrilir; sıra: Gemini, Claude/GPT, her grupta 5 saat önce', () => {
   const w = windowsOf(parseUsage(SAMPLE));
   assert.deepEqual(Object.keys(w), ['Gemini · 5 saat', 'Gemini · haftalık', 'Claude / GPT · 5 saat', 'Claude / GPT · haftalık']);
-  // Evren kotası gibi kullanılan yüzde gösterilir: %100 = kota bitti, %0 = hiç kullanılmadı.
   assert.deepEqual(w['Gemini · haftalık'], { usedPercent: 100, windowSeconds: 604_800, resetAt: Date.parse('2026-11-30T20:07:17Z'), valueLabel: '%100' });
   assert.equal(w['Gemini · 5 saat'].usedPercent, 0);
   assert.equal(w['Gemini · 5 saat'].valueLabel, '%0');

@@ -1,5 +1,3 @@
-"""Ağ + süreç kafesi testleri (tarayıcısız)."""
-
 import os
 import socket
 import subprocess
@@ -37,12 +35,10 @@ class KafesTesti(unittest.TestCase):
                  "  except OSError: print('kapali')\n" % ("127.0.0.1", k.port, "127.0.0.1", d.getsockname()[1]))
         r = k.calistir([sys.executable, "-I", "-c", betik], 20)
         self.assertEqual(r["cikti"].split(), ["acik", "kapali", "kapali"], r)
-        with self.assertRaises(OSError):  # vekilin kapısı da dışarıdan görünmez
+        with self.assertRaises(OSError):
             socket.create_connection(("127.0.0.1", k.port), timeout=2)
 
     def test_sistem_soketleri_gorunmez(self):
-        """Ağ alanı dosya sistemindeki soketleri ayırmaz: resolved/avahi üzerinden DNS, oturum veriyolu üzerinden dışarıda
-        süreç başlatma açık kalırdı."""
         dis = ["/run/dbus/system_bus_socket", "/run/systemd/resolve/io.systemd.Resolve", "/run/systemd/machine/io.systemd.Machine",
                "/run/avahi-daemon/socket", "/run/nscd/socket", f"/run/user/{os.getuid()}/bus", f"/run/user/{os.getuid()}/systemd/private"]
         acik = []
@@ -78,7 +74,6 @@ class KafesTesti(unittest.TestCase):
             self.assertEqual(k.calistir([sys.executable, "-I", "-c", betik, f"{d}/bus", f"{d}/wayland-9"], 20)["cikti"], "d-9\n")
 
     def test_kafes_yuklenen_kodla_acilir_diskteki_dosyayla_degil(self):
-        """Motor sürücüyü özeti doğrulanmış baytlardan yükler; kafes süreci de aynı baytlarla çalışmalı."""
         kaynak = Path(kafes.__file__).read_bytes()
         with tempfile.TemporaryDirectory() as d:
             m = types.ModuleType("kopya")
@@ -86,7 +81,7 @@ class KafesTesti(unittest.TestCase):
             sys.modules["kopya"] = m
             self.addCleanup(sys.modules.pop, "kopya")
             exec(compile(kaynak, m.__file__, "exec"), m.__dict__)
-            Path(m.__file__).write_text(f"open({d + '/iz'!r}, 'w').close()\n", encoding="utf-8")  # yüklemeden sonra değişti
+            Path(m.__file__).write_text(f"open({d + '/iz'!r}, 'w').close()\n", encoding="utf-8")
             kok = tempfile.mkdtemp(prefix="bellek-kafes-")
             os.mkdir(kok + "/ev")
             try:
@@ -140,7 +135,6 @@ class KafesTesti(unittest.TestCase):
 
 
     def test_akis_komut_hattini_bloke_etmez_ve_kafesle_olur(self):
-        """Ayrı socketpair'de pompa çalışırken komut hattı sıralı çalışmayı sürdürür; kafes kapanınca pompa ölür."""
         kok, k = self.ac(True)
         from surucu import canli
         oku = k.akis_baslat(65432, canli._KAYNAK, fps=5)

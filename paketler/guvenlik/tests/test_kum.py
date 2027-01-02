@@ -1,5 +1,3 @@
-"""guvenlik kum: güvenli kanıt aktarma (her yerde) ve bwrap yalıtımı (bwrap varsa)."""
-
 import os
 import shutil
 import unittest

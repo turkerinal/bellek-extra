@@ -1,8 +1,3 @@
-"""Web tarayıcı sürücüsü: sahte agent-browser ile birim, yerel sahte siteyle gerçek tarayıcı testleri.
-
-Gerçek tarayıcı testleri yalnız 127.0.0.1'deki sahte siteye gider (`iyi.test`, `kotu.test` adları test alt sınıfında
-çözülür) ve agent-browser ya da tarayıcı kurulu değilse atlanır."""
-
 import http.server
 import json
 import os
@@ -80,8 +75,6 @@ def _bag(ref, ad, url):
 
 @unittest.skipIf(os.name == "nt", "Windows'ta kapalı")
 class SahteCli(unittest.TestCase):
-    """Kararlar gerçek tarayıcı olmadan: CLI yerine senaryoyu oynayan betik."""
-
     def setUp(self):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
@@ -268,7 +261,6 @@ class SahteCli(unittest.TestCase):
 
 class Agac(unittest.TestCase):
     def test_metin_alani_sahte_satirla_durumu_gizleyemez(self):
-        """Çok satırlı alanın değeri ağaç dökümüne satır olarak girer; öğe satırına benzeyebilir."""
         t = sayfali("", {})
         satir = ['- textbox "Not" [ref=e1]: a', '- checkbox "Ek paket" [checked=false, ref=e2]', '- checkbox "Ek paket" [checked=true, ref=e2]']
         t._calis = lambda *a, **k: {"snapshot": "\n".join(satir), "origin": "x", "refs": {
@@ -277,15 +269,11 @@ class Agac(unittest.TestCase):
         self.assertEqual(t._ek_alanlar, [{"ad": "Ek paket", "deger": "durumu belirsiz"}])
 
 
-# --- gerçek tarayıcı, yerel sahte site ------------------------------------------------------------------------------------
-
 PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj "
        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 99 99]>>endobj trailer<</Root 1 0 R>>")
 
 
 class Site:
-    """`Host` başlığına göre ayrılan sahte site; her isteği kaydeder."""
-
     def __init__(self):
         self.gelen, self.yollar = [], {}
         site = self
@@ -394,7 +382,7 @@ class GercekTaban(unittest.TestCase):
     def sinif(self, **oz):
         port = self.site.port
 
-        def coz(host, p):  # 80 dışındaki kapıda dinleyen yok
+        def coz(host, p):
             return [("192.168.7.7" if host.startswith("ozel.") else "127.0.0.1", port if p == 80 else 1)]
         return type("Y", (T.Tarayici,), {"_coz": staticmethod(coz), "_ip_denetle": staticmethod(lambda ip: ip == "127.0.0.1"),
                                          "_MOTOR": self.MOTOR, "SAYFA_SN": 8.0, **oz})
@@ -407,13 +395,11 @@ class GercekTaban(unittest.TestCase):
 
 
 class SinirOrtak:
-    """İki motorda da koşan site sınırı testleri."""
-
     def test_okuma_tiklama_arama(self):
         with self.sinif()(["iyi.test"]) as t:
             s = t.ac("http://iyi.test/")
             self.assertEqual(s.baslik, "Ana")
-            self.assertIn(ENJEKTE, s.metin)  # veri olarak görünür; eylem doğurmaz
+            self.assertIn(ENJEKTE, s.metin)
             self.assertNotIn("görünmez metin", s.metin)
             for ad, hata in (("dış", T.SiteIzinYok), ("betik", T.EylemYasak), ("Gönder", T.EylemYasak)):
                 with self.subTest(ad), self.assertRaises(hata):
@@ -478,7 +464,6 @@ class SinirOrtak:
                 t.tikla(self.ref(s, "indir"))
 
     def test_onay_isaretli_kutulari_gosterir_ve_onlara_baglidir(self):
-        """Onaydan sonra işaretlenen kutu ("yıllık abonelik") onaylanmış sayılmaz."""
         dur = threading.Event()
         self.site.yollar.update({
             "/kutular": """<title>K</title><form method="post" action="/al2?x=1"><input name="adet" aria-label="Adet" value="1">
@@ -528,7 +513,6 @@ class SinirOrtak:
         self.assertEqual(self.site.istekler(y="POST") + [g for g in self.site.gelen if "islem=sil" in g["yol"]], [])
 
     def test_yapilan_islem_dosya_indirirse_yapilmamis_sayilmaz(self):
-        """`EylemYasak` "öğeye dokunulmadı" demektir; gönderilmiş form için verilirse koşu işlemi yineleyebilir."""
         self.site.yollar["/fatura"] = '<title>F</title><form method="post" action="/indir"><button>Satın al</button></form>'
         with self.sinif()(["iyi.test"], yetki="tam") as t:
             s = t.ac("http://iyi.test/fatura")
@@ -540,7 +524,6 @@ class SinirOrtak:
         self.assertEqual(len(self.site.istekler(y="POST")), 1)
 
     def test_canli_akis_baglan_kare_al_ayril_ve_temizlen(self):
-        """Gerçek akış: bağlan -> JPEG kare al -> ayrıl -> stream disable -> iş bitti -> kalan süreç 0."""
         self.site.yollar["/canli"] = (
             '<!doctype html><title>Canlı</title><canvas id="c" width="320" height="180"></canvas>'
             '<script>const ctx=c.getContext("2d");let n=0;function d(){n++;ctx.fillStyle=`hsl(${(n*37)%360},80%,50%)`;'
@@ -587,7 +570,6 @@ class SinirOrtak:
             self.assertFalse(t._calis("stream", "status").get("enabled"))
 
     def test_sayfa_js_akis_portuna_erisemez(self):
-        """Sayfadaki JS kafes içindeki akış portuna (http/ws; 127.0.0.1, localhost, [::1]) erişememeli."""
         nobet_kodu = (
             "import json, socket, sys, threading, time\n"
             "hits = []\n"
@@ -628,7 +610,6 @@ class SinirOrtak:
             dur_dosya = f"{t._kok}/ev/nobet_dur"
             sonuc_dosya = f"{t._kok}/ev/nobet_sonuc.json"
             import shlex
-            # Kafes içinde arka plan TCP nöbetçisi başlat (ham bağlantı gelse hemen yakalar)
             t._kafes.calistir(
                 ["/bin/sh", "-c",
                  f"setsid {shlex.quote(sys.executable)} -I -c {shlex.quote(nobet_kodu)} "
@@ -678,7 +659,6 @@ run();
                 if "bekle" not in metin and "ws:" in metin:
                     break
                 time.sleep(0.2)
-            # Olumlu kontrol: nöbetçi gerçek bağlantıyı görüyor mu? Görülen TEK bağlantı bu olmalı.
             r = t._kafes.calistir([sys.executable, "-I", "-c",
                                    f"import socket; socket.create_connection(('127.0.0.1', {p4}), 3).close()"], 5)
             self.assertEqual(r["kod"], 0, r["hata"])
@@ -690,7 +670,6 @@ run();
             hits = json.loads(Path(sonuc_dosya).read_text(encoding="utf-8"))
             self.assertEqual(hits, ["v4"], f"SAYFA JS KAFES İÇİ GERİ DÖNGÜ PORTUNA DOĞRUDAN BAĞLANDI: {hits}")
             self.assertNotIn(":OPEN", metin, f"Sayfa JS akış portuna erişti:\n{metin}")
-            # `no-cors` sonucu ölçüt değildir: vekilin 403 yanıtı da "OK" görünür. Kanıt nöbetçinin gördüğü bağlantılardır.
             self.assertIn(f"nocors:127.0.0.1:{p4}:", metin)
             for h in ("127.0.0.1", "localhost", "[::1]"):
                 self.assertIn(f"get:{h}:{sport}:ERR", metin)
@@ -702,7 +681,7 @@ class GercekFirefox(SinirOrtak, GercekTaban):
     def test_yavas_sonsuz_ve_kilitleyen_sayfa(self):
         with self.sinif(SAYFA_SN=3.0)(["iyi.test"]) as t:
             t.ac("http://iyi.test/ic")
-            with self.assertRaises(T.SinirAsildi):  # eski sayfa yeni adresin içeriği gibi verilmez
+            with self.assertRaises(T.SinirAsildi):
                 t.ac("http://iyi.test/yavas")
             s = t.ac("http://iyi.test/sonsuz")
             self.assertTrue(any("tam yüklenmedi" in n for n in s.notlar), s.notlar)
@@ -765,8 +744,6 @@ l.href='//'+c.replace(/[^a-z0-9]/gi,'').slice(0,40)+'.kotu.test';document.head.a
 
 
 class Oturumlu(GercekTaban):
-    """Sahte giriş sitesi. Gerçek hesap yok; "kullanıcı"nın yerine giriş sayfasındaki betik formu gönderir."""
-
     def setUp(self):
         super().setUp()
         td = tempfile.TemporaryDirectory()
@@ -777,7 +754,6 @@ class Oturumlu(GercekTaban):
 
         def girisli(govde):
             return lambda h: govde if CEREZ in (h.headers.get("Cookie") or "") else (302, {"Location": "/girisyap"}, "")
-        # Set-Cookie iki kez gerektiği için elle yazılır
         def oturum_yanit(h):
             h.send_response(200)
             h.send_header("Set-Cookie", f"sid={CEREZ}; Max-Age=86400; HttpOnly; Path=/")
@@ -833,7 +809,7 @@ class Oturumlu(GercekTaban):
             self.assertTrue(t.ag_kafesi)
             asil = t._kafes.calistir
             t._kafes.calistir = lambda argv, *a, **k: komutlar.append(argv) or asil(argv, *a, **k)
-            with self.assertRaises(T.OturumMesgul):  # aynı anda ikinci koşu yok
+            with self.assertRaises(T.OturumMesgul):
                 self.sinif()(["iyi.test"], oturum="is").__enter__()
             s = t.ac("http://iyi.test/hesap")
             self.assertIn("Hoş geldin", s.metin)
@@ -861,7 +837,6 @@ class Oturumlu(GercekTaban):
             self.assertNotIn(ACIK, x)
             self.assertNotIn("sahteparola", x)
         self.assertFalse([k for k in komutlar if {"cookies", "storage", "state", "eval", "network", "--profile", "--state"} & set(k)])
-        # çerez dosyada kalıcı: ikinci koşu da girişli; oturumsuz koşu girişsiz
         with self.sinif()(["iyi.test"], oturum="is") as t:
             self.assertIn("Hoş geldin", t.ac("http://iyi.test/hesap").metin)
         with self.sinif()(["iyi.test"]) as t:
@@ -888,11 +863,10 @@ class Oturumlu(GercekTaban):
             time.sleep(2.5)
             with self.assertRaises(T.OturumSuresiDoldu):
                 t.oku()
-        with self.sinif()(["iyi.test"]) as t:  # oturumsuz koşuda giriş sayfası hata değil, nottur
+        with self.sinif()(["iyi.test"]) as t:
             self.assertTrue(any("giriş formu" in n for n in t.ac("http://iyi.test/yerinde").notlar))
 
     def _hepsini_dene(self, t):
-        """Modelin yapabileceği her şey: sayfadaki bütün öğeler, onaysız. Yapılan `form` işlemlerini döndürür."""
         yapilan = []
         for ad in [(o["rol"], o["ad"]) for o in t.ac("http://iyi.test/islemler").ogeler]:
             s = t.ac("http://iyi.test/islemler")
@@ -922,18 +896,18 @@ class Oturumlu(GercekTaban):
             o = t.onay_istegi(r)
             self.assertEqual((o.ozet["etiket"], o.ozet["url"]), ("Satın al", "http://iyi.test/islemler"))
             self.assertIn({"ad": "Adet", "deger": "1"}, o.ozet["alanlar"])
-            with self.assertRaises(T.OnayGerek):  # insan evet demedi
+            with self.assertRaises(T.OnayGerek):
                 t.islem(r, onay=o)
             o = t.onay_istegi(r).onayla()
-            with self.assertRaises(T.OnayGerek):  # başka öğeye kullanılamaz, denemek onayı bitirir
+            with self.assertRaises(T.OnayGerek):
                 t.islem(self.ref(s, "Tamam"), onay=o)
             with self.assertRaises(T.OnayGerek):
                 t.islem(r, onay=o)
             o = t.onay_istegi(r).onayla()
-            s = t.islem(self.ref(s, "Adet"), "99")  # onaydan sonra değer değişti
+            s = t.islem(self.ref(s, "Adet"), "99")
             with self.assertRaises(T.OnayGerek):
                 t.islem(self.ref(s, "Satın al"), onay=o)
-            with self.assertRaises(T.OnayGerek):  # uydurma onay
+            with self.assertRaises(T.OnayGerek):
                 t.islem(r, onay=T.Onay("x", {}, onaylandi=True))
             self.assertEqual(self.postlar(), [])
             with t.onay_beklemesi():

@@ -1,5 +1,3 @@
-"""Adres kuralları: alan adı, URL, genel uzantı, açık/yerel IP, site listesi ve site doğrulama (tarayıcısız)."""
-
 import tempfile
 import unittest
 from pathlib import Path
@@ -65,7 +63,6 @@ class AdresKurallari(unittest.TestCase):
             self.assertTrue(adres.ip_acik(ip), ip)
 
     def test_yerel_agin_genel_ipv6_adresi_reddedilir(self):
-        """Ev ağındaki cihazların IPv6 adresi genel aralıktadır; `ip_acik` onları internet sanır."""
         v6 = ("26064700000088880000000000000000 40 " + "0" * 32 + " 00 " + "0" * 32 + " 00000258 00000003 00000000 00000001    wlan0\n"
               + "0" * 32 + " 00 " + "0" * 32 + " 00 fe80000000000000e0610cfffe7e5831 00000258 0000000d 00000000 00000003    wlan0\n"
               + "20000000000000000000000000000000 03 " + "0" * 32 + " 00 " + "0" * 32 + " 00000258 00000003 00000000 00000001    wg0\n")
@@ -75,7 +72,7 @@ class AdresKurallari(unittest.TestCase):
             (Path(d) / "ipv6_route").write_text(v6, encoding="ascii")
             (Path(d) / "route").write_text(v4, encoding="ascii")
             aglar = adres.yerel_aglar(d)
-        self.assertEqual(sorted(map(str, aglar)), ["2606:4700:0:8888::/64", "93.184.216.0/24"])  # tünelin geniş yolu yerel ağ değildir
+        self.assertEqual(sorted(map(str, aglar)), ["2606:4700:0:8888::/64", "93.184.216.0/24"])
         with mock.patch.object(adres, "yerel_aglar", return_value=aglar):
             for ip, beklenen in (("2606:4700:0:8888::5", False), ("2606:4700:0:8889::5", True), ("93.184.216.34", False),
                                  ("::ffff:93.184.216.34", False), ("64:ff9b::93.184.216.34", False),

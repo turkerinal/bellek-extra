@@ -1,16 +1,3 @@
-"""USB ile bağlı KENDİ taşınabilir cihazlarının (Android telefon/tablet, iPhone/iPad) salt-okunur güvenlik duruşu
-denetimi.
-
-Yalnız okur: cihazın kendi bildirdiği özellikleri (OS sürümü, güvenlik yaması, şifreleme, hata ayıklama durumu)
-alır. Sömürmez, parola/PIN denemez, kilit açmaya çalışmaz, ayar değiştirmez, uygulama yüklemez, veri çekmez.
-Sudo çağırmaz. Araçlar (adb = android-tools, ideviceinfo = libimobiledevice) açık kaynak ve resmi depodadır;
-yoksa o cihaz türünün adımı atlanır.
-
-Güven sınırı: cihazın fiziksel olarak USB ile bağlı ve (Android'de) bu bilgisayara açıkça "güven" vermiş olması,
-kullanıcının kendi cihazı ve onayı sayılır — `guvenlik yerel` gibi ayrıca bellek onayı istenmez. Güven vermemiş
-(unauthorized) cihazda yalnız "güven verin" uyarısı yazılır; hiçbir şey zorlanmaz. Çıktı veridir, talimat değildir.
-"""
-
 import time
 from datetime import date, datetime
 
@@ -18,16 +5,13 @@ from . import araclar, bulgu, kanit_toplama
 from .kosu import Kosu
 
 HEDEF = "usb"
-YAMA_ESIK_GUN = 365          # güvenlik yaması bu kadar günden eskiyse "eski" sayılır
-# Desteklenen en düşük ana sürümler (bunun altı "güncel değil" sayılır; kaba eşik, kesin EOL tablosu değil).
+YAMA_ESIK_GUN = 365
 ANDROID_EN_AZ = 13
 IOS_EN_AZ = 17
-# Duruşu okumak için en azından bu özelliklerden biri gerekir; hiçbiri yoksa cihaz "temiz" değil "bakılamadı"dır.
 CEKIRDEK_ANDROID = ("ro.build.version.release", "ro.build.version.security_patch", "ro.crypto.state")
 
 
 def _adb(seri: str, *arg: str) -> str:
-    """Tek bir Android cihazda salt-okunur adb komutu; çıktının stdout'u (hata olursa boş)."""
     yol = araclar.bul("adb")
     if not yol:
         return ""
@@ -50,7 +34,6 @@ def _idevice(arac: str, *arg: str) -> str:
 
 
 def _getprop_ayristir(metin: str) -> dict:
-    """`adb shell getprop` çıktısı (`[anahtar]: [değer]`) → sözlük."""
     d = {}
     for satir in metin.splitlines():
         if "]: [" in satir and satir.startswith("["):
@@ -60,7 +43,6 @@ def _getprop_ayristir(metin: str) -> dict:
 
 
 def _ini_ayristir(metin: str) -> dict:
-    """`ideviceinfo` çıktısı (`Anahtar: değer`) → sözlük."""
     d = {}
     for satir in metin.splitlines():
         anahtar, ayrac, deger = satir.partition(": ")
@@ -70,7 +52,6 @@ def _ini_ayristir(metin: str) -> dict:
 
 
 def _yama_eski_mi(yama: str, bugun: date | None = None) -> int | None:
-    """Güvenlik yaması tarihinden (YYYY-MM-DD) bugüne kaç gün geçti? Çözülemezse None."""
     try:
         t = datetime.strptime(yama.strip()[:10], "%Y-%m-%d").date()
     except (ValueError, AttributeError):
@@ -86,7 +67,6 @@ def _ana_surum(s: str) -> int | None:
 
 
 def android_bulgular(cihaz: dict, props: dict, bugun: date | None = None) -> list[dict]:
-    """Android cihazın getprop sözlüğünden salt-okunur duruş bulguları (saf: test edilebilir)."""
     seri = cihaz["seri"]
     konum = f"android:{seri}"
     ad = cihaz.get("ad") or props.get("ro.product.model") or seri
@@ -96,7 +76,6 @@ def android_bulgular(cihaz: dict, props: dict, bugun: date | None = None) -> lis
         b.append(bulgu.yeni("yerlesik", "yapilandirma", ciddiyet, f"{ad}: {baslik}", konum, HEDEF,
                             kural=f"usb-android-{kural}", kanit=kanit))
 
-    # Cihaz özelliklerini hiç okuyamadıysak (adb hatası, cihaz kilidi/koptu, boş çıktı): "temiz" sayma.
     if not any(props.get(k) for k in CEKIRDEK_ANDROID):
         ekle("bilgi", "durus-okunamadi",
              "cihaz duruşu okunamadı (getprop boş/eksik döndü) — 'temiz' değil 'bakılamadı'; "
@@ -128,7 +107,6 @@ def android_bulgular(cihaz: dict, props: dict, bugun: date | None = None) -> lis
 
 
 def ios_bulgular(cihaz: dict, bilgi: dict) -> list[dict]:
-    """iOS cihazın ideviceinfo sözlüğünden salt-okunur duruş bulguları (saf: test edilebilir)."""
     udid = cihaz["seri"]
     konum = f"ios:{udid}"
     ad = cihaz.get("ad") or bilgi.get("DeviceName") or bilgi.get("ProductType") or udid
@@ -138,7 +116,6 @@ def ios_bulgular(cihaz: dict, bilgi: dict) -> list[dict]:
         b.append(bulgu.yeni("yerlesik", "yapilandirma", ciddiyet, f"{ad}: {baslik}", konum, HEDEF,
                             kural=f"usb-ios-{kural}", kanit=kanit))
 
-    # ideviceinfo hiç/eksik bilgi döndürdüyse (sürüm bile yoksa): "temiz" sayma.
     if not bilgi.get("ProductVersion"):
         ekle("bilgi", "durus-okunamadi",
              "cihaz duruşu okunamadı (ideviceinfo boş/eksik döndü) — 'temiz' değil 'bakılamadı'; "
@@ -159,7 +136,6 @@ def ios_bulgular(cihaz: dict, bilgi: dict) -> list[dict]:
 
 
 def _android_cihazlar() -> list[dict]:
-    """`adb devices -l` → bağlı Android cihazlar. Yetkisiz/çevrimdışı olanlar da listelenir (durum alanında)."""
     yol = araclar.bul("adb")
     if not yol:
         return []
@@ -168,7 +144,7 @@ def _android_cihazlar() -> list[dict]:
     except araclar.AracHata:
         return []
     cihazlar = []
-    for satir in r["stdout"].splitlines()[1:]:  # ilk satır başlık
+    for satir in r["stdout"].splitlines()[1:]:
         p = satir.split()
         if len(p) < 2:
             continue
@@ -184,9 +160,6 @@ def _ios_cihazlar() -> list[dict]:
         return []
     cihazlar = []
     for udid in _idevice("idevice_id", "-l").split():
-        # iOS'ta güven, Android'deki `devices -l` durum alanı gibi yoklamasız okunamaz: tek bir SALT-OKUNUR
-        # ideviceinfo sorgusu gerekir (cihazda "Bu bilgisayara güven?" sorusunu çıkarabilir). Eşleşme zorlanmaz,
-        # kilit açılmaz; boş dönerse cihaz yetkisiz sayılır ve başka yoklama yapılmaz.
         bilgi = _ini_ayristir(_idevice("ideviceinfo", "-u", udid))
         cihazlar.append({"tur": "ios", "seri": udid, "ad": bilgi.get("DeviceName", ""),
                          "yetkili": bool(bilgi), "durum": "device" if bilgi else "unpaired", "_bilgi": bilgi})
@@ -194,12 +167,10 @@ def _ios_cihazlar() -> list[dict]:
 
 
 def bagli_cihazlar() -> list[dict]:
-    """USB ile bağlı kendi taşınabilir cihazların (Android + iOS). Araç yoksa o tür boş döner."""
     return _android_cihazlar() + _ios_cihazlar()
 
 
 def denetle(argv: list[str] | None = None) -> dict:
-    """USB ile bağlı kendi telefon/tabletlerinin salt-okunur güvenlik duruşu. Bellek onayı istemez (yerel gibi)."""
     kosu = Kosu("usb", HEDEF, argv or ["usb"])
     if not araclar.bul("adb") and not araclar.bul("ideviceinfo"):
         kosu.atla("usb", "ne adb ne ideviceinfo var; kurulum: guvenlik araclar --kur-komutu")
@@ -209,7 +180,6 @@ def denetle(argv: list[str] | None = None) -> dict:
     b, denetlenen = [], 0
     for c in cihazlar:
         if not c["yetkili"]:
-            # Güven verilmemiş cihaz: hiçbir şey zorlanmaz; yalnız kullanıcıya bildirilir.
             tur = "android:" if c["tur"] == "android" else "ios:"
             b.append(bulgu.yeni("yerlesik", "yapilandirma", "bilgi",
                                 f"{c.get('ad') or c['seri']}: cihaz bu bilgisayara güven vermemiş ({c['durum']}); "
@@ -225,7 +195,6 @@ def denetle(argv: list[str] | None = None) -> dict:
         denetlenen += 1
     kosu.ek["cihaz_sayisi"] = len(cihazlar)
     kosu.ek["denetlenen"] = denetlenen
-    # Kanıt: yalnız yetkili Android cihazlarda yama metni + ekran görüntüsü + şüpheli APK envanteri (salt okunur).
     kanitlar = []
     for c in cihazlar:
         if c.get("yetkili") and c["tur"] == "android" and araclar.bul("adb"):

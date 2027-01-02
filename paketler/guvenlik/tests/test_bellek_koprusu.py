@@ -1,5 +1,3 @@
-"""bellek köprüsü: görev yazma (sahte bellek), ikinci kez yazmama, düzeltme özeti."""
-
 import json
 import os
 import sys

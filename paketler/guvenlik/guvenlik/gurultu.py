@@ -1,9 +1,3 @@
-"""Hedef gürültü profili, token-bucket hız sınırı, geri çekilme ve adım bütçesi.
-
-Saf stdlib'dir; ağ isteği atmaz. Profil araç bayraklarını, hız sınırını, 429/503
-geri çekilmesini ve süre/çıktı bütçesini tek yerde toplar.
-"""
-
 import math
 import os
 import random
@@ -21,7 +15,6 @@ VARSAYILAN = "dengeli"
 
 
 def profil_al(ad: str | None = None) -> dict:
-    """Ad ya da ortam değişkeninden profil kopyası döner."""
     if ad is None:
         ortam = os.environ.get("GUVENLIK_GURULTU")
         ad = ortam.strip() if ortam and ortam.strip() else VARSAYILAN
@@ -66,7 +59,6 @@ def _profil_adi(profil: dict) -> str:
 
 
 def arac_bayraklari(arac: str, profil="dengeli") -> list[str]:
-    """Aracın hız/gürültü bayraklarını seçili profile göre üretir; bilinmeyen araç boş liste."""
     ad = str(arac or "").strip().lower()
     p = _profil_coz(profil)
     rps = float(p["rps"])
@@ -102,8 +94,6 @@ def arac_bayraklari(arac: str, profil="dengeli") -> list[str]:
 
 
 class HizSiniri:
-    """Global ve anahtar (host) başına token-bucket hız sınırı."""
-
     def __init__(self, profil="dengeli", saat=time.monotonic, uyu=time.sleep, jitter=True):
         self.profil = _profil_coz(profil)
         self.rps = float(self.profil["rps"])
@@ -135,7 +125,6 @@ class HizSiniri:
         return max(0.0, (1.0 - tokens) / self.rps)
 
     def bekle(self, anahtar: str = "genel") -> float:
-        """İstek hakkı için gerekirse uyur; beklenen saniyeyi döner."""
         anahtar = str(anahtar or "genel")
         adlar = ("genel",) if anahtar == "genel" else ("genel", anahtar)
         simdi = self.saat()
@@ -151,7 +140,6 @@ class HizSiniri:
         self.uyu(toplam)
         yeni = self.saat()
         if yeni < simdi + toplam:
-            # Sahte saat ilerletmeyen bir uyu verilmişse yine de hakkı tüketme.
             yeni = max(yeni, simdi + toplam)
         for ad in adlar:
             self._tuket(ad, yeni)
@@ -159,7 +147,6 @@ class HizSiniri:
 
 
 def geri_cekil(durum: int, profil="dengeli", deneme: int = 1) -> float:
-    """429/503 yanıtında üstel geri çekilme süresini saniye olarak döner."""
     if isinstance(deneme, bool) or not isinstance(deneme, int) or deneme < 1:
         raise ValueError("deneme 1 tabanlı pozitif tam sayı olmalı")
     if durum not in (429, 503):
@@ -170,8 +157,6 @@ def geri_cekil(durum: int, profil="dengeli", deneme: int = 1) -> float:
 
 
 class Butce:
-    """Süre ve isteğe bağlı çıktı baytı bütçesi."""
-
     def __init__(self, azami_sn: float, azami_cikti_bayt: int | None = None,
                  saat=time.monotonic):
         if isinstance(azami_sn, bool) or not isinstance(azami_sn, (int, float)):

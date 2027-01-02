@@ -1,5 +1,3 @@
-"""Ağ kapısı: toplam süre sınırı, istek biçimi ve izin denetimi (yalnız testin açtığı sunucular)."""
-
 import contextlib
 import inspect
 import socket
@@ -65,7 +63,7 @@ class Bekci(Temel):
     def test_https_yavas_damla(self):
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.maximum_version = ssl.TLSVersion.TLSv1_2
-        ctx.set_ciphers("aNULL:@SECLEVEL=0")  # sertifikasız: teste özel anahtar koymadan
+        ctx.set_ciphers("aNULL:@SECLEVEL=0")
         istemci = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         istemci.check_hostname = False
         istemci.verify_mode = ssl.CERT_NONE
@@ -87,7 +85,7 @@ class Bekci(Temel):
     def test_varsayilan_toplam(self):
         for zaman, toplam, beklenen in ((5, None, 20), (15, None, 30), (15, 3, 3)):
             self.assertAlmostEqual(bekci._bitis(zaman, toplam) - time.monotonic(), beklenen, delta=0.5)
-        for f in (bekci.http_istek, bekci.tls_baglan):  # eski çağrılar konumsal argümanla da çalışsın
+        for f in (bekci.http_istek, bekci.tls_baglan):
             self.assertEqual(list(inspect.signature(f).parameters)[-1], "toplam")
 
     def test_istek_bicimi_ve_govde_siniri(self):

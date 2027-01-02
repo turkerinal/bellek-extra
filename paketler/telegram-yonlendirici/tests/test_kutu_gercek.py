@@ -1,6 +1,3 @@
-"""Bot + gerçek `bellek kutu`, uçtan uca ve SSH'siz: ayrı klonlar, yerel uzak depo, sahte ajan ve sahte Telegram.
-
-bellek motorunun kaynağı gerekir: BELLEK_DEPO=/yol/bellek python3 -m unittest discover -s tests -p test_kutu_gercek.py"""
 import importlib.util
 import os
 import shlex
@@ -20,8 +17,8 @@ if DEPO:
 else:
     Ortam = unittest.TestCase
 
-from test_iki_cihaz import Bulut, Cihaz  # noqa: E402
-from yonlendirici import ayar as A  # noqa: E402
+from test_iki_cihaz import Bulut, Cihaz
+from yonlendirici import ayar as A
 
 
 @unittest.skipUnless(DEPO, "BELLEK_DEPO verilmedi")
@@ -66,7 +63,6 @@ class GercekKutu(Ortam):
         self.yaz("ana", "/cihaz yedek #depo IS=bir\nYAZ b.txt = telefondan")
         self.gor("ana", "✅ bitti")
         self.assertEqual(self.dosya("b.txt"), "telefondan")
-        # Düğme basışı yedeğe imzalı kutuyla gider, bir kez işlenir.
         ana.bot.isle({"update_id": 9001, "callback_query": {"id": "q", "data": "y~p|1|once", "from": {"id": 7},
                                                             "message": {"message_id": 9, "chat": {"id": 42}}}})
         son = time.time() + 30
@@ -75,9 +71,7 @@ class GercekKutu(Ortam):
             yedek.bot._gelenleri_isle()
             time.sleep(.2)
         self.assertEqual(yedek.islenen, [9001])
-        # Ana işi verip kapanır: işi yedek yapar ve sonucu yedek söyler; ana dönünce yinelemez.
         self.yaz("ana", "/cihaz yedek #depo IS=iki\nYAZ c.txt = gece")
-        # Satırlar kimliğe göre sıralıdır; aynı dakikada "iki", "is-bir"den önce gelir. Bu yüzden iş adıyla seçilir.
         son, i = time.time() + 20, None
         while not i and time.time() < son:
             i = next((r["id"] for r in self.a.durum()["isler"] if "-iki-" in r["id"]), None)

@@ -1,8 +1,3 @@
-"""Testler için sahte ses çalışanı (S-104): torch/model olmadan çerçeve protokolünü konuşur.
-
-Gerçek çalışan `ses/ses_sunucu.py --worker`dır; bu dosya protokolü bağımsız uygular ki testler
-süreç yönetimini ve çerçeveyi gerçek bir alt süreçle sınasın. `input` "BOZUK" ise hata bildirir.
-"""
 import json
 import struct
 import sys

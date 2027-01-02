@@ -1,5 +1,3 @@
-"""guvenlik denetim: defter, kayıt doğrulayıcı, bağımsızlık, eleştirmen kuralları, rapor ve önceki koşu taşıma."""
-
 import io
 import json
 import subprocess
@@ -304,7 +302,6 @@ class TestAkis(DenetimTemel):
         self.assertEqual(ikinci.onceki["ayni_kaynak_dogrulandi"], [FP])
         self.assertEqual(ikinci.adaylar[FP]["durum"], "bekliyor")
         self.assertTrue(ikinci.adaylar[FP]["tasindi"])
-        # kaynak değişince yeniden av birimi olur
         (self.depo / "uygulama" / "api.py").write_text(API + "# değişti\n", encoding="utf-8")
         ucuncu = self.baslat()
         self.assertEqual([x["parmak_izi"] for x in ucuncu.onceki["yeniden_dogrulanacak"]], [FP])

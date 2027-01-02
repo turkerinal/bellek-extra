@@ -1,5 +1,3 @@
-"""Deterministik enjeksiyon oracle'ları: yetki kapısı, sınırlar, kanıt sözleşmesi ve sahte ağ."""
-
 import html
 import unittest
 from unittest import mock
@@ -146,7 +144,7 @@ class SqlDenemesi(DeneyTemel):
         self.assertEqual(r["sonuc"], "yok")
         self.assertIsNone(r["bulgu"])
         self.assertIsNone(r["kanit"])
-        self.assertEqual(r["denenen"], 6)  # sayısal değer: ', '-- -, -, -0, ", ""
+        self.assertEqual(r["denenen"], 6)
         self.assertEqual(istek.call_count, 2 + 6)
 
     def test_metin_degerde_dort_yuk(self):
@@ -189,7 +187,6 @@ class SqlDenemesi(DeneyTemel):
             r = deney.sqli_dene(URL, "q")
         self.assertEqual(r["sonuc"], "kanitlandi")
         self.assertIsNotNone(r["kanit"])
-        # iki temel + ilk yük + doğrulama temeli
         self.assertEqual(istek.call_count, 4)
 
     def test_mock_sql_web_esdegermez_fark_boyut_disi(self):
@@ -204,7 +201,6 @@ class SqlDenemesi(DeneyTemel):
         self.assertEqual(r["sonuc"], "kanitlandi")
 
     def test_dogrulama_temeli_kararsizsa_belirsiz(self):
-        # doğrulama isteği üçüncü temel istektir; farklı yanıt verince temel kararsız sayılır
         adet = {"temel": 0}
 
         def cevap2(url, **kw):
@@ -327,7 +323,7 @@ class ZamanlamaDenemesi(DeneyTemel):
         saat = self.SahteSaat()
 
         def cevap(url, **kw):
-            saat.ilerle(1.0)  # kontrol de gecikmeli: kanıt değil
+            saat.ilerle(1.0)
             return _yanit(200, b"ok")
 
         with mock.patch("guvenlik.bekci.http_istek", side_effect=cevap):
@@ -407,7 +403,7 @@ class TopluDeneme(DeneyTemel):
         self.assertEqual(r["denenen"], 4)
         yansimalar = {s["deger"]: s["yansidi"] for s in r["sonuclar"]}
         self.assertTrue(yansimalar["{{7*7}}"])
-        self.assertFalse(yansimalar["${7*7}"])  # farklı metin yansıdı
+        self.assertFalse(yansimalar["${7*7}"])
         self.assertTrue(yansimalar["<x>"])
         self.assertTrue(yansimalar["\"'"])
 

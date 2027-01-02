@@ -1,5 +1,3 @@
-"""Oturum deposu, kilit, silme ve kafessiz oturum engeli testleri."""
-
 import json
 import os
 import tempfile
@@ -81,7 +79,7 @@ class OturumDeposu(unittest.TestCase):
         with self.assertRaises(hatalar.TarayiciHatasi) as c:
             K(["iyi.com"], oturum="is").__enter__()
         self.assertIn("ağ alanı", str(c.exception))
-        with oturum._oturum_kilidi(oturum.oturum_yolu("is")):  # kilit bırakıldı
+        with oturum._oturum_kilidi(oturum.oturum_yolu("is")):
             pass
 
 

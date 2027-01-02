@@ -1,5 +1,3 @@
-"""Kasa onayı gerektiren komut: Çalıştır reddedilince tek seferlik / her zaman onay düğmeleri, sonra Çalıştır yeniden."""
-
 import unittest
 from pathlib import Path
 
@@ -24,7 +22,6 @@ class AdayTest(unittest.TestCase):
 
 
 class OnayAkisiTest(test_komut.DugmeTest):
-    # Ortam ve yardımcılar miras alınır; üst sınıfın kendi testleri burada yeniden koşmasın.
     test_komutla_biten_yanitta_calistir_dugmesi = test_komutsuz_yanitta_dugme_yok = None
     test_calistir_ciktiyi_gosterir_ve_oturuma_gonderir = test_ikinci_dokunus_calistirmaz = None
     test_vazgec_calistirmaz = None
@@ -66,7 +63,6 @@ class OnayAkisiTest(test_komut.DugmeTest):
         self.bas(yeni, "r")
         self.assertEqual(self.cagrilar[-1], (KOMUT + " --kanal telegram --kimlik 7", True))
         self.assertNotIn("onayli_komutlar", self.bot.durum.v)
-        # tek seferlik: aynı komutu yeniden çalıştırmak yine sorar
         self.bot.durum.v["son_yanit"] = {}
         m2 = self.yanit_al(f"Yine.\n\n```bash\n{KOMUT}\n```")
         self.bas(m2, "r")

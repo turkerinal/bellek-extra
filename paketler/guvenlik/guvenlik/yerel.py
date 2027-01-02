@@ -1,8 +1,3 @@
-"""Yerel makine denetimi (root'suz): lynis --quick, ss ile tüm arayüzleri dinleyen portlar, güvenlik duvarı.
-
-Ağa istek göndermez; lynis'in dış sorguları (sürüm, DNS, paket güncellemesi) profil ile kapatılır.
-"""
-
 import ipaddress
 import os
 import re
@@ -31,25 +26,20 @@ NSSWITCH = Path("/etc/nsswitch.conf")
 HOSTS = Path("/etc/hosts")
 RESOLVED_SOKETI = Path("/run/systemd/resolve/io.systemd.Resolve")
 
-# lynis'in kendi arama sırası (/usr/bin/lynis ve DiscoverProfiles).
 LYNIS_KAYNAKLARI = (Path("/usr/local/include/lynis"), Path("/usr/local/lynis/include"),
                     Path("/usr/share/lynis/include"))
 LYNIS_PROFIL_DIZINLERI = (Path("/usr/local/etc/lynis"), Path("/etc/lynis"), Path("/usr/local/lynis"))
-# Ağa çıkan lynis testleri: DNS sunucusuna dig, dnsdomainname, paket deposu ve zafiyet veritabanı, loghost.
-# ntpq, resolvectl, showmount ve BIND testleri yalnız bu makinedeki servise sorar.
 LYNIS_DIS_TESTLER = ("NAME-4028", "NETW-2704", "NETW-2705", "LOGG-2152", "PKGS-7312", "PKGS-7322", "PKGS-7330",
                      "PKGS-7352", "PKGS-7354", "PKGS-7378", "PKGS-7381", "PKGS-7383", "PKGS-7386", "PKGS-7392",
                      "PKGS-7393", "PKGS-7394", "PKGS-7395")
-# Testlerin dışında da paket yöneticisi çağrılır (PackageIsInstalled); depo erişimi kapalı bir vekile düşsün.
 _VEKIL = "http://127.0.0.1:9"
 LYNIS_ORTAMI = {**{k: _VEKIL for k in ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "HTTP_PROXY",
                                       "HTTPS_PROXY", "ALL_PROXY")}, "no_proxy": "", "NO_PROXY": "",
-                 "DOCKER_HOST": "unix:///var/run/docker.sock"}  # docker'ın seçili bağlamı uzak makine olabilir
+                 "DOCKER_HOST": "unix:///var/run/docker.sock"}
 GUNCELLEME_NOTU = "dış sorgular kapalı: güncelleme durumu denetlenmedi"
 
 
 def ss_ayristir(metin: str) -> list[dict]:
-    """`ss -H -tulpn` çıktısı → [{"proto", "adres", "port", "surec"}] (yalnız dinleyenler)."""
     sonuc = []
     for satir in metin.splitlines():
         p = satir.split()
@@ -95,7 +85,6 @@ def dinleyen_bulgulari(dinleyenler: list[dict], hedef: str) -> list[dict]:
 
 
 def duvar_durumu() -> dict:
-    """systemctl is-active ile güvenlik duvarı birimleri (root gerekmez)."""
     if not araclar.bul("systemctl"):
         return {"okunabildi": False, "etkin": []}
     etkin = []
@@ -117,7 +106,6 @@ def _oku(yol: Path) -> str | None:
 
 
 def kabuk_atamalari(metin: str) -> dict[str, str | None]:
-    """`AD=değer` satırları (kabuk dosyası çalıştırılmaz). Sonraki atama kazanır; çözülemeyen değer None."""
     sonuc: dict[str, str | None] = {}
     for satir in metin.splitlines():
         m = re.match(r"\s*(?:export\s+)?([A-Za-z_]\w*)=(.*)$", satir)
@@ -144,7 +132,6 @@ def _genel_ipv6() -> bool:
 
 
 def _ufw_karmasik(metin: str) -> bool:
-    """Atama yalın bir satır değilse (koşul, `;` sonrası, başka dosya) değer çalıştırmadan bilinemez."""
     anahtar = r"\b(ENABLED|DEFAULT_INPUT_POLICY|IPV6)\b"
     for satir in metin.splitlines():
         satir = re.sub(r"(^|\s)#.*", "", satir)
@@ -162,7 +149,6 @@ def _ufw() -> dict:
     for yol, metin in ((UFW_VARSAYILAN, varsayilan), (UFW_AYAR, ayarlar)):
         if _ufw_karmasik(metin):
             return {"gelen": "okunamadi", "neden": f"{yol}: ayar yalın atama değil, okunamadı"}
-    # ufw-init iki dosyayı bu sırayla yükler.
     a = {**kabuk_atamalari(varsayilan), **kabuk_atamalari(ayarlar)}
     etkin, gelen = a.get("ENABLED", ""), (a.get("DEFAULT_INPUT_POLICY") or "").upper()
     if etkin is None:
@@ -176,13 +162,11 @@ def _ufw() -> dict:
             "kanit": f"{UFW_VARSAYILAN}: DEFAULT_INPUT_POLICY={gelen}", **ek}
 
 
-# "Gelen kapalı" yalnız her izin bilinen dar biçimlerden biriyse söylenir; tanınmayan izin "okunamadı"dır.
-GENIS_ARALIK = 1000  # izin verilen portların toplamı
+GENIS_ARALIK = 1000
 _DAR_PROTOKOLLER = {"icmp", "icmpv6", "ipv6-icmp", "igmp"}
 
 
 def _port_sayisi(deger: str) -> int:
-    """'22' → 1, '100-199' → 100; çözülemeyen değer geniş sayılır."""
     m = re.fullmatch(r"(\d+)(?:-(\d+))?", deger)
     return max(1, int(m[2] or m[1]) - int(m[1]) + 1) if m else GENIS_ARALIK
 
@@ -192,12 +176,10 @@ def _dar_ag(deger: str) -> bool:
         ag = ipaddress.ip_network(deger, strict=False)
     except ValueError:
         return False
-    # Eski Python sürümlerinde 0.0.0.0/0 da is_private sayılır.
     return ag.is_private and ag.prefixlen >= 7 or ag.prefixlen >= (16 if ag.version == 4 else 32)
 
 
 def _firewalld_xml(tur: str, ad: str) -> ET.Element | None:
-    """/etc paketin tanımını ezer; yoksa ya da okunamıyorsa None."""
     for kok in (FIREWALLD_DIZINI, FIREWALLD_PAKET):
         try:
             return ET.fromstring((kok / tur / f"{ad}.xml").read_text(encoding="utf-8", errors="replace"))
@@ -209,7 +191,6 @@ def _firewalld_xml(tur: str, ad: str) -> ET.Element | None:
 
 
 def _firewalld_bolgeleri() -> dict[str, ET.Element | None] | None:
-    """Bölge adı → tanım (okunamayan None); bölge klasörü okunamıyorsa None."""
     adlar = set()
     for kok in (FIREWALLD_PAKET, FIREWALLD_DIZINI):
         try:
@@ -226,7 +207,6 @@ def _dar_kaynak(x: ET.Element) -> bool:
 
 
 def _firewalld_izni(dugum: ET.Element, gorulen: frozenset = frozenset()) -> int:
-    """Bölge, servis ya da kuralın açtığı port sayısı; tanınmayan izin GENIS_ARALIK."""
     toplam = 0
     for x in dugum:
         if x.tag in ("port", "forward-port"):
@@ -237,7 +217,7 @@ def _firewalld_izni(dugum: ET.Element, gorulen: frozenset = frozenset()) -> int:
             toplam += GENIS_ARALIK
         elif x.tag == "service" and dugum.tag != "service" or x.tag == "include":
             ad = x.get("service" if x.tag == "include" else "name") or ""
-            if ad not in gorulen:  # servisler birbirini içerebilir
+            if ad not in gorulen:
                 tanim = _firewalld_xml("services", ad)
                 toplam += GENIS_ARALIK if tanim is None else _firewalld_izni(tanim, gorulen | {ad})
         elif x.tag == "rule" and x.find("accept") is not None:
@@ -250,7 +230,6 @@ def _firewalld_izni(dugum: ET.Element, gorulen: frozenset = frozenset()) -> int:
 
 
 def _firewalld_ek_izin() -> bool:
-    """Bölgelerin dışındaki yerel kurallar (direct.xml, policies) izin veriyor ya da okunamıyor mu?"""
     try:
         dosyalar = [FIREWALLD_DIZINI / "policies" / a for a in os.listdir(FIREWALLD_DIZINI / "policies")]
     except FileNotFoundError:
@@ -269,7 +248,6 @@ def _firewalld_ek_izin() -> bool:
 
 
 def _firewalld() -> dict:
-    # firewall-cmd polkit parola penceresi açabilir; yalnız dosyaya bakılır.
     dosya = FIREWALLD_DIZINI / "firewalld.conf"
     metin = _oku(dosya)
     ad = kabuk_atamalari(metin or "").get("DefaultZone")
@@ -301,7 +279,6 @@ def _firewalld() -> dict:
 
 
 def _bloklar(metin: str, desen: str) -> list[tuple[re.Match, str]]:
-    """`desen {` ile başlayan blokların (eşleşme, gövde) listesi; ayraçlar dengesizse ValueError."""
     sonuc = []
     for m in re.finditer(desen + r"\s*\{", metin):
         derinlik, i = 1, m.end()
@@ -315,13 +292,11 @@ def _bloklar(metin: str, desen: str) -> list[tuple[re.Match, str]]:
 
 
 def _nft_ogeler(kural: str, desen: str) -> list[str]:
-    """`desen <değer | a,b | { a, b }>` içindeki değerler; ifade yoksa boş liste."""
     m = re.search(rf"\b(?:{desen})\s+(?:==\s+)?(\{{[^{{}}]*\}}|[^\s{{}},]+(?:\s*,\s*[^\s{{}},]+)*)", kural)
     return re.split(r"[\s,]+", m[1].strip("{} ")) if m else []
 
 
 def _nft_izni(kural: str) -> int:
-    """`accept` kuralının açtığı port sayısı; tanınan dar koşulu yoksa GENIS_ARALIK. Koşullar birbirini daraltır."""
     def hepsi(desen, kosul):
         ogeler = _nft_ogeler(kural, desen)
         return bool(ogeler) and all(kosul(o) for o in ogeler)
@@ -332,22 +307,20 @@ def _nft_izni(kural: str) -> int:
             or hepsi(r"ip6?\s+saddr", _dar_ag)):
         return 0
     portlar = _nft_ogeler(kural, r"(?:tcp|udp|sctp|dccp|udplite|th)\s+dport")
-    # Servis adı tek porttur; adlar arasındaki aralık çözülemez.
     return sum(1 if re.fullmatch(r"[a-z][a-z0-9_]*", p) else _port_sayisi(p) for p in portlar) or GENIS_ARALIK
 
 
 def _nft_kurallari(govde: str) -> list[str]:
-    """Zincirin yalın kuralları; `vmap { anahtar : karar }` her anahtar için ayrı kurala açılır."""
     govde = re.sub(r"\{[^{}]*\}", lambda m: re.sub(r"\s+", " ", m[0]), govde.replace("\\\n", " "))
     sonuc = []
     for kural in re.split(r"[;\n]", govde):
         kural = re.sub(r"\blog(\s+(prefix|level|flags)\s+\S+)*(?=\s)|\bpolicy\s+\S+", "", kural)
-        kural = re.sub(r"\s+(-|\||or|xor)\s+", r"\1", kural)  # aralık ve bit işlemi tek değer kalsın
+        kural = re.sub(r"\s+(-|\||or|xor)\s+", r"\1", kural)
         m = re.fullmatch(r"(.*)\bvmap\s*\{([^{}]*)\}(.*)", kural)
         if not m:
             sonuc.append(kural)
             continue
-        if re.search(r"\s\.\s", m[1]):  # birleşik anahtar: hangi değerin port olduğu ayrılmaz, vmap olarak kalsın
+        if re.search(r"\s\.\s", m[1]):
             sonuc.append(kural)
             continue
         for oge in m[2].split(","):
@@ -357,7 +330,6 @@ def _nft_kurallari(govde: str) -> list[str]:
 
 
 def _nft_genis(zincirler: dict[str, str], ad: str) -> bool:
-    """Zincirde ya da jump/goto ile gidilen zincirlerde bilinen dar biçim dışında bir izin var mı?"""
     bakilacak, gorulen, portlar = [ad], set(), 0
     while bakilacak:
         ad = bakilacak.pop()
@@ -386,7 +358,6 @@ def _nftables() -> dict:
     metin = re.sub(r"#[^\n]*", "", metin).rsplit("flush ruleset", 1)[-1]
     kapali, acik, tablolar = set(), set(), set()
     ilk = re.search(r"\btable\b[^\n{]*\{", metin)
-    # Eklenen, dahil edilen ya da sonradan silinen kurallar sonucu değiştirebilir.
     if (re.search(r"^\s*(include|add|insert|create|reset)\b", metin, re.M)
             or ilk and re.search(r"^\s*(delete|destroy|flush)\b", metin[ilk.end():], re.M)):
         return bilinmiyor
@@ -396,7 +367,6 @@ def _nftables() -> dict:
             if aile not in ("ip", "ip6", "inet"):
                 continue
             kimlik = (aile, tablo[0].rstrip("{ \t\n").split()[-1])
-            # Aynı tablonun blokları birleşir: öteki bloktaki izin bu bloğa bakarken görülmez.
             if kimlik in tablolar or re.search(r"\bflags\b[^;\n]*\bdormant\b", govde):
                 return bilinmiyor
             tablolar.add(kimlik)
@@ -415,7 +385,7 @@ def _nftables() -> dict:
                     kapali.add(aile)
                 elif ilke == "accept" and not re.search(r"\b(drop|reject|jump|goto|queue)\b", zincir):
                     acik.add(aile)
-                else:  # reddetme kuralla yapılıyor olabilir
+                else:
                     return bilinmiyor
     except ValueError:
         return bilinmiyor
@@ -427,7 +397,6 @@ def _nftables() -> dict:
 
 
 def duvar_varsayilanlari(etkin: list[str]) -> dict[str, dict]:
-    """Etkin birimlerin kayıtlı gelen varsayılanı: {"gelen": acik|kapali|etkin-degil|okunamadi, ...}."""
     okuyucu = {"ufw": _ufw, "firewalld": _firewalld, "nftables": _nftables}
     return {b: okuyucu[b]() if b in okuyucu else {"gelen": "okunamadi", "neden": f"{b}: varsayılan okunamadı"}
             for b in etkin}
@@ -454,9 +423,6 @@ def _loopback(adres: str) -> bool:
 
 
 def duvar_bulgulari(durum: dict[str, dict], dinleyenler: list[dict] | None, hedef: str) -> list[dict]:
-    """Birden fazla duvar etkinse paket hepsinden geçer: birinin gelen varsayılanı kapalıysa ötekiler bulgu değildir.
-
-    `dinleyenler` None: okunamadı; açık servis olabileceği için ciddiyet düşürülmez."""
     portlar = sorted({d["port"] for d in dinleyenler or [] if d["proto"] == "tcp" and not _loopback(d["adres"])})
     ciddiyet = "yuksek" if portlar or dinleyenler is None else "orta"
     acik_metin = (f"Dışarı dinleyen TCP portları: {', '.join(map(str, portlar[:10]))}"
@@ -484,7 +450,6 @@ def duvar_bulgulari(durum: dict[str, dict], dinleyenler: list[dict] | None, hede
                       "gereken UDP portları, VPN), sonra: sudo ufw default deny incoming ve sudo ufw enable. "
                       "Komutları kendiniz çalıştırın."))
         if d.get("ipv6_kapali") and _genel_ipv6():
-            # Gelen varsayılan açıkken IPv6'yı ufw'ye vermek, şu an kapalı olan IPv6'yı da açar.
             once = "" if d["gelen"] == "kapali" else "Önce 'sudo ufw default deny incoming' çalıştırın. Sonra "
             sonuc.append(bulgu.yeni(
                 "yerlesik", "yerel", "bilgi", "ufw IPv6 için kural yönetmiyor; makinede genel IPv6 adresi var", hedef,
@@ -519,10 +484,7 @@ def _duvar(kosu: Kosu, dinleyenler: list[dict] | None, hedef: str) -> list[dict]
     return b
 
 
-# --- lynis ------------------------------------------------------------------------------------------------
-
 def _ad_yerelde_cozulur() -> bool:
-    """lynis `hostname -f` çağırır (ad noktasızsa); makinenin kendi adı DNS'e sorulmadan yanıtlanır mı?"""
     ad = socket.gethostname().lower()
     if "." in ad:
         return True
@@ -530,7 +492,7 @@ def _ad_yerelde_cozulur() -> bool:
     for servis in re.sub(r"\[[^\]]*\]", " ", m[1]).split() if m else ["files", "dns"]:
         if servis == "myhostname":
             return True
-        if servis == "resolve":  # systemd-resolved kendi adını yerelde yanıtlar; çalışmıyorsa sıradakine geçilir
+        if servis == "resolve":
             if RESOLVED_SOKETI.exists():
                 return True
         elif servis == "files":
@@ -538,17 +500,15 @@ def _ad_yerelde_cozulur() -> bool:
             if any(ad in s[1:] for s in satirlar):
                 return True
         elif servis not in ("mymachines", "mdns_minimal", "mdns4_minimal", "mdns6_minimal", "libvirt",
-                            "libvirt_guest"):  # bunlar yerel ya da yalnız .local sorar
+                            "libvirt_guest"):
             return False
     return True
 
 
 def _lynis_engeli() -> str:
-    """lynis dış sorgusuz çalıştırılamayacaksa nedeni; sorun yoksa boş dize."""
     kaynak = next((d for d in LYNIS_KAYNAKLARI if d.is_dir()), None)
     if kaynak is None:
         return "lynis kaynağı bulunamadı; profil desteği doğrulanamadı"
-    # --profile dosyası varsayılan ve özel profillerden sonra, onlara ek olarak yüklenmeli.
     for dosya, aranan in (("parameters", "SEARCH_PROFILES="), ("parameters", "--no-plugins"),
                           ("functions", "in ${SEARCH_PROFILES}"), ("profiles", "skip-upgrade-test"),
                           ("profiles", "skip-test)")):
@@ -556,7 +516,6 @@ def _lynis_engeli() -> str:
             return "bu lynis sürümü ek profille dış sorguları kapatmayı desteklemiyor"
     for dizin in LYNIS_PROFIL_DIZINLERI:
         for ad in ("default.prf", "custom.prf"):
-            # Yükleme bir profilde açıldıysa sonraki profil geri kapatamıyor.
             if re.search(r"^(upload\s*=|config:upload:)\s*[\"']?(1|true|yes)", _oku(dizin / ad) or "", re.M | re.I):
                 return f"{dizin / ad} raporu dışarı yüklemeyi açıyor (upload)"
     if not _ad_yerelde_cozulur():
@@ -567,13 +526,12 @@ def _lynis_engeli() -> str:
 def _lynis_profili() -> str:
     testler = list(LYNIS_DIS_TESTLER)
     if any(araclar.bul(a) for a in ("apt-get", "yum", "emerge")):
-        testler.append("PKGS-7398")  # denetim aracını yukarıda atlanan testler tanır; tek başına hep uyarır
+        testler.append("PKGS-7398")
     return "\n".join(["# guvenlik: lynis dis sorgulari kapali", "skip-upgrade-test=yes", "refresh-repositories=no",
                       *(f"skip-test={t}" for t in testler), ""])
 
 
 def saat_esit() -> bool:
-    """Saat servisi etkin ve çekirdek saati eşitlenmiş mi (doğrulanamıyorsa False)?"""
     if not araclar.bul("timedatectl"):
         return False
     try:
@@ -602,7 +560,6 @@ def _lynis(kosu: Kosu, hedef: str) -> list[dict]:
         kosu.hata("lynis", f"dış sorgular kapatılamadığı için çalıştırılmadı: {engel}")
         return []
     kosu.ek["root"] = os.geteuid() == 0
-    # Profil yolu göreli: lynis boşluklu yolu bölüyor. cwd ayrıca bulunulan klasördeki yabancı profili dışarıda tutar.
     b = adim.arac(kosu, "lynis", lambda y: [y, "audit", "system", "--quick", "--no-colors", "--no-plugins",
                                             "--profile", profil.name, "--report-file", str(rapor),
                                             "--logfile", str(gunluk)],
@@ -615,7 +572,7 @@ def _lynis(kosu: Kosu, hedef: str) -> list[dict]:
         if test == "AUTH-9228" and golge:
             ayiklanan.append({"test": test, "neden": "bakılamadı: pwck yönetici izni olmadan /etc/shadow'u okuyamaz"})
             continue
-        if test == "TIME-3185" and "never" not in x["kural"]:  # "hiç eşitlenmedi" uyarısı ayıklanmaz
+        if test == "TIME-3185" and "never" not in x["kural"]:
             saat = saat_esit() if saat is None else saat
             if saat:
                 ayiklanan.append({"test": test, "neden": "timedatectl saatin eşitlendiğini doğruladı"})
@@ -644,7 +601,6 @@ def _lynis(kosu: Kosu, hedef: str) -> list[dict]:
 
 
 def _guncelleme(kosu: Kosu) -> None:
-    """Bekleyen paketler, ağa çıkmadan: `pacman -Qu` son eşitlenen veritabanına bakar."""
     try:
         son = max((p.stat().st_mtime for p in PACMAN_ESITLEME.glob("*.db")), default=None)
     except OSError:

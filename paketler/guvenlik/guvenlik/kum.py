@@ -1,16 +1,3 @@
-"""guvenlik kum — hedefin denetlediği kodu işletim sistemi kumunda (bubblewrap) çalıştırır.
-
-Denetimler: dış ağ yok (yeni ağ ad alanı; yalnız yalıtılmış loopback), boş ortam + izin listesi, /usr ve hedef salt
-okunur, yazma yalnız ajanın çalışma dizinine, CPU/bellek/süreç/dosya boyutu/açık dosya sınırları ve duvar saati süresi.
-Ev dizini, kimlik bilgileri, soketler ve ortak servisler kuma görünmez. Bir denetim sağlanamıyorsa komut çalışmaz
-(KumYok); aday `dogrulama-gerekli` kalmalıdır.
-
-Kanıt aktarma (yalnız güvenilir ana süreç): çalışmadan önce çalışma ve kanıt kök dizinleri için miras alınmayan dizin
-tanıtıcıları açılır; kum bittikten sonra beyan edilen her göreli dosya, sembolik bağ izlemeden dizin tanıtıcısı
-üzerinden yürünerek açılır, düzenli dosya + tek bağ + boyut sınırı denetlenir, okunur, kimliği yeniden denetlenir ve
-kanıt kökünde dışlayıcı (O_EXCL) olarak oluşturulur. Özyinelemeli kopya, glob ya da arşiv açma yoktur.
-"""
-
 import json
 import os
 import re
@@ -27,7 +14,6 @@ AJAN_DESENI = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 WINDOWS_AYGIT = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 ORTAM_ADI = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 YASAK_ORTAM = {"LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "PYTHONSTARTUP", "BASH_ENV", "ENV"}
-# Ev dizininde salt okunur bağlanması reddedilen hassas konumlar.
 HASSAS = (".ssh", ".gnupg", ".config", ".local/share", ".aws", ".kube", ".docker", ".netrc", ".password-store",
           ".mozilla", ".pki", ".git-credentials", ".npmrc", ".pypirc", ".cargo/credentials", ".cargo/credentials.toml")
 ETC_IZINLI = ("/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/ssl", "/etc/ca-certificates",
@@ -36,7 +22,6 @@ ETC_IZINLI = ("/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/
 VARSAYILAN = {"cpu_sn": 60, "bellek_mb": 1024, "surec": 64, "dosya_mb": 64, "acik_dosya": 256, "sure_sn": 120,
               "disk_mb": 512, "kanit_dosya_kb": 1024, "kanit_toplam_kb": 8192}
 
-# Kumun içinde sınırları koyan küçük yardımcı: setrlimit sonra execvp. (Python yalıtılmış kipte, site'sız.)
 _SINIR_YARDIMCISI = (
     "import os,sys,resource as r\n"
     "c,b,p,f,n=(int(x) for x in sys.argv[1:6])\n"
@@ -47,7 +32,7 @@ _SINIR_YARDIMCISI = (
 
 
 class KumYok(RuntimeError):
-    """Kum denetimlerinden biri sağlanamıyor; komut çalıştırılmadı."""
+    pass
 
 
 class AktarmaHata(ValueError):
@@ -79,7 +64,7 @@ def _hassas_mi(yol: Path) -> bool:
     ev = Path.home().resolve()
     yol = yol.resolve()
     if yol == ev or ev.is_relative_to(yol):
-        return True  # ev dizinini ya da onu içeren bir kökü bağlamak
+        return True
     for h in HASSAS:
         k = (ev / h).resolve()
         if yol == k or yol.is_relative_to(k) or k.is_relative_to(yol):
@@ -155,8 +140,6 @@ def _bosalt(kok: Path):
                 pass
 
 
-# --- güvenli kanıt aktarma -------------------------------------------------------------------------------------
-
 def _goreli_parcalar(goreli: str) -> list[str]:
     if not goreli or goreli.startswith("/") or "\\" in goreli or "\x00" in goreli:
         raise AktarmaHata(f"geçersiz göreli yol: {goreli!r}")
@@ -167,12 +150,10 @@ def _goreli_parcalar(goreli: str) -> list[str]:
 
 
 def dizin_tanitici(yol: Path) -> int:
-    """Sembolik bağ izlemeden dizin tanıtıcısı (Python'da varsayılan olarak miras alınmaz)."""
     return os.open(yol, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 
 
 def aktar(kaynak_kok_fd: int, hedef_kok_fd: int, goreli: str, dosya_sinir: int, kalan: int) -> int:
-    """Tek dosyayı güvenle aktarır; aktarılan bayt sayısını döner. Her ihlalde AktarmaHata."""
     parcalar = _goreli_parcalar(goreli)
     acilan: list[int] = []
     try:
@@ -208,7 +189,6 @@ def aktar(kaynak_kok_fd: int, hedef_kok_fd: int, goreli: str, dosya_sinir: int, 
         if (st2.st_ino, st2.st_dev, st2.st_size, st2.st_nlink, stat.S_IFMT(st2.st_mode)) != (
                 st.st_ino, st.st_dev, st.st_size, st.st_nlink, stat.S_IFMT(st.st_mode)) or okunan != st.st_size:
             raise AktarmaHata(f"{goreli}: okuma sırasında değişti")
-        # hedef tarafı
         hfd = hedef_kok_fd
         for p in parcalar[:-1]:
             try:
@@ -241,8 +221,6 @@ def aktar(kaynak_kok_fd: int, hedef_kok_fd: int, goreli: str, dosya_sinir: int, 
                 except OSError:
                     pass
 
-
-# --- çalıştırma ---------------------------------------------------------------------------------------------------
 
 def ajan_dizinleri(kok: Path, ajan: str) -> tuple[Path, Path]:
     ajan_dogrula(ajan)
@@ -293,7 +271,6 @@ def calistir(komut: list[str], kok: Path, ajan: str, hedef: Path | None = None, 
         shutil.copytree(hedef, kopya_dizini, symlinks=True,
                         ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__", ".venv", "venv"))
     argv = bwrap_argv(hedef, calisma, ek, env, s, list(komut), kopya)
-    # Tanıtıcılar kum başlamadan açılır ve kuma geçmez (O_CLOEXEC; pass_fds boş).
     calisma_fd, kanit_fd = dizin_tanitici(calisma), dizin_tanitici(kanit)
     bas = time.time()
     zaman_asimi = False
@@ -336,7 +313,6 @@ def calistir(komut: list[str], kok: Path, ajan: str, hedef: Path | None = None, 
              "stderr": bulgu.bilinen_sirlari_maskele(hata.decode("utf-8", "replace")[-8000:]),
              "aktarilan": aktarilan, "reddedilen": reddedilen,
              "zaman": time.strftime("%Y-%m-%dT%H:%M:%S")}
-    # Kayıt dosyasını güvenilir ana süreç yazar (kanıt kökü kuma hiç bağlanmadı).
     ad = f"kum-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.json"
     ayar.json_yaz(kanit / ad, kayit)
     kayit["kayit"] = f"ajanlar/{ajan}/kanit/{ad}"
@@ -344,7 +320,6 @@ def calistir(komut: list[str], kok: Path, ajan: str, hedef: Path | None = None, 
 
 
 def bagimsiz_kok() -> Path:
-    """Denetim dışı kullanım için kum kökü."""
     return ayar.dizin_hazirla(ayar.veri_dizini() / "kum")
 
 

@@ -1,20 +1,11 @@
-"""Tam yetkide neyin sormadan onaylanacağı: izin istekleri ve asistanın kendi evet/hayır soruları.
-
-İlke "şüphede sor": tehlikeli olanı aramak yerine tanınan sıradan iş onaylanır. Tanınmayan komut, seçenek, yol ya da
-soru sözcüğü kullanıcıya sorulur. Her denetim girdinin boyuyla doğrusal sürer; AZAMI'yi aşan istek okunmadan sorulur.
-Betik dosyasının (`python3 x.py`, `./x.sh`, `make`) içindeki iş görülmez; bu sınır README'de yazılıdır.
-"""
-
 from __future__ import annotations
 
 import re
 
-AZAMI = 4000        # karakter; daha uzun istek sorulur
-SORU_AZAMI = 6000   # yanıtın tamamı bu boyu aşarsa soru kendiliğinden onaylanmaz
+AZAMI = 4000
+SORU_AZAMI = 6000
 SOZCUK_AZAMI = 400
 
-# ------------------------------------------------------------------------------------------------------ gizli ve korunan
-# Yalın sözcük eşlemesi (içinde sınırsız tekrar yok): tırnak ve ters bölü ayıklanmış metinde aranır.
 _GIZLI_RE = re.compile(
     r"\.(?:ssh|gnupg|netrc|aws|kube|npmrc|pypirc|pgpass|pem|key|p12|pfx|jks|kdbx|keystore|claude|gemini|codex|bellek|"
     r"git-credentials|password-store)(?![\w-])|"
@@ -24,7 +15,6 @@ _GIZLI_RE = re.compile(
     r"shadow(?![\w])|authorized_keys|known_hosts|sudoers|cookies|settings(?:\.local)?\.json|opencode\.jsonc?|hooks\.json|"
     r"mcp_config\.json|plugins\.json|gemini-extension\.json|policy\.json|gate\.py|\.git/|/environ(?![\w])|"
     r"telegram-yonlendirici|asistan-oc|local/share/opencode|/run/user|(?<![\w-])pin(?![\w-])|--dangerously|--yolo", re.I)
-# Ev dizini dışında yazılabilen kökler; sistem dizinleri yok.
 _YAZ_KOK = ("/tmp/", "/var/tmp/", "/mnt/", "/media/", "/run/media/", "/srv/")
 _NOKTALI_OKU = frozenset(
     ". .. .github .gitignore .gitattributes .gitmodules .editorconfig .prettierrc .eslintrc .dockerignore .venv .nvmrc "
@@ -40,7 +30,6 @@ def _gizli(metin: str) -> bool:
 
 
 def _parcalar(yol: str) -> tuple[str, list[str]] | None:
-    """(kök, parçalar): kök "~" (ev), "/" (sistem) ya da "" (göreli). Anlaşılamayan yol None."""
     yol = yol.replace("${HOME}", "~", 1) if yol.startswith("${HOME}") else yol.replace("$HOME", "~", 1) \
         if re.match(r"\$HOME(?:/|$)", yol) else yol
     yol = re.sub(r"^\$(?:PWD|\{PWD\})(?=/|$)", ".", yol)
@@ -48,10 +37,10 @@ def _parcalar(yol: str) -> tuple[str, list[str]] | None:
         return None
     yol = _EV_RE.sub("~", yol, count=1)
     if yol.startswith("~") and yol[1:2] not in ("", "/"):
-        return None  # ~başkası
+        return None
     kok = "~" if yol.startswith("~") else "/" if yol.startswith("/") else ""
     ham = [p for p in yol[1 if kok else 0:].split("/") if p and p != "."]
-    if kok:  # mutlak yolda ".." çözülür: ~/proje/../.bashrc ev dizinidir
+    if kok:
         temiz: list[str] = []
         for p in ham:
             if p != "..":
@@ -63,7 +52,7 @@ def _parcalar(yol: str) -> tuple[str, list[str]] | None:
         ham = temiz
         if kok == "/" and ham[:1] in (["home"], ["root"]):
             return None
-    else:  # göreli yolda da çözülür: src/../.. üst klasördür
+    else:
         temiz = []
         for p in ham:
             if p == ".." and temiz and temiz[-1] != "..":
@@ -75,12 +64,10 @@ def _parcalar(yol: str) -> tuple[str, list[str]] | None:
 
 
 def _noktali_ad(p: str) -> str:
-    """".eslintrc.json" → ".eslintrc"; "." ve ".." olduğu gibi."""
     return p if p in (".", "..") else "." + p[1:].split(".")[0]
 
 
 def okunur(yol: str) -> bool:
-    """Okuma hedefi sıradan mı? Ev dizinindeki gizli klasörler, tamamı taranacak kökler ve aygıtlar sorulur."""
     if not yol or _gizli(yol):
         return False
     if yol == "/dev/null":
@@ -98,11 +85,10 @@ def okunur(yol: str) -> bool:
         return bool(adsiz)
     if kok == "/":
         return bool(adsiz) and p[0] not in ("dev", "proc", "sys", "run", "boot") or p[:2] == ["run", "media"]
-    return bool(adsiz) or ".." not in p  # üst klasörün tamamı ev dizini olabilir
+    return bool(adsiz) or ".." not in p
 
 
 def yazilir(yol: str) -> bool:
-    """Yazma hedefi sıradan mı? Kabuk başlangıç dosyaları, systemd birimleri, ~/bin, ayar ve sistem dizinleri sorulur."""
     if not okunur(yol) or re.search(r"[*?\[{]", yol):
         return False
     kok, p = _parcalar(yol) or ("/", [])
@@ -110,24 +96,22 @@ def yazilir(yol: str) -> bool:
         return False
     if any(x.endswith((".service", ".timer", ".socket", ".desktop")) for x in p):
         return False
-    if "bellek-vault" in p:  # kasa kayıtları yalnız bellek komutuyla yazılır
+    if "bellek-vault" in p:
         return False
     if kok == "~":
         return p[0] not in ("bin",)
-    if ".." in p and [x for x in p if x != ".."][:1] == ["bin"]:  # ../bin ev dizinindeki PATH klasörü olabilir
+    if ".." in p and [x for x in p if x != ".."][:1] == ["bin"]:
         return False
     if kok == "/":
         return any(("/" + "/".join(p) + "/").startswith(k) for k in _YAZ_KOK) and len(p) > 1
     return p.count("..") < 2
 
 
-# ------------------------------------------------------------------------------------------------------ kabuk ayrıştırma
 class _Suphe(Exception):
-    """Komut güvenle ayrıştırılamadı ya da sıradan değil: sorulur."""
+    pass
 
 
 class _S(str):
-    """Tırnağı çözülmüş sözcük. `tirnak`: içinde tırnaklı parça vardı (seçenek/yol yine denetlenir)."""
     tirnak = False
 
 
@@ -135,8 +119,6 @@ _TEK_AYRAC = re.compile(r"\{[\w-]*\}")
 
 
 def _ayristir(komut: str) -> list[tuple[list[_S], list[tuple[str, str]]]]:
-    """Kabuk satırı → [(sözcükler, [(yönlendirme, hedef)])]. Alt kabuk, komut/süreç değiştirme, here-doc ve $'…'
-    çözülmez: _Suphe. Tek geçişlidir."""
     komutlar: list = []
     sozcukler: list[_S] = []
     yonler: list[tuple[str, str]] = []
@@ -181,7 +163,7 @@ def _ayristir(komut: str) -> list[tuple[list[_S], list[tuple[str, str]]]]:
             j = komut.find("'", i + 1)
             if j < 0:
                 raise _Suphe
-            parca.append(komut[i + 1:j].replace("$", "\ue000"))  # tek tırnakta $ açılmaz
+            parca.append(komut[i + 1:j].replace("$", "\ue000"))
             var = tirnakli = True
             i = j + 1
             continue
@@ -209,9 +191,9 @@ def _ayristir(komut: str) -> list[tuple[list[_S], list[tuple[str, str]]]]:
             raise _Suphe
         if c in "()":
             raise _Suphe
-        if c == "{" and not _TEK_AYRAC.match(komut, i):  # tırnaksız {a,b} ve {1..9} seçenek ya da yol gizler
+        if c == "{" and not _TEK_AYRAC.match(komut, i):
             raise _Suphe
-        if c == "#" and not var:  # açıklama satır sonuna dek
+        if c == "#" and not var:
             j = komut.find("\n", i)
             i = n if j < 0 else j
             continue
@@ -255,12 +237,10 @@ def _yon_uygun(isl: str, hedef: str) -> bool:
         return okunur(hedef)
     if isl in (">>", "&>>"):
         return yazilir(hedef)
-    return hedef.startswith("/tmp/") and yazilir(hedef)  # `>` var olan dosyayı sıfırlar
+    return hedef.startswith("/tmp/") and yazilir(hedef)
 
 
-# ------------------------------------------------------------------------------------------------------ komut kuralları
 def _bayrak(arg: list[str], kisa: str = "", uzun: str = "", degerli: str = "") -> list[str]:
-    """Yalnız izinli seçenekler; geriye konum argümanları kalır. `degerli`: değer alan seçenekler ("-m --message")."""
     uzunlar, degerliler, konum = set(uzun.split()), set(degerli.split()), []
     i = 0
     while i < len(arg):
@@ -316,7 +296,7 @@ _OKUYAN = frozenset("ls cat head tail wc grep egrep fgrep rg stat file du df cmp
                     "dirname basename pwd echo true false test [ whoami id uname which type sleep sha256sum sha1sum md5sum "
                     "cksum seq ps pgrep uptime free lsblk comm paste fold fmt strings od hexdump jq less more : printf nproc "
                     "tree sort uniq date hostname cd".split())
-_OKUYAN_YASAK = {  # okuyan komutu yazan ya da çalıştıran yapan seçenekler
+_OKUYAN_YASAK = {
     "sort": ("-o", "--o", "--co", "-T", "--te"), "rg": ("--pre", "--hostname-bin"), "tree": ("-o",),
     "date": ("-s", "--s"), "printf": ("-v",), "file": ("-C", "--c"), "less": ("-o", "-O", "--log", "--LOG", "-k", "+"),
     "more": ("+",), "tail": (), "jq": (),
@@ -329,7 +309,6 @@ _CIKTI_SEC = re.compile(r"-o|--?(?:out|junit|report|cov-?report|target-?dir|log-
 
 
 def _gomulu(a: str) -> str:
-    """Seçeneğe bitişik yol: `--file=X`, `-f/X`, `-he../x`."""
     ad, esit, v = a.partition("=")
     if esit and a.startswith("-"):
         return v
@@ -338,7 +317,6 @@ def _gomulu(a: str) -> str:
 
 
 def _yol_denetle(arg: list[str], uygun) -> None:
-    """Seçenek değeri olarak ya da konumda verilen ev, sistem, noktalı ve üst dizin yolları."""
     for a in arg:
         if a.startswith("-"):
             y = _gomulu(a)
@@ -365,7 +343,6 @@ def _cikti(y: str) -> bool:
 
 
 def _yapi(arg: list[str]) -> None:
-    """Derleme ve sınama araçları: çıktı var olan dosyayı ezmesin, hiçbir yol ev ayarına ya da ~/bin'e gitmesin."""
     _yol_denetle(arg, yazilir)
     for i, a in enumerate(arg):
         if a.startswith("-") and _CIKTI_SEC.match(a.split("=")[0]):
@@ -395,18 +372,18 @@ def _okuyan(ad: str, arg: list[str]) -> None:
         _sart(all(a.startswith("+") or a.startswith("-") for a in arg))
     if ad in ("echo", "printf", "true", "false", ":", "sleep", "seq", "tr", "date", "test", "["):
         return
-    if ad == "ps":  # BSD "e" süreçlerin ortam değişkenlerini döker
+    if ad == "ps":
         _sart(not any(re.fullmatch(r"[a-zA-Z]*e[a-zA-Z]*", a) and not (i and re.fullmatch(r"-[a-zA-Z]*[oOCpuUgGtq]|--(?:pid|ppid|user|group|sort|format|tty|sid)", arg[i - 1]))
                        for i, a in enumerate(arg)))
     if ad == "jq":
         _sart(not any(re.search(r"\benv\b|ENV", a) for a in arg))
     if ad in ("grep", "egrep", "fgrep", "rg"):
-        _sart(not any(re.fullmatch(r"[./*]*\.\.[./*]*", k) for k in konum[1:]))  # üst klasörün tamamı ev dizini olabilir
+        _sart(not any(re.fullmatch(r"[./*]*\.\.[./*]*", k) for k in konum[1:]))
     kalipli = any(re.match(r"-[a-zA-Z0-9]*[ef]|--(?:reg|fil|from)", a) for a in arg)
     if ad in ("grep", "egrep", "fgrep", "rg", "jq") and konum and not kalipli:
-        konum = konum[1:]  # ilk konum argümanı kalıp/süzgeçtir (gizli söz denetimi hepsinde yapılır)
+        konum = konum[1:]
     if ad in ("ls", "du", "df", "stat", "which", "type", "dirname", "basename", "ps", "pgrep"):
-        return  # içerik okumaz; gizli adlar genel denetimde yakalanır
+        return
     _oku_hepsi(k for k in konum if k != "-")
 
 
@@ -419,7 +396,6 @@ _ACIK_REF = re.compile(r"(?:main|master|develop|dev|trunk|HEAD|-|v?\d+(?:\.\d+)+
 
 
 def _git_alt_komut(arg: list[str]) -> tuple[list[str], str, list[str]]:
-    """(-C dizinleri, alt komut, kalan argümanlar). Tanınmayan üst seçenek _Suphe."""
     i, dizinler = 0, []
     while i < len(arg) and arg[i].startswith("-"):
         if arg[i] == "-C" and i + 1 < len(arg):
@@ -429,7 +405,7 @@ def _git_alt_komut(arg: list[str]) -> tuple[list[str], str, list[str]]:
         elif arg[i] in ("--no-pager", "-P", "--version", "--no-optional-locks"):
             i += 1
         else:
-            raise _Suphe  # -c takma ad/kanca tanımlayabilir; --git-dir, --exec-path…
+            raise _Suphe
     _sart(sum(".." in d for d in dizinler) <= 1)
     if i >= len(arg):
         return dizinler, "", []
@@ -455,7 +431,7 @@ def _git(arg: list[str]) -> None:
         _sart(alt != "diff" or "--no-index" not in a)
         _sart(alt != "help" or not any(x.startswith(("-w", "--web", "-m", "--man", "-i", "--info")) for x in a))
         return
-    _sart(all(yazilir(d) and not _disarida(d) for d in dizinler))  # yazan git dış depoda kanca çalıştırabilir
+    _sart(all(yazilir(d) and not _disarida(d) for d in dizinler))
     if alt == "add":
         _bayrak(a, "AuNnv", "--all --update --intent-to-add --dry-run --verbose")
     elif alt == "commit":
@@ -474,7 +450,7 @@ def _git(arg: list[str]) -> None:
         if any(x in ("-b", "--branch") for x in a):
             k = _bayrak(a, "bqt", "--quiet --track")
             _sart(1 <= len(k) <= 2 and all(_DAL_AD.match(x) for x in k))
-        else:  # `git checkout <yol>` çalışma kopyasını siler; yalnız açıkça dal/sürüm olan tek ad geçer
+        else:
             _sart("--" not in a)
             k = _bayrak(a, "q", "--quiet --detach")
             _sart(len(k) == 1 and _ACIK_REF.match(k[0]))
@@ -595,7 +571,6 @@ def _python(arg: list[str]) -> None:
 
 
 def _betik(yol: str, sonlar: tuple[str, ...]) -> None:
-    """Yalnız çalışma dizini altındaki göreli betik: /tmp, ~ ve .. dışarıdan gelen ya da yeni yazılmış betik olabilir."""
     r = _parcalar(yol)
     _sart(yol.endswith(sonlar) and not yol.startswith(("/", "~", "$")) and r is not None
           and r[0] == "" and ".." not in r[1] and okunur(yol) and not _ISTEMSIZ_BETIK.search(yol.rsplit("/", 1)[-1]))
@@ -616,7 +591,6 @@ _ARACLAR = frozenset("pytest unittest tox nox ruff black mypy flake8 pylint isor
 
 
 def _arac(ad: str, arg: list[str]) -> None:
-    """Sınama ve biçimleme araçları: proje içinde çalışır; silen ya da dışa yazan seçenekleri sorulur."""
     _sart(not any(x.startswith(("--basetemp", "--rootdir", "-o", "--output", "--config-setting", "--resolve-plugin",
                                 "--init", "--pastebin", "--globalSetup", "--cache-clear", "--install-types")) for x in arg))
     _sart(not (ad == "ruff" and arg[:1] == ["clean"]) and not (ad == "coverage" and arg[:1] == ["erase"]))
@@ -665,12 +639,11 @@ def _find(arg: list[str]) -> None:
         if a.startswith(("-", "(", "!")):
             break
         yol.append(a)
-    # find yalnız ad listeler: ev kökü taranabilir, ama gizli klasör sorulur
     _sart(all(y in ("~", "$HOME", "..") or okunur(y) for y in yol))
 
 
 def _sed(arg: list[str]) -> None:
-    k = _bayrak(arg, "nEr", "--quiet --silent --regexp-extended")  # -i, -e, -f sorulur
+    k = _bayrak(arg, "nEr", "--quiet --silent --regexp-extended")
     _sart(k)
     b = k[0]
     _sart(re.fullmatch(r"\d*(?:,(?:\d+|\$|\ue000))?[pdq]", b) or
@@ -697,7 +670,7 @@ def _yazan(ad: str, arg: list[str]) -> None:
     elif ad == "chmod":
         _sart(len(arg) >= 2 and re.fullmatch(r"[ug]?\+x|644|755|600|700", arg[0]))
         k = arg[1:]
-    else:  # cp, mv: var olan dosyayı ezebilir; yalnız -n ile geçer
+    else:
         k = _bayrak(arg, "nrRavp", "--no-clobber --recursive --archive --verbose")
         _sart(any(a == "--no-clobber" or re.fullmatch(r"-[a-zA-Z]*n[a-zA-Z]*", a) for a in arg) and len(k) >= 2)
         _oku_hepsi(k[:-1])
@@ -710,7 +683,6 @@ _BELLEK = frozenset("recall show task write projects konu status doctor dispute 
 _CARGO = frozenset("build test check run clippy fmt tree metadata bench doc --version".split())
 _GO = frozenset("build test vet fmt run list version doc".split())
 _ATAMA_RE = re.compile(r"([A-Za-z_]\w*)=(.*)\Z", re.S)
-# Yalnız zararsız değişkenler: LESSOPEN, RUSTC, CC gibi adlar komut çalıştırır.
 _ATAMA_OLUR = re.compile(r"(?:PYTHONPATH|PYTHONDONTWRITEBYTECODE|PYTHONUNBUFFERED|PYTHONUTF8|PYTHONHASHSEED|CI|DEBUG|VERBOSE|NO_COLOR|"
                          r"FORCE_COLOR|LANG|LC_[A-Z]+|TZ|COLUMNS|LINES|RUST_LOG|RUST_BACKTRACE|CGO_ENABLED|GOOS|GOARCH|NODE_ENV|FOO|"
                          r"[A-Z_]*TEST[A-Z_]*)\Z")
@@ -719,7 +691,6 @@ _PROJE_BIN = re.compile(r"(?:\./)?(?:\.?venv/bin|node_modules/\.bin)/([\w.+-]+)\
 
 
 def _komut(s: list[str], derinlik: int = 0, atama_vardi: bool = False) -> tuple[str, list[str], bool]:
-    """Tek komutu denetler; sıradan değilse _Suphe. Dönen: (çözülmüş ad, argümanlar, betik/kod çalıştırır mı)."""
     _sart(derinlik < 4)
     while s and (m := _ATAMA_RE.match(s[0])):
         _sart(_ATAMA_OLUR.match(m[1]) and "$" not in m[2])
@@ -729,7 +700,7 @@ def _komut(s: list[str], derinlik: int = 0, atama_vardi: bool = False) -> tuple[
     if not s:
         return "", [], False
     ad, arg = str(s[0]), [str(x) for x in s[1:]]
-    for a in arg:  # tanınmayan değişken seçenek ya da yol gizleyebilir
+    for a in arg:
         for d in re.finditer(r"\$(\{?)([A-Za-z_]\w*|.)?(\}?)", a):
             _sart(d[2] in ("HOME", "PWD", "?") and bool(d[1]) == bool(d[3]) or d.group(0) == "$")
         _sart("{" not in a or ad in ("echo", "printf", "grep", "rg", "awk", "jq", "curl", "git", "sed") or
@@ -744,7 +715,7 @@ def _komut(s: list[str], derinlik: int = 0, atama_vardi: bool = False) -> tuple[
         k = list(arg)
         while k and _ATAMA_RE.match(k[0]):
             k.pop(0)
-        _sart(k)  # yalnız `env` bütün ortamı döker
+        _sart(k)
         return _komut(arg, derinlik + 1, True)
     if ad in ("nice", "nohup", "time", "command") and arg and not arg[0].startswith("-"):
         return _komut(arg, derinlik + 1, atama_vardi)
@@ -758,7 +729,7 @@ def _komut(s: list[str], derinlik: int = 0, atama_vardi: bool = False) -> tuple[
         _sart(arg and all(re.fullmatch(r"-[eux]+o?|pipefail", a) for a in arg))
         return "set", arg, False
     if ad == "cd":
-        _sart(derinlik == 0 and not atama_vardi)  # `command cd`, `FOO=1 cd`, `time cd` kabuk durumunu gizleyemesin
+        _sart(derinlik == 0 and not atama_vardi)
     if ad not in _YOLA_BAKMA:
         _yol_denetle(arg, okunur)
     if ad in _OKUYAN:
@@ -855,15 +826,13 @@ def _komut(s: list[str], derinlik: int = 0, atama_vardi: bool = False) -> tuple[
 
 
 def _disarida(yol: str) -> bool:
-    """Çalışma dizininin altında olduğu kesin olmayan yol."""
     return yol.startswith(("/", "~", "$")) or ".." in yol.split("/")
 
 
 def _gecici(yol: str) -> bool:
-    """Geçici klasör: hazır getirilmiş bir deponun ayarı (core.fsmonitor) salt okur git'te bile komut çalıştırır."""
     if yol.startswith("$TMPDIR"):
         return True
-    p = [x for x in yol.split("/") if x not in ("", ".")]  # "//tmp", "/./tmp", "../../tmp" aynı yer
+    p = [x for x in yol.split("/") if x not in ("", ".")]
     if not yol.startswith(("/", "..")):
         return False
     while p[:1] == [".."]:
@@ -872,11 +841,10 @@ def _gecici(yol: str) -> bool:
 
 
 def _dis_kaynak(arg: list[str]) -> bool:
-    """Kod çalıştıran komuta proje dışından kaynak ya da dizin veriliyor mu? (çıktı seçeneklerinin değeri hariç)"""
     cikti = False
     for a in arg:
         if a.startswith("-"):
-            ad = a.partition("=")[0]  # "--reporter(s)=" çıktı değil, yüklenen koddur
+            ad = a.partition("=")[0]
             cikti = bool(_CIKTI_SEC.match(ad)) and "reporter" not in ad
             if not cikti and _disarida(_gomulu(a)):
                 return True
@@ -888,12 +856,10 @@ def _dis_kaynak(arg: list[str]) -> bool:
     return False
 
 
-# Proje betiği, kurulum ya da derleme kancası çalıştırabilen araçlar.
 _KOD_ARACI = frozenset("pip pip3 npm pnpm yarn bun uv cargo go node npx make".split())
 
 
 def kabuk_siradan(komut: str) -> bool:
-    """Kabuk satırındaki HER komut tanınan, sıradan bir iş mi?"""
     if not komut.strip() or len(komut) > AZAMI or _KONTROL_RE.search(komut) or _gizli(komut):
         return False
     try:
@@ -905,13 +871,13 @@ def kabuk_siradan(komut: str) -> bool:
             if any(_gizli(s) for s in sozcukler) or any(_gizli(h) or not _yon_uygun(isl, h) for isl, h in yonler):
                 return False
             if not sozcukler:
-                return False  # yalnız yönlendirme: dosyayı sıfırlar
+                return False
             ad, arg, betik_mi = _komut(sozcukler)
             yazan_yon = any(isl not in (">&", "<&", "<") and h != "/dev/null" for isl, h in yonler)
             yazan_proje = any(isl not in (">&", "<&", "<") and h != "/dev/null" and not h.startswith("/tmp/") for isl, h in yonler)
             kod = betik_mi or ad in _KOD_ARACI
             if dosya_yazdi and kod:
-                return False  # aynı satırda dosya yazıp (ya da depo indirip) hemen betik/kod çalıştırma
+                return False
             if kod and _dis_kaynak(arg):
                 return False
             if any((m := re.match(r"PYTHONPATH=(.*)", s, re.S)) and any(map(_disarida, filter(None, m[1].split(":"))))
@@ -919,13 +885,13 @@ def kabuk_siradan(komut: str) -> bool:
                 return False
             yazar = yazan_proje or ad in ("tee", "cp", "mv", "touch", "chmod", "mkdir") or (ad == "git" and not _git_salt_okur(arg))
             if disari and (kod or yazar):
-                return False  # proje dışı klasöre girildikten sonra yazma ve kod çalıştırma sorulur
+                return False
             if gecici and ad == "git":
                 return False
-            if yukari:  # üst klasörde (ev dizini olabilir) yalnız güvenli listeleme / salt okur git
+            if yukari:
                 if yazan_proje or not (ad in ("ls", "pwd", "true", "false") or (ad == "git" and _git_salt_okur(arg))):
                     return False
-            if kisitli:  # yazılmaması gereken klasöre girildi: yalnız salt okunur komutlar
+            if kisitli:
                 if yazan_proje or not ((ad in _OKUYAN and ad != "cd") or (ad == "git" and _git_salt_okur(arg))):
                     return False
             if ad == "cd":
@@ -944,24 +910,20 @@ def kabuk_siradan(komut: str) -> bool:
         return False
 
 
-# ------------------------------------------------------------------------------------------------------ izin isteği
 _KABUK = frozenset(("shell", "bash"))
 _YAZMA = frozenset("edit write multiedit patch notebookedit".split())
 _OKUMA = frozenset("read glob grep list ls".split())
 _DIGER = frozenset("websearch task agent subagent skill lsp todowrite".split())
-# agy hedefi bildirmez: tam yetkide yalnız URL okuma kendiliğinden verilir (komut ve dosya izinleri sorulur).
 AGY_OTOMATIK = frozenset({"read_url(*)"})
 
 
 def _dis_dizin(yol: str) -> bool:
-    """Proje dışı dizine erişim izni bütün altını açar: ev kökü, onun üstü ve gizli dizinler sorulur."""
     yol = re.sub(r"(?:/\*{1,2})+\Z", "", yol) or "/"
     r = _parcalar(yol)
     return bool(r and r[0] and r[1] and okunur(yol))
 
 
 def hassas_izin(iz: dict) -> bool:
-    """Tam yetkide de kullanıcıya sorulacak izin isteği mi? Tanınmayan araç ve hedefsiz istek de sorulur."""
     liste = iz.get("resources") or iz.get("patterns") or []
     liste = [liste] if isinstance(liste, str) else [str(x) for x in liste] if isinstance(liste, (list, tuple)) else []
     if str(iz.get("action") or "").startswith("agy "):
@@ -972,7 +934,6 @@ def hassas_izin(iz: dict) -> bool:
     if re.search(r"telegram-yonlendirici", str(iz.get("message") or "")[:AZAMI], re.I):
         return True
     if eylem in _KABUK:
-        # Kaynaklar ayrı ayrı ve birlikte: birinde yazılan ya da girilen klasör ötekine taşınır; sıra bilinmediğinden iki yön.
         toplu = [] if len(liste) < 2 else ["\n".join(liste), "\n".join(reversed(liste))]
         return not all(kabuk_siradan(x) for x in [*liste, *toplu])
     if any(_KONTROL_RE.search(x) for x in liste):
@@ -990,12 +951,10 @@ def hassas_izin(iz: dict) -> bool:
     return True
 
 
-# ------------------------------------------------------------------------------------------------------ onay sorusu
 def _kucuk(metin: str) -> str:
     return metin.replace("İ", "i").replace("I", "ı").lower()
 
 
-# Yanıtın herhangi bir yerinde geçerse soru düğmeyle sorulur.
 _YASAK_RE = re.compile(
     r"(?<!\w)(?:pin(?:i|e|in)?(?!\w)|pin'|onay kod|ileti|yazayım|yazalım|görünür|erişim|duyur|sil(?!s)|kaldır|temizle|boşalt|sıfırla|"
     r"yok ed|uçur|ez(?:e|i|m|s|d)|üzerine yaz|üstüne yaz|baştan|delete|remove|drop|reset|format|truncate|wipe|purge|destroy|"
@@ -1003,7 +962,6 @@ _YASAK_RE = re.compile(
     r"mesaj|e-?posta|e-?mail|mail|tweet|gönderi(?!p)|sosyal|yayın|yayım|publish|deploy|npm|pypi|mağaza|store|canlı|üretim|prod|"
     r"müşteri|sudo|root|yetki|izin|genişlet|force|zorla|şifre|parola|token|gizli|anahtar|secret|key|credential|kapat|devre dışı|"
     r"durdur|iptal et|veritaban|database|tablo|migrat|geçmişi|rebase|amend|dış |üçüncü|form )")
-# Soru cümlesindeki HER sözcük bu köklerden biriyle başlamalı: tanınmayan ad, nesne ya da fiil şüphedir.
 _EYLEM_KOK = ("çalıştır", "derle", "düzelt", "incele", "denetle", "commit", "gönder", "başlat", "push", "birleştir", "güncelle",
               "test", "sına", "dene", "kontrol")
 _SORU_KOK = _EYLEM_KOK + (
@@ -1028,10 +986,8 @@ def _sozcuk_tanidik(s: str) -> bool:
 
 
 def soru_siradan(cevap: str) -> bool:
-    """Asistanın işaretli sorusu sıradan, geri alınabilir bir iş mi? Tanınmayan sözcük düğmeye bırakılır."""
     if not cevap or len(cevap) > SORU_AZAMI or _KONTROL_RE.search(cevap):
         return False
-    # iki küçültme: Türkçe "I" → "ı" olduğundan "PIN" ancak düz küçültmede yakalanır
     if _YASAK_RE.search(_kucuk(cevap)) or _YASAK_RE.search(cevap.lower()):
         return False
     satir = cevap.strip().splitlines()[-1].strip()
@@ -1045,7 +1001,6 @@ def soru_siradan(cevap: str) -> bool:
         if not _sozcuk_tanidik(kok) or len(ek) > 4:
             return False
         eylem = eylem or kok.startswith(_EYLEM_KOK)
-    # "X'e göndereyim mi?" belirsizdir: gönderme yalnız sürüm, dal, commit ya da değişiklik için sıradandır
     if any(s.startswith("gönder") for s in sozcukler):
         eylem = eylem and any(s.startswith(("sürüm", "dal", "commit", "değişiklik", "düzeltme", "kod")) for s in sozcukler)
     return eylem

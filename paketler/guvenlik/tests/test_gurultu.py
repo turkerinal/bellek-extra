@@ -1,5 +1,3 @@
-"""Gürültü profili, araç bayrakları, hız sınırı, geri çekilme ve bütçe testleri."""
-
 import os
 import unittest
 from unittest.mock import patch
@@ -10,8 +8,6 @@ from guvenlik import gurultu
 
 
 class SahteSaat:
-    """Uyu çağrıldığında saati ilerleten sahte saat."""
-
     def __init__(self, baslangic: float = 0.0):
         self.simdi = float(baslangic)
         self.uyunan = []
@@ -156,7 +152,6 @@ class HizSiniriTest(Temel):
         self.assertIn("a", h._kovalar)
         self.assertIn("b", h._kovalar)
         self.assertIn("genel", h._kovalar)
-        # Her anahtarın kendi kovası ayrı harcanır; kullanılmayan anahtar dolu kalır.
         self.assertAlmostEqual(h._kova("a", sahte.simdi), 2.0)
         self.assertAlmostEqual(h._kova("b", sahte.simdi), 3.0)
         self.assertAlmostEqual(h._kova("hiç-kullanılmayan", sahte.simdi), 4.0)

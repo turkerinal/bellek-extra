@@ -1,7 +1,3 @@
-"""Web görevi döngüsü + GERÇEK tarayıcı + yerel sahte giriş sitesi. Model sahtedir; ağ yalnız 127.0.0.1'dir.
-
-`test_web_gorev` sahte sürücü, `test_tarayici` sahte görev döngüsü kullanır; ikisinin arasındaki uyumsuzluk ancak burada görülür."""
-
 import json
 import os
 import re
@@ -16,7 +12,6 @@ from unittest import mock
 
 from surucu import tarayici
 
-# Motor ayrı depodadır: BELLEK_MOTOR ile gösterilir, yoksa bu dosyanın testleri atlanır.
 sys.path.insert(0, os.environ.get("BELLEK_MOTOR", ""))
 try:
     from bellek import extra, vault, web_surucu
@@ -33,7 +28,6 @@ BEKLENEN_DOSYALAR = [
 
 
 def _ref(istem: str, ad: str) -> str:
-    """Modelin yapacağı gibi öğe kimliğini son gösterilen sayfadan bulur."""
     satir = [s for s in istem.splitlines() if ad in s and re.search(r"\be\d+\b", s)]
     return re.search(r"\be\d+\b", satir[-1]).group()
 
@@ -45,7 +39,6 @@ class Sozlesme(unittest.TestCase):
         self.assertEqual((a["modul"], list(a["dosyalar"])), ("tarayici", BEKLENEN_DOSYALAR))
 
     def test_web_surucu_onayli_kopyadan_yukler_ve_calisir(self):
-        """Gerçek tarayıcı paketini `web_surucu` ile etkinleştirip onaylı kopyadan yükler ve çalıştırır."""
         paket_kok = Path(__file__).resolve().parents[1]
         tmp = Path(tempfile.mkdtemp(prefix="bellek-surucu-uctan-"))
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -58,7 +51,6 @@ class Sozlesme(unittest.TestCase):
         k = web_surucu.etkinlestir(root, a, "2026-12-25T10:00:00Z")
         self.assertEqual(k["sira"], BEKLENEN_DOSYALAR)
 
-        # Önbellek temizlendikten sonra diskteki onaylı kopyadan sıfırdan yüklenir.
         for ad in [x for x in list(sys.modules) if x.startswith(web_surucu.PAKET)]:
             del sys.modules[ad]
         m = web_surucu.yukle(root)
@@ -81,7 +73,6 @@ class Sozlesme(unittest.TestCase):
         t._calis = lambda *a, sure=None: {"value": None} if a[:2] == ("get", "attr") else {"html": "<button>Satın al</button>", "url": t._url, "title": ""}
         self.assertEqual(t._incele(t._ogeler["e1"], None, degerler=False)[0]["tur"], "geri_alinamaz")
 
-        # Onaylı kopyadaki tek bir dosya bile değiştirilirse yükleme reddedilir.
         (root / web_surucu.DIZIN_REL / "kafes.py").write_bytes(kafes_mod.__kaynak__ + b"\n# kurcalandi\n")
         for ad in [x for x in list(sys.modules) if x.startswith(web_surucu.PAKET)]:
             del sys.modules[ad]
@@ -90,7 +81,6 @@ class Sozlesme(unittest.TestCase):
 
 
 class WebUctanUca(tt.Oturumlu):
-    # Üst sınıfın kendi testleri burada yinelenmesin.
     test_giris_saklanir_gorevde_kullanilir_sizmaz = None
     test_onaysiz_gonderim_sifir_ve_tek_kullanimlik_onay = None
 
@@ -132,7 +122,7 @@ class WebUctanUca(tt.Oturumlu):
 
     def test_onay_beklerken_sayfa_degisirse_yapilmaz(self):
         self.ac()
-        eski, dur = self.site.yollar["/islemler"], threading.Event()  # değer, soru sorulduktan SONRA değişir (süreye bağlı değil)
+        eski, dur = self.site.yollar["/islemler"], threading.Event()
         self.site.yollar["/bekle"] = lambda h: dur.wait(60) and "x"
         self.site.yollar["/islemler"] = lambda h: (
             '<title>İş</title><form method="post" action="/siparis"><input name="adet" aria-label="Adet" value="1">'
@@ -152,7 +142,6 @@ class WebUctanUca(tt.Oturumlu):
         self.assertFalse(r.extra["yan_etki"])
 
     def test_oturum_dusunce_durur(self):
-        """Giriş sayfasına düşen koşu modele sorulmadan biter ve yeniden giriş ister."""
         self.ac()
         self.site.yollar["/hesap"] = (302, {"Location": "/girisyap"}, "")
         r = self.kos([], yetki="oku", sayfa="hesap")

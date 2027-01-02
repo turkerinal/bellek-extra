@@ -1,19 +1,9 @@
-"""Güvenlik tekniği kataloğu ve niyet eşleştirme (hackingtool fikrinden, MIT).
-
-Katalog yalnız bu paketin gerçekten yapabildiği işleri listeler: her giriş bir `guvenlik` komutuna ve çoğu kez
-yerleşik ya da isteğe bağlı resmi depodaki bir araca bağlıdır. Desteklenmeyen ya da paket dışında çalıştırılması
-gereken araçlar önerilmez: kapsam bekçisi olmadan araç çağırmak yasaktır. Niyet eşleştirme deterministiktir;
-model çağrısı ve ağ isteği yapmaz (hackingtool'un `/ai` katmanının çevrimdışı karşılığı).
-"""
-
 import re
 
 from . import temiz
 
 KATEGORILER = ("kesif", "ag", "web", "kod", "cihaz", "rapor")
 
-# Her giriş: id, ad, kategori, etiketler (Türkçe+İngilizce eşanlamlılar), ne, komut, seviye, arac, onay, with
-# alanları: guvenlik CLI'sının kısa çıktı ve JSON'u için.
 KATALOG = (
     {
         "id": "operasyon", "ad": "Katmanlı tam operasyon", "kategori": "rapor", "seviye": "karışık",
@@ -252,8 +242,6 @@ KATALOG = (
     },
 )
 
-# Hackingtool'un kapsam dışı istekleri ağa çıkmadan reddetmesi gibi: niyet eşleştirme de ağa çıkmaz, ama açıkça
-# zararlı istekleri önermez. Bu paket yalnız kullanıcının kendi varlıklarında savunma denetimi yapar.
 _RET = re.compile(
     r"\b(ddos|dos sald|hizmet disi birak|hizmet dışı bırak|phishing|oltalama|zararli yazilim|zararlı yazılım|"
     r"malware|fidye|ransomware|botnet|keylogger|casus yazilim|casus yazılım|reverse shell|kalicilik|kalıcılık|"
@@ -263,7 +251,6 @@ _RET = re.compile(
 
 
 def _sade(metin: str) -> str:
-    """Küçük harf + Türkçe diakritik sadeleştirmesi (arama için)."""
     metin = str(metin or "").replace("İ", "i").replace("I", "i").lower()
     return (metin.replace("ı", "i").replace("ğ", "g").replace("ü", "u").replace("ş", "s")
             .replace("ö", "o").replace("ç", "c"))
@@ -274,7 +261,6 @@ def _sade_etiket(etiket: str) -> str:
 
 
 def ara(metin: str = "", kategori: str | None = None) -> list[dict]:
-    """Katalogda ad, açıklama ve etiketlerde arama; isteğe göre kategori süzer."""
     q = _sade(metin).strip()
     sonuc = []
     for k in KATALOG:
@@ -289,7 +275,6 @@ def ara(metin: str = "", kategori: str | None = None) -> list[dict]:
 
 
 def oneri(metin: str) -> dict:
-    """Serbest metin isteği katalog girişlerine deterministtir eşler. Dönüş: ret, öneriler, not."""
     istek = str(metin or "").strip()
     if not istek:
         return {"ret": False, "istek": istek, "oneriler": [], "not": "istek boş"}
@@ -320,7 +305,6 @@ def oneri(metin: str) -> dict:
 
 
 def satirlar(liste: list[dict], en_cok: int = 20) -> list[str]:
-    """Kısa CLI satırları; dış metin yok ama yine de temizlenir."""
     out = []
     for k in liste[:en_cok]:
         out.append(f"{k['id']:<15} {k['kategori']:<6} {k['seviye']:<11} {temiz.metin(k['ad'], 60)} — "

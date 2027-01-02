@@ -1,5 +1,3 @@
-"""Parola deneme modülü: yetki kapısı, sınırlı deneme, maskeli kanıt ve protokol deneyicileri."""
-
 import base64
 import socket
 import threading
@@ -12,8 +10,6 @@ from guvenlik import bekci, kapsam, saldiri_parola as sp
 
 
 class _Sunucu:
-    """127.0.0.1 üzerinde tek bağlantılık sahte TCP sunucusu."""
-
     def __init__(self, isleyici):
         self.soket = socket.socket()
         self.soket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -194,7 +190,6 @@ class HttpDenemeleri(TemelParola):
         tum = " ".join(str(kanit[k]) for k in ("hedef", "aciklama", "ozet")) + " " + " ".join(
             v.decode("utf-8", "replace") for v in dosyalar.values())
         self.assertNotIn("http-gizli", tum)
-        # Basic auth başlığı sunucuya gider ama kanıta yazılmaz.
         ilk = istek.call_args_list[0]
         basliklar = ilk.kwargs.get("basliklar", {})
         self.assertIn("Authorization", basliklar)
@@ -269,7 +264,6 @@ class HttpDenemeleri(TemelParola):
         self.assertTrue(r["bulundu"])
         self.assertEqual(r["denenen"], 1)
         self.assertEqual(r["kullanici"], "biri")
-        # Ilk cift icin tek istekte (GET /) biter; ikinci cift denenmez.
         self.assertEqual(istek.call_count, 1)
 
     def test_sinyal_iptal(self):

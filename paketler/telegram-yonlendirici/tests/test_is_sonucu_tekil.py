@@ -1,5 +1,3 @@
-"""İş sonucu tekilleştirme testleri: aynı oturumun aynı yanıtı/turu asistana yalnız bir kez iletilir."""
-
 import json
 import time
 import unittest
@@ -19,8 +17,6 @@ from yonlendirici.bot import Bot
 
 
 class GecikmeliOC(BulunamazOC):
-    """İş oturumunda `gonder` hemen yanıt üretmez; turu test elle kapatır (çalışırken ikinci `gonder` senaryosu)."""
-
     def __init__(self, *a, bekleyen_sidler=(), **kw):
         super().__init__(*a, **kw)
         self.bekleyen_sidler = set(bekleyen_sidler)
@@ -94,11 +90,9 @@ class IsSonucuTekilTest(unittest.TestCase):
         self.assertEqual(C.ana(["gonder", "ses_is", "--metin", "ek istek 1"], oc=self.oc), 0)
         self.assertEqual(C.ana(["gonder", "ses_is", "--metin", "ek istek 2"], oc=self.oc), 0)
         self.bot._isleri_yokla()
-        # Henüz idle yok, kuyrukta 1 ana + 2 sonraki kayıt var
         self.assertEqual(len(self._is_sonuclari(asid)), 0)
         self.assertEqual(len(self.durum.v["isler"]["ses_is"].get("sonraki") or []), 2)
 
-        # Oturum üç isteği de tek son yanıt ve tek idle ile kapatır
         self.oc.tur_bitir("ses_is", "Üçü de tamamlandı.")
         for _ in range(5):
             self.bot._isleri_yokla()
@@ -119,7 +113,6 @@ class IsSonucuTekilTest(unittest.TestCase):
         self._bekle()
         self.assertEqual(len(self._is_sonuclari(asid)), 1)
 
-        # Aynı oturuma yeni gönder, birebir aynı metin ama yeni yanıt/tur kimliği
         self.assertEqual(C.ana(["gonder", "ses_is", "--metin", "ikinci tur"], oc=self.oc), 0)
         self.bot._isleri_yokla()
         self.oc.tur_bitir("ses_is", "Tamam", aid="a_tur2", idle_id="i_tur2")
@@ -139,7 +132,6 @@ class IsSonucuTekilTest(unittest.TestCase):
         self._bekle()
         self.assertEqual(len(self._is_sonuclari(asid)), 1)
 
-        # Çökme/yeniden başlatma sonrası isler hâlâ bekliyor veya bakilan_idle sıfırlanmış görünse bile
         durum2 = A.Durum(A.DURUM_DIZINI / "durum.json")
         durum2.v["isler"]["ses_is"] = {
             "sid": "ses_is", "baslik": "Test işi", "mesaj_id": "u_bek_1",
@@ -174,7 +166,6 @@ class IsSonucuTekilTest(unittest.TestCase):
     def test_m2_asistan_sonrasi_idle_oncesi_bos_tekrar_iletmez(self):
         asid = self._asistan_kur()
         self.assertEqual(C.ana(["gonder", "ses_is", "--metin", "m1"], oc=self.oc), 0)
-        # m1 -> assistant -> m2 -> idle (m2 için asistan_id=None ama idle_id aynı)
         self.oc.msj["ses_is"].insert(0, {"id": "a_m1", "type": "assistant", "content": [{"type": "text", "text": "Yanıt 1"}]})
         self.assertEqual(C.ana(["gonder", "ses_is", "--metin", "m2"], oc=self.oc), 0)
         self.oc.msj["ses_is"].insert(0, {"id": "i_ortak", "type": "idle", "outcome": "succeeded"})
@@ -202,7 +193,6 @@ class IsSonucuTekilTest(unittest.TestCase):
         self._bekle()
         self.assertEqual(len(self._is_sonuclari(asid)), 2)
 
-        # Yeniden başlatmada bakilan_idle güncellenmemiş olsa bile tekrar etmez
         durum2 = A.Durum(A.DURUM_DIZINI / "durum.json")
         durum2.v["isler"]["ses_is"]["bakilan_idle"] = "i_ilk"
         durum2.kaydet()
@@ -215,8 +205,6 @@ class IsSonucuTekilTest(unittest.TestCase):
         self.assertEqual(len(self._is_sonuclari(asid)), 2)
 
     def test_iki_ayri_tur_tek_yoklamada_gorulunce_ikisi_de_iletilir(self):
-        """M1 -> A1, I1 ve hemen peşinden M2 -> A2, I2 (aynı metin) bitip bot ilk kez I2 varken yoklarsa
-        birinci teslim I2'yi değil I1'i kaydeder; ikinci turun sonucu kaybolmaz."""
         asid = self._asistan_kur()
         self.assertEqual(C.ana(["gonder", "ses_is", "--metin", "tur1"], oc=self.oc), 0)
         self.oc.tur_bitir("ses_is", "Aynı metin", aid="a_1", idle_id="i_1")
@@ -231,8 +219,6 @@ class IsSonucuTekilTest(unittest.TestCase):
 
 
 class CliArkaUcTekilTest(unittest.TestCase):
-    """Claude Code ve agy arka uçlarında aynı oturuma ek gönder ve aynı metinli yeni tur."""
-
     def setUp(self):
         self.tmp = gecici.Klasor()
         self.kok = Path(self.tmp.name)
@@ -281,7 +267,6 @@ class CliArkaUcTekilTest(unittest.TestCase):
 
         s = self.cli_uc.oturum_ac(str(self.proje), {"providerID": saglayici, "id": model}, "build")
         sid = s["id"]
-        # İşçi çalışmadan iki gonder kuyrukta birikir -> tek turda tek assistant + idle üretilir
         self.assertEqual(C.ana(["gonder", sid, "--metin", "ilk istek"], oc=self.bilesik), 0)
         self.assertEqual(C.ana(["gonder", sid, "--metin", "ek istek"], oc=self.bilesik), 0)
         self.bot._isleri_yokla()
@@ -295,7 +280,6 @@ class CliArkaUcTekilTest(unittest.TestCase):
         sonuclar = [m for h, m in self.oc_asistan.gonderilen if h == asid and "[İŞ SONUCU" in m and sid in m]
         self.assertEqual(len(sonuclar), 1, sonuclar)
 
-        # Yeni gönder, birebir aynı metin ama yeni tur -> kaybolmaz
         self.assertEqual(C.ana(["gonder", sid, "--metin", "yeni tur"], oc=self.bilesik), 0)
         self.bot._isleri_yokla()
         CO.isci(sid, self.depo, self.ayar, calistir=sahte)

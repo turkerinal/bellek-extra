@@ -1,5 +1,3 @@
-"""Yerleşik web denetimi gerçek yerel HTTP sunucusuna karşı; kapsam bekçisi istek sayısını sınırlar."""
-
 import http.server
 import threading
 import unittest
@@ -18,8 +16,6 @@ IYI_BASLIKLAR = {
 
 
 class Sunucu(http.server.BaseHTTPRequestHandler):
-    """Küçük test sunucusu. `/yol` ne döneceğini belirler; sayaçla kaç istek geldiği ölçülür."""
-
     istekler = 0
     yollar = []
     server_version = "gizli"
@@ -116,8 +112,6 @@ class Kapsam(WebTemel):
 
 
 class BaslikBirimi(WebTemel):
-    """Sunucu/sürüm başlıkları: ağa çıkmadan doğrudan denetim."""
-
     def _denetle(self, basliklar, url="https://ornek.local/"):
         return web.baslik_denetimi(url, {"basliklar": [(k.lower(), v) for k, v in basliklar]}, "ornek.local")
 
@@ -173,7 +167,7 @@ class Yerlesik(WebTemel):
         kurallar = {b["kural"] for b in self._bulgular(bilgi)}
         self.assertIn("cerez-httponly|sid", kurallar)
         self.assertIn("cerez-samesite|sid", kurallar)
-        self.assertNotIn("cerez-secure|sid", kurallar)  # HTTP'de Secure aranmaz
+        self.assertNotIn("cerez-secure|sid", kurallar)
 
     def test_cors_yansitma(self):
         bilgi = web.tara(self.url("/cors"), "pasif")

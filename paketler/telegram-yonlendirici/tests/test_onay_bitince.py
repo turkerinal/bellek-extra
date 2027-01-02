@@ -1,9 +1,7 @@
-"""Onay kimliği ile bekleyen ek işin (--bitince) kesişimi: ikisi aynı oturumdayken karar ve ek iş karışmaz."""
-
 import time
 import unittest
 
-import test_bitince as B  # sınıf adıyla alınmaz: testleri burada ikinci kez koşmasın
+import test_bitince as B
 from test_yonlendirici import oturum
 
 from yonlendirici import ayar as A
@@ -53,7 +51,7 @@ class OnayBitinceTest(unittest.TestCase):
         self.assertIn(SORU, self.metinler()[-1])
         self.oc.tur_bitir("ses_is", "Silindi.")
         self.yokla()
-        self.assertEqual(self.kayitlar()[0]["evre"], "durdu")  # durmuş ek işi yalnız kullanıcı sürdürür
+        self.assertEqual(self.kayitlar()[0]["evre"], "durdu")
         self.assertEqual(self.cli("sira", "gonder", self.kayitlar()[0]["id"])[0], 0)
         self.yokla()
         self.assertEqual(self.metinler()[-1], "ek")
@@ -61,7 +59,7 @@ class OnayBitinceTest(unittest.TestCase):
 
     def test_ek_is_bildiriminden_sonraki_duz_evet_onaya_baglanmaz(self):
         self.durmus_ekle_soru()
-        self.durum.v.pop("son_yanit_ileti", None)  # araya giren tek ileti ek işin bildirimi olsun
+        self.durum.v.pop("son_yanit_ileti", None)
         self.yaz("evet")
         self.assertEqual(self.metinler(), ["ana iş"])
         self.assertIn("hangisi için", self.tg.giden[-1]["metin"])
@@ -109,7 +107,7 @@ class OnayBitinceTest(unittest.TestCase):
     def test_eski_surumun_dugmesi_kendi_oturumuna_ve_iletisinin_metniyle_gider(self):
         self.oc.liste.append(oturum("ses_iki", "Öteki iş", 2))
         m = self.sor("ses_iki", "Eski sürümde soruldu: yayımlayayım mı?", "s3")
-        with self.durum.kilit:  # 0.20.1 kaydı: yalnız tür, oturum, saat ve ileti
+        with self.durum.kilit:
             for k in self.durum.v["bekleyen"].values():
                 for a in set(k) - {"tur", "oturum", "t", "mesaj_id"}:
                     del k[a]

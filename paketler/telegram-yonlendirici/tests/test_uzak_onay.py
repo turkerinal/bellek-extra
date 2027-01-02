@@ -1,9 +1,3 @@
-"""Uzak onay (protokol v2): bellek'in onay isteklerini Telegram'dan düğmeyle ya da düğme + PIN tuş takımıyla yanıtlama.
-
-Gerçek Telegram ya da ağ yok: sahte Telegram istemcisi ve geçici dizinde gerçek bir AF_UNIX soketiyle çalışan
-sahte bellek motoru kullanılır. Yollar yalnız süreç içinde taklit edilir (ortam değişkeni taşıyamaz). v2'de duyuruyu bellek
-kendisi gönderir; testler motorun mesajındaki düğmeye basılmış gibi "uo2|<id>|e|<anahtar>" geri çağrısı yollar."""
-
 import json
 import os
 import secrets
@@ -22,14 +16,12 @@ from yonlendirici import uzak_onay as U
 OZET = "ab" * 32
 KIMLIK = "0123456789abcdef0123456789abcdef"
 IKINCI = "fedcba9876543210fedcba9876543210"
-ANAHTAR_E = "4EFNpe5hvqKmuXPz_aX9hA"  # secrets.token_urlsafe(16) biçimi: 22 karakter
+ANAHTAR_E = "4EFNpe5hvqKmuXPz_aX9hA"
 ANAHTAR_H = "t0a75lpwTfc_-_7ShvF0kw"
 KOD = "4815"
 
 
 class SahteMotor:
-    """İsteğin soketini dinler; gelen her JSON satırını kaydeder, sıradaki hazır yanıtı döner."""
-
     def __init__(self, yol: Path, yanitlar):
         self.yol, self.yanitlar, self.alinan = str(yol), list(yanitlar), []
         self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -142,8 +134,6 @@ class UzakOnayOrtam(Ortam):
 
 
 class GuvenKaynagiTest(unittest.TestCase):
-    """bellek 0.89 (S-141): ayar root'a ait sabit dosyadır; ortam onu ve kuyruğu taşıyamaz."""
-
     def test_yollar_ortamla_degismez(self):
         with mock.patch.dict(os.environ):
             for k in ("BELLEK_UZAK_ONAY_AYAR", "BELLEK_UZAK_ONAY_DIZIN", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
@@ -160,7 +150,7 @@ class GuvenKaynagiTest(unittest.TestCase):
             p.write_text(json.dumps({"etkin": True, "sohbetler": [42]}))
             p.chmod(0o640)
             with mock.patch.object(U, "AYAR_YOLU", str(p)):
-                self.assertFalse(U.motor_ayari()[0] and os.getuid() != 0)  # sahibi root değil
+                self.assertFalse(U.motor_ayari()[0] and os.getuid() != 0)
                 with mock.patch.object(U, "AYAR_SAHIBI", os.getuid()):
                     self.assertEqual(U.motor_ayari(), (True, frozenset({42})))
                     p.chmod(0o660)
@@ -192,20 +182,16 @@ class AyarSurumuTest(UzakOnayOrtam):
             self.kok.chmod(eski)
 
     def test_kullanici_ad_alaninda_kapali(self):
-        """`unshare -rm` içinde kullanıcı kendi dosyasını uid 0 gösterebilir: sahiplik orada bir şey kanıtlamaz."""
         self.etkinlestir()
         with mock.patch.object(U, "_ilk_ad_alani", lambda: False):
             self.assertFalse(U.motor_ayari()[0])
 
 
 class PinTest(UzakOnayOrtam):
-    """PIN tuş takımı: tuşlar da "e" düğmesidir; sıra bozulmaz, hiçbiri düşmez, PIN mesaj olarak asistana gitmez."""
-
     def tus(self, n):
         return f"{n:02d}" + "t" * 20
 
     def bas_hizli(self, anahtarlar):
-        """Telegram'ın tek güncelleme yığınında getirdiği art arda basışlar: arada beklenmez."""
         for a in anahtarlar:
             UzakOnayOrtam._uid += 1
             self.bot.isle({"update_id": UzakOnayOrtam._uid,
@@ -231,7 +217,7 @@ class PinTest(UzakOnayOrtam):
 
     def test_hizli_basislar_sirayla_ve_eksiksiz(self):
         self.etkinlestir()
-        tuslar = [self.tus(n) for n in (1, 1, 2, 3, 3, 3, 4, 9)]  # aynı rakam art arda da sayılır
+        tuslar = [self.tus(n) for n in (1, 1, 2, 3, 3, 3, 4, 9)]
         self.istek_yaz(seviye="pin", yanitlar=[{"sonuc": "tus", "hane": n + 1} for n in range(len(tuslar))])
         self.bas_hizli(tuslar)
         self.assertEqual([a["anahtar"] for a in self.motor.alinan], tuslar)
@@ -261,21 +247,20 @@ class PinTest(UzakOnayOrtam):
         self.assertIn((42, mid), self.silinen)
         self.assertIn("tuş takımı", self.tg.giden[-1]["metin"])
         self.assertNotIn("482915", self.tg.giden[-1]["metin"] + " ".join(str(c) for c in g.call_args_list))
-        self.assertEqual(len(self.motor.alinan), 1)  # mesajdaki PIN motora iletilmez
-        self.yaz_mesaj("merhaba")  # başka mesaj normal akar
+        self.assertEqual(len(self.motor.alinan), 1)
+        self.yaz_mesaj("merhaba")
         self.assertGreater(len(self.oc.gonderilen), len(oc_once))
-        self.bas("e", anahtar=self.tus(1))  # karar verildi: koruma kalkar
+        self.bas("e", anahtar=self.tus(1))
         self.assertFalse(self.bot.uzak_onay.mesaj_yakala({"text": "482915", "chat": {"id": 42}, "message_id": 9}))
 
     def test_istek_kapaninca_rakam_mesaji_normal_akar(self):
         self.etkinlestir()
         p = self.istek_yaz(seviye="pin", yanitlar=[{"sonuc": "pin_istendi"}])
         self.bas("e")
-        p.unlink()  # masaüstünden karar verildi
+        p.unlink()
         self.assertFalse(self.bot.uzak_onay.mesaj_yakala({"text": "482915", "chat": {"id": 42}, "message_id": 9}))
 
     def test_uzun_onay_metni_de_bulunur(self):
-        """Motor 14.000 karaktere kadar kesmeden sorar; JSON kaçışlarıyla dosya 64 KB'ı aşabilir."""
         self.etkinlestir()
         p = self.istek_yaz(yanitlar=None, metin="ğ" * 14000)
         self.assertGreater(p.stat().st_size, 64 * 1024)
@@ -296,7 +281,7 @@ class KapaliTest(UzakOnayOrtam):
         self.bas("e")
         self.ayar_dosyasi.write_text("{bozuk")
         self.bas("e")
-        self.etkinlestir(surum=1)  # v1 (PIN'li) ayar: kurulum yeniden gerekir
+        self.etkinlestir(surum=1)
         self.bas("e")
         self.ayar_dosyasi.write_text(json.dumps({"surum": 2, "etkin": "true", "sohbetler": [42]}))
         self.bas("e")
@@ -335,7 +320,7 @@ class DugmeTest(UzakOnayOrtam):
         self.assertEqual(self.motor.alinan, [{"surum": 2, "id": KIMLIK, "karar": "evet", "anahtar": ANAHTAR_E,
                                               "sohbet": 42}])
         self.assertEqual(self.cevaplar, ["✅ Onaylandı."])
-        self.assertEqual(self.tg.giden, [])  # duyuruyu ve sonucu bellek kendi mesajında yazar
+        self.assertEqual(self.tg.giden, [])
         self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
 
     def test_reddet_anahtarla_iletilir(self):
@@ -384,13 +369,13 @@ class DugmeTest(UzakOnayOrtam):
         self.etkinlestir()
         durumlar = {
             "a" * 32: {"surum": 1},
-            "b" * 32: {"id": "c" * 32},  # ad ile kimlik uyuşmuyor
-            "d" * 32: {"bitis": time.time() - 1},  # süresi geçmiş
-            "e" * 32: {"soket": str(self.kok / "dis.sock")},  # kuyruk dışı soket
+            "b" * 32: {"id": "c" * 32},
+            "d" * 32: {"bitis": time.time() - 1},
+            "e" * 32: {"soket": str(self.kok / "dis.sock")},
             "1" * 32: {"soket": str(self.kuyruk / ".." / "dis.sock")},
             "2" * 32: {"ozet_sha256": "kisa"},
             "3" * 32: {"seviye": "parola"},
-            "4" * 32: {"bitis": "2026-12-14T10:00:00+03:00"},  # sayı olmayan bitiş
+            "4" * 32: {"bitis": "2026-12-14T10:00:00+03:00"},
         }
         for kimlik, ek in durumlar.items():
             self.istek_yaz(kimlik=kimlik, yanitlar=None, **ek)
@@ -401,7 +386,7 @@ class DugmeTest(UzakOnayOrtam):
         gercek = self.kok / "gercek.json"
         gercek.write_text(json.dumps({"surum": 2, "id": k, "seviye": "dugme", "bitis": time.time() + 300,
                                       "ozet_sha256": OZET, "soket": str(self.kuyruk / "f.sock")}))
-        os.symlink(gercek, self.kuyruk / f"istek-{k}.json")  # bağlantı (symlink)
+        os.symlink(gercek, self.kuyruk / f"istek-{k}.json")
         self.assertIsNone(U.istek_bul(k))
         self.assertIsNone(U.istek_bul("../" + "0" * 29))
 
@@ -411,12 +396,12 @@ class DugmeTest(UzakOnayOrtam):
         self.assertIsNotNone(U.istek_bul(KIMLIK))
 
     def test_izinsiz_sohbet_ve_kullanici_yok_sayilir(self):
-        self.etkinlestir(sohbetler=[999])  # motor bu sohbete izin vermiyor
+        self.etkinlestir(sohbetler=[999])
         self.istek_yaz(yanitlar=[{"sonuc": "onaylandi"}])
         self.bas("e")
         self.etkinlestir(sohbetler=[42, 999])
-        self.bas("e", chat=999)  # botun eşleşmiş sohbeti değil
-        self.bas("e", kim=555)  # eşleşmemiş kullanıcı
+        self.bas("e", chat=999)
+        self.bas("e", kim=555)
         self.assertEqual(self.motor.alinan, [])
         self.assertNotIn("✅ Onaylandı.", self.cevaplar)
         self.bot.uzak_onay.geri_cagri({"id": "c", "data": f"uo2|{KIMLIK}|e|{ANAHTAR_E}",
@@ -448,7 +433,7 @@ class KodTest(UzakOnayOrtam):
             motor = self.kod_adimina_gel([{"sonuc": "onaylandi"}])
             self.assertIn("Kod gönderildi", self.cevaplar[-1])
             mid = self.yaz_mesaj(f"  {KOD} ")
-        self.assertEqual(self.oc.gonderilen, oc_once)  # asistana/OpenCode'a iletilmedi
+        self.assertEqual(self.oc.gonderilen, oc_once)
         self.assertIn((42, mid), self.silinen)
         self.assertEqual(motor.alinan[1], {"surum": 2, "id": KIMLIK, "karar": "kod", "anahtar": ANAHTAR_E,
                                            "kod": KOD, "sohbet": 42})
@@ -465,7 +450,6 @@ class KodTest(UzakOnayOrtam):
         self.bot.durum.kaydet()
         disk = self.yol.read_text()
         self.assertNotIn(ANAHTAR_E, disk)
-        # Başka bir sayının (zaman damgası) içinde rastlanan 4 rakam kod değildir.
         kod_re = rf"(?<![\d.]){KOD}(?!\d)"
         self.assertRegex(f'{{"kod": "{KOD}"}}', kod_re)
         self.assertNotRegex(disk, kod_re)
@@ -501,7 +485,6 @@ class KodTest(UzakOnayOrtam):
         self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
         self.assertIn("geçersiz", self.tg.giden[-1]["metin"])
 
-    # ---------------- birden çok açık istek ----------------
     def iki_adim(self, yanit1=(), yanit2=()):
         self.etkinlestir()
         self.istek_yaz(seviye="kod", yanitlar=[{"sonuc": "kod_gonderildi"}, *yanit1], baslik="Depoyu sil")
@@ -556,12 +539,11 @@ class KodTest(UzakOnayOrtam):
         self.yaz_mesaj("/iptal")
         self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
         self.assertIn("Kod adımı iptal edildi", self.tg.giden[-1]["metin"])
-        # İstek bellek'te hâlâ açık: kod canlıdır, iptalden sonra yazılırsa da asistana gitmez.
         once = list(self.oc.gonderilen)
         mid = self.yaz_mesaj(KOD)
         self.assertEqual(self.oc.gonderilen, once)
         self.assertIn((42, mid), self.silinen)
-        self.assertEqual(len(motor.alinan), 1)  # yalnız düğme kararı
+        self.assertEqual(len(motor.alinan), 1)
 
     def test_suresi_dolan_adim_duser(self):
         motor = self.kod_adimina_gel([{"sonuc": "onaylandi"}])
@@ -599,7 +581,7 @@ class KodTest(UzakOnayOrtam):
         self.assertEqual(self.silinen, [])
         oc_once = len(self.oc.gonderilen)
         self.yaz_mesaj("merhaba asistan")
-        self.assertGreater(len(self.oc.gonderilen), oc_once)  # asistana gitti
+        self.assertGreater(len(self.oc.gonderilen), oc_once)
 
     def test_kod_adimi_yokken_dort_hane_normal_akar(self):
         self.etkinlestir()
@@ -635,9 +617,6 @@ class KodTest(UzakOnayOrtam):
 
 
 class KodKlavyeTest(UzakOnayOrtam):
-    """0.10.0: PIN düzeyinde (seviye "kod") Onayla'dan sonra motor kodu gönderir; kod yazılı ya da tuş takımıyla girilir.
-    Basışlar sırayla ve eksiksiz iletilir; yazılı kod ve tuş takımı aynı adımı paylaşır; kod asistana ASLA gitmez."""
-
     def tus(self, n):
         return f"{n:02d}" + "t" * 20
 
@@ -655,7 +634,7 @@ class KodKlavyeTest(UzakOnayOrtam):
         self.assertEqual(self.cevaplar[3], "✅ Onaylandı.")
         self.assertEqual([a["anahtar"] for a in self.motor.alinan], [ANAHTAR_E] + [self.tus(n) for n in range(3)])
         self.assertTrue(all(a["karar"] == "evet" for a in self.motor.alinan))
-        self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})  # onaylandı: adım kapandı
+        self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
 
     def test_yanlis_kod_tuslarla_adim_surer_hak_bitince_duser(self):
         self.etkinlestir()
@@ -700,15 +679,12 @@ class KodKlavyeTest(UzakOnayOrtam):
         self.assertEqual(len(self.motor.alinan), 1)
 
     def test_onayla_kod_istemeden_onaylandi_derse_gecersiz_degil_motor_kararidir(self):
-        """Botun kararı yok: motor ne derse o. Ama kod adımı açılmaz (kod gönderilmedi)."""
         self.etkinlestir()
         self.istek_yaz(seviye="kod", yanitlar=[{"sonuc": "onaylandi"}])
         self.bas("e")
         self.assertEqual(self.bot.uzak_onay.kod_bekleyen, {})
 
     def test_bot_yeniden_basladiysa_acik_kod_isteginde_dort_hane_silinir_asistana_gitmez(self):
-        """Adım bellekte yok (bot yeniden başladı) ama motor kod isteği açık: yazılan 4 hane canlı kod olabilir; asistana
-        gitmemeli."""
         self.etkinlestir()
         self.istek_yaz(seviye="kod", yanitlar=None)
         oc_once = list(self.oc.gonderilen)
@@ -721,7 +697,7 @@ class KodKlavyeTest(UzakOnayOrtam):
 
     def test_acik_kod_istegi_yoksa_dort_hane_normal_akar(self):
         self.etkinlestir()
-        self.istek_yaz(seviye="dugme", yanitlar=None)  # tek dokunuşluk istek kod beklemez
+        self.istek_yaz(seviye="dugme", yanitlar=None)
         self.assertFalse(self.bot.uzak_onay.mesaj_yakala({"text": KOD, "chat": {"id": 42}, "message_id": 1}))
 
     def test_baska_sohbetin_dort_hanesi_acik_istekte_de_yakalanmaz(self):
@@ -746,7 +722,7 @@ class TamYetkiTest(UzakOnayOrtam):
             self.bot.uzak_onay.tik()
         self.bekle()
         time.sleep(0.1)
-        self.assertEqual([a["karar"] for a in motor.alinan], ["evet"])  # kod kendiliğinden gönderilmez
+        self.assertEqual([a["karar"] for a in motor.alinan], ["evet"])
         self.assertIn(KIMLIK, self.bot.uzak_onay.kod_bekleyen)
 
 
@@ -761,8 +737,6 @@ class YardimTest(unittest.TestCase):
 
 
 class MotorYoluTest(unittest.TestCase):
-    """bellek 0.89.0+ (S-141): ayar root'a ait sabit /etc yolunda, kuyruk hesabın ev dizininde; XDG/HOME taşımaz."""
-
     def test_varsayilan_yollar_motorla_ayni(self):
         temiz = dict(os.environ, BELLEK_UZAK_ONAY_AYAR="/tmp/yok-ayar", BELLEK_UZAK_ONAY_DIZIN="/tmp/yok-kuyruk")
         temiz.update({"XDG_CONFIG_HOME": "/tmp/yok-config", "XDG_STATE_HOME": "/tmp/yok-state", "HOME": "/tmp/yok-ev"})

@@ -1,5 +1,3 @@
-"""Tarayıcı motoru bulma, oturum deposu/kilidi, ekran ortamı ve görünür giriş penceresi (`oturum_ac`)."""
-
 from __future__ import annotations
 
 import contextlib
@@ -18,8 +16,6 @@ from .hatalar import _ON_EK, BOS, OturumHatasi, OturumMesgul, OturumYok, SiteIzi
 from .kafes import Kafes, KafesHatasi, surecleri_oldur
 from .vekil import Vekil
 
-# --- motor bulma ---------------------------------------------------------------------------------------------------------
-
 def _playwright_chromium() -> str | None:
     ev = Path.home()
     kokler = [ev / ".cache" / "ms-playwright", ev / "Library" / "Caches" / "ms-playwright"]
@@ -35,10 +31,6 @@ def _playwright_chromium() -> str | None:
 
 
 def motorlar() -> list[tuple[str, str]]:
-    """Bu makinede kurulu, kullanılabilecek motorlar: [(motor, yol)], tercih sırasıyla. Hiçbir şey indirilmez.
-
-    Firefox önce gelir: ağ sınırı iki motorda da aynı vekil/kafesle sağlanır (ölçüldü), ama sistem Firefox'u paket
-    yöneticisiyle güncellenir; Playwright'ın Chromium'u kendiliğinden güncellenmez."""
     bulunan = []
     firefox = (shutil.which("firefox") or shutil.which("firefox-esr")
                or next((p for p in ("/Applications/Firefox.app/Contents/MacOS/firefox",) if os.access(p, os.X_OK)), None))
@@ -52,7 +44,6 @@ def motorlar() -> list[tuple[str, str]]:
 
 
 def hazir() -> tuple[bool, str]:
-    """(kullanılabilir mi, Türkçe açıklama)."""
     if os.name == "nt":
         return False, "Web görevleri Windows'ta henüz kapalı: site sınırı orada sınanmadı."
     eksik = []
@@ -67,15 +58,12 @@ def hazir() -> tuple[bool, str]:
     return True, f"agent-browser ve {'Firefox' if m[0][0] == 'firefox' else 'Chromium'} hazır."
 
 
-# --- oturum deposu -------------------------------------------------------------------------------------------------------
-
 def _depo() -> Path:
     x = os.environ.get("XDG_DATA_HOME") or ""
     return (Path(x) if os.path.isabs(x) else Path.home() / ".local" / "share") / "bellek" / "tarayici"
 
 
 def oturum_yolu(ad: str) -> Path:
-    """Oturumun klasörü (var olmayabilir). Kasa içine düşen ya da sembolik bağlantılı yol reddedilir."""
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", str(ad or "")):
         raise OturumHatasi("Oturum adı küçük harf, rakam, '-' ve '_' ile en çok 40 karakter olmalı.")
     p = _depo() / ad
@@ -120,7 +108,6 @@ def _izinleri_sik(p: Path) -> None:
 
 
 def oturum_liste() -> list[dict]:
-    """[{"ad","siteler","acildi","finans"}]; çerez ya da sayfa bilgisi okunmaz."""
     cikti = []
     try:
         adlar = sorted(x.name for x in _depo().iterdir() if x.is_dir() and not x.name.startswith("."))
@@ -136,7 +123,6 @@ def oturum_liste() -> list[dict]:
 
 
 def oturum_sil(ad: str) -> bool:
-    """Oturumun profilini siler ve silindiğini doğrular. (Dosya sistemi anlık görüntüleri/yedekleri kapsam dışıdır.)"""
     p = oturum_yolu(ad)
     if not p.is_dir():
         raise OturumYok(f"'{ad}' oturumu yok.")
@@ -151,7 +137,6 @@ def oturum_sil(ad: str) -> bool:
 
 
 def _ekran_ortami() -> dict:
-    """Görünür pencere için ekran bağlantısı (Wayland soketi mutlak yolla; koşunun kendi XDG_RUNTIME_DIR'i ayrıdır)."""
     o, e = {}, os.environ
     if e.get("WAYLAND_DISPLAY"):
         y = os.path.join(e.get("XDG_RUNTIME_DIR") or "/nonexistent", e["WAYLAND_DISPLAY"])
@@ -165,9 +150,6 @@ def _ekran_ortami() -> dict:
     return o
 
 
-# --- tarayıcı ortak ortam ve Firefox ayarları (Tarayici ve _GirisPenceresi birlikte kullanır) ----------------------------
-
-# Tarayıcı ayarları: ağ sınırını kafes koyar; bunlar kafesin olmadığı sistemde ve kafesin içinde ikinci kattır.
 _FIREFOX_AYAR = {
     "network.proxy.type": 1, "network.proxy.http": "127.0.0.1", "network.proxy.ssl": "127.0.0.1",
     "network.proxy.no_proxies_on": "", "network.proxy.allow_hijacking_localhost": True,
@@ -189,7 +171,6 @@ _FIREFOX_AYAR = {
     "extensions.formautofill.creditCards.enabled": False, "dom.disable_open_during_load": True,
 }
 
-# Tarayıcıların kendi arka plan istekleri; vekil engeller, kullanıcıya "eksik site" diye gösterilmez.
 _TARAYICI_KENDI = frozenset({"clients2.google.com", "update.googleapis.com", "accounts.google.com", "www.google.com",
                              "ads.mozilla.org", "incoming.telemetry.mozilla.org"})
 _TARAYICI_SON = (".gvt1.com", ".services.mozilla.com", ".cdn.mozilla.net")
@@ -220,14 +201,10 @@ def _engellenen_suz(onceki: list[str], vekil: Vekil | None) -> list[str]:
             and not h.endswith(_TARAYICI_SON)]
 
 
-# --- giriş penceresi -----------------------------------------------------------------------------------------------------
-
 class _GirisPenceresi:
-    """Kullanıcının kendisinin giriş yaptığı Firefox penceresi. agent-browser ve uzaktan denetim kapısı kullanılmaz:
-    bellek pencerede ne yazıldığını, hangi sayfanın açık olduğunu ve çerezleri okumaz."""
     _coz = staticmethod(dns_coz)
     _ip_denetle = staticmethod(ip_disari)
-    _BASLIKSIZ = False  # ikisini de yalnız testler alt sınıfta değiştirir
+    _BASLIKSIZ = False
     _ILK = "https://{}/"
 
     def __init__(self, siteler, *, finans: bool = False, gorunur: bool = True):
@@ -236,7 +213,6 @@ class _GirisPenceresi:
         except AdresHatasi as e:
             raise SiteIzinYok(str(e)) from None
         adlar = [siteler] if isinstance(siteler, str) else list(siteler)
-        # İlk yazılan site açılır (liste alfabetik saklanır); site sınırı yoksa kullanıcı adresi kendisi yazar.
         self._ilk = "www.google.com" if "*" in self.liste.adlar else str(adlar[0]).strip()
         self.oturum: str | None = None
         self.gorunur, self.finans = bool(gorunur), bool(finans)
@@ -278,7 +254,7 @@ class _GirisPenceresi:
         self._kok = kok = os.path.realpath(tempfile.mkdtemp(prefix=_ON_EK))
         for ad in ("ev", "tmp", "run", "inen"):
             os.mkdir(f"{kok}/{ad}", 0o700)
-        self._kilit = open(f"{kok}/kilit", "w+b")  # noqa: SIM115
+        self._kilit = open(f"{kok}/kilit", "w+b")
         fcntl.flock(self._kilit, fcntl.LOCK_EX)
         try:
             self._kafes = Kafes(kok, {**_tarayici_ortami(kok, yol), **ekran}, sure + 60)
@@ -299,11 +275,6 @@ class _GirisPenceresi:
 
 
 def oturum_ac(ad: str, siteler, *, finans: bool = False, sure_siniri: float = 900) -> dict:
-    """Görünür Firefox penceresi açar; kullanıcı giriş yapıp pencereyi kapatınca profil saklanır.
-
-    Döner: {"ad","siteler","engellenen"}. `engellenen`: giriş sırasında istenen ama listede olmayan alan adları (giriş
-    başka bir alan adından geçiyorsa oturum o ad da listeye yazılarak yeniden açılır). Yalnız kalıcı çerezler saklanır:
-    kullanıcı sitede "beni hatırla"yı seçmelidir. Aynı adla yeniden çağrı girişi yeniler ve site listesini değiştirir."""
     return _oturum_ac(_GirisPenceresi, ad, siteler, finans=finans, sure_siniri=sure_siniri)
 
 

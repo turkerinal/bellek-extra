@@ -24,8 +24,6 @@ def _tam_oku(s, n):
 
 
 class _SahteVNC:
-    """Minimal RFB 3.8 sunucusu: localhost'ta tek seferlik anonim/parolalı el sıkışma."""
-
     def __init__(self, turler=b"\x01", genislik=2, yukseklik=2):
         self.turler, self.genislik, self.yukseklik = turler, genislik, yukseklik
         self.dinle = socket.socket()
@@ -67,8 +65,6 @@ class _SahteVNC:
 
 
 class _SahteFTP:
-    """Minimal FTP sunucusu: anonim giriş, NLST/LIST, SIZE ve RETR."""
-
     def __init__(self, dosyalar):
         self.dosyalar = dosyalar
         self.dinle = socket.socket()
@@ -154,7 +150,6 @@ class TestKanitCihaz(Temel):
         duzelt.start()
         self.addCleanup(duzelt.stop)
 
-    # --- VNC ---
     def test_vnc_anonim_ekran_goruntusu(self):
         sunucu = _SahteVNC()
         kanitlar = kanit_cihaz.vnc_kaniti("127.0.0.1", sunucu.port, zaman_asimi=3)
@@ -182,7 +177,6 @@ class TestKanitCihaz(Temel):
         adlar = [ad for ad, _, _ in kanitlar[0]["dosyalar"]]
         self.assertEqual(adlar, ["vnc.txt"])
 
-    # --- FTP ---
     def test_ftp_anonim_liste_ve_ornek(self):
         sunucu = _SahteFTP({"kucuk.txt": b"merhaba", "buyuk.bin": b"x" * 100})
         kanitlar = kanit_cihaz.ftp_anon_kaniti("127.0.0.1", sunucu.port, zaman_asimi=3)
@@ -201,7 +195,6 @@ class TestKanitCihaz(Temel):
             with mock.patch.object(bekci, "baglan", return_value=mock.Mock()):
                 self.assertEqual(kanit_cihaz.ftp_anon_kaniti("127.0.0.1", 21, zaman_asimi=1), [])
 
-    # --- SMB ---
     def test_smb_sahte_arac_ile_kanit(self):
         betik = self.betik("smbclient", """
 import os, sys
@@ -233,7 +226,6 @@ elif "-c" in argv:
     def test_smb_arac_yoksa_bos(self):
         self.assertEqual(kanit_cihaz.smb_anon_kaniti("127.0.0.1", 445, zaman_asimi=2), [])
 
-    # --- HTTP ---
     def test_http_200_kaniti(self):
         yanit = {"durum": 200, "basliklar": [], "govde": b"<html><title>Merhaba</title><p>icerik</p></html>"}
         with mock.patch.object(bekci, "http_istek", return_value=yanit) as istek:
@@ -251,7 +243,6 @@ elif "-c" in argv:
         with mock.patch.object(bekci, "http_istek", return_value={"durum": 403, "basliklar": [], "govde": b"no"}):
             self.assertEqual(kanit_cihaz.http_acik_kaniti("http://127.0.0.1:8080/", zaman_asimi=2), [])
 
-    # --- Android ---
     def test_telefon_eski_yama_ve_ekran(self):
         def adb_fn(argv, zaman_asimi=15):
             if argv == ["shell", "getprop"]:

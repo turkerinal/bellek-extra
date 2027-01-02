@@ -1,5 +1,3 @@
-"""İkinci (bağımsız) denetimin bulguları (2026-12-05). Her test düzeltmeden önce başarısız oldu."""
-
 import http.client
 import io
 import json
@@ -22,8 +20,6 @@ from yonlendirici.telegram import Telegram, TelegramHata
 
 
 class BozukTG(SahteTG):
-    """İlk `bozuk` gönderimde ağ hatası verir."""
-
     def __init__(self, bozuk=1):
         super().__init__()
         self.bozuk = bozuk
@@ -42,7 +38,6 @@ def bekle(bot, sn=5):
 
 class YanitKaybiTest(Ortam):
     def test_durum_mesaji_gitmese_de_yanit_izlenir(self):
-        # Bulgu 1: oturuma giden mesajın "→ başlık" iletisi Telegram'a gidemezse izleme hiç başlamıyordu.
         self.tg = BozukTG()
         self.bot = self.yeni_bot()
         self.bot.teslim("ses_cat", "iş", 5, Karar("ses_cat", 1.0, "kilit"))
@@ -52,7 +47,6 @@ class YanitKaybiTest(Ortam):
         self.assertEqual(len(self.yanitlar()), 1, self.tg.giden)
 
     def test_izleme_beklenmedik_hatada_olmez(self):
-        # Bulgu 3: izinler None dönerse (rc=0, boş çıktı) TypeError iş parçacığını sessizce öldürüyordu.
         sayac = {"n": 0}
         asil = self.oc.izinler
 
@@ -67,7 +61,6 @@ class YanitKaybiTest(Ortam):
         self.assertEqual(len(self.yanitlar()), 1, self.tg.giden)
 
     def test_izin_bir_kez_sorulur(self):
-        # Bulgu 8: aynı oturumu izleyen iki iş parçacığı aynı izni iki kez soruyordu.
         self.bot.teslim("ses_cat", "bir", 5, Karar("ses_cat", 1.0, "kilit"))
         self.bot.teslim("ses_cat", "iki", 6, Karar("ses_cat", 1.0, "kilit"))
         self.oc.izin["ses_cat"] = [{"id": "per_1", "action": "bash", "resources": ["ls"]}]
@@ -80,7 +73,6 @@ class YanitKaybiTest(Ortam):
 
 class IzinTekrarTest(Ortam):
     def test_izin_iletisi_gidemezse_yeniden_sorulur(self):
-        # Bir kez işaretlenen izin, Telegram hatası yüzünden hiç sorulmamış kalmasın (oturum izin bekler, takılır).
         self.tg = BozukTG(bozuk=0)
         self.bot = self.yeni_bot()
         self.bot.teslim("ses_cat", "iş", 5, Karar("ses_cat", 1.0, "kilit"))
@@ -101,8 +93,6 @@ class YonlendirmeTest(Ortam):
         self.oc.liste.append(oturum("ses_b", "Başka iş", 1))
 
     def test_asistan_oturumu_acilamazsa_net_iletilir_ve_gonderilmez(self):
-        # Bulgu 5 (asistan kipine uyarlandı): oturum açılamazsa kullanıcı genel hata değil net ileti görmeli,
-        # mesaj hiçbir oturuma gitmemeli ve yarım asistan kimliği kaydedilmemeli.
         def bozuk(*a):
             raise OpenCodeHata("bağlantı reddedildi")
         self.oc.oturum_ac = bozuk
@@ -124,7 +114,6 @@ class GeriCagriTest(Ortam):
         return {"id": "c1", "data": veri, "from": {"id": 7}, "message": {"message_id": 50, "chat": {"id": 42}}}
 
     def test_tur_uyusmazsa_kayit_silinmez(self):
-        # Bulgu 10: callback türü kaydın türüyle karşılaştırılmıyordu.
         bid = self.bot.bekleyen_ekle({"tur": "izin", "oturum": "ses_cat", "izin": "per_1", "metin": "m"})
         self.bot.geri_cagri(self.cq(f"mp|{bid}|0"))
         self.assertIn(bid, self.durum.v["bekleyen"])
@@ -153,7 +142,6 @@ class EslestirmeTest2(Ortam):
         self.yanlis = "000000" if self.kod != "000000" else "111111"
 
     def test_yabanci_kodu_iptal_ettiremez(self):
-        # Bulgu 12: bot adını bilen herkes 5 yanlış denemeyle sahibin kodunu iptal ettirebiliyordu.
         for _ in range(5):
             self.mesaj(99, f"/start {self.yanlis}")
         self.mesaj(42, f"/start {self.kod}")
@@ -166,7 +154,6 @@ class EslestirmeTest2(Ortam):
         self.assertIsNone(self.durum.v["chat_id"])
 
     def test_toplam_deneme_siniri(self):
-        # Çok hesaplı kaba kuvvete karşı toplam sınır: 20 yanlıştan sonra kod iptal.
         for kim in range(100, 104):
             for _ in range(5):
                 self.mesaj(kim, f"/start {self.yanlis}")
@@ -176,7 +163,6 @@ class EslestirmeTest2(Ortam):
 
 class AgTest(unittest.TestCase):
     def test_eksik_okuma_telegramhata_olur(self):
-        # Bulgu 2: IncompleteRead (OSError değil) ve 200 ile gelen HTML yakalanmıyor, ana döngü düşüyordu.
         def kopuk(istek, timeout):
             raise http.client.IncompleteRead(b"")
         with self.assertRaises(TelegramHata):
@@ -192,7 +178,6 @@ class AgTest(unittest.TestCase):
             Telegram("1:x", opener=lambda istek, timeout: Html(b"<html>proxy</html>")).cagir("getMe")
 
     def test_token_hata_iletisine_ve_gunluge_dusmez(self):
-        # Bulgu 6: InvalidURL iletisi URL'yi, yani token'ı içeriyordu.
         def gecersiz(istek, timeout):
             raise http.client.InvalidURL("URL can't contain control characters. '/bot123:AB CD/getMe'")
         with self.assertRaises(TelegramHata) as c:
@@ -238,7 +223,6 @@ class AyarTest(unittest.TestCase):
         self.assertTrue(A.token_oku().startswith("123456789:"))
 
     def test_bozuk_durum_dosyasi_servisi_durdurmaz(self):
-        # Bulgu 11: bozuk durum.json başlangıçta çöküyor, 5 yeniden başlatmadan sonra birim "failed" kalıyordu.
         yol = Path(self.tmp.name) / "durum.json"
         yol.write_text("{bozuk")
         d = A.Durum(yol)
@@ -248,12 +232,10 @@ class AyarTest(unittest.TestCase):
 
 class OpenCodeTest2(unittest.TestCase):
     def test_ikili_yoksa_opencodehata(self):
-        # Bulgu 3: opencode bulunamazsa FileNotFoundError, OpenCodeHata'ya çevrilmiyordu.
         with self.assertRaises(OpenCodeHata):
             OpenCode(ikili="/yok/opencode-yok").api("get", "/api/session")
 
     def test_hata_iletisinde_parola_maskelenir(self):
-        # Bulgu 16: stderr'in ilk 200 karakteri Telegram'a gidiyordu; adresteki parola sızabilirdi.
         oc = OpenCode(calistir=lambda a, z: (1, "", "connect failed: http://kullanici:gizli123@127.0.0.1:4096/api"))
         with self.assertRaises(OpenCodeHata) as c:
             oc.api("get", "/api/session")
@@ -262,14 +244,12 @@ class OpenCodeTest2(unittest.TestCase):
 
 class PaketTest2(unittest.TestCase):
     def test_servis_opencode_yolunu_ve_bosluklu_yolu_tasir(self):
-        # Bulgu 7 ve 14: sabit PATH opencode'u bulamayabilir; boşluklu yol ExecStart'ı bozar.
         b = servis_birimi("/opt/a b", "/opt/py env/bin/python3", hata_bildir=False, opencode="/srv/k/.opencode/bin/opencode")
         self.assertIn("PATH=/srv/k/.opencode/bin:", b)
         self.assertIn('ExecStart="/opt/py env/bin/python3" -m yonlendirici calistir', b)
         self.assertIn("WorkingDirectory=/opt/a b\n", b)
 
     def test_evren_hesabi_yalniz_taban_sunucusuyla(self):
-        # Bulgu 15: adresinde "evren-llmapi" geçen her sağlayıcının anahtarı evren_base'e gidebiliyordu.
         with gecici.Klasor() as t:
             p = Path(t) / "opencode.json"
             p.write_text(json.dumps({"providers": {

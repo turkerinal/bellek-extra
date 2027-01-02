@@ -1,14 +1,3 @@
-"""Ev ağı: cihaz keşfi, port/servis taraması, envanter farkı. Root gerektiren tarama türleri kullanılmaz.
-
-- kesfet: kurulu nmap'in -sn'i (root'suz: TCP bağlantı yoklaması) ya da yerleşik TCP yoklaması; MAC'ler `ip neigh`ten,
-  üretici nmap'in MAC önek dosyasından (varsa), ad ters DNS'ten (yalnız çözümleyici kapsamdaysa).
-- tara: yalnız kayıtlı cihazlar (cihaz.py). nmap -sT -sV --top-ports 1000 (derin: -p-) ve salt okunur betikler; nmap
-  kurulu değilse yerleşik TCP taraması. Açık porta göre kural tabanlı bulgular (telnet, SMB,
-  UPnP, yönetim paneli...) ve zayıf ayar denetimi (zayif.py).
-- fark: son iki keşif, her cihazın son iki port taraması ve bulguları.
-- denetle: hepsi tek komutta.
-"""
-
 import contextlib
 import ipaddress
 import json
@@ -31,15 +20,10 @@ WEB_PORTLARI = {80: "http", 81: "http", 8000: "http", 8008: "http", 8080: "http"
                 3000: "http", 9000: "http", 443: "https", 8443: "https"}
 MAC_ONEK_DOSYALARI = ("/usr/share/nmap/nmap-mac-prefixes",)
 AZAMI_YERLESIK_ADRES = 4096
-# Tek tek kaynağı okunmuş, salt okunur betikler. Sınıf adı (default, safe) kullanılmaz: safe sayılan jdwp-info hedefte
-# kod çalıştırır, ftp-bounce cihazı üçüncü bir siteye bağlatır. ftp-anon adsız giriş yapıp yalnız dizini listeler.
 NMAP_BETIKLERI = ("smb-protocols", "smb2-security-mode", "smb-security-mode", "ftp-anon", "ssl-cert", "http-title")
-# -sV, "version" sınıfındaki betikleri kendiliğinden ekler (ör. mqtt-subscribe ileti okur); TCP'de istek atanları 7'nin
-# altındaki yoğunlukta çalışmaz. smbnoguest: SMB kitaplığı boş parolalı guest oturumu denemesin.
 NMAP_BETIK_BAYRAKLARI = ("--version-intensity", "6", "--script", ",".join(NMAP_BETIKLERI), "--script-args",
                          "smbnoguest=1")
 
-# port: (ciddiyet, kural, başlık, öneri, kaynak)
 PORT_KURALLARI = {
     23: ("yuksek", "telnet", "Telnet açık", "Telnet şifresizdir; kapatın, gerekiyorsa SSH kullanın.", ["CWE-319"]),
     21: ("orta", "ftp", "FTP açık", "FTP şifresizdir; kapatın ya da SFTP/FTPS kullanın.", ["CWE-319"]),
@@ -77,20 +61,16 @@ PORT_KURALLARI = {
 SERVIS_KURALLARI = {"telnet": 23, "ftp": 21, "microsoft-ds": 445, "netbios-ssn": 139, "ms-wbt-server": 3389,
                     "vnc": 5900, "redis": 6379, "mongodb": 27017, "mysql": 3306, "postgresql": 5432, "mqtt": 1883,
                     "upnp": 1900, "rtsp": 554, "memcached": 11211}
-# Yalnız görünen metinde ve başlıkta aranır: dosya adı (vue-router.js) ya da betik içi sözcük panel göstermez.
 PANEL_DESENI = re.compile(r"(?i)login|giri[sş]|admin|router|modem|yönetim|yonetim")
 PANEL_BASLIGI = re.compile(r"(?i)gateway|camera|kamera|\bnas\b|printer")
 
 
 TUM_CIHAZLAR = "kayitli-cihazlar"
-AZAMI_PANEL_ISTEGI = 20    # cihaz başına web portu
-AZAMI_PANEL_SURESI = 90.0  # cihaz başına toplam saniye
-# Sanal köprüler ve VPN'ler ev ağı değildir. "br0" ev ağı köprüsü olabilir; docker'ınki "br-<numara>"dır.
+AZAMI_PANEL_ISTEGI = 20
+AZAMI_PANEL_SURESI = 90.0
 SANAL_AYGIT = re.compile(r"docker|br-|veth|virbr|podman|cni|lxc|lxd|incus|vmnet|vboxnet")
 VPN_AYGIT = re.compile(r"tun|tap|wg|ppp|tailscale|zt|nordlynx|proton|utun|ipsec|vpn")
 
-
-# --- yardımcılar ----------------------------------------------------------------------------------------
 
 def _rotalar() -> list[dict]:
     if not araclar.bul("ip"):
@@ -103,8 +83,6 @@ def _rotalar() -> list[dict]:
 
 
 def yerel_alt_ag() -> str | None:
-    """Özel IPv4 bağlantı ağı. Varsayılan yolun aygıtındaki ağ önce gelir (o bir VPN değilse); sanal köprüler, VPN'ler
-    ve bağlantısı olmayan aygıtlar sona kalır."""
     rotalar = _rotalar()
     cikis = {h.get("dev") for r in rotalar if r.get("dst") == "default" for h in (r, *(r.get("nexthops") or []))}
 
@@ -155,7 +133,6 @@ def _cozumleyici_kapsamda() -> bool:
 
 
 def adlari_coz(cihazlar: list[dict], kosu) -> None:
-    """Ters DNS yalnız sistem çözümleyicisi kapsamdaysa yapılır (sorgu kapsam dışına gitmesin)."""
     if not _cozumleyici_kapsamda():
         kosu.atla("ad-cozumleme", "sistem DNS çözümleyicisi kapsam dışı (ters DNS yapılmadı)")
         return
@@ -191,7 +168,6 @@ def envanterler() -> list[Path]:
     kok = ayar.ag_dizini()
     if not kok.is_dir():
         return []
-    # Aynı saniyedeki ikinci dosya "-2" ekini alır; düz ad sırası onu birincinin önüne koyardı.
     return sorted(kok.glob("envanter-*.json"), key=lambda p: (p.stem[:24], len(p.stem), p.stem))
 
 
@@ -204,7 +180,6 @@ def _bu_makine(ip: str) -> bool:
 
 
 def _ayni_cihaz(ip: str, kayit: dict) -> bool:
-    """IP şu anda hâlâ bu kayıtlı cihazın mı? Kapsamdaki ağda IP başka cihaza geçse de istek izinli olurdu."""
     try:
         return izin.ip_cihazi(ip) == kayit
     except kapsam.KapsamHata:
@@ -212,7 +187,6 @@ def _ayni_cihaz(ip: str, kayit: dict) -> bool:
 
 
 def _anahtar(c: dict) -> str:
-    """Cihazı envanterler arasında tanıtan değer. Eski biçimde kimlik numarası yoktu; bu makinede ikisi de "yerel"."""
     if _bu_makine(c.get("ip", "")):
         return "yerel"
     return c.get("mac") or c.get("kimlik") or c.get("ip", "")
@@ -220,8 +194,6 @@ def _anahtar(c: dict) -> str:
 
 def _nmap(kosu, dosya: str, bayraklar: list[str], hedefler: list[str], sure: int,
           onceki: dict[str, set[int]] | None = None) -> tuple[list[dict], bool]:
-    """(cihazlar, tamamlandı mı). Yarım kalan taramada bitmiş cihazların sonucu korunur ama adım hata sayılır.
-    `onceki`: ip -> önceki taramada açık portlar; şimdi yanıtsız kalanları cihazın `bakilamayan_port`una yazılır."""
     cikti = kosu.ham_yol(dosya)
     try:
         r = araclar.calistir([araclar.bul("nmap") or "nmap", *bayraklar, *sinir.arac_bayraklari("nmap"), "-oX",
@@ -245,8 +217,6 @@ def _nmap(kosu, dosya: str, bayraklar: list[str], hedefler: list[str], sure: int
         return cihazlar, True
     return cihazlar, False
 
-
-# --- kesfet ---------------------------------------------------------------------------------------------
 
 def _yerlesik_kesif(ag: ipaddress._BaseNetwork) -> list[dict]:
     hostlar = [str(h) for h in (ag.hosts() if ag.num_addresses > 2 else ag)]
@@ -284,7 +254,6 @@ def kesfet(cidr: str | None = None, argv: list[str] | None = None) -> dict:
         cihazlar = _yerlesik_kesif(ag)
         kosu.tamam("yerlesik-tcp-yoklama", round(time.monotonic() - bas, 2), len(cihazlar))
         kaynak = "yerlesik"
-    # ip neigh: MAC adresleri ve ARP tablosunda görülen ama yanıt vermeyen cihazlar
     var = {c["ip"]: c for c in cihazlar}
     for ip, mac in komsular().items():
         try:
@@ -304,7 +273,7 @@ def kesfet(cidr: str | None = None, argv: list[str] | None = None) -> dict:
     veri = {"tur": "kesfet", "zaman": time.strftime("%Y-%m-%dT%H:%M:%S"), "cidr": cidr, "kaynak": kaynak,
             "cihazlar": cihazlar}
     kosu.ek["cihaz_sayisi"] = len(cihazlar)
-    if tam:  # yarım keşif envantere girerse `ag fark` duran cihazları kaybolmuş gösterir
+    if tam:
         kosu.ek["envanter"] = str(envanter_yaz(veri))
     b = []
     if onceki and onceki.get("cidr") == cidr:
@@ -319,10 +288,7 @@ def kesfet(cidr: str | None = None, argv: list[str] | None = None) -> dict:
     return kosu.bitir(b)
 
 
-# --- tara -----------------------------------------------------------------------------------------------
-
 def _yerlesik_port_tarama(ip: str, kayit: dict) -> tuple[list[dict], bool, list[int]]:
-    """(açık portlar, cihaz hiç yanıt verdi mi, önceki taramada açık olup bu kez yanıtsız kalan portlar)."""
     def yokla(port, zaman):
         if not _ayni_cihaz(ip, kayit):
             raise kapsam.KapsamHata(f"{ip} tarama sırasında başka bir cihaza geçti ya da ağdan düştü")
@@ -330,17 +296,15 @@ def _yerlesik_port_tarama(ip: str, kayit: dict) -> tuple[list[dict], bool, list[
 
     with ThreadPoolExecutor(32) as h:
         durum = dict(zip(YERLESIK_PORTLAR, h.map(lambda p: yokla(p, 0.8), YERLESIK_PORTLAR)))
-        sessiz = [p for p, d in durum.items() if d == "yok"]  # tek kayıp paket portu kapalı göstermesin
+        sessiz = [p for p, d in durum.items() if d == "yok"]
         durum.update(zip(sessiz, h.map(lambda p: yokla(p, 1.5), sessiz)))
     portlar = [{"port": p, "proto": "tcp", "durum": "open", "servis": "", "urun": "", "surum": "", "betikler": {}}
                for p, d in durum.items() if d == "acik"]
-    # Duvarın hep sessizce düşürdüğü portlar listeyi doldurmasın: belirsiz olan yalnız az önce açık bilinendir.
     belirsiz = sorted(_onceki_acik(ip, kayit) & {p for p, d in durum.items() if d == "yok"})
     return portlar, any(d != "yok" for d in durum.values()), belirsiz
 
 
 def _onceki_acik(ip: str, kayit: dict) -> set[int]:
-    """Cihazın yanıt verdiği son taramadaki açık portlar (bu IP'de tarama yoksa eski IP'sindeki)."""
     anahtar = "yerel" if _bu_makine(ip) else kayit["kimlik"]["deger"]
     gecmis = [t["cihaz"] for t in _taramalar(_envanter_icerikleri()).get(anahtar, []) if t["yanit"]]
     c = next((c for c in gecmis if c["ip"] == ip), gecmis[0] if gecmis else {})
@@ -348,7 +312,6 @@ def _onceki_acik(ip: str, kayit: dict) -> set[int]:
 
 
 def _panel_bulgulari(kosu, c: dict, kayit: dict, hedef: str, yanitsiz: list) -> list[dict]:
-    """Web portlarında yönetim paneli. Her istekten önce cihaz kimliği denetlenir; sınırdan sonrası bakılamadı olur."""
     ip, sonuc = c["ip"], []
     isler = [(p["port"], "https" if p.get("tunel") == "ssl" or re.search("https|ssl", p.get("servis") or "")
               else WEB_PORTLARI.get(p["port"], "http"))
@@ -360,14 +323,14 @@ def _panel_bulgulari(kosu, c: dict, kayit: dict, hedef: str, yanitsiz: list) -> 
         ayni = _ayni_cihaz(ip, kayit)
         if i >= AZAMI_PANEL_ISTEGI or kalan <= 0 or not ayni:
             yanitsiz += [f"{ip}:{p}" for p, _ in isler[i:]]
-            if ayni:  # kimlik değiştiyse çağıran cihazın bütün sonucunu atar
+            if ayni:
                 kosu.atla("panel", f"{ip}: istek ya da süre sınırı doldu, {len(isler) - i} web portuna bakılmadı")
             break
         try:
             sonuc += _panel_denetimi(ip, port, sema, hedef, yanitsiz, min(20.0, kalan), kayit, web_portlari)
         except AssertionError:
             raise
-        except Exception as e:  # bozuk yanıt öteki portların ve cihazların sonucunu düşürmesin
+        except Exception as e:
             yanitsiz.append(f"{ip}:{port}")
             kosu.hata("panel", f"{ip}:{port}: {type(e).__name__}")
     return sonuc
@@ -375,7 +338,6 @@ def _panel_bulgulari(kosu, c: dict, kayit: dict, hedef: str, yanitsiz: list) -> 
 
 def _panel_denetimi(ip: str, port: int, sema: str, hedef: str, yanitsiz: list | None = None, toplam: float = 20.0,
                     kayit: dict | None = None, web_portlari=()) -> list[dict]:
-    """Sayfayı zayif.py'nin okuyucusuyla alır: aynı IP ve porttaki yönlendirme ve çerçeve izlenir, sıkıştırma açılır."""
     yanitsiz = [] if yanitsiz is None else yanitsiz
     try:
         z = zayif._Denetim({"ip": ip}, kayit or izin.ip_cihazi(ip), hedef, yanitsiz)
@@ -387,7 +349,7 @@ def _panel_denetimi(ip: str, port: int, sema: str, hedef: str, yanitsiz: list | 
         sayfalar, tam = z._cerceveler(port, sema, y, yol, tam)
     except (OSError, ValueError, kapsam.KapsamHata, zayif._Sinir):
         tam, sayfalar = False, []
-    if not tam:  # bakılamadı: eski panel bulgusu düzelmiş sayılmasın
+    if not tam:
         yanitsiz += {f"{ip}:{port}"} - set(yanitsiz)
     ham = "\n".join(m for _, m in sayfalar)
     metin = " | ".join(zayif._gorunur(m) for _, m in sayfalar)
@@ -395,7 +357,6 @@ def _panel_denetimi(ip: str, port: int, sema: str, hedef: str, yanitsiz: list | 
     giris_alani = zayif.GIRIS_ALANI.search(ham)
     if not (giris_alani or PANEL_DESENI.search(metin) or PANEL_BASLIGI.search(basliklar)):
         return []
-    # Başlıkta ağ adı ya da seri numarası olabilir: kanıta yalnız tanınan marka girer.
     marka = next((ad for ad, desen in zayif.MARKALAR if desen.search(basliklar)), None)
     kanit = f"HTTP {y['durum']}" + (f"; marka: {marka}" if marka else "")
     if sema == "http" and giris_alani:
@@ -409,9 +370,6 @@ def _panel_denetimi(ip: str, port: int, sema: str, hedef: str, yanitsiz: list | 
 
 
 def _dinleyenler() -> tuple[set[int], set[int]] | None:
-    """Bu makinenin TCP portları: (yalnız loopback'i dinleyenler, 127.0.0.1'i dinlemeyip yalnız ağ adresini
-    dinleyenler). İlki 127.0.0.1 taramasında açık görünür ama ağdan ulaşılamaz; ikincisi taramada görünmez.
-    `ss` okunamazsa None."""
     if not araclar.bul("ss"):
         return None
     try:
@@ -420,7 +378,6 @@ def _dinleyenler() -> tuple[set[int], set[int]] | None:
         return None
     if r["kod"] != 0 or r["zaman_asimi"]:
         return None
-    # -t tek protokol olunca ss protokol sütununu yazmaz.
     satirlar = "\n".join(s if s.startswith("tcp") else f"tcp {s}" for s in r["stdout"].splitlines())
     loopback, dort, ag_ = set(), set(), set()
     for d in yerel.ss_ayristir(satirlar):
@@ -435,7 +392,6 @@ def _dinleyenler() -> tuple[set[int], set[int]] | None:
 
 
 def _hedef_adlari(ip: str) -> tuple[str, str]:
-    """Aynı cihazın bulgusunda koşunun yazabileceği iki hedef: tek cihaz ya da bütün kayıtlı cihazlar."""
     return ip, TUM_CIHAZLAR
 
 
@@ -446,12 +402,10 @@ def port_bulgulari(c: dict, hedef: str) -> list[dict]:
         port = p["port"]
         kural_port = port if port in PORT_KURALLARI else SERVIS_KURALLARI.get(p.get("servis", ""))
         if kural_port != port and p.get("tunel") == "ssl" and "CWE-319" in PORT_KURALLARI.get(kural_port, [()])[-1]:
-            kural_port = None  # TLS içindeki servis (ör. 8883'te MQTT) "şifresiz" değildir
+            kural_port = None
         urun = _servis_metni(p)
         if kural_port in PORT_KURALLARI:
             ciddiyet, kural, baslik, oneri, kaynak = PORT_KURALLARI[kural_port]
-            # Araç adı parmak izine girer; nmap'le de yerleşik taramayla da bulunsa aynı bulgudur. 0.3 servis
-            # tanındığında "nmap" yazıyordu: o iz ek olarak taşınır ki eski işaretler ve kapanmalar eşleşsin.
             b = bulgu.yeni("yerlesik", "ag", ciddiyet, f"{baslik} ({ip}:{port})", f"{ip}:{port}", hedef, kural=kural,
                            aciklama=urun or "açık port", kanit=urun, oneri=oneri, kaynak=kaynak)
             b["ek_parmak_izleri"] = [bulgu.parmak_izi("nmap", kural, f"{ip}:{port}", h) for h in _hedef_adlari(ip)]
@@ -466,19 +420,16 @@ def port_bulgulari(c: dict, hedef: str) -> list[dict]:
 
 
 def _hedefler(host: str | None, ad: str | None, bu_makine: bool) -> list[tuple[str, dict]]:
-    """izin.tara_hedefleri ağdaki cihazları verir; `bu_makine` kayıtlıysa bu makineyi de ekler."""
     kayit = izin.ip_cihazi("127.0.0.1") if bu_makine and not (host or ad) else None
     try:
         return izin.tara_hedefleri(host, ad) + ([("127.0.0.1", kayit)] if kayit else [])
-    except kapsam.KapsamHata:  # ağda görünen cihaz yok
+    except kapsam.KapsamHata:
         if kayit is None:
             raise
         return [("127.0.0.1", kayit)]
 
 
 def _loopback_ayir(kosu, c: dict) -> None:
-    """Bu makinenin port listesini ağdan görünene çevirir: yalnız loopback'i dinleyen çıkar, yalnız ağ adresini
-    dinleyen eklenir."""
     d = _dinleyenler()
     kosu.ek["loopback_ayrimi"] = c["loopback_ayrimi"] = d is not None
     if d is None:
@@ -498,7 +449,6 @@ def _loopback_ayir(kosu, c: dict) -> None:
 
 
 def _cihaz_bulgulari(kosu, c: dict, kayit: dict, hedef: str, yanitsiz: list) -> list[dict]:
-    """Bir cihazın port kuralları, panel ve zayıf ayar bulguları. Bir adım patlarsa ötekilerin sonucu kalır."""
     if _bu_makine(c["ip"]):
         _loopback_ayir(kosu, c)
     b = port_bulgulari(c, hedef)
@@ -509,7 +459,7 @@ def _cihaz_bulgulari(kosu, c: dict, kayit: dict, hedef: str, yanitsiz: list) -> 
         z = zayif.denetle(ulasilan, kayit, hedef, yanitsiz)
     except AssertionError:
         raise
-    except Exception as e:  # tek cihazdaki beklenmeyen yanıt bütün taramayı düşürmesin
+    except Exception as e:
         kosu.hata("zayif-ayar", f"{c['ip']}: {type(e).__name__}: {e}")
         return b
     for x in z:
@@ -520,7 +470,6 @@ def _cihaz_bulgulari(kosu, c: dict, kayit: dict, hedef: str, yanitsiz: list) -> 
 
 def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = None,
          ad: str | None = None, bu_makine: bool = False) -> dict:
-    """Port/servis ve zayıf ayar taraması; yalnız kayıtlı cihazlar. Kapsamdaki ağ taramayı değil yalnız keşfi açar."""
     if derin and not (host or ad):
         raise kapsam.KapsamHata("--derin tek cihaz ister: --cihaz <ad> ya da --host <ip>")
     with contextlib.suppress(ValueError):
@@ -529,7 +478,6 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
     onceki = son_envanter() or {"cihazlar": [], "cidr": ""}
     hedefler = _hedefler(host, ad, bu_makine)
     hostlar = [ip for ip, _ in hedefler]
-    # Hedef parmak izine girer: açık cihaz sayısına ya da son keşfedilen ağa göre değişmemeli.
     hedef = hostlar[0] if host or ad else TUM_CIHAZLAR
     komut = argv or ["ag", "tara"] + (["--host", host] if host else []) + (["--cihaz", ad] if ad else []) + (
         ["--derin"] if derin else []) + (["--yerel"] if bu_makine else [])
@@ -549,7 +497,7 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
         for ip, k in hedefler:
             try:
                 portlar, yanit, belirsiz = _yerlesik_port_tarama(ip, k)
-            except kapsam.KapsamHata as e:  # öteki cihazların sonucu kaybolmasın
+            except kapsam.KapsamHata as e:
                 kosu.hata("cihaz-kimligi", str(e))
                 continue
             yanitsiz += [f"{ip}:{p}" for p in belirsiz]
@@ -560,11 +508,11 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
     cihazlar, zayif_bas, zayif_sayisi = [], time.monotonic(), 0
     for ip, k in hedefler:
         yeni = []
-        if ayni := _ayni_cihaz(ip, k):  # tarama sürerken IP el değiştirdiyse sonuç yanlış cihaza yazılmasın
-            if ip not in taranan:  # nmap yarım kaldı; hatası yukarıda yazıldı
+        if ayni := _ayni_cihaz(ip, k):
+            if ip not in taranan:
                 continue
             yeni = _cihaz_bulgulari(kosu, taranan[ip], k, hedef, yanitsiz)
-            ayni = _ayni_cihaz(ip, k)  # panel ve zayıf ayar istekleri de aynı cihaza gitmiş olmalı
+            ayni = _ayni_cihaz(ip, k)
         if not ayni:
             kosu.hata("cihaz-kimligi", f"{ip} tarama sırasında başka bir cihaza geçti ya da ağdan düştü; sonucu atıldı")
             continue
@@ -578,23 +526,21 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
     if yanitsiz:
         kosu.ek["yanitsiz_panel"] = yanitsiz
     macler = {ip: k["kimlik"]["deger"] for ip, k in hedefler if k["kimlik"]["tur"] == "mac"}
-    # envanteri port bilgisiyle güncelle (fark için)
     eski = {c["ip"]: c for c in onceki.get("cihazlar", [])}
     komsu = komsular() if macler else {}
     simdi, kaynak = time.strftime("%Y-%m-%dT%H:%M:%S"), "nmap" if nmap else "yerlesik"
     for c in cihazlar:
         c["mac"] = macler.get(c["ip"], "")
         e = eski.get(c["ip"], {})
-        if e.get("mac") != c["mac"]:  # bu IP önceki envanterde başka cihazındı
+        if e.get("mac") != c["mac"]:
             e = {}
         c["uretici"] = c.get("uretici") or e.get("uretici", "") or uretici(c["mac"])
         c["ad"] = c.get("ad") or e.get("ad", "")
         c["kimlik"] = kimlikler[c["ip"]]
-        c["portlar_tarandi"] = c["ip"] in kosu.ek["taranan"]  # yanıt vermeyen cihazın portları bilinmiyor
+        c["portlar_tarandi"] = c["ip"] in kosu.ek["taranan"]
         c["tarama"] = {"zaman": simdi, "kaynak": kaynak, "derin": derin, "kosu": kosu.ad,
                        "yanit": c["portlar_tarandi"], "loopback_ayrimi": c.pop("loopback_ayrimi", None),
                        "bakilamayan_port": c.pop("bakilamayan_port", [])}
-        # IP'si değiştiyse eski satırı kalmasın; cihazın hâlâ taşıdığı ikinci IP kalır.
         eski = {ip: e for ip, e in eski.items() if _anahtar(e) != _anahtar(c) or komsu.get(ip) == c["mac"]}
         eski[c["ip"]] = c
     veri = {"tur": "tara", "zaman": simdi, "cidr": onceki.get("cidr", ""), "kaynak": kaynak,
@@ -602,8 +548,7 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
     if cihazlar:
         kosu.ek["envanter"] = str(envanter_yaz(veri))
     for x in b:
-        x["cihaz"] = kimlikler[x["konum"].rpartition(":")[0]]  # IP el değiştirince işareti yeni cihaza geçmesin
-        # `ag tara --host` ile verilen kabul işareti `ag denetle`de de geçsin
+        x["cihaz"] = kimlikler[x["konum"].rpartition(":")[0]]
         izler = [bulgu.parmak_izi(x["arac"], x["kural"], x["konum"], h)
                  for h in _hedef_adlari(x["konum"].rpartition(":")[0])]
         x["ek_parmak_izleri"] = [i for i in dict.fromkeys([*x.get("ek_parmak_izleri", []), *izler])
@@ -611,8 +556,6 @@ def tara(host: str | None = None, derin: bool = False, argv: list[str] | None = 
     kosu.ek["acik_port"] = {c["ip"]: [p["port"] for p in c["portlar"]] for c in cihazlar}
     return kosu.bitir(b)
 
-
-# --- fark -----------------------------------------------------------------------------------------------
 
 def _cihaz_metni(c: dict) -> str:
     return f"{c['ip']} {c.get('mac', '')} {c.get('uretici', '')}".strip()
@@ -623,10 +566,8 @@ def _envanter_icerikleri() -> list[tuple[str, dict]]:
 
 
 def _eslesmeyen(liste: list[dict], oteki: list[dict]) -> list[dict]:
-    """`oteki`nde karşılığı olmayan cihazlar. Aynı MAC birden çok IP taşıyabilir: önce aynı IP, sonra IP'si değişen."""
     kalan, acikta = list(oteki), []
     for c in liste:
-        # Birinde MAC okunamadıysa aynı IP'deki cihaz aynı sayılır.
         es = next((o for o in kalan if o["ip"] == c["ip"] and (
             _anahtar(o) == _anahtar(c) or not (o.get("mac") and c.get("mac")))), None)
         if es is None:
@@ -644,7 +585,6 @@ def _eslesmeyen(liste: list[dict], oteki: list[dict]) -> list[dict]:
 
 
 def _kesif_farki(envler: list[tuple[str, dict]]) -> dict | None:
-    """Son iki keşif (aynı ağ). `tur`süz eski envanterler tarama da olsa keşfin bütün cihazlarını taşır."""
     kesifler = [(ad, v) for ad, v in envler if v.get("tur", "kesfet") == "kesfet"]
     if not kesifler:
         return None
@@ -660,8 +600,6 @@ def _kesif_farki(envler: list[tuple[str, dict]]) -> dict | None:
 
 
 def _taramalar(envler: list[tuple[str, dict]]) -> dict[str, list[dict]]:
-    """Cihaz anahtarı -> port taramaları (yeniden eskiye). Envanter taranmayan cihazların satırını da taşır; aynı
-    koşunun taşınan kopyaları bir kez sayılır. Aynı MAC'in iki IP'si iki ayrı taramadır."""
     sonuc: dict[str, list[dict]] = {}
     for _, v in reversed(envler):
         for c in v.get("cihazlar", []):
@@ -669,7 +607,6 @@ def _taramalar(envler: list[tuple[str, dict]]) -> dict[str, list[dict]]:
             if t is None:
                 if "tur" in v or not c.get("portlar_tarandi"):
                     continue
-                # 0.3 derinliği yazmıyordu.
                 t = {"zaman": v.get("zaman", ""), "kaynak": v.get("kaynak"), "derin": None, "kosu": None,
                      "yanit": True}
             liste = sonuc.setdefault(_anahtar(c), [])
@@ -679,10 +616,8 @@ def _taramalar(envler: list[tuple[str, dict]]) -> dict[str, list[dict]]:
 
 
 def _tarama_ciftleri(envler: list[tuple[str, dict]]) -> list[tuple[dict, list[dict]]]:
-    """Her cihaz adresinin son taraması ve ondan eskileri. Bırakılmış IP'nin geçmişi cihazın yeni IP'sine geçer."""
     ciftler = []
     for anahtar, liste in _taramalar(envler).items():
-        # Son envanterdeki IP'ler günceldir; iki IP'li cihazda ikisi de oradadır.
         guncel = next({c["ip"] for c in v.get("cihazlar", []) if _anahtar(c) == anahtar} for _, v in reversed(envler)
                       if any(_anahtar(c) == anahtar for c in v.get("cihazlar", [])))
         ipler = list(dict.fromkeys(t["cihaz"]["ip"] for t in liste))
@@ -694,7 +629,6 @@ def _tarama_ciftleri(envler: list[tuple[str, dict]]) -> list[tuple[dict, list[di
 
 
 def _karsilastirilir(t: dict) -> tuple:
-    """İki tarama ancak bunlar aynıysa karşılaştırılır; yoksa bakılmayan port kapanmış, ayrılmayan yeni görünürdü."""
     return t["kaynak"], t["derin"], t.get("loopback_ayrimi")
 
 
@@ -703,15 +637,12 @@ def _servis_metni(p: dict) -> str:
 
 
 def _servis_degisti(e: dict, y: dict) -> bool:
-    """Bu kez tanınamayan ürün değişiklik sayılmaz."""
     if e.get("servis") and y.get("servis") and e["servis"] != y["servis"]:
         return True
     return any(y.get(a) and e.get(a, "") != y[a] for a in ("urun", "surum"))
 
 
 def _bulgu_farki(o: dict, s: dict) -> dict[str, list[str]] | None:
-    """İki taramanın aynı cihazdaki bulguları, port ve kuralla (IP değişmiş olabilir) ya da kimlikle eşlenir.
-    Koşusu yoksa None."""
     kosular = []
     for t in (o, s):
         yol = kosu_bul(t["kosu"]) if t["kosu"] else None
@@ -728,7 +659,7 @@ def _bulgu_farki(o: dict, s: dict) -> dict[str, list[str]] | None:
     for liste, oteki, b1, b2, ip2, bakildi, bakilamadi in (
             (yeni, eski, yb, eb, eip, "yeni_bulgu", "ilk_kez_bakilan"),
             (eski, yeni, eb, yb, yip, "gorulmeyen_bulgu", "bakilamayan_bulgu")):
-        izler = karsilastir.izler(oteki.values())  # kimi bulgunun konumu değişir, kimliği değişmez
+        izler = karsilastir.izler(oteki.values())
         for k, b in liste.items():
             if k not in oteki and not karsilastir.goruldu(b, izler) and b["durum"] not in ("kabul", "yanlis-pozitif"):
                 alan = bakildi if karsilastir.cihaza_bakildi(b1, b2, b, ip2) else bakilamadi
@@ -737,8 +668,6 @@ def _bulgu_farki(o: dict, s: dict) -> dict[str, list[str]] | None:
 
 
 def fark(kosu_adi: str | None = None, kesif: bool = True) -> dict:
-    """Bir öncekine göre değişenler. Her cihazın son port taraması, aynı araç ve derinlikteki bir öncekiyle
-    karşılaştırılır. `kosu_adi` verilirse yalnız o koşuda taranan cihazlar; `kesif=False` cihaz listesini atlar."""
     envler = _envanter_icerikleri()
     f = {"yeterli": False, "envanter_sayisi": len(envler), "yeni_cihaz": [], "kaybolan_cihaz": [], "yeni_port": [],
          "kapanan_port": [], "servis_degisen": [], "yeni_bulgu": [], "ilk_kez_bakilan": [], "gorulmeyen_bulgu": [],
@@ -772,7 +701,6 @@ def fark(kosu_adi: str | None = None, kesif: bool = True) -> dict:
         f["yeterli"] = True
         f["karsilastirilan"].append({"ip": ip, "onceki": o["zaman"], "son": s["zaman"]})
         pa, pb = ({p["port"]: p for p in t["cihaz"].get("portlar", [])} for t in (o, s))
-        # Belirsiz port: ondan önceki taramada açıktı, o taramada yanıt vermedi.
         ba, bb = (set(t.get("bakilamayan_port") or []) for t in (o, s))
         f["yeni_port"] += [f"{ip}:{p}" for p in sorted(pb.keys() - pa.keys() - ba)]
         f["kapanan_port"] += [f"{ip}:{p}" for p in sorted((pa.keys() | ba) - pb.keys() - bb)]
@@ -788,8 +716,6 @@ def fark(kosu_adi: str | None = None, kesif: bool = True) -> dict:
     return f
 
 
-# --- denetle --------------------------------------------------------------------------------------------
-
 def _kayitsizlar(envanter: dict, kayitlar: list[dict]) -> list[str]:
     macler = {k["kimlik"]["deger"] for k in kayitlar if k["kimlik"]["tur"] == "mac"}
     bizim = {r.get("prefsrc") for r in _rotalar()} if any(k["kimlik"]["tur"] == "yerel" for k in kayitlar) else set()
@@ -798,10 +724,6 @@ def _kayitsizlar(envanter: dict, kayitlar: list[dict]) -> list[str]:
 
 
 def denetle(host: str | None = None, derin: bool = False, ad: str | None = None) -> dict:
-    """Keşif (ev ağı kapsamdaysa), kayıtlı cihazların taraması ve bir öncekine göre fark. Hiçbir cihazı kendisi eklemez.
-
-    Kendi koşusu yoktur: yineleme bekçisi kesfet ve tara'yı kendi adlarıyla birer kez sayar.
-    """
     tek = bool(host or ad)
     if derin and not tek:
         raise kapsam.KapsamHata("--derin tek cihaz ister: --cihaz <ad> ya da --host <ip>")
@@ -817,7 +739,7 @@ def denetle(host: str | None = None, derin: bool = False, ad: str | None = None)
                 s["kayitsiz"] = _kayitsizlar(envanter, kayitlar)
         except (kapsam.KapsamHata, sinir.SinirHata) as e:
             s["kesif_notu"] = str(e)
-        except (araclar.AracHata, OSError, ValueError) as e:  # keşif yarıda kaldı; kayıtlı cihazlar yine taranır
+        except (araclar.AracHata, OSError, ValueError) as e:
             s["kesif_notu"], s["kesif_hatasi"] = f"{type(e).__name__}: {e}", True
         if not kayitlar:
             s["tara_notu"] = ("kayıtlı cihaz yok, hiçbir cihaz taranmadı. Sizin olanı ekleyin: guvenlik cihaz ekle "
@@ -829,7 +751,7 @@ def denetle(host: str | None = None, derin: bool = False, ad: str | None = None)
     except (kapsam.KapsamHata, sinir.SinirHata) as e:
         if tek:
             raise
-        s["tara_notu"] = str(e)  # keşfin sonucu kaybolmasın
+        s["tara_notu"] = str(e)
     taranan = set(s["tara"]["ek"]["taranan"].values()) if s["tara"] else set()
     if not tek and s["tara"]:
         s["bakilamayan_cihaz"] = [k["ad"] for k in kayitlar if k["id"] not in taranan]

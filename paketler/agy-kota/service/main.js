@@ -1,17 +1,12 @@
-// agy kota servisi — OpenChamber "quota" rolü (wire 1).
-// Antigravity CLI'nin kendi `/usage` komutunu çalıştırır ve çıktısını Kullanım sayfasının pencerelerine çevirir.
-// Kimlik bilgisi kullanmaz, OAuth belirtecine dokunmaz, ağa kendisi çıkmaz: Google ile yalnız resmi `agy` konuşur
-// (üçüncü taraf yazılımın Antigravity OAuth'unu kullanması Google şartlarında yasaktır). Bağımlılık yok.
 import http from 'node:http';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 
-const TIMEOUT_MS = 15_000; // OpenChamber usage.read için 20 sn bekler.
-const CACHE_MS = 30_000;   // Sayfa 3 dakikada bir yeniler; art arda isteklerde agy yeniden çalıştırılmaz.
+const TIMEOUT_MS = 15_000;
+const CACHE_MS = 30_000;
 
-/** agy'nin yolu: AGY_BIN, sonra ~/.local/bin/agy, sonra PATH. Servis kullanıcı ortamını tam almayabilir. */
 export function agyBin(env = process.env, home = os.homedir(), exists = fs.existsSync) {
   if (env.AGY_BIN) return env.AGY_BIN;
   const local = path.join(home, '.local', 'bin', 'agy');
@@ -27,7 +22,6 @@ const WINDOWS = [
   { match: /week/i, label: 'haftalık', seconds: 7 * 86_400, rank: 2 },
 ];
 
-/** `/usage` çıktısı: her satır `grup<TAB>pencere<TAB>kalan%<TAB>sıfırlanma(UTC)`. Tanınmayan satırlar atlanır. */
 export function parseUsage(text) {
   const rows = [];
   for (const raw of String(text ?? '').replace(/\r/g, '').split('\n')) {
@@ -36,7 +30,6 @@ export function parseUsage(text) {
     const remaining = Number.parseFloat(cells[2]);
     if (!cells[0] || !cells[1] || !Number.isFinite(remaining) || !/%/.test(cells[2])) continue;
     const reset = cells[3] ? Date.parse(cells[3]) : NaN;
-    // agy kimi pencerelerde sıfırlanmayı 1970-01-01 olarak veriyor: bilinmiyor sayılır.
     const resetAt = Number.isFinite(reset) && reset > 0 ? reset : null;
     rows.push({ group: cells[0], window: cells[1], remaining: Math.min(100, Math.max(0, remaining)), resetAt });
   }
@@ -45,19 +38,14 @@ export function parseUsage(text) {
 
 const groupName = (g) => GROUP_NAMES[g.toLowerCase()] ?? g;
 
-// OpenChamber çubuğu usedPercent'e göre boyar ve eşikleri sabittir: ≥50 sarı, ≥80 kırmızı. Bizim eşiklerimiz
-// %80 sarı, %95 kırmızı olduğu için gerçek yüzde parça parça doğrusal olarak o ölçeğe taşınır:
-// [0,80) → [0,50), [80,95) → [50,80), [95,100] → [80,100]. Gerçek yüzde valueLabel'da yazar.
 export const WARN = 80;
 export const CRITICAL = 95;
 export function tonePercent(p) {
   const scaled = p < WARN ? (p / WARN) * 50 : p < CRITICAL ? 50 + ((p - WARN) / (CRITICAL - WARN)) * 30 : 80 + ((p - CRITICAL) / (100 - CRITICAL)) * 20;
-  // Bant sınırındaki yuvarlama rengi erkenden değiştirmesin.
   const band = p < WARN ? 49.9 : p < CRITICAL ? 79.9 : 100;
   return Math.min(band, Math.round(scaled * 10) / 10);
 }
 
-/** Satırları Kullanım sayfası pencerelerine çevirir. Evren kotası gibi "kullanılan" yüzde gösterilir: 100 − kalan. */
 export function windowsOf(rows) {
   const entries = rows.map((r) => {
     const w = WINDOWS.find((x) => x.match.test(r.window));
@@ -74,7 +62,6 @@ export function windowsOf(rows) {
   return Object.fromEntries(entries.map((e) => [e.name, e.window]));
 }
 
-/** agy'yi çalıştırır. Kasadan uzak, geçici bir klasörde; --sandbox her zaman açık. */
 export function runAgy(bin = agyBin(), exec = execFile) {
   const cwd = path.join(os.tmpdir(), 'agy-kota');
   fs.mkdirSync(cwd, { recursive: true });
@@ -93,10 +80,9 @@ export function runAgy(bin = agyBin(), exec = execFile) {
   });
 }
 
-let cache = null; // { at, value }
+let cache = null;
 let inflight = null;
 
-/** usage.read yanıtı. Sonuç 30 sn önbelleklenir, eşzamanlı istekler tek agy çağrısını paylaşır. */
 export async function readUsage(run = runAgy, now = Date.now) {
   if (cache && now() - cache.at < CACHE_MS) return cache.value;
   if (!inflight) {

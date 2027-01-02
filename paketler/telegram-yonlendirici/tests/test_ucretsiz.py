@@ -1,5 +1,3 @@
-"""Ücretsiz model bölümü, desteklenmeyen efor, model düşme bildirimi ve tur hatası görünürlüğü (2026-12-26)."""
-
 import contextlib
 import io
 import json

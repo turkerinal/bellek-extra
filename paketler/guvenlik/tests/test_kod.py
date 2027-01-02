@@ -1,5 +1,3 @@
-"""Kod taraması: yerleşik sır desenleri, atlanan dizinler, sahte araçlarla uçtan uca."""
-
 import unittest
 from pathlib import Path
 

@@ -1,5 +1,3 @@
-"""Telegram /pano: sahte bot, geçici kasa ve yalnız bu testin yazdığı motor."""
-
 import json
 import os
 import subprocess

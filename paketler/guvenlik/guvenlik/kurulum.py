@@ -1,11 +1,3 @@
-"""Tek komutla kurulum: PATH sarmalayıcısı ve skill dosyaları.
-
-<ev>/.local/bin/guvenlik'i, var olan ajan CLI klasörlerindeki skill dosyasını ve
-bulduğu bellek kasasının yolunu yazar. Paket kurmaz, yetki
-yükseltmez, servis kurmaz, kapsam/cihaz/yetki eklemez, tarama başlatmaz, bellek komutu çalıştırmaz. Kullanıcının
-değiştirmiş olabileceği dosyayı `uzerine` verilmeden ezmez.
-"""
-
 import os
 import re
 import shlex
@@ -18,7 +10,6 @@ from . import araclar, ayar, bellek_koprusu, onay
 KOK = Path(__file__).resolve().parent.parent
 YER_TUTUCU = "@GUVENLIK_DIZIN@"
 SARMALAYICI = ".local/bin/guvenlik"
-# (var olması gereken üst klasör, hedef)
 SKILLER = ((".claude", ".claude/skills/guvenlik/SKILL.md"),
            (".config/opencode", ".config/opencode/skills/guvenlik/SKILL.md"))
 YASAK_KARAKTER = re.compile(r'["$\\`}\x00-\x1f\x7f]')
@@ -26,7 +17,7 @@ ILK_CIHAZ = "guvenlik cihaz ekle <ad> --sinif bilgisayar --yerel [--servis http:
 
 
 class KurulumHata(Exception):
-    """Kurulum hiç başlamadan durdu; ileti kullanıcıya nedenini söyler."""
+    pass
 
 
 def _ev(ev: Path | None) -> Path:
@@ -46,7 +37,6 @@ def _sablon(goreli: str) -> str:
 
 def _sarmalayici_metni() -> str:
     dizin = str(KOK)
-    # Yol, sh betiğinde çift tırnaklı bir varsayılan değere girer; bu karakterler tırnaktan çıkıp komut olabilir.
     if YASAK_KARAKTER.search(dizin):
         raise KurulumHata(f"paket klasörünün yolunda kabul edilmeyen karakter var: {dizin!r}. Klasörü \" $ \\ ` }} ve "
                           "satır sonu içermeyen bir yere taşıyıp yeniden deneyin.")
@@ -70,7 +60,6 @@ def _hedefler(ev: Path) -> list[dict]:
 
 
 def _engel(ev: Path, yol: Path) -> str:
-    """Hedefe giden yoldaki sembolik bağ ya da klasör olmayan parça; sorun yoksa boş."""
     parca = ev
     for ad in yol.relative_to(ev).parts:
         parca = parca / ad
@@ -90,7 +79,6 @@ def _fark_nedeni(h: dict, eski: bytes) -> str:
 
 
 def _incele(ev: Path, h: dict) -> tuple[str, str]:
-    """(durum, neden); durum: yok | ayni | farkli | atla. `atla` hiçbir koşulda yazılmaz."""
     if h["ust"] is not None and not os.path.lexists(h["ust"]):
         return "atla", f"{h['ust']} yok (bu CLI kurulu görünmüyor)"
     try:
@@ -114,7 +102,6 @@ def _incele(ev: Path, h: dict) -> tuple[str, str]:
 
 
 def _yedekle(yol: Path) -> Path:
-    # os.link hedef varsa başarısız olur: var olan yedek hiçbir yarışta ezilmez ve asıl dosya yerinden oynamaz.
     sira = 0
     while True:
         yedek = yol.with_name(f"{yol.name}.yedek" + (f".{sira}" if sira else ""))
@@ -126,7 +113,6 @@ def _yedekle(yol: Path) -> Path:
 
 
 def _yaz(h: dict, yedekle: bool) -> Path | None:
-    # ayar.metin_yaz burada kullanılamaz: üst klasörü 0700 yapar (~/.local/bin bize ait değil) ve atomik değildir.
     yol = h["yol"]
     yol.parent.mkdir(parents=True, exist_ok=True)
     yedek = None
@@ -147,10 +133,9 @@ def _yaz(h: dict, yedekle: bool) -> Path | None:
 
 
 def _bellek(ev: Path) -> dict:
-    """Bellek komutunu ve kasasını yalnız dosya sistemine bakarak arar; komutu çalıştırmaz."""
     try:
         parcalar = bellek_koprusu.bellek_komutu()
-    except ValueError:  # GUVENLIK_BELLEK / bellek_komutu içinde kapanmamış tırnak
+    except ValueError:
         parcalar = None
     komut = parcalar[0] if parcalar else None
     adaylar = [ev / "bellek-vault"]
@@ -165,12 +150,10 @@ def _bellek(ev: Path) -> dict:
 
 
 def _kasa_bagla(ev: Path, kuru: bool) -> str | None:
-    """Onay kasadaki motordan sorulur; bulunan kasa ayara yazılmazsa ilk `cihaz ekle` onaya ulaşamaz."""
     yol = ayar.ayar_dosyasi()
     if yol.exists() and not isinstance(ayar.json_oku(yol), dict):
-        return None  # bozuk ayar dosyası ezilmez
+        return None
     veri = ayar.ayar_oku()
-    # Yalnız beklenen yer: GUVENLIK_BELLEK ya da PATH ile gösterilen kasa onay motoru olarak kalıcılaşmaz.
     kasa = str(ev / "bellek-vault")
     if _bellek(ev)["kasa"] != kasa or veri.get("bellek_vault") or not onay._motorlu(Path(kasa)):
         return None
@@ -196,13 +179,11 @@ def _durum(ev: Path, hedefler: list[dict]) -> dict:
 
 
 def durum(ev: Path | None = None) -> dict:
-    """Kurulumun şu anki hali; hiçbir şey yazmaz. `hal`: yok | ayni | farkli | atla."""
     ev = _ev(ev)
     return _durum(ev, _hedefler(ev))
 
 
 def kur(ev: Path | None = None, kuru: bool = False, uzerine: bool = False) -> dict:
-    """Eksik dosyaları yazar. `kuru` ise `yazilan` yalnız yazılacakları gösterir."""
     ev = _ev(ev)
     hedefler = _hedefler(ev)
     sonuc = {"kuru": kuru, "yazilan": [], "ayni": [], "atlanan": [], "yedekler": []}
@@ -236,7 +217,6 @@ def kur(ev: Path | None = None, kuru: bool = False, uzerine: bool = False) -> di
 
 
 def satirlar(sonuc: dict) -> list[str]:
-    """`kur` sonucunun kısa Türkçe özeti (en çok 20 satır)."""
     d = sonuc["durum"]
     kuru = sonuc["kuru"]
     cikti = ["Deneme: hiçbir şey yazılmadı." if kuru else "guvenlik kurulumu"]

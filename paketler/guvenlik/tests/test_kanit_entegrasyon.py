@@ -1,5 +1,3 @@
-"""Kanıt toplama entegrasyonu: CLI, rapor bölümü, ev/usb/operasyon bağlantısı (ağ yok, modüller sahte)."""
-
 import contextlib
 import io
 import json
@@ -22,8 +20,6 @@ def calistir(argv):
 
 
 class _SahteCihaz:
-    """kanit_cihaz fonksiyonlarının sahtesi; sınıf öznitelikleri patchelenirken düz fonksiyon olarak alınır."""
-
     @staticmethod
 
     def vnc_kaniti(ip, port, seviye="kesif", zaman_asimi=5.0):
@@ -59,7 +55,6 @@ class _SahteCihaz:
 
 
 def _sahte_cihaz_yamasi():
-    """Gerçek kanit_cihaz modülünü sahte fonksiyonlarla yamalar; contextmanager döner."""
     from contextlib import ExitStack
     from guvenlik import kanit_cihaz
     yigin = ExitStack()
@@ -88,7 +83,6 @@ class Toplama(Temel):
         self.assertIn("servis-erisimi", turler)
         self.assertTrue(all(k["kosu"] == "kosu-1" for k in kayitlar))
         self.assertEqual(len(kanit.liste(kosu="kosu-1")), len(kayitlar))
-        # tekrar toplama aynı sayıda kalır, yîneleri ekler
         self.assertGreaterEqual(len(kanit_toplama.kaydet_payload(
             [{"tur": "x", "hedef": "h", "aciklama": "a", "dosyalar": [("a.txt", b"1", "text/plain")]}],
             kosu="kosu-1")), 1)
@@ -112,7 +106,7 @@ class Toplama(Temel):
 
     def test_bozuk_yuk_kanit_toplamayi_durdurmaz(self):
         kayitlar = kanit_toplama.kaydet_payload([
-            {"tur": "x", "hedef": "h", "aciklama": "a", "dosyalar": []},  # dosyasız: KanitHata
+            {"tur": "x", "hedef": "h", "aciklama": "a", "dosyalar": []},
             {"tur": "y", "hedef": "h", "aciklama": "b", "dosyalar": [("a.txt", b"1", "text/plain")]},
             "bozuk",
         ])
@@ -130,7 +124,6 @@ class RaporKanit(Temel):
         self.assertIn("## Kanıtlar", metin)
         self.assertIn(k["id"], metin)
         self.assertIn("kamera.jpg", metin)
-        # başka koşunun kanıtı bu rapora girmez
         bilgi["ad"] = "baska-kosu"
         self.assertNotIn(k["id"], rapor.rapor_md(bilgi, []))
 
@@ -157,7 +150,6 @@ class CliKanit(Temel):
         kod, out, _ = calistir(["kanit", "dogrula"])
         self.assertEqual(kod, 0)
         self.assertIn("doğrulandı", out)
-        # dosya bozulursa çıkış 1
         yol = kanit.kanit_dizini() / k["dosyalar"][0]["dosya"]
         yol.write_bytes(b"bozuk")
         kod, out, _ = calistir(["kanit", "dogrula", k["id"]])

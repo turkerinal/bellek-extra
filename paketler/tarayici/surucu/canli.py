@@ -1,15 +1,3 @@
-"""Salt okunur canlı kare akışı: kafes içi WebSocket pompası + ana süreçteki son-kare tutucu (yalnız stdlib).
-
-Güvenlik sınırları:
-- Bu dosya kafesin içinde `-I -S` ile tek başına betik olarak çalışır (`pompa_main`); başka sürücü ya da bellek
-  modülünü içe aktarmaz. Ana süreçte yüklenen onaylı baytlar (`_KAYNAK`) kafese verilir.
-- Pompa, kafes içindeki `127.0.0.1:<port>` WebSocket sunucusuna bağlanır ve YALNIZ `type == "frame"` JPEG
-  karelerini (FF D8 FF başlığı, en çok 2 MiB, uzunluk önekli) ayrı socketpair'den dışarı aktarır.
-- Pompa WebSocket'e YALNIZ el sıkışma, `ack`, `pong` ve `close` yazar; `input_*` ya da `/api/*` hiçbir yoldan
-  üretilemez. Dışarıdan pompaya veri gitmez (`SHUT_RD` / `SHUT_WR`).
-- En çok 5 kare/sn; ana süreçte yalnız son kare tutulur, kuyruk büyümez ve yavaş izleyici işi yavaşlatmaz.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -23,25 +11,22 @@ import sys
 import threading
 import time
 
-# Motorun özetini doğruladığı baytlar; diskten ikinci kez okunmaz.
-_KAYNAK = b"" if __name__ == "__main__" else globals().get("__kaynak__") or open(__file__, "rb").read()  # noqa: SIM115
+_KAYNAK = b"" if __name__ == "__main__" else globals().get("__kaynak__") or open(__file__, "rb").read()
 
-KARE_TAVANI = 2 * 1024 * 1024        # tek JPEG karesi en çok 2 MiB
-_WS_MESAJ_TAVANI = 3 * 1024 * 1024   # base64 + JSON zarfı tavanı (~2.8 MiB sığar)
+KARE_TAVANI = 2 * 1024 * 1024
+_WS_MESAJ_TAVANI = 3 * 1024 * 1024
 _B64_TAVANI = (KARE_TAVANI * 4) // 3 + 16
 AZAMI_FPS = 5
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _JPEG_BAS = b"\xff\xd8\xff"
-_WS_IZINLI_OP = (0x1, 0x8, 0xA)      # text (yalnız ack), close, pong
+_WS_IZINLI_OP = (0x1, 0x8, 0xA)
 
 
 def _yaz_kapali(poller: select.poll) -> bool:
-    """Ana süreç okuma ucunu kapattı mı? (`POLLHUP` / `POLLERR`)."""
     return bool(poller.poll(0))
 
 
 def _ws_gonder(ws: socket.socket, opcode: int, veri: bytes) -> None:
-    """RFC 6455 istemci çerçevesi (maskeli). Yalnız izinli opcodelar yazılabilir."""
     if opcode not in _WS_IZINLI_OP:
         raise ValueError("yasak WebSocket opcode")
     mask = os.urandom(4)
@@ -61,22 +46,18 @@ def _ws_gonder(ws: socket.socket, opcode: int, veri: bytes) -> None:
 
 
 def _ws_ack(ws: socket.socket, seq: int) -> None:
-    """WebSocket'e gönderilebilen tek metin mesajı: `{"type":"ack","seq":N}`."""
     _ws_gonder(ws, 0x1, json.dumps({"type": "ack", "seq": int(seq)}).encode("utf-8"))
 
 
 class _WsTampon:
-    """El sıkışma paketinin ardından kalan ilk baytları ve soket okumalarını tek akışta toplar."""
-
     def __init__(self, ws: socket.socket, yaz: socket.socket, ilk: bytes):
         self.ws, self.ilk = ws, bytearray(ilk)
         self._p = select.poll()
         self._p.register(ws, select.POLLIN)
-        self._p.register(yaz, 0)  # yalnız POLLERR | POLLHUP beklenir
+        self._p.register(yaz, 0)
         self._ws_fd, self._yaz_fd = ws.fileno(), yaz.fileno()
 
     def veri_var(self, sure: float) -> bool:
-        """`sure` saniye içinde okunacak yeni veri (ya da kapanış) geldi mi?"""
         return bool(self.ilk) or bool(self._p.poll(max(0, int(sure * 1000) + 1)))
 
     def oku_tam(self, n: int) -> bytes:
@@ -103,7 +84,6 @@ class _WsTampon:
 
 
 def _ws_oku(ak: _WsTampon) -> tuple[int | None, bytes]:
-    """Tek RFC 6455 mesajı okur; ping'e pong döner, sınır aşımı ya da close'ta `(None, b"")`."""
     parcalar: list[bytes] = []
     toplam = 0
     ana_op: int | None = None
@@ -125,12 +105,12 @@ def _ws_oku(ak: _WsTampon) -> tuple[int | None, bytes]:
         veri = ak.oku_tam(uz) if uz else b""
         if masked:
             veri = bytes(b ^ mask[i & 3] for i, b in enumerate(veri))
-        if op == 0x9:  # ping -> pong
+        if op == 0x9:
             _ws_gonder(ak.ws, 0xA, veri)
             continue
-        if op == 0xA:  # pong
+        if op == 0xA:
             continue
-        if op == 0x8:  # close
+        if op == 0x8:
             return None, b""
         if ana_op is None:
             ana_op = op
@@ -141,7 +121,6 @@ def _ws_oku(ak: _WsTampon) -> tuple[int | None, bytes]:
 
 
 def _el_sikis(ws: socket.socket, port: int, fps: int) -> bytes:
-    """RFC 6455 el sıkışması (yalnız `127.0.0.1:<port>`, `Origin` başlığı yok). Kalan baytları döndürür."""
     anahtar = base64.b64encode(os.urandom(16)).decode("ascii")
     istek = (
         f"GET /?pacing=ack&maxFps={fps} HTTP/1.1\r\n"
@@ -170,7 +149,6 @@ def _el_sikis(ws: socket.socket, port: int, fps: int) -> bytes:
 
 
 def _kare_coz(veri: bytes) -> tuple[bytes | None, int | None]:
-    """JSON metninden yalnız geçerli `type == "frame"` JPEG karesi ve `seq` çıkarır."""
     try:
         msg = json.loads(veri.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
@@ -192,7 +170,6 @@ def _kare_coz(veri: bytes) -> tuple[bytes | None, int | None]:
 
 
 def pompa_main(argv: list[str]) -> int:
-    """Kafes içi salt-okunur kare pompası: `<yaz_fd> <ws_port> [fps]`."""
     if len(argv) < 2:
         return 2
     try:
@@ -208,7 +185,7 @@ def pompa_main(argv: list[str]) -> int:
     ws: socket.socket | None = None
     try:
         try:
-            yaz.shutdown(socket.SHUT_RD)  # dışarıdan pompaya hiçbir bayt girmez
+            yaz.shutdown(socket.SHUT_RD)
         except OSError:
             pass
         yaz.settimeout(5.0)
@@ -232,7 +209,7 @@ def pompa_main(argv: list[str]) -> int:
         ak = _WsTampon(ws, yaz, kalan)
         aralik = 1.0 / fps
         son_gonderim = 0.0
-        bekleyen: bytes | None = None  # hız sınırına takılan SON kare: atılmaz, durağan sayfada eski görüntü kalmasın
+        bekleyen: bytes | None = None
         while True:
             if bekleyen is not None:
                 kalan_sn = son_gonderim + aralik - time.monotonic()
@@ -268,8 +245,6 @@ def pompa_main(argv: list[str]) -> int:
     return 0
 
 
-# --- ana süreç: son-kare tutucu ------------------------------------------------------------------------------------------
-
 def _soket_oku_tam(s: socket.socket, n: int) -> bytes:
     buf = bytearray()
     while len(buf) < n:
@@ -281,11 +256,6 @@ def _soket_oku_tam(s: socket.socket, n: int) -> bytes:
 
 
 class CanliAkis:
-    """Ana süreçte ayrı socketpair'den gelen uzunluk önekli JPEG karelerini okur; YALNIZ son kareyi tutar.
-
-    Yavaş izleyicide eski kareler anında atılır; kuyruk büyümez, bellek en çok tek kare (<= 2 MiB) ile sınırlıdır.
-    """
-
     def __init__(self) -> None:
         self._kilit = threading.Lock()
         self._sira = 0
@@ -302,7 +272,7 @@ class CanliAkis:
     def bagla(self, oku: socket.socket) -> None:
         self.durdur()
         try:
-            oku.shutdown(socket.SHUT_WR)  # ana süreç pompaya hiçbir bayt yazmaz
+            oku.shutdown(socket.SHUT_WR)
         except OSError:
             pass
         ip = threading.Thread(target=self._dongu, args=(oku,), name="bellek-canli-kare", daemon=True)

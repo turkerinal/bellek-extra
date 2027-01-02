@@ -1,9 +1,3 @@
-"""Telegram Bot API istemcisi (yalnız stdlib, uzun yoklama).
-
-Token yalnız istek adresinde kullanılır; hata iletilerine ve günlüğe asla girmez (urllib hatalarının `url`
-alanı okunmaz, yalnız Telegram'ın `description` alanı ve HTTP kodu aktarılır).
-"""
-
 from __future__ import annotations
 
 import http.client
@@ -21,15 +15,15 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-PARCA = 4000  # Telegram sınırı 4096; satır sonundan bölmek için pay
+PARCA = 4000
 KISALTMA_EKI = "\n… (kısaltıldı)"
 _KIRK_IKIDOKUZ_AZAMI_BEKLEME = 15.0
-TCP_SN = 2.5  # tek TCP denemesi (SYN + bir yineleme); sağlıklı bağlantı ~0,05 sn
+TCP_SN = 2.5
 TLS_SN = 5.0
-BAGLANTI_TUR = 5  # her turda bütün adresler denenir
+BAGLANTI_TUR = 5
 BAGLANTI_ARA_SN = 0.2
 BAGLANTI_TOPLAM_SN = 25.0
-DOSYA_AZAMI_BAYT = 20 * 1024 * 1024  # Telegram Bot API getFile indirme sınırı (20 MB)
+DOSYA_AZAMI_BAYT = 20 * 1024 * 1024
 
 
 class TelegramHata(Exception):
@@ -42,11 +36,11 @@ class TelegramHata(Exception):
 
 
 class DosyaCokBuyuk(TelegramHata):
-    """İndirilmek istenen Telegram dosyası boyut sınırını (20 MB) aşıyor."""
+    pass
 
 
 class IndirmeHatasi(TelegramHata):
-    """Telegram'dan dosya indirilemedi (ağ, 5xx, zaman aşımı, yarım dosya vb.)."""
+    pass
 
 
 _INDIRME_DENEME = 5
@@ -59,7 +53,6 @@ def _param_temizle(s: str) -> str:
 
 def _multipart_parcalari(alanlar: dict[str, str], dosyalar: dict,
                          sinir: str | None = None) -> tuple[list[bytes | Path], str, int]:
-    """Multipart gövdesini bellek dostu parça listesi (bytes veya Path), Content-Type ve toplam bayt olarak kurar."""
     sinir = sinir or f"----Yonlendirici{secrets.token_hex(16)}"
     parcalar: list[bytes | Path] = []
     toplam = 0
@@ -100,8 +93,6 @@ def _multipart_parcalari(alanlar: dict[str, str], dosyalar: dict,
 
 
 class _MultipartAkis:
-    """Dosyaları belleğe almadan sabit RAM'le okuyan multipart/form-data akışı (read + iter destekli)."""
-
     def __init__(self, parcalar: list[bytes | Path], toplam: int):
         self._parcalar = parcalar
         self._toplam = toplam
@@ -166,20 +157,18 @@ class _MultipartAkis:
 
 def multipart_akis(alanlar: dict[str, str], dosyalar: dict,
                    sinir: str | None = None):
-    """Dosya yollarından akışla okunan multipart gövde fabrikası, Content-Type ve Content-Length döner."""
     parcalar, icerik_turu, toplam = _multipart_parcalari(alanlar, dosyalar, sinir=sinir)
     return (lambda: _MultipartAkis(parcalar, toplam)), icerik_turu, toplam
 
 
 def multipart_kodla(alanlar: dict[str, str], dosyalar: dict[str, tuple[str, bytes, str]],
                     sinir: str | None = None) -> tuple[bytes, str]:
-    """Stdlib ile RFC 7578 multipart/form-data gövdesi ve Content-Type başlığı üretir."""
     parcalar, icerik_turu, _ = _multipart_parcalari(alanlar, dosyalar, sinir=sinir)
     return b"".join(p.read_bytes() if isinstance(p, Path) else p for p in parcalar), icerik_turu
 
 
 _BAGLANTI = re.compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)")
-_KALIN = re.compile(r"\*\*(.+?)\*\*")  # __x__ kalın sayılmaz: __init__.py gibi adları bozuyordu
+_KALIN = re.compile(r"\*\*(.+?)\*\*")
 _KOD = re.compile(r"`([^`\n]+)`")
 _TABLO_AYRAC = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$")
 
@@ -191,16 +180,9 @@ def _satir_ici(s: str) -> str:
 
 
 def telegram_duz(metin: str) -> str:
-    """Markdown yanıtı Telegram'da okunur düz metne çevirir (Telegram ** ` # | işaretlerini ham gösterir).
-
-    Başlıklar ayrı paragraf olur, maddeler •, tablo satırları "a · b", kod blokları dokunulmadan içerik,
-    OpenChamber UI blokları (openui-lang) tek satırlık nota iner; ardışık boş satırlar teke indirilir."""
     cikti: list[str] = []
-    kod = None  # açık kod bloğunun dili
+    kod = None
     acik_cit = 0
-    # Çit kuralı bot.son_komut ile birebir aynıdır (CommonMark): blok yalnız açılış çitinden kısa olmayan ve
-    # arkasında bilgi dizesi olmayan bir çitle kapanır. Aksi hâlde ````bash bloğunun içindeki ``` + ```openui-lang
-    # satırları Telegram'da komutun bir kısmını gizler, Çalıştır ise gizlenen satırları da çalıştırırdı.
     for satir in (metin or "").split("\n"):
         s = satir.rstrip()
         cit = s.strip(" \t")
@@ -215,12 +197,11 @@ def telegram_duz(metin: str) -> str:
             if not kalan and boy >= acik_cit:
                 kod = None
                 continue
-            # kapanış sayılmayan çit satırı: açık bloğun içeriğidir
         if kod is not None:
             if kod != "openui-lang":
                 cikti.append(s)
             continue
-        if re.match(r"#{1,6}(?:\s|$)", cit):  # "#12 metin" (sohbet etiketi) başlık değildir
+        if re.match(r"#{1,6}(?:\s|$)", cit):
             cikti += ["", _satir_ici(cit.lstrip("#").strip()), ""]
             continue
         if cit.startswith("|"):
@@ -238,7 +219,6 @@ def telegram_duz(metin: str) -> str:
 
 
 def _sigan(metin: str, boy: int) -> int:
-    """`boy` UTF-16 birimine sığan en uzun önekin karakter sayısı (Telegram uzunluğu UTF-16 ile sayar)."""
     birim = 0
     for i, c in enumerate(metin):
         birim += 2 if ord(c) > 0xFFFF else 1
@@ -263,7 +243,6 @@ def bol(metin: str, boy: int = PARCA) -> list[str]:
 
 
 def _duzenle_metni(metin: str, boy: int = PARCA) -> str:
-    """editMessageText tek parçayla sınırlıdır; metin sığmazsa sessiz kesmek yerine kısaltma eki ekler."""
     metin = metin or "(boş yanıt)"
     if _sigan(metin, boy) >= len(metin):
         return metin
@@ -295,17 +274,13 @@ def _retry_after_oku(veri, basliklar=None) -> float | None:
 
 
 class _YonlendirmeYok(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):  # bot token'ı URL'dedir; başka adrese taşınmasın
+    def redirect_request(self, *a, **k):
         return None
 
 
 class _HizliBaglanti(http.client.HTTPSConnection):
-    """Kısa süreli bağlantı denemeleri: kaybolan paket yüzünden takılan TCP/TLS el sıkışması beklenmez, sıradaki
-    adrese (IPv6/IPv4) yeni soketle geçilir. HTTP isteği henüz gönderilmediği için yeniden deneme güvenlidir;
-    istek gönderildikten sonra ASLA yinelenmez (çift mesaj olmasın)."""
-
     def connect(self) -> None:
-        if self._tunnel_host:  # vekil sunucu: standart yol
+        if self._tunnel_host:
             super().connect()
             return
         toplam = BAGLANTI_TOPLAM_SN
@@ -332,12 +307,12 @@ class _HizliBaglanti(http.client.HTTPSConnection):
                     return
                 except ssl.SSLCertVerificationError:
                     s.close()
-                    raise  # sertifika hatası geçici değildir
+                    raise
                 except OSError as e:
                     hata = e
                     if s is not None:
                         s.close()
-                except BaseException:  # kapanış sinyali: soket açık kalmasın
+                except BaseException:
                     if s is not None:
                         s.close()
                     raise
@@ -365,7 +340,6 @@ class Telegram:
         self._uyku = uyku
 
     def _bekle(self, sn: float) -> bool:
-        """Kesilebilir bekleme. dur_istegi ile kesildiyse False döner."""
         if self.dur_istegi is not None and self.dur_istegi.is_set():
             return False
         if self._uyku is not None:
@@ -394,12 +368,12 @@ class Telegram:
                     veri_json = json.load(e)
                     if isinstance(veri_json, dict):
                         aciklama = str(veri_json.get("description") or "")
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
                 finally:
                     try:
                         e.close()
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         pass
                 ra = _retry_after_oku(veri_json, e.headers)
                 if e.code == 429 and deneme < 2:
@@ -418,14 +392,12 @@ class Telegram:
                 if yeniden_dene and not zaman_asimi_mi and deneme < 2:
                     if self._bekle(min(1.0 * (2 ** deneme), _KIRK_IKIDOKUZ_AZAMI_BEKLEME)):
                         continue
-                # Yalnız tür adı: InvalidURL gibi iletiler URL'yi, yani token'ı içerir. HTTPException (IncompleteRead,
-                # RemoteDisconnected) ve ValueError (200 ile gelen HTML) da ağ hatası sayılır; ana döngü düşmez.
                 raise TelegramHata(f"{yontem}: ağ hatası ({type(e).__name__})", zaman_asimi=zaman_asimi_mi) from None
             finally:
                 if hasattr(veri, "close"):
                     try:
                         veri.close()
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         pass
             if not isinstance(yanit, dict):
                 raise TelegramHata(f"{yontem}: beklenmeyen yanıt")
@@ -487,10 +459,6 @@ class Telegram:
 
     def dosya_indir(self, file_id: str, hedef: str | Path, azami_bayt: int = DOSYA_AZAMI_BAYT,
                     zaman_asimi: float = 60) -> Path:
-        """getFile + /file/bot<TOKEN>/<file_path> ile dosyayı hedefe (0600) indirir. Token hataya asla girmez.
-
-        5xx, ağ hatası, zaman aşımı ve yarım dosyada artan beklemeyle en çok 5 deneme yapar; 404/410'da getFile
-        bağlantısını bir kez yeniler; öteki 4xx'lerde hemen hata verir; yarım dosya bırakmaz."""
         url: str | None = None
         hedef_yol = Path(hedef)
         yenilendi = False
@@ -558,7 +526,7 @@ class Telegram:
                 ra = _retry_after_oku(None, e.headers)
                 try:
                     e.close()
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
                 if e.code in (404, 410) and not yenilendi and kalan_hak:
                     yenilendi = True
@@ -585,7 +553,6 @@ class Telegram:
 
     def ses_gonder(self, chat_id: int, ogg: bytes | Path, yanitla: int | None = None, sure: int | None = None,
                    dosya_adi: str = "yanit.ogg", aciklama: str | None = None) -> int:
-        """OGG/Opus ses baytlarını ya da dosya yolunu sendVoice ile gönderir; mesaj kimliğini döner."""
         alanlar: dict = {"chat_id": chat_id}
         if yanitla:
             alanlar["reply_parameters"] = {"message_id": yanitla, "allow_sending_without_reply": True}
@@ -602,7 +569,6 @@ class Telegram:
     def belge_gonder(self, chat_id: int, dosya: bytes | Path, dosya_adi: str = "transkript.txt",
                      aciklama: str | None = None, yanitla: int | None = None,
                      tur: str = "text/plain; charset=utf-8") -> int:
-        """Dosya yolunu ya da baytlarını sendDocument ile gönderir; mesaj kimliğini döner."""
         alanlar: dict = {"chat_id": chat_id}
         if yanitla:
             alanlar["reply_parameters"] = {"message_id": yanitla, "allow_sending_without_reply": True}
@@ -617,7 +583,6 @@ class Telegram:
                           allowed_updates=["message", "callback_query", "message_reaction"])
 
     def gonder(self, chat_id: int, metin: str, yanitla: int | None = None, dugmeler=None) -> list[int]:
-        """Uzun metni parçalar; düğmeler son parçaya eklenir. Tüm parçalar giden kilidi altında ardışık gönderilir."""
         idler = []
         parcalar = bol(metin)
         with self._gonder_kilit:
@@ -625,7 +590,7 @@ class Telegram:
                 son = i == len(parcalar) - 1
                 m = self.cagir("sendMessage", chat_id=chat_id, text=p,
                                reply_parameters={"message_id": yanitla, "allow_sending_without_reply": True} if (yanitla and i == 0) else None,
-                               reply_markup=(dugmeler if isinstance(dugmeler, dict)  # ör. force_reply
+                               reply_markup=(dugmeler if isinstance(dugmeler, dict)
                                              else {"inline_keyboard": dugmeler}) if (dugmeler and son) else None,
                                link_preview_options={"is_disabled": True})
                 idler.append(m["message_id"])
@@ -648,7 +613,6 @@ class Telegram:
                 raise
 
     def mesaj_sil(self, chat_id: int, mesaj_id: int) -> None:
-        """deleteMessage: ör. uzak onay kodu okununca sohbetten kaldırılır."""
         self.cagir("deleteMessage", chat_id=chat_id, message_id=mesaj_id)
 
     def cevapla(self, callback_id: str, metin: str | None = None) -> None:

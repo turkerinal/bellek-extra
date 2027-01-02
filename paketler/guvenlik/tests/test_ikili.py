@@ -1,5 +1,3 @@
-"""İkili/APK/firmware denetimi: ELF korumaları, gömülü sır, manifest, dış araç sahteleri, CLI."""
-
 import contextlib
 import io
 import json
@@ -24,7 +22,6 @@ PT_LOAD, PT_DYNAMIC, PT_INTERP, PT_GNU_STACK, PT_GNU_RELRO = 1, 2, 3, 0x6474E551
 
 
 def _elf(e_type=2, phdrlar=(), ek=b"") -> bytes:
-    """64-bit LE ELF: verilen (p_type, p_flags, veri) program başlıklarını yazar."""
     phnum = len(phdrlar)
     bas = 64 + 56 * phnum
     veri_ofs = bas
@@ -150,7 +147,6 @@ class TurkVeApk(Temel):
         self.assertNotIn(sahte, json.dumps(liste, ensure_ascii=False))
 
     def test_jadx_sahte_ile_manifest_ve_kaynak(self):
-        # Sahte jadx: hazır çıktı ağacını -d dizinine kopyalar.
         kaynak = self.ev / "jadx-cikti"
         (kaynak / "resources").mkdir(parents=True)
         (kaynak / "sources" / "a").mkdir(parents=True)
@@ -201,7 +197,6 @@ class TurkVeApk(Temel):
         liste = km.bulgular_oku(Path(bilgi["dizin"]))
         self.assertIn("ikili-firmware-imza|0x64", {x["kural"] for x in liste})
         self.assertEqual(bilgi["ek"]["binwalk_imza"], 1)
-        # ELF'te --firmware yoksa binwalk çağrılmaz
         p2 = self.ev / "y.elf"
         p2.write_bytes(STRONG)
         bilgi2 = ikili.tara(str(p2), False, ["ikili", str(p2)])

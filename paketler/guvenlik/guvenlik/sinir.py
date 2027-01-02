@@ -1,9 +1,3 @@
-"""Sınırlar: aynı sonuçsuz taramayı yinelemeyi durduran döngü bekçisi, istek hızı ve dış araç hız bayrakları.
-
-Döngü bekçisinin kaydı <veri>/sinir.json dosyasıdır (0600). Komutlar düz yazılmaz, yalnız sha256 özetleri tutulur:
-komut satırında sır bulunabilir.
-"""
-
 import contextlib
 import hashlib
 import json
@@ -26,8 +20,6 @@ BEKLEME_SN = 3600
 SAKLAMA_SN = 24 * 3600
 BUDAMA_ESIGI = 1024
 
-# nmap --max-rate bütün hedeflerin TOPLAM hızıdır; tek cihaz kaldığında hepsi ona gider, sınır buna göre seçildi.
-# testssl ve zaproxy'nin komut satırında hız bayrağı yok; ZAP'ın sınırı otomasyon planına yazılır.
 ARAC_BAYRAKLARI = {
     "nmap": ("--max-rate", "100", "--max-retries", "2"),
     "nikto": ("-Pause", "0.05"),
@@ -40,8 +32,6 @@ class SinirHata(Exception):
     pass
 
 
-# --- döngü bekçisi ----------------------------------------------------------------------------------------
-
 def _dosya() -> Path:
     return ayar.veri_dizini() / "sinir.json"
 
@@ -52,7 +42,6 @@ def _uyar(metin: str):
 
 @contextlib.contextmanager
 def _kilit():
-    """Ayrı kilit dosyası: sinir.json her yazımda yenisiyle değiştiği için kendisi kilitlenemez."""
     fd = None
     if fcntl is not None:
         try:
@@ -82,7 +71,6 @@ def _gecerli(veri) -> bool:
 
 
 def _oku() -> dict:
-    """Komut kayıtları. Okunamayan dosya taramayı durdurmaz: kenara alınır, sıfırlama stderr'e yazılır."""
     yol = _dosya()
     try:
         veri = json.loads(yol.read_text(encoding="utf-8"))
@@ -106,7 +94,6 @@ def _oku() -> dict:
 
 
 def _guncel_sayac(kayit: dict | None, simdi: float) -> int:
-    """Süresi geçmiş sayaç 0'dır; saat geri alındıysa da 0, yoksa komut belirsiz süre kilitli kalırdı."""
     if kayit is None or not 0 <= simdi - kayit["zaman"] < BEKLEME_SN:
         return 0
     return kayit["sayac"]
@@ -117,7 +104,6 @@ def anahtar(komut: list[str]) -> str:
 
 
 def denetle(komut: list[str], simdi: float | None = None) -> None:
-    """Komut art arda AZAMI_SONUCSUZ kez sonuçsuz kaldıysa SinirHata. Ret kaydedilmez, bekleme uzamaz."""
     with _kilit():
         kayit = _oku().get(anahtar(komut))
     simdi = time.time() if simdi is None else simdi
@@ -131,7 +117,6 @@ def denetle(komut: list[str], simdi: float | None = None) -> None:
 
 
 def kaydet(komut: list[str], parmak_izleri: list[str], hatali: bool, simdi: float | None = None) -> None:
-    """Biten koşuyu işler. Hatalı koşunun bulguları eksik olabileceğinden karşılaştırma kümesini değiştirmez."""
     a = anahtar(komut)
     kume = hashlib.sha256(json.dumps(sorted(set(parmak_izleri))).encode("ascii")).hexdigest()
     with _kilit():
@@ -145,15 +130,11 @@ def kaydet(komut: list[str], parmak_izleri: list[str], hatali: bool, simdi: floa
                        "bulgular": onceki if hatali else kume}
         try:
             ayar.json_yaz(_dosya(), {"surum": 1, "komutlar": kayitlar})
-        except OSError as e:  # tarama bitti; sayaç yazılamadı diye sonucu kaybolmasın
+        except OSError as e:
             _uyar(f"koşu kaydedilemedi, bu koşu sayılmayacak ({e.strerror})")
 
 
-# --- istek hızı -------------------------------------------------------------------------------------------
-
 class Hiz:
-    """Hedef başına hız sınırı. Sıra kilit altında ayrılır, uyku kilit dışındadır: hedefler birbirini bekletmez."""
-
     def __init__(self, saniyede: float, saat=time.monotonic, uyu=time.sleep):
         if not (math.isfinite(saniyede) and saniyede > 0):
             raise ValueError("saniyede sıfırdan büyük, sonlu bir sayı olmalı")
@@ -169,15 +150,11 @@ class Hiz:
             sira = max(simdi, self._sonraki.get(hedef, simdi))
             self._sonraki[hedef] = sira + self._aralik
             if len(self._sonraki) > self._esik:
-                # Sırası geçmiş hedef artık kimseyi bekletmez. Eşik kalanın iki katı: her istekte baştan taranmasın.
                 self._sonraki = {h: s for h, s in self._sonraki.items() if s > simdi}
                 self._esik = max(BUDAMA_ESIGI, 2 * len(self._sonraki))
         if sira > simdi:
             self._uyu(sira - simdi)
 
 
-# --- dış araçlar ------------------------------------------------------------------------------------------
-
 def arac_bayraklari(arac: str) -> list[str]:
-    """Aracın hız/eşzamanlılık bayrakları; komut satırında böyle bir bayrağı yoksa []."""
     return list(ARAC_BAYRAKLARI.get(arac, ()))

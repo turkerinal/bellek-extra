@@ -1,10 +1,3 @@
-"""Bir bulgunun düzeltilip düzeltilmediğini yeni kayıtla belgeleyen yeniden test geçmişi.
-
-Orijinal kanıt silinmez; her değerlendirme ``<veri>/yeniden-test/<bulgu_id>.json``
-dosyasına eklenir. "duzeltildi" sonucu yalnız negatif kontrol de tetiklendiğinde
-verilebilir.
-"""
-
 import re
 import time
 from pathlib import Path
@@ -19,7 +12,7 @@ _YOK = object()
 
 
 class YenidenTestHata(ValueError):
-    """Yeniden test kaydı okuma/doğrulama hatası."""
+    pass
 
 
 def _id_dogrula(bulgu_id) -> str:
@@ -37,7 +30,6 @@ def _dosya(bulgu_id: str) -> Path:
 
 
 def degerlendir(tetiklendi: bool, kontrol_tetikledi: bool | None = None) -> dict:
-    """Tetikleyici ve negatif kontrol sonucundan yeniden test kararı üretir."""
     if not isinstance(tetiklendi, bool):
         raise TypeError("tetiklendi bool olmalı")
     if kontrol_tetikledi is not None and not isinstance(kontrol_tetikledi, bool):
@@ -68,7 +60,6 @@ def _sir_anahtari(anahtar: str) -> bool:
 
 
 def _kontrol_temizle(kontrol, derinlik: int = 0) -> dict:
-    """Kontrol sözlüğünü kısa, tek satırlık ve bilinen sırlardan arındırılmış hale getirir."""
     if kontrol is None:
         return {}
     if not isinstance(kontrol, dict):
@@ -122,7 +113,6 @@ def _oku(bulgu_id: str) -> list[dict]:
 def kaydet(bulgu_id: str, sonuc: str, ozet: str = "", kontrol: dict | None = None,
            kanit_dosyalari=None, arac: str = "", kosu: str | None = None,
            hedef: str = "") -> dict:
-    """Yeni bir yeniden test kaydı ekler; isteğe bağlı kanıt dosyalarını da kaydeder."""
     _id_dogrula(bulgu_id)
     if not isinstance(sonuc, str) or sonuc not in SONUCLAR:
         raise ValueError(f"bilinmeyen yeniden test sonucu: {sonuc} ({'|'.join(SONUCLAR)})")
@@ -166,18 +156,15 @@ def kaydet(bulgu_id: str, sonuc: str, ozet: str = "", kontrol: dict | None = Non
 
 
 def gecmis(bulgu_id: str) -> list[dict]:
-    """Bulgunun yeniden test geçmişi; dosya yoksa boş liste."""
     return [dict(k) for k in _oku(bulgu_id)]
 
 
 def son(bulgu_id: str) -> dict | None:
-    """En son yeniden test kaydı; kayıt yoksa None."""
     kayitlar = _oku(bulgu_id)
     return dict(kayitlar[-1]) if kayitlar else None
 
 
 def rapor_bolumu(bulgu_id: str) -> list[str]:
-    """Markdown raporuna eklenecek '## Yeniden test' bölümü."""
     kayitlar = _oku(bulgu_id)
     if not kayitlar:
         return ["## Yeniden test", "", "- Yeniden test yapılmadı.", ""]
@@ -196,7 +183,6 @@ def rapor_bolumu(bulgu_id: str) -> list[str]:
 
 
 def satirlar(kayit: dict) -> list[str]:
-    """Tek bir yeniden test kaydının kısa CLI satırları."""
     if not isinstance(kayit, dict):
         return []
     bulgu_id = temiz.metin(kayit.get("bulgu_id"), 80)

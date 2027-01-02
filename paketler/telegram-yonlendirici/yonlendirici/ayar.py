@@ -1,10 +1,3 @@
-"""Ayar ve durum dosyaları.
-
-Ayar  : ~/.config/telegram-yonlendirici/ayar.json (kullanıcı düzenler; eksik alan varsayılandan gelir)
-Token : ~/.config/telegram-yonlendirici/token      (0600; yalnız bu dosyadan okunur, hiçbir yere yazılmaz)
-Durum : ~/.local/state/telegram-yonlendirici/durum.json (bot yazar: eşleşen sohbet, asistan oturumu, mesaj eşlemesi)
-"""
-
 from __future__ import annotations
 
 import copy
@@ -26,42 +19,21 @@ AYAR_DIZINI = Path(os.environ.get("YONLENDIRICI_AYAR_DIZINI") or _xdg("XDG_CONFI
 DURUM_DIZINI = Path(os.environ.get("YONLENDIRICI_DURUM_DIZINI") or _xdg("XDG_STATE_HOME", ".local/state") / "telegram-yonlendirici")
 
 VARSAYILAN: dict = {
-    # OpenChamber proje dizinleri. Asistan oturumu ve asistanın açtığı işler ilk dizinde açılır. Kurulumda
-    # ayar.json'a yazılır (bellek kullanıcısı için vault dizini); boşsa bot başlamaz.
     "dizinler": [],
-    # Asistan kipi: Telegram'dan gelen her mesaj tek, hiç kapanmayan bir asistan oturumuna gider. Asistan işi kendisi
-    # yapmaz; `asistan-oc` ile kullanıcı adına oturum açar ya da süren oturuma yazar. Bot o işleri izler: izin
-    # isteklerini düğmeyle sorar, iş bitince sonucu asistana iletir, asistanın özeti Telegram'a gelir.
     "asistan_model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash"},
     "asistan_ajan": "asistan",
     "asistan_baslik": "🤖 Telegram Asistanı",
-    # Asistanın açtığı/yazdığı işlerin yoklama aralığı (sn); iş sonucu asistana en çok bu gecikmeyle iletilir.
     "isler_aralik_sn": 10,
-    # Asistana iletilen iş sonucunun en uzun metni (karakter).
     "is_sonucu_azami": 6000,
-    # /kota'daki EvrenLLM kotası bu adresten okunur; anahtarı yalnız bu sunucuyla eşleşen sağlayıcılardan alınır.
     "evren_base": "https://evren-llmapi.ssyz.org.tr/v1",
-    # Bir yanıt için en uzun bekleme (sn); sonra "hâlâ çalışıyor" bildirimi verilir ve izleme sürer.
     "bekleme_uyari_sn": 900,
     "izleme_azami_sn": 6 * 3600,
-    # Yanıt iletildikten sonra oturum bu kadar saat takip edilir: ajan arka plan işi bitince (synthetic
-    # <background-result>) kendiliğinden yeni bir tur açıp yazarsa o yanıt da Telegram'a gelir. 0 kapatır.
     "takip_saat": 6,
     "takip_aralik_sn": 20,
-    # Telegram'dan verilen tam yetkinin süresi (saat; 0.25-24). Bu sürede oturumun izin istekleri sormadan onaylanır.
     "tam_yetki_saat": 6,
-    # Uzak onay (protokol v2): bellek'in onay isteklerini Telegram'da tek dokunuşla ya da PIN tuş takımıyla
-    # yanıtlama. true: bellek'in kendi ayarını izler (bellek tarafında `bellek uzak-onay kur` ile açılmadıysa yine
-    # kapalıdır); false: bot hiç bakmaz.
     "uzak_onay": True,
-    # Çalıştır düğmesindeki komutu bot kendisi mi çalıştırsın? Varsayılan kapalı: onaylanınca komut, isteyen oturuma
-    # "kendin çalıştır" mesajıyla iletilir; reddedilince oturuma çalıştırmaması söylenir. Açıksa eski davranış:
-    # komut botun kabuğunda oturum klasöründe çalışır (komut_azami_sn sınırıyla), çıktısı Telegram'a ve oturuma gider.
     "komut_dogrudan_calistir": False,
-    # Yalnız komut_dogrudan_calistir açıkken: botun çalıştırdığı komutun süre sınırı (sn).
     "komut_azami_sn": 300,
-    # /kota'da gösterilen kaynaklar ve sırası; bağlı olmayan kaynak "bağlı değil" satırında nedeniyle görünür.
-    # Eski dörtlü varsayılanı aynen yazan ayar yeni kaynakları (codex) da alır (kota.kaynak_sirasi).
     "kota_kaynaklari": ["claude", "opencode-go", "evren", "agy", "codex"],
     "stt_python": "~/bellek-projects/video-yap/.venv/bin/python",
     "stt_systemd_run": True,
@@ -69,12 +41,10 @@ VARSAYILAN: dict = {
     "stt_model": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
     "tts_url": "http://127.0.0.1:8890/v1/audio/speech",
     "sesli_yanit": True,
-    # İş kademeleri (hafif/orta/güçlü): yeni öneri çıkınca günde en çok bir kez (09:00-22:00) haber ver.
     "kademe_bildirim": True,
     "tts_azami_karakter": 1500,
     "tts_azami_sn": 120,
     "ffmpeg": "/usr/bin/ffmpeg",
-    # İki cihaz (nobet.py, cihazlar.py) da bilerek burada YOK: "iki_cihaz" bloğu yoksa bot eskisi gibi tek başına dinler.
 }
 
 
@@ -106,7 +76,7 @@ def token_oku() -> str:
     if p.stat().st_mode & 0o077:
         raise PermissionError(f"{p} izinleri 0600 olmalı (chmod 600)")
     t = p.read_text(encoding="utf-8").strip()
-    if not re.fullmatch(r"\d+:[A-Za-z0-9_-]{8,}", t):  # ileti token'ı içermez (günlüğe düşer)
+    if not re.fullmatch(r"\d+:[A-Za-z0-9_-]{8,}", t):
         raise ValueError(f"{p}: token biçimi geçersiz (beklenen: 123456789:AA..., boşluksuz tek satır)")
     return t
 
@@ -242,8 +212,6 @@ def _karantina_yolu(p: Path) -> Path:
 
 
 class Durum:
-    """İş parçacığı güvenli, diske atomik yazılan küçük durum deposu."""
-
     ESLEME_SINIRI = 3000
 
     def __init__(self, yol: Path | None = None):
@@ -257,7 +225,6 @@ class Durum:
                 veri = _durum_dogrula(json.loads(self.yol.read_text(encoding="utf-8")))
                 self.v.update(veri)
             except (ValueError, TypeError, UnicodeDecodeError) as e:
-                # Bozuk dosya servisi kalıcı olarak düşürmesin: kenara al, önce .bak yedeğini dene, yoksa boş başla.
                 yedek = _karantina_yolu(self.yol)
                 os.replace(self.yol, yedek)
                 _dizin_fsync(self.yol.parent)
@@ -289,7 +256,7 @@ class Durum:
         with self.kilit:
             self.yol.parent.mkdir(parents=True, exist_ok=True)
             m = self.v["mesaj_oturum"]
-            if len(m) > self.ESLEME_SINIRI:  # en eski eşlemeleri at (anahtar = Telegram mesaj kimliği, artan)
+            if len(m) > self.ESLEME_SINIRI:
                 for k in sorted(m, key=int)[: len(m) - self.ESLEME_SINIRI]:
                     del m[k]
             _atomik_yaz(self.yol, json.dumps(self.v, ensure_ascii=False), yedekle=True)

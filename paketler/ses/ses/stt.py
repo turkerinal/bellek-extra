@@ -1,12 +1,3 @@
-"""İsteğe bağlı yerel sesten metne (TinyASR) — kurulum, doğrulama ve çözüm çağrısı. Yalnız standart kütüphane.
-
-Yollar TTS'ten ayrıdır (`ses kaldir` bunlara dokunmaz, `ses stt kaldir` TTS'e dokunmaz):
-- ayar `<XDG_CONFIG_HOME>/bellek/ses-stt.json`
-- veri `<XDG_DATA_HOME>/bellek/ses-stt/` (`libtinyasr.so`, `silero_vad.onnx`, `*.tzf`, `LICENSE`)
-
-TinyASR GPL-3.0-or-later lisanslıdır; kaynak kodu bu depoda tutulmaz, kurulum sırasında sabitlenmiş commit'ten
-SHA-256 doğrulamasıyla indirilir, kullanıcının makinesinde `cargo` ile derlenir ve derleme artıkları silinir.
-"""
 from __future__ import annotations
 
 import gzip
@@ -39,7 +30,7 @@ VARSAYILAN_STT: str | None = "tinyasr"
 
 
 class SttHata(RuntimeError):
-    """Kullanıcıya kısa gösterilecek STT kurulum/çözüm hatası."""
+    pass
 
 
 class SttKuruluDegil(SttHata):
@@ -102,11 +93,6 @@ def desteklenen_diller(kilit: dict | None = None) -> list[str]:
 
 
 def dil_paketi_sec(dil: str, kilit: dict | None = None) -> str:
-    """Dil kodunu sabitlenmiş öncelik kuralıyla tek bir `.tzf.gz` paketine eşler.
-
-    Birden çok pakette bulunan dillerde sabit öncelik (`stt_kilit.json` -> `oncelik`):
-    en -> en-ru-uk.tzf.gz, fa -> fa.tzf.gz, bn -> bn.tzf.gz.
-    """
     k = kilit if kilit is not None else kilit_oku()
     kod = dil.strip().lower()
     oncelik = k.get("oncelik") or {}
@@ -135,7 +121,6 @@ def indir_ve_dogrula(
     tam_boyut: int | None = None,
     zaman_asimi: int = INDIRME_ZAMAN_ASIMI,
 ) -> Path:
-    """HTTPS üzerinden akışla indirir, boyut sınırını ve SHA-256 özetini doğrular; hatada dosyayı siler."""
     if not url.startswith("https://"):
         raise SttHata(f"yalnız HTTPS desteklenir: {url}")
     hedef.parent.mkdir(parents=True, exist_ok=True)
@@ -176,7 +161,6 @@ def indir_ve_dogrula(
 
 
 def gzip_ac(gz_yol: Path, hedef: Path, azami_boyut: int = GZIP_AZAMI_BOYUT) -> int:
-    """Doğrulanmış .gz dosyasını üst boyut sınırıyla akışla açar; sınır aşılırsa dosyayı siler."""
     hedef.parent.mkdir(parents=True, exist_ok=True)
     toplam = 0
     try:
@@ -198,7 +182,6 @@ def gzip_ac(gz_yol: Path, hedef: Path, azami_boyut: int = GZIP_AZAMI_BOYUT) -> i
 
 
 def derle_tinyasr(kaynak_dizini: Path, hedef_dizini: Path, cargo: str) -> Path:
-    """TinyASR C-API kitaplığını RUSTFLAGS/RUSTC_WRAPPER temizlenmiş ortamda çevrimdışı derler."""
     env = os.environ.copy()
     for ad in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_TARGET"):
         env.pop(ad, None)
@@ -217,7 +200,7 @@ def derle_tinyasr(kaynak_dizini: Path, hedef_dizini: Path, cargo: str) -> Path:
         "--target-dir",
         str(hedef_dizini),
     ]
-    r = subprocess.run(cmd, env=env, cwd=kaynak_dizini, stdin=subprocess.DEVNULL)  # çağıranın .cargo ayarı okunmasın
+    r = subprocess.run(cmd, env=env, cwd=kaynak_dizini, stdin=subprocess.DEVNULL)
     if r.returncode != 0:
         raise SttHata("TinyASR derlemesi başarısız (Rust 1.85+ / edition 2024 gerekir)")
     lib_yol = hedef_dizini / "release" / LIB_AD
@@ -249,7 +232,6 @@ def _kurulu_diller(modeller: list[str], kilit: dict) -> list[str]:
 
 
 def stt_kur(dil: str = "tr", *, indirici=None, derleyici=None) -> dict:
-    """TinyASR kitaplığını ve istenen dil paketlerini kurar; kurulu olanları yeniden indirmez."""
     kilit = kilit_oku()
     istenen_diller = dilleri_coz(dil)
     istenen_gz: list[str] = []
@@ -424,7 +406,7 @@ def _model_sec_cozum(dil: str | None, cfg: dict, kilit: dict, veri: Path) -> tup
         secilen_dil = "tr" if "tr" in kurulu_diller else kurulu_diller[0]
     else:
         secilen_dil = dil.strip().lower()
-        dil_paketi_sec(secilen_dil, kilit)  # bilinmeyen dilse desteklenenleri yazıp çıkar
+        dil_paketi_sec(secilen_dil, kilit)
 
     oncelikli = dil_paketi_sec(secilen_dil, kilit)[:-3]
     if oncelikli in kurulu_modeller:
@@ -445,7 +427,6 @@ def stt_coz(
     isci_komut: list[str] | None = None,
     zaman_asimi: float | None = None,
 ) -> dict:
-    """Ses dosyasını kısa ömürlü alt süreçte çözer; bitince RAM sisteme geri verilir."""
     cfg = stt_load_config()
     if cfg is None:
         raise SttKuruluDegil("STT kurulu değil (kurmak için: ses stt kur)")
@@ -528,7 +509,6 @@ STT_MOTORLARI: dict[str, dict[str, object]] = {
 
 
 def stt_motoru(ad: str | None = None) -> dict[str, object]:
-    """Kayıtlı STT motorunu döndürür; `ad` verilmezse `VARSAYILAN_STT` (None ise 'tinyasr') kullanılır."""
     hedef = ("tinyasr" if VARSAYILAN_STT is None else VARSAYILAN_STT) if ad is None else ad
     motor = STT_MOTORLARI.get(hedef)
     if motor is None:

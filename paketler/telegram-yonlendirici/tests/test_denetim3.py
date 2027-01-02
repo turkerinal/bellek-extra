@@ -1,5 +1,3 @@
-"""Üçüncü denetimde (2026-12-06) bulunan hataların regresyon testleri."""
-
 import sqlite3
 import threading
 import time
@@ -75,7 +73,7 @@ class BotGuvenlikVeDayaniklilikTest(Ortam):
 
     def setUp(self):
         super().setUp()
-        self.ayar["komut_dogrudan_calistir"] = True  # bu sınıf eski doğrudan çalıştırma yolunu sınar
+        self.ayar["komut_dogrudan_calistir"] = True
         self.calisan = []
         self.bot.komut_calistir = lambda k, d, s, **_: (self.calisan.append((k, d)), (0, "tamam"))[1]
         self.cevaplar = []
@@ -85,7 +83,6 @@ class BotGuvenlikVeDayaniklilikTest(Ortam):
     def test_son_komut_python_blogu_icindeki_bash_citini_komut_saymaz(self):
         yanit = 'Örnek:\n```python\ns = """\n```bash\nrm -rf /\n"""\n```'
         self.assertIsNone(son_komut(yanit))
-        # Gerçek sondaki bash bloğu yine tanınır
         self.assertEqual(son_komut("Tamam.\n```bash\necho merhaba\n```"), "echo merhaba")
 
     def test_calistir_dugmesi_yetkisiz_kullanici_ve_yanlis_mesaj_reddedilir(self):
@@ -96,13 +93,10 @@ class BotGuvenlikVeDayaniklilikTest(Ortam):
         veri = m["dugmeler"][0][0]["callback_data"]
         bid = veri.split("|")[1]
 
-        # Yabancı kullanıcı aynı sohbet kimliğiyle bile dokunamaz ve kaydı tüketemez.
         self.bot.isle({"update_id": 1, "callback_query": {"id": "c1", "data": veri, "from": {"id": 999},
                                                           "message": {"message_id": m["id"], "chat": {"id": 42}}}})
-        # Yabancı sohbet kimliği de dokunamaz.
         self.bot.isle({"update_id": 2, "callback_query": {"id": "c2", "data": veri, "from": {"id": 7},
                                                           "message": {"message_id": m["id"], "chat": {"id": 99}}}})
-        # Farklı mesaj kimliğiyle gelen geri çağrı da reddedilir.
         self.bot.isle({"update_id": 3, "callback_query": {"id": "c3", "data": veri, "from": {"id": 7},
                                                           "message": {"message_id": m["id"] + 1, "chat": {"id": 42}}}})
         self.assertEqual(self.calisan, [])
@@ -117,7 +111,6 @@ class BotGuvenlikVeDayaniklilikTest(Ortam):
         self.assertIn("geçerli değil", self.cevaplar[-1])
 
     def test_calistir_arka_planda_bitince_asistan_oturumunu_degistirmez(self):
-        # Çalıştır çıktısı komutun oturumuna (ses_cat) gider; asistan oturumu yerinde kalır.
         self.oc.liste.append(oturum("ses_b", "Asistan", 1))
         self.durum.v["asistan_sid"] = "ses_b"
         bid = self.bot.bekleyen_ekle({"tur": "komut", "oturum": "ses_cat", "komut": "echo ok",
@@ -161,7 +154,6 @@ class YanitKaybiVeYarisTest(Ortam):
     oc_sinifi = SessizOC
 
     def test_komutlu_yanit_gidemezse_yeniden_baslatmada_kaybolmaz(self):
-        # Hata: bekleyen_ekle son_yanit'i diske yazıyor, TelegramHata'da geri alma kaydedilmiyor ve restartta yanıt düşüyordu.
         self.tg = BozukTG(bozuk=1)
         self.bot = self.yeni_bot()
         kayit = {"sid": "ses_cat", "mesaj_id": "m1", "metin": "x", "mid": 5, "durum_mid": None,
@@ -169,11 +161,9 @@ class YanitKaybiVeYarisTest(Ortam):
         self.durum.v.setdefault("izlenen", {})["m1"] = kayit
         self.durum.kaydet()
         self.assertFalse(self.bot._yanit_teslim(kayit, "Push:\n```bash\ngit push\n```", "succeeded", "a1"))
-        # Yeniden başlatma: diskte son_yanit yazılmamış ve yetim bekleyen kalmamış olmalı.
         disk = A.Durum(self.yol)
         self.assertFalse(disk.v.get("son_yanit"))
         self.assertEqual(disk.v.get("bekleyen"), {})
-        # Yeni süreç aynı yanıtı başarıyla teslim eder.
         yeni = self.yeni_bot(disk)
         self.assertTrue(yeni._yanit_teslim(kayit, "Push:\n```bash\ngit push\n```", "succeeded", "a1"))
         self.assertEqual(len(self.yanitlar()), 1)
@@ -221,12 +211,10 @@ class YanitKaybiVeYarisTest(Ortam):
         t1 = threading.Thread(target=lambda: sonuc1.append(self.bot._yanit_teslim(k1, "Yanıt", "succeeded", "a1")))
         t1.start()
         self.assertTrue(basladi.wait(2))
-        # t1 hâlâ gönderirken t2 tekrar=True deyip çıkmaz; False döner (yeniden deneyecek).
         self.assertFalse(self.bot._yanit_teslim(k2, "Yanıt", "succeeded", "a1"))
         devam.set()
         t1.join(3)
         self.assertEqual(sonuc1, [False])
-        # İlk gönderim düştüğü için sonraki denemede yanıt eksiksiz gider.
         self.assertTrue(self.bot._yanit_teslim(k2, "Yanıt", "succeeded", "a1"))
         self.assertEqual(len(self.yanitlar()), 1)
 

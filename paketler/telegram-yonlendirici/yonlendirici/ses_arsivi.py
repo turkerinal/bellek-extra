@@ -1,17 +1,3 @@
-"""İsteğe bağlı yerel ses arşivi (yalnız stdlib): Telegram'dan gelen özgün sesleri ve transkriptleri saklar.
-
-Ayar (`ayar.json`, `ses.arsiv`):
-    "ses": {"arsiv": {"acik": true, "dizin": "~/.local/share/ses-arsivi"}}
-Blok yoksa ya da `acik` false ise arşiv tamamen kapalıdır. Gölge STT'den bağımsızdır.
-
-Güvenlik:
-- Dizin `~/.local/share/telegram-yonlendirici`, `~/.local/state`, `~/.config` altında, bir git deposunun
-  içinde ya da `/tmp` altında ise arşivleme yapılmaz (cihaz yedeği o dizinleri GitHub'a yollar).
-- Dizin 0700, dosyalar 0600 izinle atomik yazılır.
-- PIN/kod içeren sesler ya da uzak onay kodu beklenirken gelen sesler saklanmaz; sonradan kod tespit
-  edilirse yazılmış kayıt ve ses dosyası silinir. Metinler `_maskele` ile yazılır.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -31,7 +17,7 @@ from .opencode import _maskele
 VARSAYILAN_DIZIN = "~/.local/share/ses-arsivi"
 DIZIN_DOSYASI = "dizin.jsonl"
 BOYUT_UYARI_DOSYASI = ".boyut_uyari"
-BOYUT_UYARI_BAYT = 1024 * 1024 * 1024  # 1 GiB
+BOYUT_UYARI_BAYT = 1024 * 1024 * 1024
 _TMP_KOK = Path("/tmp")
 _KILIT = threading.RLock()
 
@@ -57,7 +43,6 @@ _MIME_UZANTI = {
 
 
 def arsiv_ayari(ayar: dict) -> dict | None:
-    """Etkin arşiv ayarını döndürür; `ses.arsiv` yoksa ya da kapalıysa None."""
     ses = ayar.get("ses") if isinstance(ayar, dict) else None
     if not isinstance(ses, dict):
         return None
@@ -75,7 +60,6 @@ def arsiv_ayari(ayar: dict) -> dict | None:
 
 
 def yasak_dizin_nedeni(dizin: str | Path) -> str | None:
-    """Dizin yasak bir konumdaysa nedenini, güvenliyse None döndürür."""
     hedef = Path(os.path.expanduser(str(dizin))).resolve()
     ev = Path.home().resolve()
     xdg_config = Path(os.environ.get("XDG_CONFIG_HOME") or ev / ".config").resolve()
@@ -101,7 +85,6 @@ def yasak_dizin_nedeni(dizin: str | Path) -> str | None:
 
 
 def kod_iceriyor(metin: str | None) -> bool:
-    """Metin PIN, onay kodu, 4+ rakam dizisi (yalın yıl 19xx/20xx hariç) ya da 3+ tek haneli sayı sözcüğü içeriyor mu?"""
     if not metin or not isinstance(metin, str):
         return False
     if SES.pin_iceriyor(metin) or ISARET._YALIN_KOD_RE.fullmatch(metin):
@@ -118,7 +101,6 @@ def kod_iceriyor(metin: str | None) -> bool:
 
 
 def uzak_onay_kod_bekliyor(uzak_onay, sohbet) -> bool:
-    """Sohbette uzak onay kodu ya da PIN adımı bekleniyor mu?"""
     if uzak_onay is None:
         return False
     try:
@@ -130,8 +112,8 @@ def uzak_onay_kod_bekliyor(uzak_onay, sohbet) -> bool:
                 return True
         if uzak_onay.izinli(sohbet) and uzak_onay._acik_kod_istegi_var():
             return True
-    except Exception:  # noqa: BLE001
-        return True  # denetlenemiyorsa saklama
+    except Exception:
+        return True
     return False
 
 
@@ -216,7 +198,7 @@ def _boyut_uyarisi_gonder(dizin: Path, toplam: int, uyari_yaz, gunluk) -> None:
     gb = toplam / (1024.0 ** 3)
     try:
         uyari_yaz(f"ℹ️ Ses arşivi 1 GB'ı aştı ({gb:.2f} GB); hiçbir dosya silinmedi.")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         if gunluk:
             gunluk("ses arşivi boyut uyarısı gönderilemedi:", type(e).__name__)
         return
@@ -251,7 +233,6 @@ def arsive_kaydet(
     uyari_yaz=None,
     gunluk=None,
 ) -> dict | None:
-    """Özgün ses baytlarını ve ilk model sonucunu arşive yazar. Kapalı/yasak/PIN ise None döner; istisna sızmaz."""
     a = arsiv_ayari(ayar)
     if a is None:
         return None
@@ -322,11 +303,11 @@ def arsive_kaydet(
             _boyut_uyarisi_gonder(dizin, uyari_toplam, uyari_yaz, gunluk)
 
         return {"dizin": dizin, "dosya": dosya_yol, "sha256": sha, "yeni": True}
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         if gunluk:
             try:
                 gunluk("ses arşivi yazılamadı:", type(e).__name__)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         return None
 
@@ -342,7 +323,6 @@ def arsiv_metin_ekle(
     cikis: int,
     gunluk=None,
 ) -> bool:
-    """Mevcut arşiv kaydına ikinci modelin sonucunu ekler. Metinde PIN/kod bulunursa kaydı ve ses dosyasını siler."""
     try:
         if isinstance(metin, str) and kod_iceriyor(metin):
             arsiv_sil(dizin, sha256, gunluk=gunluk)
@@ -364,17 +344,16 @@ def arsiv_metin_ekle(
             if guncellendi:
                 _satirlari_yaz(dizin_yol, satirlar)
             return guncellendi
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         if gunluk:
             try:
                 gunluk("ses arşivi güncellenemedi:", type(e).__name__)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         return False
 
 
 def arsiv_sil(dizin: Path, sha256: str, gunluk=None) -> bool:
-    """Verilen sha256'ya ait kaydı dizin.jsonl'dan ve ses dosyasını diskten siler."""
     try:
         with _KILIT:
             kok = Path(dizin).resolve()
@@ -402,10 +381,10 @@ def arsiv_sil(dizin: Path, sha256: str, gunluk=None) -> bool:
                     except OSError:
                         pass
             return True
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         if gunluk:
             try:
                 gunluk("ses arşivi silinemedi:", type(e).__name__)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         return False

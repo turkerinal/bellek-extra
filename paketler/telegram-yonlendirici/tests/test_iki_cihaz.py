@@ -1,6 +1,3 @@
-"""İki cihaz: tek dinleyici, devir, geri dönüş, ağ kopması, yinelenen ileti, cihazlar arası iletim.
-
-Bulut: iki botun paylaştığı sahte Telegram (komut kayıtları + onaylanana dek bekleyen güncellemeler). Saat sanaldır."""
 import contextlib
 import io
 import json
@@ -22,11 +19,9 @@ YEDEK = {"rol": "yedek", "ad": "yedek-pc", "es_ad": "laptop", "sohbet": {"chat_i
 
 
 class SahteKutu:
-    """`bellek kutu` komutunun yerine geçer: iki cihazın gördüğü ortak iş ve ileti kaydı."""
-
     def __init__(self):
         self.isler, self.iletiler, self.cagri, self.acik, self.bozuk = {}, {}, [], True, ""
-        self.esler = None  # tek botlu düzende `bellek kutu`nun söylediği eşler
+        self.esler = None
 
     def __call__(self, c, *a, girdi="", sure=40):
         self.cagri.append((a, girdi))
@@ -71,8 +66,6 @@ class Bulut:
 
 
 class Uc(SahteTG):
-    """Bir cihazın Telegram bağlantısı."""
-
     def __init__(self, bulut):
         super().__init__()
         self.b, self.kopuk, self.kod409, self.silinen = bulut, False, False, []
@@ -120,7 +113,6 @@ class Cihaz:
         self.ac()
 
     def ac(self):
-        """Süreç başlangıcı (ya da çökmeden sonra yeniden başlama): bellek içi durum sıfırlanır."""
         self.bot = Bot(self.tg, SahteOC([oturum("ses_a", "A")]), ayar(iki_cihaz=self.cihaz), self.durum, uyku=lambda s: None)
         self.n = self.bot.nobet
         self.n.saat = lambda: self.b.t
@@ -132,7 +124,6 @@ class Cihaz:
             self.n.adim()
 
     def tur(self, azami=None):
-        """Ana döngünün bir turu: calistir()'ın kendisi, bir yoklamadan sonra durdurularak."""
         if not self.bot._nobet_hazir():
             return
         asil, bot = self.tg.guncellemeler, self.bot
@@ -189,27 +180,27 @@ class DevirTest(Temel):
         self.assertTrue(self.ana.n.etkin)
         self.assertFalse(self.yedek.n.etkin)
         self.assertEqual((self.ana.islenen, self.yedek.islenen), ([m], []))
-        self.assertEqual(self.ana.metinler() + self.yedek.metinler(), [])  # devir yoksa bildirim de yok
+        self.assertEqual(self.ana.metinler() + self.yedek.metinler(), [])
 
     def test_devir_ve_geri_donus(self):
         self.gecir(50)
         m1 = self.mesaj()
         self.gecir(25)
-        m2 = self.mesaj()                       # ana kapalıyken gelen
+        m2 = self.mesaj()
         self.gecir(100, ana=False)
-        self.assertEqual(self.yedek.islenen, [])  # erken devralmaz
+        self.assertEqual(self.yedek.islenen, [])
         self.gecir(150, ana=False)
         self.assertEqual(self.yedek.islenen, [m2])
         self.assertIn("Devrede: yedek-pc", self.yedek.metinler()[0])
         self.assertIn("ulaşılamaz", self.yedek.metinler()[0])
         self.ana.ac()
         self.ana.adim()
-        self.assertFalse(self.ana.n.etkin)      # yedek bırakmadan dinlemez
+        self.assertFalse(self.ana.n.etkin)
         m3 = self.mesaj()
         self.ana.tur()
         self.assertEqual(self.ana.islenen, [m1])
         self.yedek.adim()
-        self.yedek.tur()                        # bırakır
+        self.yedek.tur()
         self.ana.adim()
         self.ana.tur()
         self.assertEqual((self.ana.islenen, self.yedek.islenen), ([m1, m3], [m2]))
@@ -248,7 +239,7 @@ class DevirTest(Temel):
     def test_uykudan_uyanan_ana_eldeki_guncellemeyi_islemez(self):
         self.gecir(50)
         self.mesaj()
-        self.b.t += N.FENCE_SN + 1              # nabız atmadan süre geçti: etkin bayrağı hâlâ True
+        self.b.t += N.FENCE_SN + 1
         self.assertTrue(self.ana.n.etkin)
         self.ana.tur()
         self.assertEqual(self.ana.islenen, [])
@@ -269,7 +260,6 @@ class DevirTest(Temel):
         self.gecir(50)
         self.b.t += N.OLU_SN
         self.yedek.n._oku_t = self.b.t
-        # Ana, yedeğin yazmasıyla yeniden okuması arasında döner.
         self.yedek.tg.yaz_sonrasi = lambda a: "etkin" in a and self.ana.n._yaz("istiyor")
         self.yedek.adim()
         self.assertFalse(self.yedek.n.etkin)
@@ -303,7 +293,7 @@ class DevirTest(Temel):
         self.gecir(50)
         m1, m2, m3 = self.mesaj(), self.mesaj(), self.mesaj()
         self.assertTrue(self.ana.n.sahiplen(m1))
-        self.assertTrue(self.ana.n.sahiplen(m2))   # m1 bitti, m2'de çöktü; hiçbiri Telegram'da onaylanmadı
+        self.assertTrue(self.ana.n.sahiplen(m2))
         self.gecir(300, ana=False)
         self.assertEqual(self.yedek.islenen, [m3])
         uyari = [g for g in self.yedek.tg.giden if "kesildi" in g["metin"]]
@@ -342,7 +332,7 @@ class DevirTest(Temel):
                                 r.random() < .8 and c.tur()
                         taze = [c for c in (self.ana, self.yedek)
                                 if c.n.etkin and not c.n.birak_istendi and self.b.t - c.n._yaz_t <= N.FENCE_SN]
-                        if len(taze) == 2:  # yedek ananın dönüşünü henüz okumamış olabilir; ana o sırada etkin olamaz
+                        if len(taze) == 2:
                             self.fail("iki dinleyici")
                     for ad in acik:
                         getattr(self, ad).tg.kopuk = False
@@ -383,7 +373,7 @@ class YonlendirmeTest(Temel):
 
     def test_dugmeler_sahibine_gider(self):
         self.assertEqual(self.dugme(self.ana, "a~p|1|once")["callback_query"]["data"], "p|1|once")
-        self.dugme(self.ana, "uo2|x")           # bellek'in etiketsiz düğmesi ana cihazındır
+        self.dugme(self.ana, "uo2|x")
         self.assertEqual(len(self.ana.islenen), 2)
         self.dugme(self.ana, "y~p|1|once")
         self.assertEqual((len(self.ana.islenen), len(self.iletilen)), (2, 1))
@@ -429,9 +419,9 @@ class YonlendirmeTest(Temel):
             r["durum"] = x
             self.ana.bot._kutu_turu()
             self.ana.bot._kutu_turu()
-        self.assertEqual(len(self.ana.metinler()), 1)      # ara durumlar aynı iletide
+        self.assertEqual(len(self.ana.metinler()), 1)
         r.update(durum="bitti", ozet="tamam")
-        self.yedek.bot._kutu_turu()                        # devrede olmayan söylemez
+        self.yedek.bot._kutu_turu()
         self.assertEqual(self.yedek.metinler(), [])
         self.ana.bot._kutu_turu()
         self.ana.bot._kutu_turu()
@@ -439,7 +429,7 @@ class YonlendirmeTest(Temel):
         self.assertIn("✅ bitti", self.ana.metinler()[-1])
         self.assertTrue(r["soylendi"])
         self.yedek.n.etkin = True
-        self.yedek.bot._kutu_turu()                        # devirden sonra ikinci kez söylenmez
+        self.yedek.bot._kutu_turu()
         self.assertEqual(self.yedek.metinler(), [])
 
     def test_ana_kapaliyken_biten_isi_yedek_soyler(self):
@@ -461,7 +451,7 @@ class YonlendirmeTest(Temel):
         veri = self.ana.tg.giden[-1]["dugmeler"][0][0]["callback_data"]
         self.dugme(self.ana, f"a~{veri}")
         self.dugme(self.ana, f"a~{veri}")
-        self.assertEqual(len(self.k.isler), 2)             # iki basış tek iş
+        self.assertEqual(len(self.k.isler), 2)
         self.assertEqual((self.son_is()["devam"], self.son_is()["proje"]), (r["id"], "depo"))
         self.isle(self.ana, "şunu da ekle", reply_to_message={"from": {"is_bot": True}, "message_id": 5,
                                                               "text": self.ana.metinler()[1]})
@@ -469,7 +459,7 @@ class YonlendirmeTest(Temel):
 
     def test_durdur_dugmesi(self):
         self.isle(self.ana, "/cihaz yedek-pc iş")
-        self.dugme(self.yedek, f"a~ki|d|{self.son_is()['id'][-6:]}")  # devirden sonra eski düğme de çalışır
+        self.dugme(self.yedek, f"a~ki|d|{self.son_is()['id'][-6:]}")
         self.assertEqual(self.son_is()["durum"], "iptal")
         self.dugme(self.ana, "a~ki|d|yok123")
         self.assertIn("böyle bir iş yok", self.ana.tg.cevaplar[-1])
@@ -496,7 +486,7 @@ class YonlendirmeTest(Temel):
     def test_yedekte_onay_kodu_asistana_gitmez(self):
         m = self.isle(self.yedek, "48 21")
         self.assertEqual((self.yedek.islenen, self.yedek.tg.silinen), ([], [m]))
-        self.isle(self.ana, "4821")             # anada mevcut uzak onay akışına düşer
+        self.isle(self.ana, "4821")
         self.assertEqual(len(self.ana.islenen), 1)
 
     def test_kutu_calismazsa_soylenir(self):
@@ -518,7 +508,7 @@ class YonlendirmeTest(Temel):
         self.assertEqual(self.yedek.islenen, [self.b.uid])
         self.assertEqual((list(C.gelen_dizini().iterdir()), self.iletilen), ([], []))
         self.k.iletiler[("yedek-pc", "z")] = {"update_id": "../x"}
-        self.yedek.bot._kutu_turu()                        # bozuk ileti düşer, dönüp durmaz
+        self.yedek.bot._kutu_turu()
         self.assertEqual(self.iletilen, [])
         for kotu in ([], {"update_id": "../x"}, {"update_id": -1}, {"update_id": True}):
             with self.assertRaises(ValueError):
@@ -610,8 +600,6 @@ class AracTest(Temel):
 
 
 class TekBotTest(unittest.TestCase):
-    """`iki_cihaz` ayarı yok, nöbet yok; cihazlar `bellek kutu`dan gelir."""
-
     def setUp(self):
         self.tmp = gecici.Klasor()
         self.addCleanup(self.tmp.cleanup)
@@ -661,7 +649,7 @@ class TekBotTest(unittest.TestCase):
         dugmeler = self.tg.giden[-1]["dugmeler"]
         self.assertEqual([d[0]["text"] for d in dugmeler[:3]], ["✅ 🖥 laptop (bu cihaz)", "🖥 yedek-pc", "🖥 Sunucu"])
         n = len(self.tg.giden)
-        self.dokun(dugmeler[2][0]["callback_data"], kim=8)          # yabancı
+        self.dokun(dugmeler[2][0]["callback_data"], kim=8)
         self.assertIsNone(self.bot.varsayilan_cihaz())
         self.dokun(dugmeler[2][0]["callback_data"])
         self.assertIn("iş Sunucu üzerinde", self.tg.duzenlenen[-1][1])
@@ -670,7 +658,7 @@ class TekBotTest(unittest.TestCase):
         self.assertEqual((self.bot.varsayilan_cihaz(), len(self.tg.giden)), ("Sunucu", n))
         self.isle("/cihaz yedek-pc derle")
         self.assertEqual(list(self.k.isler.values())[-1]["yapan_ad"], "yedek-pc")
-        self.assertEqual(self.bot.varsayilan_cihaz(), "Sunucu")     # tek işlik seçim varsayılanı değiştirmez
+        self.assertEqual(self.bot.varsayilan_cihaz(), "Sunucu")
         kod, cikti = self.ac()
         self.assertEqual((kod, list(self.k.isler.values())[-1]["yapan_ad"], self.yerel()), (0, "Sunucu", 0), cikti)
         kod, cikti = self.ac("--cihaz", "yedek-pc")
@@ -697,8 +685,8 @@ class TekBotTest(unittest.TestCase):
         self.assertEqual((kod, len(self.k.isler), self.yerel()), (0, 1, 0))
         self.assertIn("UYARI: yedek-pc şu an kapalı", cikti)
         self.assertIn("başka cihaza aktarılmaz", self.isle("/cihaz yedek-pc iş"))
-        self.assertEqual(self.ac("--model", "a/b")[0], 1)            # model öteki cihazda verilmez
-        self.k.esler = ["Sunucu"]                                    # eşleşme kaldırıldı
+        self.assertEqual(self.ac("--model", "a/b")[0], 1)
+        self.k.esler = ["Sunucu"]
         self.assertIn("böyle bir cihaz yok: yedek-pc (varsayılan", self.ac()[1])
         self.k.bozuk = "kasa senkronu kapalı"
         self.assertEqual(self.ac()[0], 1)
@@ -710,15 +698,15 @@ class TekBotTest(unittest.TestCase):
             "id": "2026-12-01-1000-is-eski00", "baslik": "eski", "ajan": "agy", "yapan_ad": "yedek-pc", "veren": "laptop",
             "durum": "bitti", "soylendi": False, "anahtar": None}
         self.assertEqual(self.bot._kutu_turu(), [])
-        self.assertEqual(self.k.cagri, [])                           # izlenen iş yokken kutu çağrılmaz
+        self.assertEqual(self.k.cagri, [])
         self.assertEqual(self.ac("--cihaz", "yedek-pc")[0], 0)
         self.bot._isler_oku()
         self.bot._kutu_turu()
-        self.assertEqual(len(self.tg.giden), 1)                      # Telegram'dan verilmeyen eski iş bildirilmez
+        self.assertEqual(len(self.tg.giden), 1)
         self.assertIn("🖥 yedek-pc", self.tg.giden[0]["metin"])
         iid, r = list(self.k.isler.items())[-1]
         self.assertIn(iid, self.cli("liste")[1])
-        self.assertIn("🖥 yedek-pc", self.cli("durum", iid)[1])      # kimlik yeter, cihaz yazmak gerekmez
+        self.assertIn("🖥 yedek-pc", self.cli("durum", iid)[1])
         r.update(durum="reddedildi", ozet="ajan izinli değil")
         self.bot._kutu_turu()
         self.bot._kutu_turu()
@@ -729,7 +717,7 @@ class TekBotTest(unittest.TestCase):
         yanit = {"from": {"is_bot": True}, "message_id": 5, "text": self.tg.giden[1]["metin"]}
         n = len(self.k.isler)
         with mock.patch.object(self.bot, "_isle_govde") as govde:
-            self.isle("1234", reply_to_message=yanit)                # onay kodu olabilir: cihaza gitmez
+            self.isle("1234", reply_to_message=yanit)
             self.assertEqual((govde.call_count, len(self.k.isler)), (1, n))
             self.isle("yeniden dene", reply_to_message=yanit)
         self.assertEqual(len(self.k.isler), n + 1)

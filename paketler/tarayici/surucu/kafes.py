@@ -1,14 +1,3 @@
-"""Tarayıcının kapatıldığı ağ + süreç kafesi (yalnız stdlib; başka sürücü modülünü içe aktarmaz).
-
-Kafes (`kafes_main`): tarayıcı ve sürücüsü Linux'ta yeni bir ağ + süreç ad alanında çalışır; içeride yalnız `lo` vardır
-ve orada yalnız vekilin soketi dinler; ağ alanının ayırmadığı sistem soketleri (`/run`: DNS, veriyolu) de gizlenir.
-QUIC, WebRTC, DNS ön yüklemesi ya da bir tarayıcı hatası da dışarı çıkamaz: sınırı tarayıcı ayarı değil çekirdek koyar.
-Kafesi açan süreç ölürse içerideki her süreç de ölür.
-
-Bu dosya kafesin içinde `-I -S` ile tek başına betik olarak çalışır; bu yüzden başka hiçbir sürücü ya da bellek modülünü
-içe aktarmaz. Kafese diskteki dosya değil, yüklenmiş kaynağın kendisi verilir (`_KAYNAK`).
-"""
-
 from __future__ import annotations
 
 import json
@@ -24,16 +13,13 @@ import sys
 import tempfile
 import time
 
-# Kafes sürecinin çalıştıracağı kaynak. Motor özetini doğruladığı baytları `__kaynak__` ile verir; diskten ikinci kez
-# okunsaydı doğrulamadan sonra değişen dosya çalışırdı.
-_KAYNAK = b"" if __name__ == "__main__" else globals().get("__kaynak__") or open(__file__, "rb").read()  # noqa: SIM115
+_KAYNAK = b"" if __name__ == "__main__" else globals().get("__kaynak__") or open(__file__, "rb").read()
 
 ISARET_ORTAM = "BELLEK_TARAYICI_KOSU"
 _AYRIL = ("--user", "--map-current-user", "--keep-caps", "--net", "--pid", "--mount-proc", "--fork", "--kill-child")
 
 
 def surecleri_bul(kok: str) -> list[int]:
-    """Bu koşunun geçici klasörünü ortamında ya da komut satırında taşıyan süreçler (yalnız kendi başlattıklarımız)."""
     iz, bulunan = kok.encode(), []
     if os.path.isdir("/proc/self"):
         for ad in os.listdir("/proc"):
@@ -65,7 +51,6 @@ def surecleri_bul(kok: str) -> list[int]:
 
 
 def surecleri_oldur(kok: str, bekle: float = 5.0) -> bool:
-    """Koşunun kalan süreçlerini öldürür; hiçbiri kalmadıysa True."""
     son = time.monotonic() + bekle
     while True:
         kalan = surecleri_bul(kok)
@@ -81,14 +66,10 @@ def surecleri_oldur(kok: str, bekle: float = 5.0) -> bool:
         time.sleep(0.05)
 
 
-# Program ve kitaplık barındırabilen `/run` klasörleri (NixOS, kapsayıcılar); gizlenirse tarayıcı açılmaz.
 _RUN_KALIR = frozenset({"current-system", "booted-system", "wrappers", "opengl-driver", "opengl-driver-32", "host", "media"})
 
 
 def _soketleri_gizle(libc, kok: str, ekran: str) -> None:
-    """Yol adlı Unix soketleri ağ alanına bağlı değildir: `/run` altındaki resolved ve avahi kafesten DNS sorgusu
-    çıkarır, oturum veriyolu dışarıda süreç başlatır. Klasörler boş tmpfs, soketler /dev/null ile örtülür. Görünür
-    pencerede yalnız ekran soketi kalır."""
     korunan = [x for x in (kok, ekran) if x]
 
     def ort(kaynak: bytes, yol: str, tur: bytes, bayrak: int) -> None:
@@ -105,9 +86,9 @@ def _soketleri_gizle(libc, kok: str, ekran: str) -> None:
                 if any(x.startswith(e.path + "/") for x in korunan):
                     gizle(e.path)
                 else:
-                    ort(b"tmpfs", e.path, b"tmpfs", 1 | 2 | 4 | 8)        # salt okunur, nosuid, nodev, noexec
+                    ort(b"tmpfs", e.path, b"tmpfs", 1 | 2 | 4 | 8)
             elif stat.S_ISSOCK(e.stat(follow_symlinks=False).st_mode):
-                ort(b"/dev/null", e.path, b"", 4096)                      # MS_BIND
+                ort(b"/dev/null", e.path, b"", 4096)
 
     for d in dict.fromkeys(os.path.realpath(x) for x in ("/run", "/var/run", os.path.dirname(ekran)) if x):
         if os.path.isdir(d):
@@ -115,27 +96,21 @@ def _soketleri_gizle(libc, kok: str, ekran: str) -> None:
 
 
 def _kapat_disari(kok: str) -> None:
-    """Yeni ad alanlarında yalnız geri döngü arayüzünü açar, sistem soketlerini gizler, sonra ayrıcalıkları çocuklara
-    geçmeyecek biçimde bırakır. Biri olmazsa kafes açılmaz."""
     import ctypes
     import fcntl
     libc = ctypes.CDLL(None, use_errno=True)
     libc.mount.argtypes = [ctypes.c_char_p] * 3 + [ctypes.c_ulong, ctypes.c_char_p]
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         istek = struct.pack("16sh22x", b"lo", 0)
-        bayrak = struct.unpack("16sh22x", fcntl.ioctl(s, 0x8913, istek))[1]  # SIOCGIFFLAGS
-        fcntl.ioctl(s, 0x8914, struct.pack("16sh22x", b"lo", bayrak | 1))    # SIOCSIFFLAGS, IFF_UP
+        bayrak = struct.unpack("16sh22x", fcntl.ioctl(s, 0x8913, istek))[1]
+        fcntl.ioctl(s, 0x8914, struct.pack("16sh22x", b"lo", bayrak | 1))
     ekran = os.environ.get("WAYLAND_DISPLAY", "")
     _soketleri_gizle(libc, kok, os.path.realpath(ekran) if os.path.isabs(ekran) else "")
-    if libc.prctl(47, 4, 0, 0, 0) != 0:                                      # PR_CAP_AMBIENT_CLEAR_ALL
+    if libc.prctl(47, 4, 0, 0, 0) != 0:
         raise OSError("ayrıcalık bırakılamadı")
 
 
 def kafes_main(argv: list[str]) -> int:
-    """Kafes süreci: `<fd> <kök klasör> <ömür sn> <ayrık 0|1>`.
-
-    TCP dinleyicisini açıp ana sürece verir, sonra komutları sırayla çalıştırır. Ana süreç kapanır ya da ölürse
-    (soket sonu) veya ömür dolarsa tarayıcıyı kapatır, bütün çocukları öldürür ve geçici klasörü siler."""
     fd, kok, omur, ayrik = int(argv[0]), argv[1], float(argv[2]), argv[3] == "1"
     hat = socket.socket(fileno=fd)
     os.umask(0o077)
@@ -146,7 +121,7 @@ def kafes_main(argv: list[str]) -> int:
     dinleyici.listen(128)
     hat.sendmsg([str(dinleyici.getsockname()[1]).encode() + b"\n"],
                 [(socket.SOL_SOCKET, socket.SCM_RIGHTS, struct.pack("i", dinleyici.fileno()))])
-    if os.environ.get("BELLEK_VEKIL_KIMLIK"):  # kafes yoksa: parola komut satırında değil, ortamda gider
+    if os.environ.get("BELLEK_VEKIL_KIMLIK"):
         os.environ["AGENT_BROWSER_PROXY"] = (f"http://{os.environ.pop('BELLEK_VEKIL_KIMLIK')}"
                                              f"@127.0.0.1:{dinleyici.getsockname()[1]}")
     dinleyici.close()
@@ -201,7 +176,6 @@ def kafes_main(argv: list[str]) -> int:
             fd_kapat(fdler)
 
     def koptu() -> bool:
-        """Komut sürerken ana süreç gitti mi? (Beklenmeyen veri de kopma sayılır: protokol sıralıdır.)"""
         return bool(select.select([hat], [], [], 0)[0]) or time.monotonic() > son
 
     def calistir(istek: dict) -> dict:
@@ -312,8 +286,6 @@ class KafesHatasi(RuntimeError):
 
 
 class Kafes:
-    """Ana süreçteki uç: kafesi açar, `dinleyici` soketini alır, komutları tek tek çalıştırtır."""
-
     def __init__(self, kok: str, ortam: dict, omur: float, *, ayrik: bool = True,
                  kimlik: tuple[str, str] | None = None):
         if kimlik:
@@ -374,14 +346,12 @@ class Kafes:
         return self._gonder({"argv": argv, "sure": sure, "tavan": tavan}, sure + 20)
 
     def pencere(self, argv: list[str], sure: float) -> dict:
-        """Çıktısı hiç okunmayan, süre dolunca nazikçe kapatılan süreç (kullanıcının kendi giriş penceresi)."""
         return self._gonder({"argv": argv, "sure": sure, "tavan": 0, "nazik": True}, sure + 30)
 
     def kapat_komutu(self, argv: list[str]) -> None:
         self._gonder({"kapat": argv}, 10)
 
     def akis_baslat(self, port: int, kaynak: bytes, *, fps: int = 5) -> socket.socket:
-        """Kafes içinde sabit pompa sürecini arka planda başlatır; kareler ayrı socketpair'den akar."""
         if not self.ayrik:
             raise KafesHatasi("kafessiz kipte canlı akış açılmaz")
         port_i, fps_i = int(port), max(1, min(5, int(fps)))

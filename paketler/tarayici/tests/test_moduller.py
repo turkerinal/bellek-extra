@@ -1,5 +1,3 @@
-"""Modül sınırları: döngüsel import yok, yükleme sırası doğru, kafes tek başına `-I -S` ile çalışır, onaylı bayt yükleyici çalışır."""
-
 import ast
 import json
 import subprocess
@@ -14,7 +12,6 @@ TANIM_YOLU = PAKET_KOK / "bellek-surucu.json"
 
 
 def _kardes_bagimliliklari(yol: Path, kardesler: set[str]) -> tuple[set[str], list[str]]:
-    """Dosyadaki (geç import'lar dahil) tüm kardeş modül bağımlılıklarını ve yasak mutlak `surucu` importlarını bulur."""
     agac = ast.parse(yol.read_text(encoding="utf-8"), filename=str(yol))
     baglar: set[str] = set()
     mutlak_hatalar: list[str] = []
@@ -55,16 +52,13 @@ class ModullerTesti(unittest.TestCase):
             self.assertEqual(mutlak, [], f"sürücü içi mutlak import yasak: {mutlak}")
             self.assertLessEqual(baglar, kardesler, f"{ad}.py bilinmeyen göreli import içeriyor: {baglar - kardesler}")
             graf[ad] = baglar
-            # Yükleme sırası: her bağımlı olduğu modül listede kendinden ÖNCE gelmeli (bu aynı zamanda döngüsüzlüğü kanıtlar).
             for hedef in baglar:
                 self.assertLess(konum[hedef], konum[ad],
                                 f"{ad}.py -> {hedef}.py yükleme sırasına aykırı ({konum[hedef]} >= {konum[ad]})")
 
-        # Kafes ve canlı akış pompası hiçbir sürücü modülünü import edemez (`-I -S` ile tek başına çalışırlar).
         self.assertEqual(graf["kafes"], set(), f"kafes.py kardeş modül import edemez: {graf['kafes']}")
         self.assertEqual(graf["canli"], set(), f"canli.py kardeş modül import edemez: {graf['canli']}")
 
-        # DFS ile ek döngü denetimi (topolojik sıraya ek bağımsız doğrulama).
         durum: dict[str, int] = {}
 
         def gez(u: str) -> None:
@@ -87,7 +81,6 @@ class ModullerTesti(unittest.TestCase):
             self.assertEqual(r.stderr, b"", ad)
 
     def test_onayli_baytlardan_sira_ile_yukleme_ve_gec_import(self):
-        """`web_surucu` ile aynı yükleme modeli: boş `__path__`, yalnız onaylı baytlar, topolojik sıra."""
         tanim = json.loads(TANIM_YOLU.read_text(encoding="utf-8"))
         ad = "bellek_web_surucu_test_sanal"
         paket = types.ModuleType(ad)

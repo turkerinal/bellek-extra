@@ -1,5 +1,3 @@
-"""Tam yetki süzgeci: şüphede sor. Denetimde (0.23.2) sorulmadan geçen istekler ve geçmesi gereken sıradan işler."""
-
 import time
 import unittest
 
@@ -377,8 +375,6 @@ def hassas(eylem, *hedef):
 
 
 class DisKapsamTest(unittest.TestCase):
-    """Onay #432: kapsamı ve hedefi kesin olmayan komut sorulur."""
-
     def test_proje_disi_kod_ve_yazma_sorulur(self):
         for k in ("cd /tmp/demo && python3 demo.py", "cd ~/demo && bash demo.sh", "node --test /tmp/demo.js",
                   "go run /tmp/demo.go", "cd ../kardes && python3 -m pytest -q", "git init ~/bin/demo",
@@ -419,7 +415,6 @@ class KabukTest(unittest.TestCase):
             self.assertTrue(hassas("shell", k), repr(k))
 
     def test_sure_buyuk_girdide_sinirli(self):
-        # 0.23.2: 8000 karakterlik `git push ` yinelemesi 45,7 sn sürüyordu.
         for parca in ("git push ", "git checkout ", "a", " ", "'", '"', "\\", "$", "${", "{,", "../", ".env", "gh ", "<", "x=1 ",
                       "bellek ", "/proc/", "sed s", "s/a", "-"):
             for boy in (3990, 8000, 200000):

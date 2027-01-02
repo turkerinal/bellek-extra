@@ -1,19 +1,10 @@
-"""Kanıt toplama: bulunan bir hedefin gerçekten erişilebilir olduğunu dosyayla kanıtlar.
-
-Hedef başına: açık web/RTSP portlarında anonim kamera karesi (`kanit_kamera`), VNC'de ekran görüntüsü, FTP/SMB'de
-dosya listesi/örnek, açık HTTP sayfasında sayfa içeriği (`kanit_cihaz`); USB Android cihazda yama + ekran görüntüsü
-ve şüpheli kurulu APK envanteri/sha256. Bütün ağ çağrıları modüllerin içinde `bekci` kapısından geçer; burada
-doğrudan bağlantı kurulmaz. Kanıt kayıtları `kanit.kaydet` ile depolanır; hata kanıt toplamayı durdurmaz.
-"""
-
 from . import ag, kanit, kanit_kamera
 
 WEB_PORTLARI = ag.WEB_PORTLARI
-KANIT_PORTLARI = (21, 80, 443, 445, 554, 5900, 8000, 8080, 8443, 8554)  # guvenlik kanit topla: açık port yoksa yokladığı
+KANIT_PORTLARI = (21, 80, 443, 445, 554, 5900, 8000, 8080, 8443, 8554)
 
 
 def kaydet_payload(payloads, bulgu_id: str | None = None, kosu: str | None = None) -> list[dict]:
-    """Modüllerin döndürdüğü kanıt-yüklerini depoya yazar; bozuk yükle kanıt toplama durmaz."""
     kayitlar = []
     for p in payloads or []:
         if not isinstance(p, dict):
@@ -29,7 +20,6 @@ def kaydet_payload(payloads, bulgu_id: str | None = None, kosu: str | None = Non
 
 
 def cihaz_kanit_payloadlari(ip: str, portlar, seviye: str = "kesif", zaman_asimi: float = 3.0) -> list[dict]:
-    """Bir cihazın açık portlarından toplanabilecek kanıt yükleri (kamera, VNC, FTP, SMB, HTTP sayfası)."""
     from . import kanit_cihaz
     portlar = sorted({int(p) for p in (portlar or [])})
     payloads: list[dict] = []
@@ -57,7 +47,6 @@ def cihaz_kanit_payloadlari(ip: str, portlar, seviye: str = "kesif", zaman_asimi
 
 def cihaz_kanitlari(ip: str, portlar, seviye: str = "kesif", bulgu_id: str | None = None,
                     zaman_asimi: float = 3.0, kosu: str | None = None) -> list[dict]:
-    """Bir cihaz için kanıt toplar ve kaydeder; dönen liste kanıt kayıtlarıdır."""
     try:
         yukler = cihaz_kanit_payloadlari(ip, portlar, seviye, zaman_asimi)
     except Exception:
@@ -66,7 +55,6 @@ def cihaz_kanitlari(ip: str, portlar, seviye: str = "kesif", bulgu_id: str | Non
 
 
 def usb_kanitlari(serial: str, adb_fn=None, kosu: str | None = None) -> list[dict]:
-    """USB Android cihaz için yama/ekran görüntüsü ve şüpheli APK kanıtlarını toplar."""
     from . import kanit_cihaz
     payloads: list[dict] = []
     try:
@@ -82,7 +70,6 @@ def usb_kanitlari(serial: str, adb_fn=None, kosu: str | None = None) -> list[dic
 
 def ev_kanitlari(tara_bilgi: dict, seviye: str = "kesif", zaman_asimi: float = 2.5,
                  kosu: str | None = None) -> list[dict]:
-    """Ev ağı taramasının açık port haritasından bütün cihazların kanıtlarını toplar."""
     acik = ((tara_bilgi or {}).get("ek") or {}).get("acik_port") or {}
     kayitlar: list[dict] = []
     for ip, portlar in acik.items():

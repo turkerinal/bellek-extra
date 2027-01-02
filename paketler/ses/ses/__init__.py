@@ -1,13 +1,3 @@
-"""İsteğe bağlı Türkçe seslendirme (EMA Lightning) — kurulum yardımcıları. Yalnız standart kütüphane.
-
-bellek 0.106.0'a kadar motorun içindeydi (`bellek ses`); artık bu ek pakettir (`ses` komutu). Yollar aynı kaldı, eski
-kurulum yeniden kurulmadan tanınır:
-- ayar `~/.config/bellek/ses.json`, kişisel telaffuz sözlüğü `~/.config/bellek/ses-sozluk.json`
-- sanal ortam ve sunucu kopyası `~/.local/share/bellek/ses/`
-- servis `~/.config/systemd/user/ema-tts.service` (`systemd --user`; root gerekmez)
-
-Sunucu (`ses_sunucu.py`) ayrı sanal ortamda çalışır; bu paket torch içe aktarmaz. Sistem Python'una paket kurulmaz.
-"""
 from __future__ import annotations
 
 import json
@@ -25,9 +15,7 @@ MODEL = "ema-lightning"
 VOICE = "ema"
 STT_MODEL = "tinyasr"
 SUNUCU_STT_DOSYALARI = ("__init__.py", "stt.py", "stt_isci.py", "stt_kilit.json")
-TORCH_INDEX = "https://download.pytorch.org/whl/cpu"  # CPU derlemesi: ~0,2 GB indirme, GPU'ya ihtiyaç yok
-# normalizer-tr: EMA'nın metin normalleştiricisi (ema-lightning yalnız >=0.6 ister). 0.9.0 sıra sayılarını kendisi
-# okur; `ses kur` yeniden çalışınca eski kurulum da yükselir.
+TORCH_INDEX = "https://download.pytorch.org/whl/cpu"
 PIP_PACKAGES = ("ema-lightning", "normalizer-tr>=0.9.0", "soundfile")
 
 
@@ -93,13 +81,11 @@ def unit_text(vpy: str, server: str, port: int, *, hata_bildir: bool = False) ->
 
 
 def openchamber_fields(port: int) -> dict:
-    """OpenChamber → Ayarlar → Ses → Özel (OpenAI uyumlu) alanları (oynatma ayarı arayüzün yerel deposundadır)."""
     return {"Sağlayıcı": "Özel (OpenAI uyumlu)", "Sunucu URL": f"http://127.0.0.1:{int(port)}/v1",
             "TTS modeli": MODEL, "Ses": VOICE}
 
 
 def info(port: int) -> dict | None:
-    """Sunucunun /health yanıtı (ok, loaded, idle_minutes…); sunucu kapalıysa None. Yalnız 127.0.0.1."""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{int(port)}/health", timeout=2) as res:
             d = json.loads(res.read())

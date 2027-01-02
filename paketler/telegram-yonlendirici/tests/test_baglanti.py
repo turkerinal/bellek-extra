@@ -1,4 +1,3 @@
-"""Telegram bağlantı katmanı: takılan el sıkışması kısa kesilir, sonraki adrese geçilir, istek yinelenmez."""
 import socket
 import ssl
 import unittest
@@ -32,14 +31,14 @@ class BaglantiTest(unittest.TestCase):
 
     def test_takilan_adresten_digerine_gecer(self):
         def baglan(n, _adres):
-            if n < 4:  # ilk üç soket takılır
+            if n < 4:
                 raise TimeoutError
         c = self._kur(baglan)
         c.connect()
         self.assertEqual([s.aile for s in self.soketler], [socket.AF_INET6, socket.AF_INET] * 2)
         self.assertTrue(all(s.close.called for s in self.soketler[:3]))
         self.assertIs(c.sock, self.soketler[3])
-        c.sock.settimeout.assert_called_with(35)  # uzun yoklama süresi geri konur
+        c.sock.settimeout.assert_called_with(35)
 
     def test_takilan_tls_yeniden_denenir(self):
         sonuc = iter([TimeoutError(), None])

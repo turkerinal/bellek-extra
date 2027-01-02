@@ -1,13 +1,3 @@
-"""Sessiz gölge STT kıyası ve `ses.model` seçimi (yalnız stdlib).
-
-- `ses.model`: "tinyasr" (varsayılan) | "whisper".
-  "tinyasr" iken ana çözüm `ses stt coz --json` ile yapılır; whisper koşmaz, gölge kendiliğinden durur,
-  arşiv sürer. TinyASR çökerse ya da kurulu değilse o iletide whisper'a düşülür.
-- `ses.golge`: whisper BİTTİKTEN sonra arka iş parçacığında `ses stt coz --json <dosya>` koşar; yanıtı ve
-  yönlendirmeyi hiç geciktirmez. Süreç içi tek kilit (aynı anda bir gölge, kuyruk en çok 3; fazlası günlükte
-  "atlandı", ses yine arşivlenir). Süre ve tepe RAM `golge_isci.py` sarmalayıcısıyla ölçülür.
-"""
-
 from __future__ import annotations
 
 from collections import deque
@@ -43,12 +33,10 @@ uzak_onay_kod_bekliyor = ARSIV.uzak_onay_kod_bekliyor
 
 
 def varsayilan_ses_komutu() -> str:
-    """PATH'te `ses` varsa onu, yoksa `~/.local/bin/ses` yolunu döndürür."""
     return shutil.which("ses") or os.path.expanduser("~/.local/bin/ses")
 
 
 def golge_ayari(ayar: dict) -> dict | None:
-    """Etkin gölge ayarını döndürür; `ses.golge` yoksa ya da kapalıysa None. Eski anahtarlar sessizce yok sayılır."""
     ses = ayar.get("ses") if isinstance(ayar, dict) else None
     if not isinstance(ses, dict):
         return None
@@ -90,7 +78,6 @@ def tinyasr_hazir(ayar: dict, calistir) -> bool:
 
 
 def _tinyasr_ayari(ayar: dict) -> dict:
-    """Ana çözüm `ses.model == 'tinyasr'` için çalıştırma ayarları (ses.golge alanları varsa kullanır)."""
     ses = ayar.get("ses") if isinstance(ayar, dict) else None
     g = ses.get("golge") if isinstance(ses, dict) and isinstance(ses.get("golge"), dict) else {}
     ses_cmd = g.get("ses_komutu")
@@ -104,7 +91,6 @@ def _tinyasr_ayari(ayar: dict) -> dict:
 
 
 def golge_komutu(g: dict, dosya: str | Path, systemd_var: bool | None = None) -> list[str]:
-    """`golge_isci.py` sarmalayıcısı üzerinden `ses stt coz --json <dosya>` komutunu oluşturur."""
     ses_cmd = os.path.expanduser(str(g.get("ses_komutu") or varsayilan_ses_komutu()))
     cmd = [sys.executable, "-I", str(GOLGE_ISCI), "--", ses_cmd, "stt", "coz", "--json", str(dosya)]
     if systemd_var is None:
@@ -120,7 +106,6 @@ def golge_komutu(g: dict, dosya: str | Path, systemd_var: bool | None = None) ->
 
 
 def _durdur(p: subprocess.Popen) -> None:
-    """Önce SIGTERM (systemd-run birimi kapatsın), sonra gerekirse süreç grubuna SIGKILL."""
     try:
         p.terminate()
     except OSError:
@@ -145,7 +130,6 @@ def _durdur(p: subprocess.Popen) -> None:
 
 def alt_surec_calistir(cmd: list[str], sure: float,
                        dur_istegi: threading.Event | None = None) -> tuple[int, str, str]:
-    """Komutu en çok `sure` saniye çalıştırır; aşılırsa durdurup TimeoutError atar."""
     p = subprocess.Popen(
         cmd,
         stdin=subprocess.DEVNULL,
@@ -198,7 +182,6 @@ def alt_surec_calistir(cmd: list[str], sure: float,
 
 
 def _json_oku(cikti: str) -> dict | None:
-    """Tek satırlı ya da çok satırlı (`indent=2`) JSON sözlüğünü okur; önde uyarı varsa atlar."""
     temiz = (cikti or "").strip()
     if not temiz:
         return None
@@ -241,7 +224,6 @@ def tinyasr_coz(
     systemd_var: bool | None = None,
     dur_istegi: threading.Event | None = None,
 ) -> dict:
-    """Tek ses dosyasını `golge_isci.py` → `ses stt coz --json` ile çözer; asla istisna atmaz."""
     t = time.monotonic()
     kos = calistir or alt_surec_calistir
     try:
@@ -278,14 +260,12 @@ def tinyasr_coz(
     except TimeoutError as e:
         return {"metin": None, "sure_sn": None, "sn": round(time.monotonic() - t, 3), "tepe_mb": None,
                 "cikis": -1, "hata": str(e)}
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return {"metin": None, "sure_sn": None, "sn": round(time.monotonic() - t, 3), "tepe_mb": None,
                 "cikis": 127, "hata": f"{type(e).__name__}: {str(e)[:160]}"}
 
 
 class GolgeKuyrugu:
-    """Süreç içi tek kilitli, en çok `KUYRUK_SINIRI` (3) bekleyen iş tutan arka plan gölge kuyruğu."""
-
     def __init__(self, sinir: int = KUYRUK_SINIRI):
         self.sinir = sinir
         self._kilit = threading.Lock()
@@ -304,13 +284,12 @@ class GolgeKuyrugu:
         systemd_var: bool | None = None,
         gunluk=None,
     ) -> threading.Event | None:
-        """Gölge işini kuyruğa ekler ve hemen döner. Kuyruk doluysa günlüğe 'atlandı' yazar ve None döner."""
         with self._kilit:
             if self._calisiyor and len(self._bekleyen) >= self.sinir:
                 if gunluk:
                     try:
                         gunluk("gölge STT atlandı: kuyruk dolu")
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         pass
                 return None
             bitti = threading.Event()
@@ -350,7 +329,7 @@ class GolgeKuyrugu:
             if res["hata"] and gunluk:
                 try:
                     gunluk("gölge STT hatası:", res["hata"])
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
             if isinstance(arsiv, dict) and arsiv.get("dizin") and arsiv.get("sha256"):
                 ARSIV.arsiv_metin_ekle(
@@ -358,11 +337,11 @@ class GolgeKuyrugu:
                     metin=res["metin"], sn=res["sn"], tepe_mb=res["tepe_mb"], cikis=res["cikis"],
                     gunluk=gunluk,
                 )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             if gunluk:
                 try:
                     gunluk("gölge STT işlenemedi:", type(e).__name__)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
         finally:
             bitti.set()
@@ -389,7 +368,6 @@ def ses_coz_ve_kaydet(
     systemd_var: bool | None = None,
     kuyruk: GolgeKuyrugu | None = None,
 ) -> dict:
-    """Ana STT çözümü + arşivleme + whisper sonrası sessiz gölge kuyruklama."""
     model = ses_modeli(ayar, gunluk=gunluk)
     arsiv_acik = ARSIV.arsiv_ayari(ayar) is not None
     golge_cfg = golge_ayari(ayar) if model == "whisper" else None
@@ -415,7 +393,7 @@ def ses_coz_ve_kaydet(
         if gunluk:
             try:
                 gunluk("TinyASR başarısız, whisper'a düşülüyor:", t_res["hata"] or f"çıkış {t_res['cikis']}")
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         w_bas = time.monotonic()
         sonuc = whisper_coz(dosya)

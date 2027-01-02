@@ -1,5 +1,3 @@
-"""Kod taramasında yoksayma listesi: `.guvenlik-yoksay` desenleri hem yerleşik hem dış araç bulgularını eler."""
-
 import unittest
 
 from yardim import Temel

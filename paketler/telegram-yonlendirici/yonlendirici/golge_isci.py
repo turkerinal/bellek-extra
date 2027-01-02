@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""İnce stdlib ölçüm sarmalayıcısı: alt komutu çalıştırır, süre ve RUSAGE_CHILDREN tepe RAM'ini JSON ile döndürür.
-
-Botun kendisi yalnız stdlib kullanır; bu betik transient systemd biriminin içinde çalıştırılarak
-alt süreç ağacının en büyük sürecinin tepe RSS değerini (MB) ölçer.
-Çıktı (stdout, tek JSON satırı):
-{"rc": 0, "stdout": "...", "stderr": "...", "sure_sn": 0.42, "tepe_rss_mb": 128.4}
-"""
 
 from __future__ import annotations
 
@@ -25,7 +18,6 @@ def _rss_mb() -> float | None:
         return None
     if not rss or rss <= 0:
         return None
-    # Linux'ta ru_maxrss KiB, macOS'ta bayttır.
     bolen = (1024.0 * 1024.0) if sys.platform == "darwin" else 1024.0
     return round(rss / bolen, 1)
 

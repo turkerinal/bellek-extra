@@ -1,8 +1,3 @@
-"""guvenlik komut satırı. Varsayılan çıktı kısa özettir (~20 satır); --json tam veri verir.
-
-Çıkış kodları: 0 tamam, 1 hata, 2 izin reddi, bekleyen onay, döngü sınırı ya da kullanım hatası.
-"""
-
 import argparse
 import json
 import os
@@ -23,7 +18,6 @@ def _yaz(args, veri, satirlar):
         print(json.dumps(veri, ensure_ascii=False, indent=1, default=str))
     else:
         for s in satirlar[:AZAMI_SATIR + 2]:
-            # Satırlarda cihaz adı, sayfa başlığı gibi dışarıdan gelen metin olabilir.
             print(" " * (len(s) - len(s.lstrip(" "))) + temiz.metin(s, 4000))
 
 
@@ -31,8 +25,6 @@ def _hata(metin, kod_=1):
     print(f"hata: {metin}", file=sys.stderr)
     return kod_
 
-
-# --- komutlar -------------------------------------------------------------------------------------------
 
 def k_araclar(args):
     liste = araclar.durum()
@@ -111,7 +103,6 @@ def k_cihaz(args):
         return 0
     if args.islem == "sil":
         k = _cihaz_bul(args.ad)
-        # Kimlik MAC'ten türer: yetkiler kalsa cihaz yeniden eklendiğinde sorulmadan geri gelirdi. Önce onlar silinir.
         n = yetki.geri_al(k["id"])
         cihaz.sil(k["id"])
         _yaz(args, {"silindi": k["id"], "geri_alinan_yetki": n}, [f"silindi: {k['ad']} ({n} yetki geri alındı)"])
@@ -129,7 +120,7 @@ def k_yetki(args):
                  for y in yetki.oku()]
         satir = []
         for y in liste:
-            if y["tur"] == yetki.OTO_TUR:  # guvenlik ev blanket onayı: tek tek değil, ağ çapında
+            if y["tur"] == yetki.OTO_TUR:
                 gecit = ", ".join(y.get("gecit") or []) or "?"
                 satir.append(f"ev tam-otomatik blanket onayı · çıkış noktası (modem) {gecit} · süresiz · "
                              "yalnız bu ev ağında, tüm cihazlarda aktif test · geri al: guvenlik ev --sifirla")
@@ -143,7 +134,7 @@ def k_yetki(args):
     servis = cihaz.servis_adi(k, args.servis) if args.servis else None
     if args.islem == "geri-al":
         n = yetki.geri_al(k["id"], servis, args.tur)
-        if not n and (servis or args.tur):  # yanlış yazılan adres "geri alındı" sanılmasın
+        if not n and (servis or args.tur):
             return _hata("bu servis ve tür için verilmiş yetki yok; bakın: guvenlik yetki liste")
         _yaz(args, {"geri_alinan": n}, [f"geri alınan yetki: {n}"])
         return 0
@@ -156,7 +147,6 @@ def k_yetki(args):
         servis = k["servisler"][0]
     y = yetki.hazirla(k, servis, args.tur, args.sure)
     onay.iste(*yetki.onay_metni(k, y))
-    # Onay beklenirken cihaz silinmiş ya da değişmiş olabilir.
     if cihaz.bul(k["id"]) != k:
         raise yetki.YetkiHata("onay beklenirken cihaz kaydı değişti; yetki verilmedi")
     v = yetki.ver(y)
@@ -181,7 +171,6 @@ def _kosu_ciktisi(args, bilgi):
 
 
 def k_kod(args):
-    # Tam yol: göreli yol saklansa `yeniden` başka klasörden çağrıldığında başka projeyi tarardı.
     dizin = os.path.abspath(os.path.expanduser(args.dizin))
     return _kosu_ciktisi(args, kod.tara(dizin))
 
@@ -230,7 +219,6 @@ def _liste_metni(liste, en_cok=6):
 def _fark_satirlari(f):
     satir = []
     if f["yeterli"]:
-        # Arada yalnız `ag kesfet` çalıştıysa iki listenin önceki zamanı farklıdır.
         nelere = [f"önceki keşif {f['onceki_kesif']}"] if f.get("onceki_kesif") else []
         if zamanlar := sorted({x["onceki"] for x in f["karsilastirilan"]}):
             nelere.append(f"önceki port taraması {zamanlar[0]}" + (f" … {zamanlar[-1]}" if zamanlar[1:] else ""))
@@ -277,7 +265,6 @@ def _ag_denetle(args):
     if s["tara"]:
         liste = kosu.bulgular_oku(kosu.kosu_bul(s["tara"]["ad"]))
         s["tara"] = {**s["tara"], "bulgular": liste}
-        # Koşu adı ve hatalar yukarıda; çalışan adımlar raporda. Fark uzunsa bulgu satırları kısalır, rapor yolu kalır.
         en_cok = max(0, min(3, AZAMI_SATIR - len(satir) - 3))
         satir += [x for x in rapor.kisa_ozet(s["tara"], liste, en_cok=en_cok)[1:]
                   if not x.startswith(("çalışan:", "hata:", "atlandı:"))]
@@ -334,7 +321,6 @@ def k_katalog(args):
 
 
 def _oneri_uygula(k: dict, hedef: str | None, parametre: str | None) -> int:
-    """Eşleşen katalog komutunu paket içi CLI ile çalıştırır; her komutun kapsam/onay kuralı aynen işler."""
     kid = k["id"]
     if kid == "operasyon":
         argv = ["operasyon", "baslat"]
@@ -415,7 +401,6 @@ def k_ikili(args):
 
 
 def _parola_al(args) -> str:
-    """Parola yalnız ortam değişkeninden ya da 0600 dosyadan okunur; komut satırına yazılmaz."""
     if getattr(args, "parola_ortam", None):
         p = os.environ.get(args.parola_ortam)
         if not p:
@@ -819,7 +804,6 @@ def k_rapor(args):
         _yaz(args, r, _denetim_rapor_satirlari(r))
         return 0 if r["durum"] == "tamam" else 1
     liste = kosu.bulgular_oku(p)
-    # durum değişmiş olabilir: raporu güncel durumla yeniden yaz
     from . import ayar
     ayar.metin_yaz(p / "rapor.md", rapor.rapor_md(bilgi, liste))
     _yaz(args, {**bilgi, "rapor": str(p / "rapor.md")}, rapor.kisa_ozet(bilgi, liste))
@@ -860,7 +844,6 @@ def k_bellege(args):
 
 
 def calistir_komut(komut: list[str]) -> dict:
-    """kosu.json'daki komutu yeniden çalıştırır; yeni koşu bilgisini döner."""
     p = _ayristirici()
     a = p.parse_args(komut)
     if a.komut == "kod":
@@ -885,9 +868,9 @@ def k_yeniden(args):
                      "(guvenlik denetim baslat <dizin>; önceki denetim otomatik okunur)")
     eski_bilgi = kosu.kosu_oku(p)
     eski = kosu.bulgular_oku(p)
-    komut = [x for x in eski_bilgi.get("komut") or [] if x != "--onay"]  # 0.2 seçeneği
+    komut = [x for x in eski_bilgi.get("komut") or [] if x != "--onay"]
     if eski_bilgi.get("tur") == "kod" and len(komut) > 1:
-        komut[1] = eski_bilgi["hedef"]  # 0.2 göreli yol saklayabiliyordu
+        komut[1] = eski_bilgi["hedef"]
     bilgi = calistir_komut(komut)
     yeni_dizin = kosu.kosu_bul(bilgi["ad"])
     yeni = kosu.bulgular_oku(yeni_dizin)
@@ -895,7 +878,6 @@ def k_yeniden(args):
     duzelen, karsilastirilamayan, yanlis = [], [], []
 
     def dogrulanmis(b):
-        """Testin gerçekten bakabildiği en yeni 0.4 koşusu bu bulguyu gösteriyor mu?"""
         for y in kosu.kosular():
             k = kosu.kosu_oku(y)
             ek = k.get("ek") or {}
@@ -911,7 +893,6 @@ def k_yeniden(args):
         if b["durum"] != "acik" or karsilastir.goruldu(b, gorulen):
             continue
         neden = karsilastir.yanlis_uyari(eski_bilgi, bilgi, b)
-        # "yanlis-pozitif" kalıcıdır; "duzeltildi" ise bulgu gerçekten görülürse yeniden açılır.
         if neden and not dogrulanmis(b):
             kosu.isaretle(b, "duzeltildi", f"yanlış uyarıydı: {neden}", kaynak="yeniden")
             yanlis.append(b["id"])
@@ -931,8 +912,6 @@ def k_yeniden(args):
     _yaz(args, {**bilgi, "duzelen": duzelen, "karsilastirilamayan": karsilastirilamayan, "yanlis_uyari": yanlis}, satir)
     return 1 if bilgi.get("hatalar") else 0
 
-
-# --- denetim ve kum -------------------------------------------------------------------------------------
 
 def _denetim_rapor_satirlari(r: dict) -> list[str]:
     s = [f"denetim durumu: {r['durum']}" + (" (kısmi geçiş)" if r["kismi"] else ""),
@@ -1070,8 +1049,6 @@ def k_kum(args):
     return 0 if r["cikis_kodu"] == 0 else 1
 
 
-# --- ayrıştırıcı ----------------------------------------------------------------------------------------
-
 def _ayristirici():
     ortak = argparse.ArgumentParser(add_help=False)
     ortak.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="tam çıktıyı JSON olarak ver")
@@ -1130,7 +1107,7 @@ def _ayristirici():
 
     a = alt.add_parser("kod", parents=[ortak], help="kod dizini taraması")
     a.add_argument("dizin")
-    a.add_argument("--hizli", action="store_true", help=argparse.SUPPRESS)  # 0.5'ten beri etkisiz; eski koşular taşıyor
+    a.add_argument("--hizli", action="store_true", help=argparse.SUPPRESS)
     a.set_defaults(f=k_kod)
 
     a = alt.add_parser("web", parents=[ortak], help="web uygulaması taraması")
@@ -1427,9 +1404,8 @@ def ana(argv=None) -> int:
     p = _ayristirici()
     args = p.parse_args(argv)
     if threading.current_thread() is threading.main_thread():
-        # Araçlar ayrı oturumda çalışır; çağıran bu süreci sonlandırırsa tarama da kapansın.
         for ad in ("SIGTERM", "SIGHUP"):
-            if hasattr(signal, ad) and signal.getsignal(getattr(signal, ad)) != signal.SIG_IGN:  # nohup
+            if hasattr(signal, ad) and signal.getsignal(getattr(signal, ad)) != signal.SIG_IGN:
                 signal.signal(getattr(signal, ad), _durdur)
     try:
         return args.f(args)

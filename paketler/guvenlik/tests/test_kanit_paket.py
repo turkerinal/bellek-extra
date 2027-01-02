@@ -1,5 +1,3 @@
-"""Kanıt rolleri, alıntı doğrulaması, istek alanı ve çevrimdışı ZIP kanıt paketi."""
-
 import contextlib
 import io
 import json

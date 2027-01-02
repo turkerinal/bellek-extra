@@ -1,5 +1,3 @@
-"""OpenCode arka plan servisine `opencode api` üzerinden erişim (servis keşfi ve kimlik doğrulamayı CLI yapar)."""
-
 from __future__ import annotations
 
 import base64
@@ -21,17 +19,16 @@ class OpenCodeHata(Exception):
 
 
 class ServisHata(Exception):
-    """OpenCode HTTP servisine erişilemedi. Mesaj bilerek geneldir: parola günlüğe/Telegram'a sızmasın."""
+    pass
 
 
 _SERVIS_YOLLARI = ("~/.local/state/opencode/service.json", "~/.config/opencode/service.json")
 _SERVIS_KULLANICI = "opencode"
 SERVIS_ZAMAN_ASIMI = 3.0
-SERVIS_OTURUM_AZAMI = 40  # ayrıntısı okunacak en çok çalışan oturum (panel zaten kısaltır)
+SERVIS_OTURUM_AZAMI = 40
 
 
 def _servis_bilgisi(yollar=None):
-    """service.json'dan (url, parola); bulunamazsa None."""
     for yol in yollar or _SERVIS_YOLLARI:
         try:
             with open(os.path.expanduser(yol), encoding="utf-8") as f:
@@ -45,8 +42,8 @@ def _servis_bilgisi(yollar=None):
 
 
 class _YonlendirmeYok(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
-        return None  # Authorization başlığı yönlendirmeyle başka adrese taşınmaz
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def _http_json(url: str, parola: str, yol: str, zaman_asimi: float) -> dict:
@@ -67,10 +64,6 @@ def _http_json(url: str, parola: str, yol: str, zaman_asimi: float) -> dict:
 
 
 def servis_aktif_listesi(ac=None, zaman_asimi: float = SERVIS_ZAMAN_ASIMI) -> list[dict]:
-    """Doğrudan HTTP ile çalışan oturumlar (yalnız süreç içi `opencode api`'nin gördükleri değil; OpenChamber'da
-    elle açılanlar da gelir). Her oturumun başlığı, modeli, klasörü ve zamanı ayrıca okunur. Erişilemezse ServisHata.
-
-    `ac`: testler için `yol -> yanıt sözlüğü` işlevi; verilmezse service.json'daki adres ve parola kullanılır."""
     if ac is None:
         bilgi = _servis_bilgisi()
         if not bilgi:
@@ -119,10 +112,8 @@ _SAGLAYICI_TOKEN_RE = re.compile(
     r"github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b"
 )
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
-# Anahtar adı: alt çizgili ya da tireli (HTTP başlığı: X-API-Key, X-Auth-Token) biçimler.
 _KV_AD = (r"""(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:API[-_]?KEY|SECRET[-_]?KEY|PRIVATE[-_]?KEY|ACCESS[-_]?TOKEN|"""
           r"""REFRESH[-_]?TOKEN|AUTH[-_]?TOKEN|BOT[-_]?TOKEN|SECRET|PASSWORD|PASSWD|TOKEN)[A-Za-z0-9_-]*""")
-# Tırnak içi değer boşluk içerebilir (PASSWORD="iki kelime"): kapanış tırnağına kadar maskelenir.
 _KV_TIRNAK_RE = re.compile(r"""(?i)(""" + _KV_AD + r"""["']?\s*[:=]\s*)(["'])([^"'\n]{4,}?)\2""")
 _KV_GIZLI_RE = re.compile(r"""(?i)(""" + _KV_AD + r"""["']?\s*[:=]\s*["']?)([^\s"',;}{]{4,})""")
 _COOKIE_RE = re.compile(r"(?i)\b((?:set-)?cookie\s*:\s*)[^\n'\"]+")
@@ -145,7 +136,6 @@ def _kv_tirnak_maskele(m: re.Match) -> str:
 
 
 def _maskele(metin: str, ek_sirlar=()) -> str:
-    """Telegram'a veya oturuma giden metinlerdeki gizli anahtar, token, parola ve PEM bloklarını gizler."""
     s = _PEM_BLOK_RE.sub("[PEM-MASKELENDI]", metin)
     s = _PEM_ACIK_RE.sub("[PEM-MASKELENDI]", s)
     s = _URL_KIMLIK_RE.sub(r"\1***@", s)
@@ -164,7 +154,6 @@ def _maskele(metin: str, ek_sirlar=()) -> str:
 
 
 def _q(parca) -> str:
-    """Yol parçası (oturum/izin kimliği) URL'de kodlanır: "/", "?" ya da ".." başka uca gidemesin."""
     return urllib.parse.quote(str(parca), safe="")
 
 
@@ -178,7 +167,7 @@ class OpenCode:
     def __init__(self, calistir=None, ikili: str = "opencode"):
         self._calistir = calistir or self._alt_surec
         self._ikili = ikili
-        self._klasor: dict[str, str | None] = {}  # oturum → klasör (bekleyen_formlar)
+        self._klasor: dict[str, str | None] = {}
 
     def _alt_surec(self, arglar: list[str], zaman_asimi: float) -> tuple[int, str, str]:
         p = subprocess.run([self._ikili, "api", *arglar], capture_output=True, text=True, errors="replace",
@@ -196,9 +185,8 @@ class OpenCode:
         except subprocess.TimeoutExpired:
             raise OpenCodeHata(f"{yontem} {yol}: zaman aşımı") from None
         except OSError as e:
-            if e.errno == errno.E2BIG:  # gövde komut satırı sınırını aştı (ikili yok sanılmasın)
+            if e.errno == errno.E2BIG:
                 raise OpenCodeHata(f"{yontem} {yol.split('?')[0]}: istek gövdesi çok büyük") from None
-            # ikili yok / çalıştırılamıyor (servis PATH'i)
             raise OpenCodeHata(f"{self._ikili} çalıştırılamadı ({type(e).__name__}); servis PATH'ini denetleyin") from None
         try:
             veri = _ilk_json(out)
@@ -208,11 +196,9 @@ class OpenCode:
             etiket = veri.get("_tag", "") if isinstance(veri, dict) else ""
             msj = veri.get("message", "") if isinstance(veri, dict) else ""
             ham = msj or err.strip() or out.strip() or "hata"
-            # Önce maskele, sonra kısalt: sınırda bölünen bir anahtar desenden kaçmasın.
             raise OpenCodeHata(f"{yontem} {yol.split('?')[0]}: {_maskele(ham)[:200]}", etiket)
         return veri
 
-    # --- oturumlar ---
     def oturumlar(self, dizin: str, sinir: int = 40) -> list[dict]:
         v = self.api("get", "/api/session", sorgu={"directory": dizin, "parentID": "null", "archived": "false",
                                                     "limit": str(sinir), "order": "desc"})
@@ -239,22 +225,18 @@ class OpenCode:
         return d
 
     def modeller(self, dizin: str) -> list[dict]:
-        """Oturumda kullanılabilen sohbet modelleri; her birinde `variants` (efor seçenekleri) olabilir."""
         d = _veri(self.api("get", "/api/model", sorgu={"location[directory]": dizin}), "/api/model")
         if not isinstance(d, list):
             raise OpenCodeHata("/api/model: liste bekleniyordu")
         return d
 
     def model_degistir(self, sid: str, ref: dict) -> None:
-        """Oturumun modelini ve eforunu (`variant`) sonraki model çağrısından itibaren değiştirir."""
         self.api("post", f"/api/session/{_q(sid)}/model", {"model": ref})
 
     def baslik_ver(self, sid: str, baslik: str) -> None:
         self.api("patch", f"/api/session/{_q(sid)}", {"title": baslik})
 
     def gonder(self, sid: str, metin: str, mesaj_id: str | None = None, teslim: str | None = None) -> dict:
-        """teslim: "steer" süren turun sonraki model çağrısından önce araya girer (sunucu varsayılanı), "queue" turun
-        bitmesini bekler. Aynı `mesaj_id` ile yineleme ikinci mesaj eklemez."""
         govde = {"text": metin}
         if teslim:
             govde["delivery"] = teslim
@@ -266,7 +248,6 @@ class OpenCode:
         return d
 
     def mesajlar(self, sid: str, sinir: int = 40, tur: str | None = None, sira: str = "desc") -> list[dict]:
-        """Varsayılan en yeniden eskiye; `tur` ile yalnız bir mesaj türü (user, assistant, idle…)."""
         d = _veri(self.api("get", f"/api/session/{_q(sid)}/message",
                            sorgu={"limit": str(sinir), "order": sira, "type": tur}), f"/api/session/{_q(sid)}/message")
         if not isinstance(d, list):
@@ -274,7 +255,6 @@ class OpenCode:
         return d
 
     def mesaj_sayfasi(self, sid: str, sinir: int = 100, imlec: str | None = None) -> tuple[list[dict], str | None]:
-        """En yeniden eskiye bir sayfa ve daha eski sayfanın imleci (yoksa None)."""
         sorgu = {"limit": str(sinir), "cursor": imlec} if imlec else {"limit": str(sinir), "order": "desc"}
         v = self.api("get", f"/api/session/{_q(sid)}/message", sorgu=sorgu)
         if not isinstance(v, dict):
@@ -299,7 +279,6 @@ class OpenCode:
         return sonuc
 
     def servis_aktif(self) -> list[dict]:
-        """Çalışan oturumların ayrıntıları (doğrudan HTTP; OpenChamber'da elle açılanlar da gelir)."""
         return servis_aktif_listesi()
 
     def gelen_kutusu(self, sid: str) -> list[dict]:
@@ -318,7 +297,6 @@ class OpenCode:
         return d if isinstance(d, list) else []
 
     def form(self, sid: str, form_id: str) -> dict:
-        """Tek form ve durumu (`state.status`: pending, answered, cancelled)."""
         yol = f"/api/session/{_q(sid)}/form/{_q(form_id)}"
         d = _veri(self.api("get", yol), yol)
         if not isinstance(d, dict):
@@ -329,8 +307,6 @@ class OpenCode:
         self.api("post", f"/api/session/{_q(sid)}/form/{_q(form_id)}/reply", {"answer": yanit})
 
     def bekleyen_formlar(self, dizinler) -> list[dict]:
-        """Yanıt bekleyen formlar. /api/form klasör başınadır: verilen klasörler ve çalışan oturumlarınkiler
-        sorulur (soru bekleyen oturum çalışır sayılır; alt ajanlar da listededir)."""
         klasorler = dict.fromkeys(d for d in dizinler if d)
         for sid in self.calisanlar():
             if sid not in self._klasor:
@@ -347,8 +323,6 @@ class OpenCode:
         return list(sonuc.values())
 
     def durdur(self, sid: str) -> bool:
-        """Oturumun çalışan turunu keser (session.interrupt). True: bir tur gerçekten durduruldu; False: çalışan
-        bir şey yoktu. Yanıt beklenen biçimde değilse OpenCodeHata (sessizce "durdu" sanılmasın)."""
         v = self.api("post", f"/api/session/{_q(sid)}/interrupt", {})
         if not isinstance(v, dict) or not isinstance(v.get("interrupted"), bool):
             raise OpenCodeHata(f"/api/session/{_q(sid)}/interrupt: beklenmeyen yanıt")
@@ -356,7 +330,6 @@ class OpenCode:
 
 
 def hata_ozeti(mesaj: dict, azami: int = 300) -> str:
-    """Bir OpenCode iletisinin hata nedenini kısa, maskelenmiş tek satır olarak döndürür (yoksa boş)."""
     if not isinstance(mesaj, dict):
         return ""
     e = mesaj.get("error")
@@ -384,7 +357,6 @@ def hata_ozeti(mesaj: dict, azami: int = 300) -> str:
 
 
 def ucretsiz_model(m: dict) -> bool:
-    """Ücretsiz sohbet modeli: opencode/opencode-go sağlayıcısında tüm ücret dilimleri sıfır (ya da adı -free)."""
     if not isinstance(m, dict):
         return False
     if m.get("providerID") not in ("opencode", "opencode-go"):
@@ -398,8 +370,6 @@ def ucretsiz_model(m: dict) -> bool:
 
 
 def efor_duzelt(ref: dict, model: dict | None) -> tuple[dict, str | None]:
-    """Model tanımındaki efor (variant) seçeneklerine göre ref'i düzeltir: desteklenmeyen efor GÖNDERİLMEZ.
-    Geçersiz/olmayan efor sessizce atılmaz; ikinci değer olarak kullanıcıya söylenecek kısa uyarı döner."""
     r = {k: v for k, v in (ref or {}).items() if k in ("providerID", "id", "variant") and v}
     v = r.get("variant")
     if not v or not isinstance(model, dict):
@@ -421,7 +391,6 @@ def efor_duzelt(ref: dict, model: dict | None) -> tuple[dict, str | None]:
 
 
 def son_metin(mesaj: dict) -> str:
-    """Asistan mesajının metin parçaları (düşünme ve araç parçaları hariç)."""
     return "".join(p.get("text", "") for p in mesaj.get("content") or [] if p.get("type") == "text").strip()
 
 
@@ -431,7 +400,6 @@ def ozet(oturum: dict) -> str:
 
 
 def son_etkinlik(oturum: dict) -> float:
-    """ms. OpenChamber'ın tur bitişi varsa o (time.updated meta güncellemelerinde de değişir), yoksa updated."""
     oc = ((oturum.get("metadata") or {}).get("openchamber") or {})
     t = oturum.get("time") or {}
     return max((oc.get("turn") or {}).get("endedAt") or 0, t.get("busy") or 0, t.get("created") or 0) or t.get("updated") or 0
@@ -445,21 +413,11 @@ AKTIF_TIPLER = ("running", "busy", "working")
 
 
 def aktif_tip_calisiyor(tip) -> bool:
-    """/api/session/active kaydındaki tür çalışan mı? None (tür verilmemiş) çalışıyor sayılır."""
     return tip is None or tip in AKTIF_TIPLER
 
 
 def oturum_calisiyor_mu(o: dict, *, servis_kaydi: bool = False, simdi: float | None = None,
                         bayat_sn: float | None = None) -> bool:
-    """Oturum gerçekten çalışıyor mu? Telegram /calisan ile asistan-oc (liste/durum) aynı kuralı paylaşır.
-
-    `servis_kaydi=True`: canlı aktif listeden (/api/session/active ya da CLI kilidi/kuyruğu) geldi.
-    OpenCode'da `time.busy` turun başlangıç damgasıdır (uzun turlarda güncellenmez), bu nedenle canlı
-    aktif kayıtta `busy` yaşı kesmesi uygulanmaz; yalnız pasif tip, bitmiş tur (`idle > busy`) veya
-    kapalı OpenChamber durumu elenir.
-    `servis_kaydi=False`: aktif listede olmayan yedek kayıt (ör. botun izlediği işler); taze `busy`
-    damgası zorunludur ve `bayat_sn` verildiyse bundan eski damga bayat sayılır.
-    """
     if not isinstance(o, dict) or not o.get("id"):
         return False
     if not aktif_tip_calisiyor(o.get("_aktif_tip")):
@@ -472,7 +430,7 @@ def oturum_calisiyor_mu(o: dict, *, servis_kaydi: bool = False, simdi: float | N
     busy_var = isinstance(busy, (int, float)) and not isinstance(busy, bool) and busy > 0
     idle_var = isinstance(idle, (int, float)) and not isinstance(idle, bool) and idle > 0
     if busy_var and idle_var and idle > busy:
-        return False  # tur bitti; busy damgası önceki tura ait
+        return False
     if servis_kaydi:
         return True
     if not busy_var:

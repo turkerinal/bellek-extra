@@ -1,5 +1,3 @@
-"""SIGTERM uzun yoklamayı (getUpdates) beklemeden botu kapatmalı; yoksa systemd 10 sn sonra SIGKILL atar
-ve OnFailure hata bildirimi tetiklenir."""
 import os
 import signal
 import threading
@@ -10,8 +8,6 @@ from test_denetim import Ortam
 
 
 class UzunYoklamaTG:
-    """getUpdates'i taklit eder: sinyal gelse de uyumayı sürdürür (PEP 475: EINTR sonrası yeniden dener)."""
-
     def __init__(self, tg):
         self._tg = tg
 
@@ -26,7 +22,7 @@ class UzunYoklamaTG:
 class KapanisTest(Ortam):
     def test_sigterm_uzun_yoklamayi_keser(self):
         self.bot.tg = UzunYoklamaTG(self.tg)
-        self.bot.izlemeleri_surdur = lambda: 0  # izleme iş parçacıkları açılmasın
+        self.bot.izlemeleri_surdur = lambda: 0
         eski = signal.getsignal(signal.SIGTERM)
         zamanlayici = threading.Timer(0.3, lambda: os.kill(os.getpid(), signal.SIGTERM))
         try:

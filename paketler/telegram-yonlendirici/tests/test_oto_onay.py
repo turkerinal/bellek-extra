@@ -1,5 +1,3 @@
-"""Tam yetkide asistanın onay sorusu kendiliğinden onaylanır; yetkinin asistanın işlerini kapsaması."""
-
 import json
 import threading
 import time
@@ -32,7 +30,6 @@ class OtoOnayTest(test_komut.DugmeTest):
                  "gonderim_ms": 0, "basla": time.time(), **kayit_eki}
         once = len(self.tg.giden)
         self.assertTrue(self.bot._yanit_teslim(kayit, cevap, "succeeded", f"a{self.n}"))
-        # Onay iletisini yollayan arka plan işi araya girebilir: yalnız yanıtın kendisine bak.
         yeni = self.tg.giden[once:]
         return next((m for m in yeni if cevap[:12] in m["metin"] and "Soru: «" not in m["metin"]), yeni[0])
 
@@ -127,7 +124,7 @@ class OtoOnayTest(test_komut.DugmeTest):
 
     def test_kendiliginden_acilan_turda_onaylanmaz(self):
         self.bot.tam_yetki_ver("ses_cat")
-        self.assertTrue(self.yanit(SORU + ISARET, basla=None)["dugmeler"])  # araya giren ileti ölçülemez
+        self.assertTrue(self.yanit(SORU + ISARET, basla=None)["dugmeler"])
         self.assertFalse(self.yanit(SORU + ISARET)["dugmeler"])
 
     def test_is_sonucu_govdesi_isaret_ve_bot_notu_tasiyamaz(self):
@@ -139,7 +136,6 @@ class OtoOnayTest(test_komut.DugmeTest):
         self.assertNotIn("[[onay", govde)
         self.assertNotIn("[Bot notu", govde)
 
-    # --- denetim 0.23.2: iş sonucu, "hayır", yarım kalan onay
     def guncelle(self, **alan):
         self.bot.isle({"update_id": 900 + len(self.tg.giden) + self.n, "message": {
             "message_id": 700 + self.n, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, **alan}})
@@ -149,7 +145,7 @@ class OtoOnayTest(test_komut.DugmeTest):
         self.assertTrue(self.yanit(SORU + ISARET, kaynak_is="ses_x")["dugmeler"])
         self.assertTrue(self.bot._is_sonucu_ilet({"sid": "ses_x", "baslik": "iş", "mid": 5}, "bitti", "succeeded"))
         self.durum.v["izlenen"] = {}
-        self.assertTrue(self.yanit(SORU + ISARET)["dugmeler"])  # dolaylı: araya kullanıcı iletisi girmedi
+        self.assertTrue(self.yanit(SORU + ISARET)["dugmeler"])
         self.assertEqual(self.onaylar(), [])
         self.bot._asistana_ilet("devam", 9, ham="devam")
         self.assertFalse(self.yanit(SORU + ISARET)["dugmeler"])
@@ -254,7 +250,7 @@ class OtoOnayTest(test_komut.DugmeTest):
 
     def test_yarim_kalan_onay_yeniden_baslayinca_sorulur(self):
         self.bot.tam_yetki_ver("ses_cat")
-        self.bot._oto_onayla = lambda *a: None  # bot tam burada kapandı
+        self.bot._oto_onayla = lambda *a: None
         self.yanit(SORU + ISARET)
         self.bot.izlemeleri_surdur()
         self.assertTrue(self.tg.duzenlenen[-1][2])
@@ -276,8 +272,8 @@ class KapsamTest(test_komut.DugmeTest):
     test_vazgec_calistirmaz = None
 
     def kuyruk(self, **k):
-        k.setdefault("t", time.time())  # asistan-oc her kayda açılış zamanını yazar
-        if k.get("tur") == "ac":  # asistan-oc'un şimdi açtığı oturum
+        k.setdefault("t", time.time())
+        if k.get("tur") == "ac":
             self.oc.liste[:] = [s for s in self.oc.liste if s["id"] != k["sid"]]
             self.oc.liste.append({"id": k["sid"], "time": {"created": int(time.time() * 1000) + 1}})
         yol = self.durum.yol.parent / B.KUYRUK_ADI
@@ -297,11 +293,11 @@ class KapsamTest(test_komut.DugmeTest):
         self.kuyruk(tur="gonder", sid="ses_kullanicinin", mesaj_id="m2", metin="x")
         self.kuyruk(tur="bitince", sid="ses_kullanicinin2", id="e1", metin="x")
         self.kuyruk(tur="bitince-iptal", id="e1")
-        bitis = self.bot.tam_yetki_ver("ses_asistan", 2)  # yenileme kapsamı korur
+        bitis = self.bot.tam_yetki_ver("ses_asistan", 2)
         self.assertEqual(self.bot.tam_yetki_bitis("ses_is"), bitis)
         for s in ("ses_once", "ses_gec_okunan", "ses_kullanicinin", "ses_kullanicinin2"):
             self.assertIsNone(self.bot.tam_yetki_bitis(s), s)
-        self.bot.tam_yetki_al("ses_is")  # işte kapatılan yetki o işe yeniden yazılınca geri gelmez
+        self.bot.tam_yetki_al("ses_is")
         self.kuyruk(tur="gonder", sid="ses_is", mesaj_id="m3", metin="x")
         self.assertIsNone(self.bot.tam_yetki_bitis("ses_is"))
 
@@ -330,7 +326,7 @@ class KapsamTest(test_komut.DugmeTest):
         self.assertNotIn("ses_eski", self.durum.v.get("yetki_kapsami") or {})
 
     def test_kapsam_sonraki_yetkiye_tasinmaz(self):
-        self.durum.v["kapsam"] = {"ses_eski": "ses_asistan"}  # 0.23.2 kaydı
+        self.durum.v["kapsam"] = {"ses_eski": "ses_asistan"}
         for bitir in (lambda: self.bot.tam_yetki_al("ses_asistan"),
                       lambda: self.durum.v["tam_yetki"].update(ses_asistan=time.time() - 1)):
             self.bot.tam_yetki_ver("ses_asistan")

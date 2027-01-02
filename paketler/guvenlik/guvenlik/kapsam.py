@@ -1,13 +1,3 @@
-"""Kapsam bekçisi: ağ ve web komutları yalnız kapsam listesindeki hedeflere gider.
-
-Hedef türleri: dizin, url, host, ip, cidr. Özel ağlar (RFC1918, loopback, link-local, ULA) ve yerel ad
-uzantıları (.local, .lan, .home.arpa, .internal, tek etiketli adlar) `--genel` istemez. Genel hedef yalnız
-kullanıcı sahipliğini beyan edip `--genel` verdiğinde eklenir.
-
-Ad çözümlemesi yapılmaz: bir alan adı yalnız aynı adla (ya da onu kapsayan URL kaydıyla) eşleşir; IP/CIDR kaydı
-bir alan adını kapsamaz.
-"""
-
 import ipaddress
 import json
 import os
@@ -21,8 +11,6 @@ from . import ayar
 
 SEVIYELER = ("pasif", "kesif", "aktif")
 AZAMI_HEDEF = 200
-# Yolda kodlanmadan kalanlar. Kayıttaki yol kodludur: yeniden okununca aynı yolu vermeli. Virgül ve `*` da kodlanır,
-# araçlar bunları hedef listesi ya da deneme noktası sayabilir.
 YOL_ACIK = "/:@!$&'()+;="
 
 OZEL_AGLAR = [ipaddress.ip_network(a) for a in (
@@ -36,7 +24,7 @@ AD_DESENI = re.compile(rf"^(?=.{{1,253}}$){_ETIKET}(?:\.{_ETIKET})*\.?$")
 
 
 class KapsamHata(Exception):
-    """Kapsam bekçisinin reddi; CLI bunu çıkış kodu 2 ile bildirir."""
+    pass
 
 
 def seviye_sira(seviye: str) -> int:
@@ -49,27 +37,17 @@ KONTROL_KARAKTERI = re.compile(r"[\x00-\x20\x7f]")
 
 
 def _kontrol(hedef: str) -> None:
-    """Satır sonu, sekme, boşluk, kontrol karakteri: araçlara giden hedefte hiçbiri olamaz.
-
-    Aksi halde `kapsam.dogrula` ilk satırı doğrulayıp araç ikinci hedefi görebilir (CRLF enjeksiyonu).
-    """
     if KONTROL_KARAKTERI.search(hedef) or not hedef.isprintable():
         raise KapsamHata(f"geçersiz hedef (kontrol karakteri/boşluk): {hedef!r}")
 
 
 def _ad_denetle(host: str) -> None:
-    """Ad ya da IP olmayan her şey reddedilir.
-
-    Araçlar virgülü hedef listesi sayar ("http://a,b.localhost/"); sistem çözücüsü 134744072 ya da 0x08080808
-    gibi sayısal adları IP'ye çevirir.
-    """
     if not AD_DESENI.fullmatch(host) or re.fullmatch(r"[0-9]+|0[xX][0-9a-fA-F]*", host.rstrip(".").rsplit(".", 1)[-1]):
         raise KapsamHata(f"geçersiz ad: {host!r} (IP adresini açık yazın, Türkçe harfli alan adının xn-- biçimini "
                          "verin)")
 
 
 def _yolu_normalize(yol: str) -> str:
-    """Yüzde kodunu çözer, `..`/`.`/çift eğik çizgiyi normalize eder."""
     cozulmus = unquote(yol or "/")
     normal = posixpath.normpath(cozulmus if cozulmus.startswith("/") else "/" + cozulmus)
     if normal.startswith("//"):
@@ -78,9 +56,8 @@ def _yolu_normalize(yol: str) -> str:
 
 
 def hedef_coz(hedef: str) -> dict:
-    """Hedef metnini türüne ayırır. Dönüş: {"tur", "deger", "host", "ip", "ag", "url"}."""
     ham = hedef or ""
-    _kontrol(ham)  # baştaki/sondaki boşluk ve satır sonu da reddedilir; kırpıp kabul etmeyiz
+    _kontrol(ham)
     h = ham.strip()
     if not h:
         raise KapsamHata("boş hedef")
@@ -107,7 +84,6 @@ def hedef_coz(hedef: str) -> dict:
         sorgu = f"?{p.query}" if p.query else ""
         return {"tur": "url", "deger": f"{p.scheme}://{_host_port(host, ip)}:{port}{quote(yol, safe=YOL_ACIK)}{sorgu}",
                 "sema": p.scheme, "host": host, "port": port, "yol": yol, "sorgu": sorgu, "ip": ip}
-    # Klasör yalnız yol gibi yazılınca klasördür: "8.8.8.0" adlı bir klasör, o ağı onaysız kapsama sokardı.
     if h.startswith(("/", ".", "~")):
         yol = Path(os.path.expanduser(h)).resolve()
         return {"tur": "dizin", "deger": str(yol), "yol": yol}
@@ -126,7 +102,7 @@ def hedef_coz(hedef: str) -> dict:
 
 
 def _ip_mi(metin):
-    if "%" in metin:  # IPv6 bölge eki serbest metindir: ::1%x,192.168.1.1
+    if "%" in metin:
         return None
     try:
         return ipaddress.ip_address(metin.strip("[]"))
@@ -139,7 +115,6 @@ def _host_port(host, ip):
 
 
 def ozel_mi(c: dict) -> bool:
-    """Hedef özel ağda mı (ya da yerel bir dizin mi)?"""
     tur = c["tur"]
     if tur == "dizin":
         return True
@@ -183,7 +158,7 @@ def yaz(veri: dict):
 
 def hazirla(hedef: str, seviye: str | None = None, notu: str = "", genel: bool = False) -> dict:
     c = hedef_coz(hedef)
-    if c["tur"] == "url" and ("?" in hedef or "#" in hedef):  # eşleşme sorguya bakmaz; metin dar bir izin gösterirdi
+    if c["tur"] == "url" and ("?" in hedef or "#" in hedef):
         raise KapsamHata("kapsam URL'sinde sorgu (?) ya da parça (#) olamaz; yalnız adres ve yol verin")
     if c["tur"] != "dizin" and len(c["deger"]) > AZAMI_HEDEF:
         raise KapsamHata(f"hedef en çok {AZAMI_HEDEF} karakter olabilir")
@@ -204,7 +179,7 @@ def hazirla(hedef: str, seviye: str | None = None, notu: str = "", genel: bool =
     if seviye == "aktif":
         raise KapsamHata("kapsam aktif test izni vermez: cihazı ve servisini kaydedip yetki verin "
                          "(guvenlik cihaz ekle ... --servis <url>, sonra guvenlik yetki ver)")
-    if notu and not notu.isprintable():  # onay sorusunda sahte satır üretebilir
+    if notu and not notu.isprintable():
         raise KapsamHata("not satır sonu ya da görünmez karakter içeremez")
     kayit = {"hedef": c["deger"], "tur": c["tur"], "seviye": seviye, "ozel": ozel,
              "genel_beyan": bool(genel and not ozel), "not": notu or "",
@@ -213,7 +188,6 @@ def hazirla(hedef: str, seviye: str | None = None, notu: str = "", genel: bool =
 
 
 def onay_gerekir(kayit: dict) -> bool:
-    """Klasör ve bu makinenin kendi adresleri dışında her yeni hedef kullanıcı onayı ister."""
     return kayit["tur"] != "dizin" and not loopback_mi(hedef_coz(kayit["hedef"]))
 
 
@@ -289,10 +263,9 @@ def _eslesir(kayit: dict, c: dict) -> bool:
 
 
 def dogrula(hedef: str, seviye: str) -> dict:
-    """Hedefe `seviye` düzeyinde gidilebilir mi? Değilse KapsamHata. Dönüş: en yüksek izinli eşleşen kayıt."""
     istenen = seviye_sira(seviye)
     c = hedef_coz(hedef)
-    if seviye == "aktif":  # 0.2'den kalan "aktif" kayıtlar da izin sayılmaz
+    if seviye == "aktif":
         raise KapsamHata("kapsam kaydı aktif test izni vermez")
     eslesen = [k for k in oku()["hedefler"] if _eslesir(k, c)]
     if not eslesen:
@@ -306,11 +279,6 @@ def dogrula(hedef: str, seviye: str) -> dict:
 
 
 def host_kapsamda(host: str, port: int | None, seviye: str = "pasif") -> bool:
-    """Host+port kapsamda mı (yol gözetilmez)?
-
-    TLS gibi port düzeyinde çalışan adımlar tek bir yola değil sunucuya bağlanır. URL kaydı varsa
-    host ve port eşleşmesi yeter; kaydın izinli üst seviyesi yine uygulanır.
-    """
     istenen = seviye_sira(seviye)
     aday = {"tur": "host", "deger": host, "host": host.lower().rstrip("."), "ip": _ip_mi(host)}
     for k in oku()["hedefler"]:

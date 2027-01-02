@@ -1,5 +1,3 @@
-"""Dış araç adımı: araç yoksa atla, varsa çalıştır, ham çıktıyı sakla, ayrıştır."""
-
 import os
 import re
 from pathlib import Path
@@ -7,14 +5,11 @@ from pathlib import Path
 from . import araclar, ayar, ayristicilar
 
 
-# Bulgu bulunca 1 dönenler; ötekilerde 1 hatadır.
 BULGUDA_BIR = ("osv-scanner", "bandit", "nikto", "testssl")
-# Aracın 0 koduyla ve geçerli çıktıyla bittiği hâlde taramayı yarıda kestiğini söyleyen satırlar.
 YARIDA = {"nikto": re.compile(r'maximum execution time|Error limit \(\d+\) reached|"id"\s*:\s*"FAIL"')}
 
 
 def sinirli(kalan: float | None) -> int:
-    """Araç süresi: yetkinin kalan süresini aşamaz."""
     return zaman_asimi() if kalan is None else max(1, min(zaman_asimi(), int(kalan)))
 
 
@@ -28,11 +23,6 @@ def zaman_asimi() -> int:
 def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool = False, kok=None,
          ayristirici: str | None = None, basarili_kodlar=None, sure_siniri: int | None = None,
          ek_ortam: dict[str, str] | None = None, cwd: str | None = None, kanit=None) -> list[dict]:
-    """`argv_kur(yol) -> list[str]`; `cikti` aracın yazdığı (ya da stdout'un kaydedildiği) dosya.
-
-    `kanit() -> bool`: hedefin tarama boyunca yanıt verdiğini gösterir; kanıt yoksa bulgular kalır ama adım hata
-    sayılır (kimi araç yanıtsız hedefte de 0 döner; `tamam` sayılsaydı eski bulgular düzelmiş görünürdü).
-    """
     if not araclar.bul(ad):
         kosu.atla(ad, f"{ad} yok")
         return []
@@ -43,7 +33,7 @@ def arac(kosu, ad: str, argv_kur, cikti: Path, hedef: str, stdout_dosyaya: bool 
             kosu.adimlar.pop()
             kosu.hata(ad, "hedefin tarama boyunca yanıt verdiği doğrulanamadı; bulgu çıkmaması temiz demek değil")
         return bulgular
-    except OSError as e:  # disk dolmuş ya da klasör yazılamaz olabilir; öteki adımların sonucu kaybolmasın
+    except OSError as e:
         kosu.hata(ad, f"sonuç dosyası yazılamadı ({e.strerror})")
         return []
 
@@ -63,7 +53,7 @@ def _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, ba
     if r["zaman_asimi"]:
         kosu.hata(ad, "zaman aşımı")
     if cikti.is_file():
-        try:  # araç kendi umask'iyle yazmış olabilir; ham dosyalar sır içerebilir
+        try:
             os.chmod(cikti, 0o600)
         except OSError:
             pass
@@ -76,11 +66,10 @@ def _arac(kosu, ad, argv_kur, cikti, hedef, stdout_dosyaya, kok, ayristirici, ba
             return []
     elif r["stdout"]:
         metin = r["stdout"]
-    if ad == "osv-scanner" and r["kod"] == 128:  # taranacak bağımlılık dosyası yok
+    if ad == "osv-scanner" and r["kod"] == 128:
         kosu.tamam(ad, r["sure"], 0, "bağımlılık dosyası yok")
         return []
-    if r["kod"] not in basarili_kodlar and not r["zaman_asimi"]:  # süre dolduysa o ana kadarki bulgular kalır
-        # Kısmi çıktı olsa da araç hata kodu verdiyse sonuç "temiz" sayılmaz.
+    if r["kod"] not in basarili_kodlar and not r["zaman_asimi"]:
         son = (r["stderr"].strip().splitlines() or ["?"])[-1]
         kosu.hata(ad, f"çıkış kodu {r['kod']}: {son}")
         return []

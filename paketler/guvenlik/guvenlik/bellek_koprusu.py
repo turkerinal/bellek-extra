@@ -1,9 +1,3 @@
-"""bellek köprüsü: eşik üstü açık bulguları `bellek task add "guvenlik: …"` ile görev yazar; düzeltme özeti.
-
-bellek komutu sırasıyla: GUVENLIK_BELLEK ortam değişkeni, ayar.json'daki `bellek_komutu`, ayar.json'daki
-`bellek_vault` içindeki `./bellek`, PATH'teki `bellek`. Aynı parmak izi ikinci kez yazılmaz (durum.json).
-"""
-
 import os
 import shlex
 import shutil
@@ -66,7 +60,6 @@ def bellege_yaz(kosu_adi: str | None = None, esik: str = "yuksek", kuru: bool = 
 
 
 def duzeltme_ozeti(bid: str, devret: bool = False, ajan: str = "opencode") -> dict:
-    """Kodlama ajanına verilecek kısa, kendi kendine yeten düzeltme özeti."""
     b, p = kosu.bulgu_bul(bid)
     if b is None:
         raise FileNotFoundError(f"bulgu bulunamadı: {bid}")

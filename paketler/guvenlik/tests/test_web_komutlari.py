@@ -1,5 +1,3 @@
-"""Dış araçlara verilen komutlar: yönlendirme kapatma ve kapsam dışına çıkmama."""
-
 import json
 import threading
 import http.server
@@ -72,7 +70,7 @@ class DisAracKomutlari(Temel):
         bilgi = web.tara(self.url(), "aktif")
         self.assertFalse(iz.exists())
         self.assertTrue(any(h.startswith("nikto: izin") for h in bilgi["hatalar"]))
-        self.assertGreater(bilgi["bulgu_sayisi"], 0)  # o ana kadarki bulgular kaybolmaz
+        self.assertGreater(bilgi["bulgu_sayisi"], 0)
 
     def test_araca_giden_hedef_ikinci_hedef_tasiyamaz(self):
         h = web.arac_hedefi(self.kok() + "x,192.168.1.0/24?id=1,2*&u=http://a/%0Ab")
@@ -146,7 +144,7 @@ open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
         self.cihaz(servisler=[self.kok()], turler=["web-tarama"])
         web.tara(self.url(), "aktif")
         argv = json.loads(kayit.read_text(encoding="utf-8"))
-        self.assertFalse([a for a in argv if "redirect" in a or a == "-r"])  # izlememek varsayılan, bayrağı yok
+        self.assertFalse([a for a in argv if "redirect" in a or a == "-r"])
 
     def test_dis_araclar_yalniz_kapsamdaki_hedefi_alir(self):
         kayit = self._argv_kaydet("nikto", "-o")
@@ -202,13 +200,13 @@ open({str(kayit)!r}, "w").write(json.dumps(sys.argv))
             with mock.patch.object(araclar, "bul", lambda ad: ad), mock.patch.object(web, "_zap_komutu", lambda: "zap"), \
                     mock.patch.object(araclar, "calistir", side_effect=calistir), \
                     mock.patch.object(web, "_yanit_veriyor", return_value=True) as canli, \
-                    mock.patch.object(sinir, "denetle"):  # aynı sonuçsuz komut bilerek yineleniyor
+                    mock.patch.object(sinir, "denetle"):
                 adimlar = web.tara(self.url(), "aktif", parametre="id")["adimlar"]
             return {a["ad"] for a in adimlar if a["durum"] == "tamam"}
 
         self.assertLessEqual({"zaproxy", "nikto", "gobuster", "sqlmap"}, tara())
         self.assertNotIn("zaproxy", tara(site="[]"))
-        self.assertFalse({"nikto", "gobuster", "sqlmap"} & tara(dusen="nikto"))  # tarama sırasında çöktü
+        self.assertFalse({"nikto", "gobuster", "sqlmap"} & tara(dusen="nikto"))
 
     def test_yanit_veriyor(self):
         kapsam.ekle(kapsam.hazirla(self.kok(), "kesif"))

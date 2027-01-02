@@ -1,5 +1,3 @@
-"""Metin temizliği ve HTML DOM ayrıştırıcısı testleri."""
-
 import unittest
 
 from surucu import html_dom

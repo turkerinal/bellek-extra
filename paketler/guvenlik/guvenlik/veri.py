@@ -1,10 +1,3 @@
-"""Veri ve hesap katmanı: bu makinedeki dosyaların ve saklı kimlik bilgilerinin salt-okunur denetimi.
-
-Ağa çıkmaz, onay istemez (yalnız kullanıcının kendi ev klasörünü okur, `yerel` gibi). Sır değeri hiçbir zaman
-diske ya da rapora yazılmaz: yalnız dosya yolu, izin ve satır numarası raporlanır; bilinen belirteçler maskelenir.
-Bulgu öneki `veri-` (veriler/yedekler) ya da `hesap-` (hesaplar/parolalar); operasyon bunları ilgili katmana koyar.
-"""
-
 import os
 import stat
 from pathlib import Path
@@ -14,7 +7,6 @@ from .kosu import Kosu
 
 HEDEF = "veri"
 
-# Düz metin kimlik bilgisi tutabilen yaygın dosyalar (ev klasörüne göreli).
 _KIMLIK_DOSYALARI = (
     (".git-credentials", "Git düz metin kimlik bilgileri", "hesap-git-credentials"),
     (".netrc", "netrc düz metin parola/oturum bilgisi", "hesap-netrc"),
@@ -28,7 +20,6 @@ _GIZLI_DIZINLER = (".ssh", ".gnupg", ".aws", ".config/gh")
 _GIZLI_UZANTILAR = (".pem", ".key", ".p12", ".pfx")
 _GECMIS_DOSYALARI = (".bash_history", ".zsh_history", ".python_history", ".node_repl_history")
 
-# Geçmişte ve dosyalarda bilinen sır biçimleri; sır değeri raporlanmaz, yalnız varlığı ve yeri.
 _SIR_DESENLERI = (
     ("github", r"\bgh[pousr]_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{40,}\b"),
     ("aws", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
@@ -51,7 +42,6 @@ def _grup_diger_acik(mode: int) -> bool:
 
 
 def _b(kural: str, ciddiyet: str, baslik: str, konum: str, aciklama: str, kanit: str = "") -> dict:
-    # Rapor yalnız bulguyu yazar (ev/usb gibi); oneri alanı boş kalır.
     return bulgu.yeni("yerlesik", "sir" if kural.startswith("hesap-") else "yapilandirma", ciddiyet, baslik, konum,
                       HEDEF, kural=kural, aciklama=aciklama, kanit=kanit)
 
@@ -103,7 +93,6 @@ def ssh_izin_bulgulari(ev: Path) -> list[dict]:
 
 
 def _parolasiz_mi(yol: Path) -> bool:
-    """ssh-keygen ile parolasız özel anahtar mı? (Yalnız genel anahtar türetilir; sır değeri okunmaz/yazılmaz.)"""
     if not araclar.bul("ssh-keygen"):
         return False
     try:
@@ -143,7 +132,6 @@ def kimlik_dosyasi_bulgulari(ev: Path) -> list[dict]:
 
 
 def _desen_bul(icerik: str) -> list[tuple[str, int]]:
-    """İçerikte bilinen sır biçimlerini arar; (tür, satır numarası) döner. Değer döndürmez."""
     import re
     sonuc = []
     satirlar = icerik.splitlines()
@@ -157,7 +145,6 @@ def _desen_bul(icerik: str) -> list[tuple[str, int]]:
 
 
 def gecmis_bulgulari(ev: Path) -> list[dict]:
-    """Kabuk geçmişinde açıkta duran sır deseni var mı? Değer asla yazılmaz, yalnız tür ve satır no."""
     b = []
     for ad in _GECMIS_DOSYALARI:
         f = ev / ad
@@ -172,12 +159,11 @@ def gecmis_bulgulari(ev: Path) -> list[dict]:
             b.append(_b("hesap-gecmis-sir", "orta", f"kabuk geçmişinde {tur} kalıbı", f"{f}:{no}",
                         "Geçmiş dosyasında parola/anahtar kalıbına benzeyen bir satır var; değeri raporlanmadı. "
                         "Bu dosyayı okuyabilen bir süreç sırrı ele geçirebilir.", f"tür={tur}"))
-            break  # dosya başına tek bulgu yeterli
+            break
     return b
 
 
 def _izin_uyarilari(ev: Path) -> list[dict]:
-    """Ev dizinindeki yapılandırma klasörlerinin izni ya da sahipliği sıra dışı mı?"""
     b = []
     for goreli in (".config/bellek", ".config/guvenlik"):
         d = ev / goreli
@@ -189,7 +175,6 @@ def _izin_uyarilari(ev: Path) -> list[dict]:
 
 
 def denetle(argv: list[str] | None = None, ev: Path | None = None) -> dict:
-    """Veri ve hesap katmanı denetimi (salt okunur, ağsız, onaysız)."""
     ev = Path(ev) if ev is not None else Path.home()
     kosu = Kosu("veri", HEDEF, argv or ["veri"])
     b = []

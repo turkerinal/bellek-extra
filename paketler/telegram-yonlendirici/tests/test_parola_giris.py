@@ -1,4 +1,3 @@
-"""`/cihaz sifre`: parola yalnız `bellek cihaz parola-uzak` sürecinin girdisine gider; başka hiçbir yere düşmez. Değerler sahtedir."""
 import contextlib
 import io
 import json
@@ -79,7 +78,6 @@ class Parola(unittest.TestCase):
         self.botlar.append(self.bot)
 
     def _bitir(self):
-        """Akışları kapatır, süren iş parçacığını ve sahte belleği bekler: ikisi de klasöre yazar, bitmeden silmek yarıştır."""
         for b in self.botlar:
             b.parola_giris._kapat()
         son = time.monotonic() + 15
@@ -109,7 +107,6 @@ class Parola(unittest.TestCase):
         return self.n
 
     def bas(self, metin):
-        """Son düğmeli iletide yazısı `metin` ile başlayan düğmeye basar."""
         g = next(g for g in reversed(self.tg.giden) if isinstance(g["dugmeler"], list))
         self.n += 1
         veri = next(d["callback_data"] for s in g["dugmeler"] for d in s if d["text"].startswith(metin))
@@ -128,7 +125,6 @@ class Parola(unittest.TestCase):
         return self.son(PG.ISTEM)
 
     def iz_yok(self, parola=PAROLA):
-        """Parola: günlükte, durum dosyalarında, giden iletilerde, asistana gidenlerde ve bellek argümanlarında yok."""
         self.durum.kaydet()
         yer = self.gunluk.getvalue() + json.dumps([self.tg.giden, self.tg.duzenlenen, self.tg.cevaplar, self.gecen, self.oku("argv"), self.durum.v],
                                                   ensure_ascii=False, default=str)
@@ -253,7 +249,7 @@ class Parola(unittest.TestCase):
         self.son("Hangi cihazın")
         self.bas("depo")
         self.son("kullanıcı@adres")
-        with mock.patch.object(self.bot, "_arka_planda"):  # adres denetimi sürüyor
+        with mock.patch.object(self.bot, "_arka_planda"):
             mid = self.yaz("ali.veli@ornek")
             self.assertEqual(self.bot.parola_giris.a["asama"], "bakiliyor")
             self.assertEqual(self.tg.silinen, [mid], "adres yerine parola yazılmış olabilir")

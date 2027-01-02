@@ -56,7 +56,6 @@ class SahteOC:
     def gonder(self, sid, metin, mesaj_id=None):
         mid = f"msg_{len(self.gonderilen)}"
         self.gonderilen.append((sid, metin))
-        # Oturum hemen yanıtlar: kullanıcı → asistan → idle (en yeniden eskiye saklanır)
         self.msj.setdefault(sid, [])
         self.msj[sid][:0] = [
             {"id": mid + "_idle", "type": "idle", "outcome": "succeeded"},
@@ -71,7 +70,6 @@ class SahteOC:
         return (m if sira == "desc" else list(reversed(m)))[:sinir]
 
     def mesaj_sayfasi(self, sid, sinir=100, imlec=None):
-        """En yeniden eskiye sayfalar; imlec = sonraki sayfanın başlangıç sırası (gerçek API'de opak dize)."""
         m = self.msj.get(sid, [])
         bas = int(imlec or 0)
         sayfa = m[bas:bas + sinir]
@@ -134,7 +132,7 @@ class SahteTG:
 
 def ayar(**ek):
     a = copy.deepcopy(A.VARSAYILAN)
-    a["dizinler"] = ["/d"]  # varsayılan artık boş (kurulumda yazılır)
+    a["dizinler"] = ["/d"]
     a["ses"] = {"model": "whisper"}
     a.update(ek)
     return a
@@ -142,7 +140,6 @@ def ayar(**ek):
 
 class TelegramTest(unittest.TestCase):
     def test_markdown_duz_metne(self):
-        # Telegram Markdown'ı işlemez: ** ` # | ham görünür. Düz metin, ayrımlar boş satırla.
         girdi = ("## Doğrulama\n**Kalın** ve `kod` metni, ses_ab_cd kimliği.\n- madde 1\n* madde 2\n\n"
                  "| Model | Durum |\n| --- | --- |\n| model-a | çalışıyor |\n\n"
                  "```openui-lang\nroot = Stack([t])\n```\n\n```bash\nls  -l **x**\n```\n\n\n\nSon [bağlantı](https://x.y).")
@@ -215,16 +212,14 @@ class BotTest(unittest.TestCase):
         kod = eslestirme_kodu_olustur(self.durum)
         self.bot.isle(self.msj("/start 000000" if kod != "000000" else "/start 111111", mid=1))
         self.assertIsNone(self.durum.v["chat_id"])
-        self.assertEqual(self.tg.giden, [])  # yanlış koda yanıt yok
+        self.assertEqual(self.tg.giden, [])
         self.bot.isle(self.msj(f"/start {kod}", mid=2))
         self.assertEqual((self.durum.v["chat_id"], self.durum.v["user_id"]), (42, 7))
-        # kod bir kez kullanılır
         self.assertFalse(self.durum.yol.with_name("eslestirme.json").exists())
 
     def test_calisan_bot_sonradan_uretilen_kodu_gorur(self):
-        # Servis çalışırken `python -m yonlendirici eslestir` başka süreçte kod üretir (diske yazar).
         kod = eslestirme_kodu_olustur(A.Durum(self.durum.yol))
-        self.durum.kaydet()  # calistir() her güncellemede isle()'den önce offset'i kaydeder
+        self.durum.kaydet()
         self.bot.isle(self.msj(f"/start {kod}"))
         self.assertEqual(self.durum.v["chat_id"], 42)
 
@@ -237,7 +232,6 @@ class BotTest(unittest.TestCase):
         self.assertEqual(self.oc.gonderilen, [])
 
     def test_yonlendirme_ve_yanit_aktarimi(self):
-        # Her mesaj asistan oturumuna gider; yanıt (düşünme parçası olmadan) mesaja yanıt olarak gelir.
         self.esle()
         self.bot.isle(self.msj("Midas için üçüncü yol?", mid=10))
         self.bekle()
@@ -247,7 +241,6 @@ class BotTest(unittest.TestCase):
         self.assertEqual(len(yanit), 1, self.tg.giden)
         self.assertNotIn("düşün", yanit[0]["metin"])
         self.assertEqual(yanit[0]["yanitla"], 10)
-        # ikinci mesaj aynı oturuma; iş oturumunun iletisine "yanıtla" → asistana, hangi oturum olduğu notuyla
         self.bot.isle(self.msj("tamam", mid=11))
         self.bekle()
         self.assertEqual(self.oc.gonderilen[-1], (asid, "tamam"))
@@ -261,7 +254,6 @@ class BotTest(unittest.TestCase):
         self.assertEqual(len(self.oc.acilan), 1)
 
     def test_duz_yanit(self):
-        # Yanıt Telegram'a düz metin olarak gider (Markdown temizlenir); kullanıcının metni oturuma olduğu gibi gider.
         self.esle()
         self.bot.isle(self.msj("**özet** ver", mid=60))
         self.bekle()
@@ -272,7 +264,6 @@ class BotTest(unittest.TestCase):
         self.assertNotIn("**", yanit[0])
 
     def test_calisan_paneli_kendiliginden_gelmez(self):
-        # Asistan kipinde her mesajdan sonra "Çalışan sohbetler" paneli gürültü olurdu: yalnız /calisan ile gelir.
         self.esle()
         self.bot.isle(self.msj("bir iş başlat", mid=70))
         self.bekle()
@@ -282,7 +273,6 @@ class BotTest(unittest.TestCase):
         self.assertTrue(any(g["metin"].startswith("⚙️ Çalışan") for g in self.tg.giden))
 
     def test_yeni_komutu(self):
-        # /yeni <metin> asistana "açıkça yeni oturum" notuyla gider; metinsiz /yeni yalnız kullanım iletisi verir.
         self.esle()
         self.bot.isle(self.msj("/yeni sulama hatırlatıcısı yapalım", mid=40))
         self.bekle()
@@ -291,7 +281,7 @@ class BotTest(unittest.TestCase):
         self.assertEqual(hedef, asid)
         self.assertTrue(metin.startswith("sulama hatırlatıcısı yapalım"))
         self.assertIn("açıkça YENİ bir oturum", metin)
-        self.assertEqual(len(self.oc.acilan), 1)  # oturumu bot değil asistan açar
+        self.assertEqual(len(self.oc.acilan), 1)
         n = len(self.oc.gonderilen)
         self.bot.isle(self.msj("/yeni", mid=41))
         self.assertEqual(len(self.oc.gonderilen), n)
@@ -320,9 +310,7 @@ class BotTest(unittest.TestCase):
                                                            "message": {"message_id": izin["id"], "chat": {"id": 42}}}})
         self.assertEqual(self.oc.izin_yanit, [("ses_cat", "per_1", "reject")])
 
-    # ---------------- model ve efor seçimi ----------------
     def dokun(self, gonderilen, metin_parcasi, uid=60):
-        """Gönderilen ya da düzenlenen mesajdaki, metninde `metin_parcasi` geçen düğmeye basar."""
         dugmeler = gonderilen["dugmeler"]
         d = [x for sat in dugmeler for x in sat if metin_parcasi in x["text"]]
         self.assertTrue(d, f"düğme yok: {metin_parcasi} / {[x['text'] for s in dugmeler for x in s]}")
@@ -330,7 +318,6 @@ class BotTest(unittest.TestCase):
                                                             "message": {"message_id": gonderilen["id"], "chat": {"id": 42}}}})
 
     def son_dugmeli(self):
-        """En son gönderilen ya da düğmeyle düzenlenen mesaj (id + düğmeler)."""
         if self.tg.duzenlenen and len(self.tg.duzenlenen[-1]) > 2 and self.tg.duzenlenen[-1][2]:
             mid, metin, d = self.tg.duzenlenen[-1]
             return {"id": mid, "metin": metin, "dugmeler": d}
@@ -348,7 +335,6 @@ class BotTest(unittest.TestCase):
             self.assertNotIn(ad, adlar)
 
     def test_yeni_menude_yok_ama_elle_calisir(self):
-        # /yeni varsayılan akış değil, kaçış kapısı: menüde ve yardımda görünmez; elle yazılınca çalışır.
         from yonlendirici.bot import KOMUTLAR, YARDIM
         self.assertNotIn("yeni", [k for k, _ in KOMUTLAR])
         self.assertNotIn("/yeni", YARDIM)
@@ -385,14 +371,12 @@ class BotTest(unittest.TestCase):
         self.assertEqual(self.oc.degisen[-1], ("ses_cat", {"providerID": "claude-agent", "id": "opus", "variant": "max"}))
         self.bot.isle(self.msj("/efor low", mid=81))
         self.assertEqual(self.oc.degisen[-1], ("ses_cat", {"providerID": "claude-agent", "id": "opus", "variant": "low"}))
-        # geçersiz efor ve model: değişiklik yok, uyarı var
         n = len(self.oc.degisen)
         self.bot.isle(self.msj("/efor ultra", mid=82))
         self.assertIn("low, medium, high, xhigh, max", self.tg.giden[-1]["metin"])
         self.bot.isle(self.msj("/model yok/boyle-model", mid=83))
         self.assertIn("bulunamadı", self.tg.giden[-1]["metin"])
         self.assertEqual(len(self.oc.degisen), n)
-        # tanınan komut oturuma metin olarak gitmez
         self.assertEqual(self.oc.gonderilen, [])
 
     def test_efor_dugmeleri_ve_efor_yok(self):
@@ -414,7 +398,6 @@ class BotTest(unittest.TestCase):
         self.assertIn("claude-agent/sonnet · efor: xhigh", self.tg.giden[-1]["metin"])
 
     def test_tur_sonu_kuyruktaki_mesaj(self):
-        # Bizim mesajımız önceki tur sürerken kuyruğa girdi: önceki turun idle'ı bizden ÖNCE olmalı, sayılmamalı.
         msj = [
             {"id": "i2", "type": "idle", "outcome": "succeeded"},
             {"id": "a2", "type": "assistant", "content": [{"type": "text", "text": "bizim yanıt"}]},

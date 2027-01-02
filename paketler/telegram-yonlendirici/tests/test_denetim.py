@@ -1,5 +1,3 @@
-"""Denetimde bulunan hataların testleri (2026-12-05). Her biri düzeltmeden önce başarısız oldu."""
-
 import json
 import time
 import unittest
@@ -16,8 +14,6 @@ from yonlendirici.telegram import bol, telegram_duz
 
 
 class SessizOC(SahteOC):
-    """Mesajı alır ama yanıtı test kendisi ekler (uzun tur, gecikmeli yanıt)."""
-
     def gonder(self, sid, metin, mesaj_id=None):
         mid = f"msg_{len(self.gonderilen):04d}"
         self.gonderilen.append((sid, metin))
@@ -26,7 +22,6 @@ class SessizOC(SahteOC):
         return {"id": mid}
 
     def yanitla(self, sid, adim_sayisi, son_metin):
-        """Aracı çok kullanan uzun tur: her adım ayrı asistan mesajı, sonunda idle."""
         for i in range(adim_sayisi):
             self.msj[sid].insert(0, {"id": f"a{i}", "type": "assistant", "content": [{"type": "tool", "name": "bash"}]})
         self.msj[sid].insert(0, {"id": "a_son", "type": "assistant", "content": [{"type": "text", "text": son_metin}]})
@@ -66,8 +61,6 @@ class Ortam(unittest.TestCase):
 
 class IzlemeTest(Ortam):
     def test_uzun_turda_yanit_kaybolmaz(self):
-        # Hata: yanıt yalnız son 80 mesajda aranıyordu; araç kullanan uzun turda (her adım ayrı asistan
-        # mesajı) kullanıcı mesajı pencereden düşüyor, yanıt hiç gelmiyor, 6 saat sonra "süre doldu" yazılıyordu.
         self.bot.teslim("ses_cat", "denetim yap", 5, Karar("ses_cat", 1.0, "kilit"))
         self.oc.yanitla("ses_cat", 150, "Denetim bitti.")
         for t in self.bot.izleyiciler:
@@ -76,7 +69,6 @@ class IzlemeTest(Ortam):
         self.assertIn("Denetim bitti.", self.yanitlar()[0])
 
     def test_opencode_dusukken_izleme_sonsuza_donmez(self):
-        # Hata: OpenCode hata verdiği sürece döngü süre denetimini atlıyordu (continue); iş parçacığı hiç bitmiyordu.
         self.bot.teslim("ses_cat", "x", 5, Karar("ses_cat", 1.0, "kilit"))
 
         def bozuk(*a, **k):
@@ -88,23 +80,21 @@ class IzlemeTest(Ortam):
         self.assertTrue(any("süresi doldu" in g["metin"] for g in self.tg.giden), self.tg.giden)
 
     def test_yeniden_baslatmada_bekleyen_yanit_teslim_edilir(self):
-        # Hata: izleme yalnız bellekteydi; servis yeniden başlarsa o anda beklenen yanıt Telegram'a hiç gelmiyordu.
         self.bot.teslim("ses_cat", "uzun iş", 5, Karar("ses_cat", 1.0, "kilit"))
-        self.bot.dur_istegi.set()  # servis durdu
+        self.bot.dur_istegi.set()
         for t in self.bot.izleyiciler:
             t.join(2)
         self.assertEqual(self.yanitlar(), [])
-        self.oc.yanitla("ses_cat", 3, "İş tamam.")  # yanıt servis kapalıyken geldi
-        yeni = self.yeni_bot(A.Durum(self.yol))  # yeni süreç diskteki durumu okur
+        self.oc.yanitla("ses_cat", 3, "İş tamam.")
+        yeni = self.yeni_bot(A.Durum(self.yol))
         yeni.izlemeleri_surdur()
         for t in yeni.izleyiciler:
             t.join(5)
         self.assertEqual(len(self.yanitlar()), 1)
         self.assertIn("İş tamam.", self.yanitlar()[0])
-        self.assertEqual(A.Durum(self.yol).v.get("izlenen"), {})  # teslim edilen kayıt silinir
+        self.assertEqual(A.Durum(self.yol).v.get("izlenen"), {})
 
     def test_iki_mesaj_ayni_tura_dusse_de_yanit_bir_kez(self):
-        # Kuyruktaki ikinci mesaj aynı turda işlenirse iki izleyici aynı yanıtı göndermemeli.
         self.bot.teslim("ses_cat", "bir", 5, Karar("ses_cat", 1.0, "kilit"))
         self.bot.teslim("ses_cat", "iki", 6, Karar("ses_cat", 1.0, "kilit"))
         self.oc.yanitla("ses_cat", 2, "İkisini de yaptım.")
@@ -115,14 +105,12 @@ class IzlemeTest(Ortam):
 
 class EslestirmeTest(Ortam):
     def test_kaba_kuvvete_karsi_kod_bes_hatada_iptal(self):
-        # Hata: 6 haneli kod 15 dk boyunca sınırsız denenebiliyordu (~%3 kaba kuvvet şansı).
         self.durum.v.update(chat_id=None, user_id=None)
         kod = eslestirme_kodu_olustur(self.durum)
         yanlis = "000000" if kod != "000000" else "111111"
         for i in range(5):
             self.bot.isle({"update_id": i, "message": {"message_id": i, "chat": {"id": 99, "type": "private"},
                                                        "from": {"id": 99}, "text": f"/start {yanlis}"}})
-        # Beş yanlıştan sonra aynı gönderen doğru kodla da giremez (sınır gönderen başına; bkz. test_denetim2).
         self.bot.isle({"update_id": 9, "message": {"message_id": 9, "chat": {"id": 99, "type": "private"},
                                                    "from": {"id": 99}, "text": f"/start {kod}"}})
         self.assertIsNone(self.durum.v["chat_id"])
@@ -175,8 +163,6 @@ class HataIletisiTest(Ortam):
 
 
 class PaketTest(unittest.TestCase):
-    """Paket herkese açık depoya girer: kişisel yol, hesap adı ve sabit servis yolu kodda olmamalı."""
-
     def test_evren_hesaplari_opencode_ayarindan_bulunur(self):
         from yonlendirici.kota import evren_hesaplari
         with gecici.Klasor() as t:
@@ -188,11 +174,10 @@ class PaketTest(unittest.TestCase):
                 "provider": {"eski": {"options": {"baseURL": "https://evren-llmapi.ssyz.org.tr/v1"}}}}))
             self.assertEqual(evren_hesaplari(p), ["h1", "h2", "eski"])
             p.write_text('{\n  // yorum\n  "providers": {"h3": {"settings": {"baseURL": "https://evren-llmapi.ssyz.org.tr/v1"}}}\n}')
-            self.assertEqual(evren_hesaplari(p), ["h3"])  # jsonc
+            self.assertEqual(evren_hesaplari(p), ["h3"])
             self.assertEqual(evren_hesaplari(Path(t) / "yok.json"), [])
 
     def test_opencode_config_yoksa_standart_dosyaya_duser(self):
-        # Canlı bulgu: OpenChamber OPENCODE_CONFIG'e var olmayan bir "managed" dosya yolu veriyor.
         import os
         from unittest import mock
         from yonlendirici.kota import opencode_ayar_yolu
@@ -206,7 +191,7 @@ class PaketTest(unittest.TestCase):
     def test_varsayilanlarda_kisisel_bilgi_yok(self):
         from yonlendirici.ayar import VARSAYILAN
         metin = json.dumps(VARSAYILAN, ensure_ascii=False)
-        self.assertNotIn("/" + "home/", metin)  # birleştirme: depo gizlilik taraması bu satırı ev yolu sanmasın
+        self.assertNotIn("/" + "home/", metin)
         self.assertEqual(VARSAYILAN["dizinler"], [])
 
     def test_dizin_yoksa_net_hata(self):
@@ -227,11 +212,9 @@ class PaketTest(unittest.TestCase):
 
 class BicimTest(unittest.TestCase):
     def test_cift_alt_cizgi_korunur(self):
-        # Hata: __x__ kalın sayılıyordu; Python dosya adları bozuluyordu (__init__.py → init.py).
         self.assertEqual(telegram_duz("`__init__.py` ve __main__ dosyası"), "__init__.py ve __main__ dosyası")
 
     def test_parcalar_utf16_sinirinda(self):
-        # Telegram sınırı 4096 UTF-16 birimi; emoji 2 birim sayılır.
         for p in bol("😀" * 3000):
             self.assertLessEqual(len(p.encode("utf-16-le")) // 2, 4096)
 

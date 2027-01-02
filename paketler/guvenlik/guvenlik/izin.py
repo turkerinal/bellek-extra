@@ -1,12 +1,3 @@
-"""İzin kararı: bir hedefe gidilebilir mi? Ağa çıkan her adım buradan geçer.
-
-pasif/kesif: kapsam kaydı ya da kayıtlı cihaz yeter.
-aktif:       yalnız kayıtlı bir cihazın bildirilmiş web servisi ve o test türü için verilmiş yetki. Kapsam kaydı aktif
-             izni vermez.
-
-IP'nin hangi cihaza ait olduğu her karar anında komşu tablosundan okunur; IP el değiştirdiyse izin de düşer.
-"""
-
 import ipaddress
 import json
 import socket
@@ -21,7 +12,6 @@ _kilit = threading.Lock()
 
 
 def komsular() -> dict[str, str]:
-    """ip -j neigh: ip -> mac (FAILED/INCOMPLETE hariç)."""
     if not araclar.bul("ip"):
         return {}
     try:
@@ -40,7 +30,6 @@ def komsular() -> dict[str, str]:
 
 
 def _gecitler() -> set[str]:
-    """Varsayılan yolların geçit IP'leri; `ip` yoksa boş."""
     ipler = set()
     for surum in ("-4", "-6"):
         try:
@@ -53,10 +42,6 @@ def _gecitler() -> set[str]:
 
 
 def cikis_noktasi_mi(kimlik: dict) -> bool:
-    """MAC bu ağın çıkış noktasının mı? Sınıfı komutu yazan seçer: modem "sunucu" diye kaydedilip teste açılmasın.
-
-    Çıkış noktasının MAC'i hiç bilinmiyorsa karar verilemez: KapsamHata.
-    """
     if kimlik["tur"] != "mac":
         return False
     tablo = _komsular()
@@ -68,7 +53,6 @@ def cikis_noktasi_mi(kimlik: dict) -> bool:
 
 
 def ekleme_denetle(kayit: dict) -> str | None:
-    """Yeni cihazın onaydan önceki ağ denetimi. Dönüş: onay metnine yazılacak şu anki IP."""
     if kayit["sinif"] in yetki.IZINLI_SINIFLAR and cikis_noktasi_mi(kayit["kimlik"]):
         raise kapsam.KapsamHata("bu cihaz ağınızın çıkış noktası (modem/yönlendirici); --sinif modem ile ekleyin")
     if kayit["kimlik"]["tur"] != "mac":
@@ -80,13 +64,12 @@ def _genel_ip_mi(ip) -> bool:
     gomulu = None
     if ip.version == 6:
         gomulu = ip.ipv4_mapped or ip.sixtofour
-        if ip in ipaddress.ip_network("64:ff9b::/96"):  # NAT64: son 32 bit asıl IPv4 adresidir
+        if ip in ipaddress.ip_network("64:ff9b::/96"):
             gomulu = ipaddress.ip_address(int(ip) & 0xFFFFFFFF)
     return ip.is_global and not ip.is_multicast and (gomulu is None or _genel_ip_mi(gomulu))
 
 
 def _genel_adres_mi(alan: str) -> bool:
-    """Alan adının bütün adresleri genel mi? Ev ağına ya da bu makineye çözülen ad başka cihazı hedef yapardı."""
     try:
         adresler = {x[4][0].split("%")[0] for x in socket.getaddrinfo(alan, None, type=socket.SOCK_STREAM)}
     except (OSError, UnicodeError):
@@ -95,7 +78,6 @@ def _genel_adres_mi(alan: str) -> bool:
 
 
 def _komsular() -> dict[str, str]:
-    """Port yoklaması saniyede çok sayıda karar sorar; tablo birkaç saniye saklanır."""
     with _kilit:
         simdi = time.monotonic()
         if _onbellek["zaman"] is None or simdi - _onbellek["zaman"] > TAZELIK_SN:
@@ -108,7 +90,6 @@ def _tablo(c: dict) -> dict[str, str]:
 
 
 def ip_cihazi(ip: str) -> dict | None:
-    """Özel ağ IP'si şu anda kayıtlı bir cihazınsa kaydı."""
     c = kapsam.hedef_coz(ip)
     if c["tur"] != "ip" or not kapsam.ozel_mi(c):
         return None
@@ -126,7 +107,6 @@ def _servis(url: str) -> tuple[dict, str] | None:
 
 
 def dogrula(hedef: str, seviye: str) -> None:
-    """pasif/kesif isteği bu hedefe gidebilir mi? Değilse KapsamHata."""
     if kapsam.hedef_coz(hedef)["tur"] == "dizin":
         raise kapsam.KapsamHata(f"ağ hedefi değil: {hedef}")
     try:
@@ -149,7 +129,6 @@ def izinli_mi(hedef: str, seviye: str) -> bool:
 
 
 def host_dogrula(host: str, port: int, seviye: str) -> None:
-    """Port düzeyindeki bağlantı (TCP, TLS): host kaydı, o porttaki URL kaydı ya da cihaz servisi yeter."""
     try:
         dogrula(host, seviye)
     except kapsam.KapsamHata:
@@ -170,7 +149,6 @@ def _cihazlar() -> list[dict]:
 
 
 def aktif_dogrula(url: str, tur: str | None = None) -> list[str]:
-    """URL için geçerli aktif test türleri; hiç yoksa ya da istenen `tur` yoksa KapsamHata."""
     bulunan = _servis(url)
     if bulunan is None:
         raise kapsam.KapsamHata(f"aktif test yalnız kayıtlı bir cihazın bildirilmiş web servisinde yapılır: {url}. "
@@ -195,11 +173,6 @@ def aktif_dogrula(url: str, tur: str | None = None) -> list[str]:
 
 
 def servis_hedefi(servis: str, tur: str) -> tuple[dict, str, str, int]:
-    """Verilen servis için `tur` yetkisi var mı? (kayıt, kayıtlı servis, bağlanılacak host, port) döner.
-
-    `tur`: `parola-dene` ya da `cihaz-komut` (ya da `web-tarama`/`web-enjeksiyon`/`riskli`). Kayıt ya da yetki
-    yoksa KapsamHata. Kapsam dışına bağlantı kurulmasını engeller.
-    """
     if tur not in yetki.TURLER:
         raise kapsam.KapsamHata(f"bilinmeyen yetki türü: {tur}")
     try:
@@ -228,7 +201,6 @@ def servis_hedefi(servis: str, tur: str) -> tuple[dict, str, str, int]:
 
 
 def servis_kalan_sn(servis: str, tur: str) -> float | None:
-    """Servis üzerinde `tur` yetkisinin kalan süresi (süresizse None)."""
     bulunan = cihaz.servis_cihazi(servis, _komsular())
     if bulunan is None:
         return 0.0
@@ -240,17 +212,11 @@ def servis_kalan_sn(servis: str, tur: str) -> float | None:
 
 
 def gecit_macleri() -> set:
-    """Ağın çıkış noktalarının (modem/yönlendirici) şu anki MAC'leri; bilinmiyorsa boş küme."""
-    tablo = _komsular()  # _onbellek["gecit"]'i de tazeler
+    tablo = _komsular()
     return {tablo.get(ip) for ip in _onbellek["gecit"]} - {None}
 
 
 def oto_aktif_dogrula(url: str) -> list[str]:
-    """`guvenlik ev` blanket yetkisi altında: URL kayıtlı bir cihazın özel-ağ web portuna işaret ediyorsa bütün aktif
-    test türlerini yetkilendirir (sınıf, modem ve servis ayrımı yok). Ev ağında değilsek ya da yetki yoksa KapsamHata.
-
-    Elle `web --seviye aktif` bu yolu kullanmaz; yalnız `ev`in otomatik aktif evresi çağırır.
-    """
     if not yetki.oto_gecerli(gecit_macleri()):
         raise kapsam.KapsamHata("guvenlik ev otomatik yetkisi yok ya da bu ağda geçerli değil (ev ağında değilsiniz?)")
     c = kapsam.hedef_coz(url)
@@ -264,7 +230,6 @@ def oto_aktif_dogrula(url: str) -> list[str]:
 
 
 def kalan_sn(url: str, tur: str) -> float | None:
-    """`tur` yetkisinin kalan süresi (süresizse None): araç, yetkisi bittikten sonra çalışmayı sürdürmesin."""
     bulunan = _servis(url)
     try:
         return yetki.kalan_sn(bulunan[0]["id"], bulunan[1], tur) if bulunan else 0.0
@@ -273,7 +238,6 @@ def kalan_sn(url: str, tur: str) -> float | None:
 
 
 def tara_hedefleri(host: str | None = None, ad: str | None = None) -> list[tuple[str, dict]]:
-    """Port taramasının hedefleri: yalnız kayıtlı cihazların şu anki IPv4 adresleri. Dönüş: [(ip, kayıt)]."""
     if host:
         k = ip_cihazi(host)
         if k is None:

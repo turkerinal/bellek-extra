@@ -1,10 +1,3 @@
-"""/calisan: botun kendi işleri + OpenCode servisindeki (127.0.0.1:49374, Basic auth) tüm çalışan oturumlar.
-
-Eskiden panel yalnız `opencode api` CLI'sinin gördüğü oturumları listeliyordu; OpenChamber'da elle açılıp çalışan
-oturumlar (ör. Pentagi güvenlik incelemesi, YouTube video links) görünmüyordu. Servis erişilemezse komut çökmemeli,
-botun işlerini göstermeye devam etmeli ve tek satır uyarı yazmalı. Aynı oturum kimliği iki kez yazılmamalı.
-"""
-
 import tempfile
 import time
 import unittest
@@ -20,8 +13,6 @@ from yonlendirici.bot import Bot
 
 def servis_oturumu(sid, baslik, model="deepseek-v4.1-flash", saglayici="evren-a", dizin="/ornek-ev/bellek",
                    dk_once=0, parent=None, varyant="default", idle_dk=None, durum=None, tip="running"):
-    """Çalışan oturum görünümü. `idle_dk`: tur bitişinin kaç dk önce olduğu (busy'den yeniyse bayat damga).
-    `durum`: metadata.openchamber.work.state; `tip`: /api/session/active kaydının türü."""
     simdi = time.time()
     o = {"id": sid, "title": baslik, "parentID": parent,
          "model": {"id": model, "providerID": saglayici, "variant": varyant},
@@ -37,15 +28,12 @@ def servis_oturumu(sid, baslik, model="deepseek-v4.1-flash", saglayici="evren-a"
 
 
 def bot_isi_oturumu(sid, baslik, dk_once=1, idle_dk=None):
-    """Botun izlediği iş oturumunun `oc.oturum()` yanıtı (servis kaydı yok; yalnız zaman damgaları)."""
     o = servis_oturumu(sid, baslik, dk_once=dk_once, idle_dk=idle_dk)
     o.pop("_aktif_tip", None)
     return o
 
 
 class ServisOC(SahteOC):
-    """`servis_aktif` çağrısı test tarafından belirlenen OpenCode sarmalayıcısı."""
-
     def __init__(self, oturumlar, servis=None, hata=None):
         super().__init__(oturumlar)
         self._servis, self._hata = servis, hata
@@ -155,7 +143,7 @@ class ServisListesiTest(Ortam):
         self.assertIn("evren-b/deepseek-v4.1-flash (high)", metin)
         self.assertIn("⏱ 2 dk", metin)
         self.assertIn("video-yap", metin)
-        self.assertTrue(any(s.endswith("· bellek") for s in metin.splitlines()), metin)  # klasör adı, tam yol değil
+        self.assertTrue(any(s.endswith("· bellek") for s in metin.splitlines()), metin)
         self.assertNotIn("⚠️", metin)
 
     def test_uzun_baslik_kisaltilir(self):
@@ -175,9 +163,6 @@ class ServisListesiTest(Ortam):
 
 
 class BayatDamgaTest(Ortam):
-    """Tur bitmiş / pasif kayıtlar elenir; aktif listedeki uzun turlar (30 dk) ise korunur.
-    Bayat damga kesmesi yalnız aktif listede olmayan yedek bot işlerine uygulanır."""
-
     servis = [
         servis_oturumu("ses_uzun", "Yarım saattir süren uzun tur", dk_once=30),
         servis_oturumu("ses_tamam", "Tur bitti, idle daha yeni", dk_once=1, idle_dk=0),
@@ -207,8 +192,6 @@ class BayatDamgaTest(Ortam):
 
 
 class AsistanOturumuTest(Ortam):
-    """Botun eşleşmiş asistan oturumu (ve alt ajanları) panelde hiç görünmez."""
-
     servis = [
         servis_oturumu("ses_asistan", "🤖 Telegram Asistanı", model="deepseek-v4.1-flash", saglayici="opencode-go"),
         servis_oturumu("ses_asistan_alt", "Asistanın alt ajanı", parent="ses_asistan"),
@@ -251,10 +234,10 @@ class SayfaTest(Ortam):
         _, metin, dugmeler = self.dokun(gez[-1]["callback_data"])
         self.assertIn("6. ▶️ İş 5\n", metin)
         self.assertEqual([d["text"] for d in dugmeler[0]], ["◀️ Önceki", "2/3", "Sonraki ▶️"])
-        self.assertIn("12. ▶️ İş 11\n", self.dokun("w|0|99")[1])  # sınır dışı: son sayfa
-        self.assertIn("1. ▶️ İş 0\n", self.dokun("w|0|y")[1])     # eski iletinin düğmesi
+        self.assertIn("12. ▶️ İş 11\n", self.dokun("w|0|99")[1])
+        self.assertIn("1. ▶️ İş 0\n", self.dokun("w|0|y")[1])
         self.oc._servis = self.oc._servis[:2]
-        _, metin, dugmeler = self.dokun("w|0|2")                  # işler bitti
+        _, metin, dugmeler = self.dokun("w|0|2")
         self.assertIn("1. ▶️ İş 0\n", metin)
         self.assertEqual(len(dugmeler), 1)
         self.assertEqual(len(self.tg.giden), n)
@@ -287,8 +270,6 @@ class OkunamayanOturumTest(Ortam):
 
 
 class ServisIstemciTest(unittest.TestCase):
-    """Doğrudan HTTP istemcisi: Basic auth, service.json, bozuk yanıtlar (parola sızmaz)."""
-
     def test_basic_auth_ve_oturum_ayrintisi(self):
         istekler = []
 
@@ -332,7 +313,6 @@ class ServisIstemciTest(unittest.TestCase):
         self.assertIsNone(OC._servis_bilgisi([str(bozuk), str(d / "yok.json")]))
 
     def test_http_parola_hata_mesajina_girmez(self):
-        # Erişilemeyen adres: mesaj yalnız hata türünü söyler, parolayı asla taşımaz.
         def ac(yol):
             raise OC.ServisHata("servis isteği başarısız (URLError)")
         with self.assertRaises(OC.ServisHata) as c:

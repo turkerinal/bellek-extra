@@ -1,5 +1,3 @@
-"""bandit JSON çıktısı (-f json)."""
-
 from .. import bulgu
 from ._ortak import cwe_bicimle, goreli, json_coz, liste
 

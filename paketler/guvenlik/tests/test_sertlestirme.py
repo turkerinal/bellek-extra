@@ -1,5 +1,3 @@
-"""Bağımsız denetimin bulduğu açıklar: CRLF hedefi, yol öneki, ZAP planı, araç çıkış kodu, ortam, izinler."""
-
 import json
 import os
 import threading
@@ -46,7 +44,6 @@ class KapsamSertlestirme(Temel):
             kapsam.dogrula("http://127.0.0.1:8080/app-evil", "kesif")
 
     def test_arac_hedefi_normalize(self):
-        """Araçlara verilen URL de normalize edilmiş olmalı."""
         self.assertEqual(web.arac_hedefi("http://app.local/a/../b?x=1"), "http://app.local:80/b?x=1")
 
 
@@ -69,7 +66,6 @@ sys.exit(2)
         self.assertIn("çıkış kodu 2", self.k.adimlar[-1]["neden"])
 
     def test_izinli_kod_ve_cikti(self):
-        """lynis 1/2/64/78 ile biter; çıktı varsa bu normaldir."""
         self.betik("lynis", "print('warning[]=A|b|-|-')\nimport sys\nsys.exit(2)\n")
         self.path_ekle(self.ev / "bin")
         b = adim.arac(self.k, "lynis", lambda y: [y], self.cikti, "/tmp/x", basarili_kodlar=(0, 1, 2, 64, 78),
@@ -140,7 +136,6 @@ class ZapPlani(Temel):
 
     def test_plan_url_enjeksiyonu(self):
         kayit = self.ev / "zap-plan.json"
-        # gerçekçi: plan dosyasını okuyup kökenleri JSON olarak yaz
         self.betik("zaproxy", f"""
 import json, sys
 p = [a for a in sys.argv if a.endswith(".yaml")][0]

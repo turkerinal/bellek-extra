@@ -1,5 +1,3 @@
-"""Veri ve hesap katmanı + uzak varlık keşfi + oneri --uygula testleri."""
-
 import contextlib
 import io
 import json
@@ -34,7 +32,6 @@ class VeriKatmani(Temel):
         anahtar = ssh / "id_ed25519"
         anahtar.write_text("x", encoding="utf-8")
         os.chmod(anahtar, 0o644)
-        # parolasız anahtar denetimi sahte ssh-keygen ile
         self.betik("ssh-keygen", 'import sys\nprint("ssh-ed25519 AAAA")\n', klasor=self.ev / "bin")
         self.path_ekle(self.ev / "bin")
         b = veri.ssh_izin_bulgulari(ev)
@@ -76,8 +73,7 @@ class VeriKatmani(Temel):
         kurallar = {x["kural"] for x in b}
         self.assertIn("hesap-git-credentials", kurallar)
         self.assertIn("hesap-aws-credentials", kurallar)
-        self.assertNotIn("hesap-netrc", kurallar)  # boş .netrc bulgu değil
-        # sır değeri kanıtta/raporda yok
+        self.assertNotIn("hesap-netrc", kurallar)
         metin = json.dumps(b, ensure_ascii=False)
         self.assertNotIn("diuzmetin", metin)
 
@@ -101,7 +97,6 @@ class VeriKatmani(Temel):
         from guvenlik import kosu
         liste = kosu.bulgular_oku(Path(bilgi["dizin"]))
         self.assertTrue(any(b["kural"] == "hesap-git-credentials" for b in liste))
-        # CLI varsayılan ev dizinini kullanır ama GUVENLIK_EV altında koşu yazar (gerçek eve yazmaz)
         kod, out, _ = calistir(["veri", "--json"])
         self.assertEqual(kod, 0)
         self.assertIn('"bulgular"', out)
@@ -136,7 +131,6 @@ class VarlikKesfi(Temel):
         self.assertNotIn("192.168.1.5", adlar)
         self.assertNotIn("10.0.0.2", adlar)
         self.assertNotIn("router.local", adlar)
-        # ağa çıkmaz, kapsama eklemez
         self.assertFalse((self.ev / "ayar" / "kapsam.json").exists())
 
     def test_cli_varlik(self):

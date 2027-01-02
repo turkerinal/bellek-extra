@@ -1,5 +1,3 @@
-"""Skill dosyası: frontmatter, tek satır description, bağlamı şişirmeyen kısa gövde."""
-
 import unittest
 
 from yardim import KOK
@@ -19,7 +17,6 @@ class Skill(unittest.TestCase):
         self.assertIn("description:", on)
 
     def test_tetik_sozcukleri(self):
-        # Türkçe küçültme (İ -> i̇) eşleşmeyi bozmasın: iki taraf da harf harf sadeleştirilir.
         def sade(metin):
             return (metin.replace("İ", "i").replace("I", "ı").lower()
                     .replace("ı", "i").replace("ğ", "g").replace("ü", "u").replace("ş", "s")

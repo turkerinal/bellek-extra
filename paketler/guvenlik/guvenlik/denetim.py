@@ -1,23 +1,3 @@
-"""Kaynak öncelikli ajan denetimi: kapsama defteri, aday/karar kayıtları, bağımsızlık, istemler, rapor.
-
-Denetim koşusu `<veri>/kosular/<zaman>-denetim-<depo>/` klasöründedir (öteki koşularla aynı yerde; `bulgular`,
-`duzelt`, `bellege` doğrulanmış kayıtlarla da çalışır):
-
-  kosu.json        koşu bilgisi (tür `denetim`; ek: profil, kaynak ref, bütçe, eleştirmenler, durum)
-  kesif.json       deterministik keşif
-  mimari.md        ana ajanın doldurduğu mimari özeti (istemlere olduğu gibi girer)
-  kapsama.json     kapsama defteri (birimler; kapsama_id sırasına göre)
-  adaylar.json     parmak izine göre adaylar ve doğrulama durumları
-  kayitlar.json    karar verilmiş kayıtlar (dogrulandi | dogrulama-gerekli | reddedildi)
-  onceki.json      önceki denetimden taşınanlar
-  olaylar.jsonl    işlem günlüğü
-  istemler/        kurulan alt ajan istemleri
-  ajanlar/<id>/    calisma/ (kumun tek yazılabilir yeri) ve kanit/ (yalnız güvenli aktarma)
-  rapor.md, bulgu-ayrinti.md, dogrulama-gereken.md, bulgular.json
-
-Uyarlama: Cloudflare security-audit-skill (MIT) iş akışı; bkz. UCUNCU-TARAF.md.
-"""
-
 import copy
 import hashlib
 import json
@@ -96,8 +76,6 @@ class DenetimHata(ValueError):
         self.hatalar = list(hatalar or [])
 
 
-# --- yardımcılar ----------------------------------------------------------------------------------------------
-
 def _simdi() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S")
 
@@ -145,8 +123,6 @@ def goreli_yol_hatasi(yol) -> str | None:
 
 
 class _Hedef:
-    """Hedef depodaki dosya varlığı ve satır sayısı denetimi (önbellekli)."""
-
     def __init__(self, kok: Path):
         self.kok = kok.resolve()
         self._satir: dict[str, int | None] = {}
@@ -203,8 +179,6 @@ def _kanit_yolu_hatasi(d: Path, yol, ajan: str | None) -> str | None:
     return None
 
 
-# --- rehber blokları ---------------------------------------------------------------------------------------------
-
 def _blok_ayir(ref: str) -> tuple[str, str]:
     dosya, kare, baslik = ref.partition("#")
     if not kare or not dosya or not baslik:
@@ -213,7 +187,6 @@ def _blok_ayir(ref: str) -> tuple[str, str]:
 
 
 def blok_metni(ref: str) -> str:
-    """`dosya.md#Başlık` bloğunu başlığından bir sonraki eşit ya da üst düzey başlığa kadar aynen döndürür."""
     dosya, baslik = _blok_ayir(ref)
     if goreli_yol_hatasi(dosya) or not dosya.endswith(".md"):
         raise DenetimHata(f"geçersiz rehber dosyası: {dosya}")
@@ -243,8 +216,6 @@ def cekirdek_siniflar() -> list[str]:
 def alan_bloklari(alan: str) -> list[str]:
     return [f"{alan}#{b}" for b in ALAN_BLOKLARI]
 
-
-# --- kayıt doğrulama ---------------------------------------------------------------------------------------------
 
 def _metin_alani(k: dict, ad: str, hatalar: list, on: str):
     if not _gorunur(k.get(ad)):
@@ -440,8 +411,6 @@ def _esasli_degisim(eski: dict, yeni: dict) -> bool:
     return ey.get("girdiler") != yy.get("girdiler") or ey.get("gozlenen_sonuc") != yy.get("gozlenen_sonuc")
 
 
-# --- koşu dosyaları ----------------------------------------------------------------------------------------------
-
 class Denetim:
     def __init__(self, dizin: Path):
         self.d = Path(dizin)
@@ -455,7 +424,6 @@ class Denetim:
         self.kayitlar: dict = {k["parmak_izi"]: k for k in (ayar.json_oku(self.d / "kayitlar.json", []) or [])}
         self.onceki: dict = ayar.json_oku(self.d / "onceki.json", {}) or {}
 
-    # kalıcılık
     def kaydet(self):
         self.defter.sort(key=lambda u: u["kapsama_id"])
         ayar.json_yaz(self.d / "kapsama.json", self.defter)
@@ -511,7 +479,6 @@ class Denetim:
             s.update(a.get("avcilar", []))
         return s
 
-    # bulgular.json köprüsü: son onaylı doğrulanmış kayıtlar ortak bulgu biçiminde
     def bulgular_yaz(self):
         liste = []
         for fp, k in sorted(self.kayitlar.items()):
@@ -534,7 +501,6 @@ class Denetim:
         self.bilgi["acik_ozet"] = ozet
         self.bilgi["bulgu_sayisi"] = len(liste)
 
-    # birim ekleme
     def birim_yap(self, spec: dict, dalga: int, onceki_durum: str, kaynak: str) -> dict:
         for a in ("yuzey", "sinir", "alt_sistem", "saldiri_sinifi"):
             if not _gorunur(spec.get(a)):
@@ -547,7 +513,7 @@ class Denetim:
         kid = kapsama_id(kanonik)
         bloklar = list(spec.get("rehber_bloklari") or [])
         for b in bloklar + [h.get("blok") for h in spec.get("haric_bloklar") or []]:
-            blok_metni(b)  # yoksa DenetimHata
+            blok_metni(b)
         for h in spec.get("haric_bloklar") or []:
             if not _gorunur(h.get("neden")):
                 raise DenetimHata(f"hariç blok gerekçesiz: {h.get('blok')}")
@@ -569,7 +535,6 @@ class Denetim:
         return u
 
     def birim_ekle(self, u: dict) -> bool:
-        """Yeni birimse ekler (True); aynı kimlik aynı anlamla varsa atlar (False); çakışmada hata."""
         for v in self.defter:
             if v["kapsama_id"] == u["kapsama_id"]:
                 anlam = ("kanonik", "yuzey", "sinir", "alt_sistem", "saldiri_sinifi")
@@ -589,8 +554,6 @@ class Denetim:
         onekler = [k.strip("/") for k in kapsam]
         return any(y == o or y.startswith(o + "/") for y in yollar for o in onekler) if yollar else False
 
-
-# --- koşu bulma ------------------------------------------------------------------------------------------------
 
 def denetimler(hedef: Path | None = None) -> list[Path]:
     sonuc = []
@@ -623,7 +586,6 @@ def json_girdi(yol: str):
             raise DenetimHata(f"girdi 5 MiB'tan büyük: {yol}")
         metin = p.read_text(encoding="utf-8")
     metin = metin.strip()
-    # Ajan JSON'u kod çitiyle döndürdüyse yalnız çiti soy (düzyazı sarmalı reddedilir).
     m = re.fullmatch(r"```(?:json)?\s*\n(.*)\n```", metin, re.S)
     if m:
         metin = m.group(1)
@@ -632,8 +594,6 @@ def json_girdi(yol: str):
     except ValueError as e:
         raise DenetimHata(f"JSON çözülemedi ({yol}): {e}; düzyazıyla sarılmış sonuç kabul edilmez") from None
 
-
-# --- başlat ----------------------------------------------------------------------------------------------------
 
 def _tohum(dn: Denetim, k: dict) -> list[dict]:
     profil = dn.profil
@@ -706,8 +666,6 @@ def _onceki_tasi(dn: Denetim, onceki: Denetim):
         if not dn.kapsamda_mi(mevcut.get("baslangic_yollari") or []) and mevcut["durum"] == "planli":
             mevcut["durum"] = "kapsam_disi"
             mevcut["cozulemeyen"] = ["kapsamlı koşu: yol kapsam dışında"]
-    # Önceki koşunun karara bağlanmış kayıtları + oraya taşınmış ama karara bağlanmamış adaylar ve reddedilenler
-    # (araya yarım kalmış bir koşu girince zincir kopmasın).
     kayitlar = dict(onceki.kayitlar)
     for fp, a in onceki.adaylar.items():
         if a.get("tasindi") and fp not in kayitlar and a.get("kaynak_ozetleri"):
@@ -832,8 +790,6 @@ def _baslat_doldur(d: Path, bilgi: dict, k: dict, onceki_liste: list[Path], prof
     dn.kaydet()
     return dn
 
-
-# --- defter doğrulama ------------------------------------------------------------------------------------------
 
 def defter_dogrula(dn: Denetim) -> list[str]:
     h: list[str] = []
@@ -964,8 +920,6 @@ def dogrula(dn: Denetim) -> list[str]:
     return (defter_dogrula(dn) + kayitlar_dogrula(dn))[:AZAMI_HATA]
 
 
-# --- birim işlemleri ---------------------------------------------------------------------------------------------
-
 def birim_durum(dn: Denetim, anahtar: str, durum: str, neden: str) -> dict:
     u = dn.birim(anahtar)
     if durum not in ("uygulanamaz", "kapsam_disi", "ertelendi"):
@@ -1034,8 +988,6 @@ def ata(dn: Denetim, ajan: str, anahtarlar: list[str], yeniden: bool = False) ->
     dn.kaydet()
     return birimler
 
-
-# --- avcı sonucu -------------------------------------------------------------------------------------------------
 
 def isle(dn: Denetim, veri) -> dict:
     hedef = _Hedef(dn.hedef)
@@ -1128,7 +1080,6 @@ def isle(dn: Denetim, veri) -> dict:
         dn.kaydet()
         raise DenetimHata(f"avcı sonucu reddedildi ({len(hatalar)} hata); birimler `inceleniyor` kaldı — düzeltip "
                           f"yeniden verin ya da `ata --yeniden` ile taze ajana atayın", hatalar)
-    # uygula
     for s in sonuclar:
         u = atanan[s["kapsama_id"]]
         u["durum"] = s["sonuc"]
@@ -1163,8 +1114,6 @@ def isle(dn: Denetim, veri) -> dict:
     return {"ajan": ajan, "birimler": {atanan[s["kapsama_id"]]["kisa"]: s["sonuc"] for s in sonuclar},
             "adaylar": sorted(aday_fp), "yeni_birimler": eklenen}
 
-
-# --- doğrulayıcı kararları -----------------------------------------------------------------------------------------
 
 def _kontrol_ekle(dn: Denetim, fp: str, ajan: str, kayit: dict, asama: str):
     yollar = sorted({o["dosya"] for alan in ("iz", "kanit") for o in kayit.get(alan, [])})
@@ -1257,7 +1206,7 @@ def karar(dn: Denetim, veri) -> dict:
             if yeni["karar"] == "reddedildi":
                 a["durum"], a["esasli_bekleyen"] = "reddedildi", False
             elif esasli:
-                a["esasli_bekleyen"] = True  # durum karar_verildi kalır: başka taze doğrulayıcı gerekir
+                a["esasli_bekleyen"] = True
             else:
                 a["durum"], a["esasli_bekleyen"] = "son_onayli", False
             _kontrol_ekle(dn, fp, ajan, yeni, "son")
@@ -1271,8 +1220,6 @@ def karar(dn: Denetim, veri) -> dict:
     return {"parmak_izi": fp, "durum": dn.adaylar[fp]["durum"], "karar": dn.kayitlar[fp]["karar"],
             "esasli_bekleyen": dn.adaylar[fp].get("esasli_bekleyen", False)}
 
-
-# --- eleştirmen ----------------------------------------------------------------------------------------------------
 
 def elestirmen(dn: Denetim, veri) -> dict:
     if not isinstance(veri, dict):
@@ -1355,8 +1302,6 @@ def elestirmen(dn: Denetim, veri) -> dict:
             "yinelenen": len(kabul) - len(yeni_kabul) + len(yinelenen)}
 
 
-# --- durum ve tamamlanma -------------------------------------------------------------------------------------------
-
 def sayimlar(dn: Denetim) -> dict:
     b = {d: 0 for d in BIRIM_DURUMLARI}
     for u in dn.defter:
@@ -1416,8 +1361,6 @@ def durum_ozeti(dn: Denetim) -> dict:
             "butce": dn.ek.get("butce"), "eksikler": eksikler(dn), "sonraki": sonraki,
             "inceleyenler": sorted({u["ajan"] for u in dn.defter if u["durum"] == "inceleniyor"})}
 
-
-# --- istemler ------------------------------------------------------------------------------------------------------
 
 def _istem_blok(ad: str) -> str:
     return blok_metni(f"denetim-istem.md#{ad}")
@@ -1567,8 +1510,6 @@ def istem_elestirmen(dn: Denetim, ajan: str) -> Path:
     return _yaz_istem(dn, f"elestirmen-{ajan}-{n}.md", "\n".join(p))
 
 
-# --- rapor -------------------------------------------------------------------------------------------------------
-
 ETIKET = {"kritik": "KRİTİK", "yuksek": "YÜKSEK", "orta": "ORTA", "dusuk": "DÜŞÜK", "bilgi": "BİLGİ"}
 
 
@@ -1656,7 +1597,6 @@ def rapor(dn: Denetim) -> dict:
     if bekleyen:
         r += ["Doğrulaması tamamlanmamış adaylar (bulgu olarak sunulmaz): " + ", ".join(f"`{f}`" for f in bekleyen), ""]
     ayar.metin_yaz(dn.d / "rapor.md", "\n".join(r) + "\n")
-    # Ayrıntı
     a_ = [f"# Bulgu ayrıntısı — {dn.hedef.name}", ""]
     for k in dogru:
         if PUANLAR.index(k["ciddiyet"]["genel"]) < PUANLAR.index("orta"):

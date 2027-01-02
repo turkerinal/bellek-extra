@@ -1,13 +1,3 @@
-"""İnsan onayı: soruyu bellek motorunun onay kanalına (`yetki.ask_consent`) sorar.
-
-Motor ayrı bir Python sürecinde, çağıranın klasöründe çalışır; soru ona boruyla gider, sonuç yalnız ona verilen ikinci
-bir boruyla döner. stdin/stdout/stderr terminale açık kalır (motor onay kodunu orada sorar) ama oraya yazılanlar onay
-sayılmaz. Düzey "pin"dir: kasanın otonom modu bu soruyu atlayamaz. Açık "onay" sonucu dışındaki her durum
-`OnayHata`dır; atlatan ayar ya da ortam değişkeni yoktur.
-
-İstek başlık, metin ve çalışma klasörüyle eşleşir: çağıran aynı iş için hep aynı metni vermelidir.
-"""
-
 import json
 import os
 import select
@@ -21,19 +11,16 @@ from . import ayar
 try:
     import pwd
 except ImportError:
-    pwd = None  # Windows: `iste` zaten reddeder
+    pwd = None
 
 SORU_SN = 120
-BEKLEME_SN = SORU_SN + 60  # motorun kendi süresi önce dolsun: ret iletisini o versin
+BEKLEME_SN = SORU_SN + 60
 SONUC_SINIRI = 1_000_000
 MOTOR = Path(".bellek") / "motor"
 
-# Motorun kullanıcı mesajı kaydını başka dosyaya yönlendiren sınama değişkenleri: açık kalsa sahte bir kayıt
-# dosyası gösterilerek kodu kullanıcı yazmış gibi yapılabilirdi.
-# Aynı kaydı ve uzaktan onay ayarını dolaylı yoldan taşıyan klasör değişkenleri de geçmez; HOME hesaptan okunur.
 ENGELLI_ORTAM = ("BELLEK_CLAUDE_HISTORY", "BELLEK_AGY_HISTORY", "BELLEK_CODEX_HISTORY", "BELLEK_OPENCODE_DB",
                  "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "HOME")
-AZAMI_METIN = 600  # motor ajan oturumunda metnin yalnız bu kadarını gösterir; gerisi görülmeden onaylanırdı
+AZAMI_METIN = 600
 
 _ALT_SUREC = r"""
 import json, os, sys
@@ -71,7 +58,7 @@ with os.fdopen(cikti, "w", encoding="utf-8") as f:
 
 
 class OnayHata(Exception):
-    """Onay alınamadı ya da bekliyor; ileti ne yapılacağını söyler."""
+    pass
 
 
 def _motorlu(klasor: Path) -> bool:
@@ -85,18 +72,15 @@ def _kasa_bul() -> Path:
     deger = ayar.ayar_oku().get("bellek_vault")
     if deger:
         kasa = Path(os.path.expanduser(str(deger)))
-        # Göreli yol çalışma klasörüne bağlıdır: denetlenen depo kendi sahte motorunu gösterebilirdi.
         if not kasa.is_absolute() or not _motorlu(kasa):
             raise OnayHata(f"onay sorulamadı: ayardaki bellek_vault ({deger}) motoru olan bir bellek kasasının tam "
                            f"yolu değil; {oneri}")
         return Path(os.path.realpath(kasa))
-    # PATH'teki `bellek`e bakılmaz: öne konan sahte bir komut kendi motoruyla her şeyi onaylayabilirdi.
     raise OnayHata(f"onay sorulamadı: bellek kasası ayarlı değil; {oneri} (kasa ~/bellek-vault ise "
                    "`guvenlik kur` yazar)")
 
 
 def _sonuc_oku(fd: int, son: float) -> bytes:
-    """Boru kapanana dek okur; süre dolarsa TimeoutError."""
     veri = b""
     while len(veri) <= SONUC_SINIRI:
         if not select.select([fd], [], [], max(0.0, son - time.monotonic()))[0]:
@@ -109,7 +93,6 @@ def _sonuc_oku(fd: int, son: float) -> bytes:
 
 
 def _motora_sor(istek: dict) -> tuple[int, bytes]:
-    """(çıkış kodu, sonuç borusundan gelen baytlar)."""
     ortam = {k: v for k, v in os.environ.items() if k not in ENGELLI_ORTAM}
     ortam["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
     son = time.monotonic() + BEKLEME_SN
@@ -120,7 +103,6 @@ def _motora_sor(istek: dict) -> tuple[int, bytes]:
         acik |= {istek_oku, istek_yaz}
         sonuc_oku, sonuc_yaz = os.pipe()
         acik |= {sonuc_oku, sonuc_yaz}
-        # -B: motor klasörü bellek'in koruması altındadır, oraya __pycache__ yazılmasın.
         surec = subprocess.Popen([sys.executable, "-I", "-B", "-X", "utf8", "-c", _ALT_SUREC,
                                   str(istek_oku), str(sonuc_yaz)], pass_fds=(istek_oku, sonuc_yaz), env=ortam)
         for fd in (istek_oku, sonuc_yaz):
@@ -140,7 +122,6 @@ def _motora_sor(istek: dict) -> tuple[int, bytes]:
 
 
 def iste(baslik: str, metin: str) -> None:
-    """Kullanıcı onayladıysa döner; ret, bekleyen kod, süre aşımı ve her arıza `OnayHata`dır."""
     if not baslik.strip() or not metin.strip():
         raise OnayHata("onay sorulamadı: başlık ya da metin boş")
     if os.name == "nt":

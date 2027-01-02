@@ -1,7 +1,3 @@
-"""2026-12-08 asistan denetiminin açık maddeleri (docs/denetim-2026-12-08-birlesik.md): B4-B6 düz "dur" ve durdurulan
-işin yaşam döngüsü, C6 güvenli metin taşıma, D hata yolları (düğme bağlama, kuyruk yarışları, ileti hataları,
-takip penceresi, liste, opencode.py, durum şeması)."""
-
 import contextlib
 import io
 import json
@@ -23,8 +19,6 @@ TAM_YETKI = "Hazırım.\n\nDevam etmek için tam yetki verir misiniz?"
 
 
 class SabitOC(DurdurOC):
-    """Asistan oturumu test için belirlenen sabit yanıtı verir; diğer oturumlar SahteOC gibi yankılar."""
-
     def __init__(self, oturumlar):
         super().__init__(oturumlar)
         self.sabit = {}
@@ -61,7 +55,6 @@ class Ortam6(AsistanOrtam):
         return self.durum.v["asistan_sid"]
 
 
-# ---------------------------------------------------------------- B4-B6 düz "dur" ve kaldırılan /dur
 class DurTest(Ortam6):
     def test_dur_istegi_mi_ayrimi(self):
         for iyi in ("dur", "Dur", "DUR!", "dur.", "  dur  "):
@@ -70,7 +63,6 @@ class DurTest(Ortam6):
             self.assertFalse(B.dur_istegi_mi(kotu), kotu)
 
     def test_kaldirilan_dur_ve_durdur_oturum_acmaz_asistana_gitmez_durdurmaz(self):
-        # oturum yokken
         for i, komut in enumerate(("/dur", "/durdur", "/Dur", "/DURDUR@bot", "/dur bir sey"), 1):
             self.dur(mid=10 + i, metin=komut)
             self.assertEqual(self.oc.acilan, [], komut)
@@ -78,7 +70,6 @@ class DurTest(Ortam6):
             self.assertEqual(self.oc.gonderilen, [], komut)
             self.assertIn("kaldırıldı", self.tg.giden[-1]["metin"], komut)
             self.assertIn('"dur"', self.tg.giden[-1]["metin"], komut)
-        # iş oturumu çalışırken ve yanıtlansa bile eski /dur sessizce iş açmaz/iletmez
         asid = self.asistan_kur()
         self.oc.calisan = {"ses_is", asid}
         self.durum.esle([30], "ses_is")
@@ -95,7 +86,7 @@ class DurTest(Ortam6):
         n_oc = len(self.oc.gonderilen)
         self.dur(yanit=30)
         self.assertEqual(self.oc.durdurulan, ["ses_is"])
-        self.assertEqual(len(self.oc.gonderilen), n_oc)  # iş iletisine yanıt asistana gitmez
+        self.assertEqual(len(self.oc.gonderilen), n_oc)
         self.assertIn("Uzun iş", self.tg.giden[-1]["metin"])
         self.assertIn("Durduruldu", self.tg.giden[-1]["metin"])
 
@@ -123,8 +114,7 @@ class DurTest(Ortam6):
         n_tg, n_oc = len(self.tg.giden), len(self.oc.gonderilen)
         self.dur(mid=55)
         self.assertEqual(cagrilar, [asid])
-        self.assertNotIn("ses_is", cagrilar)  # bot başka işi tahmin edip durdurmaz
-        # asistan boşta olduğundan "dur" asistana normal yoldan iletilir (süren işi asistan durdurabilir)
+        self.assertNotIn("ses_is", cagrilar)
         self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
         self.assertEqual(self.oc.gonderilen[-1][0], asid)
         self.assertTrue(self.oc.gonderilen[-1][1].startswith("dur"))
@@ -173,17 +163,14 @@ class DurTest(Ortam6):
         self.durum.esle([62], asid)
         basla = time.time() - 5
         self.dur(yanit=62, mid=63)
-        # soru açık kalır, otomatik onay verilmez
         self.assertIn("b_q", self.durum.v["bekleyen"])
         self.assertEqual(self.durum.v["oto_onay_sayisi"], 0)
         self.assertGreater(self.durum.v["son_ileti"], basla)
-        # ileti açık soru bağlamı ve bot notuyla asistana iletilir
         hedef, giden = self.oc.gonderilen[-1]
         self.assertEqual(hedef, asid)
         self.assertIn("[Onay kaydı #b_q", giden)
         self.assertIn("Sürümü göndereyim mi?", giden)
         self.assertIn("[Bot notu — kullanıcı yazmadı]", giden)
-        # aynı tur için otomatik onay denendiğinde düğme kalır
         kayit = {"sid": asid, "mesaj_id": "m_oto_q", "metin": "x", "mid": 62, "durum_mid": None,
                  "gonderim_ms": 0, "basla": basla}
         n_tg = len(self.tg.giden)
@@ -208,7 +195,6 @@ class DurTest(Ortam6):
         kayit = {"sid": asid, "mesaj_id": "m_oto", "metin": "x", "mid": 5, "durum_mid": None,
                  "gonderim_ms": 0, "basla": basla}
         soru = "Testler geçti. Sürümü gönderip botu yeniden başlatayım mı?\n\n[[onay:otomatik]]"
-        # 1) Düz "dur" araya girince otomatik onay kesilir (düğme kalır, onay gönderilmez)
         self.durum.v["oto_onay_sayisi"] = 2
         self.dur(mid=70, metin="dur")
         self.assertEqual(self.durum.v["oto_onay_sayisi"], 0)
@@ -217,7 +203,6 @@ class DurTest(Ortam6):
         self.assertTrue(self.bot._yanit_teslim(kayit, soru, "succeeded", "a_oto_1"))
         self.assertTrue(self.tg.giden[n_tg]["dugmeler"])
         self.assertEqual(len(self.oc.gonderilen), n_oc)
-        # 2) Açık soru varken yazılan "hayır" hem soruyu reddeder hem eşzamanlı otomatik onayı keser
         self.durum.v["bekleyen"].clear()
         basla2 = time.time() + 0.01
         time.sleep(0.02)
@@ -258,7 +243,6 @@ class DurTest(Ortam6):
             self.assertEqual(durdurulan, [iid])
             self.assertEqual(surdurulen, [])
             self.assertIn("durdurma isteği", self.tg.giden[-1]["metin"])
-            # iki cihazlı düzen (_cihaza_yonlendir)
             self.bot.cihaz = {"ad": "laptop", "rol": "ana", "es_ad": "sunucu"}
             try:
                 m2 = {**m, "message_id": 81}
@@ -384,7 +368,6 @@ class DurTest(Ortam6):
              mock.patch.object(CIHAZ, "is_bul", side_effect=lambda d, i: is_bitti if i == iid_bitti else is_hata), \
              mock.patch.object(CIHAZ, "is_durdur", side_effect=lambda c, i: (_ for _ in ()).throw(CIHAZ.CihazHata("kutu kapalı"))
                                if i == iid_hata else durdurulan.append(i)):
-            # 1) Bitmiş uzak iş: is_durdur çağrılmaz, "durdurma isteği" denmez, asistan kesilir ve ileti ulaşır
             n_tg, n_oc = len(self.tg.giden), len(self.oc.gonderilen)
             m1 = {"message_id": 110, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, "text": "dur",
                   "reply_to_message": {"message_id": 109, "from": {"is_bot": True},
@@ -398,7 +381,6 @@ class DurTest(Ortam6):
             self.assertEqual(self.oc.gonderilen[-1][0], asid)
             self.assertIn("[Bot notu — kullanıcı yazmadı]", self.oc.gonderilen[-1][1])
             self.assertIn("uzak işi zaten bitmiş", self.oc.gonderilen[-1][1])
-            # 2) Uzak durdurma hatası: hata bildirilir, asistan kesilir ve ileti kaybolmaz
             n_tg2, n_oc2 = len(self.tg.giden), len(self.oc.gonderilen)
             m2 = {"message_id": 112, "chat": {"id": 42, "type": "private"}, "from": {"id": 7}, "text": "dur",
                   "reply_to_message": {"message_id": 111, "from": {"is_bot": True},
@@ -443,7 +425,6 @@ class DurTest(Ortam6):
         self.bot._izleyici_baslat = lambda kayit: None
         with mock.patch.object(self.tg, "gonder", side_effect=TelegramHata("ağ koptu")), \
              mock.patch.object(self.bot.bitince, "durdur") as bitince_mock:
-            # 1) bitmiş iş yanıtı
             self.oc.durdurulan.clear()
             self.oc.durdur = lambda sid: (self.oc.durdurulan.append(sid), sid == asid)[1]
             n_oc = len(self.oc.gonderilen)
@@ -451,7 +432,6 @@ class DurTest(Ortam6):
             self.assertEqual(self.oc.durdurulan, ["ses_is", asid])
             bitince_mock.assert_called_with(asid, "iş durduruldu")
             self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
-            # 2) düz "dur"
             bitince_mock.reset_mock()
             self.oc.durdurulan.clear()
             n_oc = len(self.oc.gonderilen)
@@ -459,7 +439,6 @@ class DurTest(Ortam6):
             self.assertEqual(self.oc.durdurulan, [asid])
             bitince_mock.assert_called_with(asid, "iş durduruldu")
             self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
-            # 3) iki asistan (eski + etkin)
             bitince_mock.reset_mock()
             self.oc.durdurulan.clear()
             self.oc.calisan = {"ses_eski", asid}
@@ -469,7 +448,6 @@ class DurTest(Ortam6):
             self.assertEqual(self.oc.durdurulan, ["ses_eski", asid])
             self.assertEqual([c.args[0] for c in bitince_mock.call_args_list], ["ses_eski", asid])
             self.assertEqual(len(self.oc.gonderilen), n_oc + 1)
-            # 4) çalışan iş durdurma
             bitince_mock.reset_mock()
             self.oc.durdurulan.clear()
             self.cli_sessiz("gonder", "ses_is", "--metin", "süren")
@@ -480,7 +458,6 @@ class DurTest(Ortam6):
             self.assertNotIn("ses_is", self.durum.v.get("isler") or {})
             bitince_mock.assert_called_once_with("ses_is", "iş durduruldu")
             self.assertEqual(len(self.oc.gonderilen), n_oc)
-            # 5) uzak bitmiş iş ve uzak hatalı iş
             iid_b = "2026-12-30-0100-tgb001"
             iid_h = "2026-12-30-0100-tgh002"
             is_b = {"id": iid_b, "yapan_ad": "sunucu", "baslik": "Biten", "durum": "bitti"}
@@ -573,14 +550,12 @@ class DurTest(Ortam6):
             raise OpenCodeHata("durum okunamadı")
 
         self.oc.calisiyor = bozuk_calisiyor
-        # A) durdur başarılıysa eski asistan kesilir ve bot notunda yer alır
         self.oc.calisan = {"ses_eski", asid}
         self.oc.durdurulan.clear()
         self.dur(yanit=170, mid=171)
         self.assertEqual(self.oc.durdurulan, ["ses_eski", asid])
         self.assertIn("'Eski Asistan' (ses_eski)", self.oc.gonderilen[-1][1])
         self.assertIn("çalışan asistan turunu durdurdu", self.oc.gonderilen[-1][1])
-        # B) durdur da hata verirse kullanıcıya ve bot notuna bildirilir
         def bozuk_durdur(sid):
             if sid == "ses_eski":
                 raise OpenCodeHata("kesilemedi")
@@ -596,7 +571,6 @@ class DurTest(Ortam6):
         import unittest.mock as mock
         asid = self.asistan_kur()
         self.durum.esle([180], "ses_is")
-        # A) Yerel iş boşta (durdur False) ama sırada bekleyen ek iş var
         self.durum.v["bitince"] = {
             "ses_is": [{"id": "bi_1", "sid": "ses_is", "baslik": "Uzun iş", "metin": "ek 1", "evre": "bekliyor", "mid": 180}]
         }
@@ -605,7 +579,6 @@ class DurTest(Ortam6):
         self.assertEqual(self.durum.v["bitince"]["ses_is"][0]["evre"], "durdu")
         self.assertEqual(self.durum.v["bitince"]["ses_is"][0]["neden"], "iş durduruldu")
         self.assertIn("Bekleyen 1 ek iş durduruldu.", self.oc.gonderilen[-1][1])
-        # B) Yerel iş durdurma OpenCodeHata veriyor ama sırada bekleyen ek iş var
         self.durum.v["bitince"] = {
             "ses_is": [{"id": "bi_2", "sid": "ses_is", "baslik": "Uzun iş", "metin": "ek 2", "evre": "bekliyor", "mid": 180}]
         }
@@ -620,7 +593,6 @@ class DurTest(Ortam6):
         self.assertEqual(self.durum.v["bitince"]["ses_is"][0]["evre"], "durdu")
         self.assertEqual(self.durum.v["bitince"]["ses_is"][0]["neden"], "iş durduruldu")
         self.assertIn("Bekleyen 1 ek iş durduruldu.", self.oc.gonderilen[-1][1])
-        # C) Uzak iş bitmiş ama sırada bekleyen ek iş var
         iid = "2026-12-30-0145-uzk001"
         is_b = {"id": iid, "yapan_ad": "sunucu", "baslik": "Uzak biten", "durum": "bitti"}
         self.durum.v["bitince"] = {
@@ -666,7 +638,7 @@ class DurTest(Ortam6):
         asid = self.asistan_kur()
         self.oc.calisan = {asid}
         self.bot.son_yanit(60)
-        self.assertIn("izlemiyor", self.tg.giden[-1]["metin"])  # bot bu turu izlemiyor: doğru
+        self.assertIn("izlemiyor", self.tg.giden[-1]["metin"])
         with self.durum.kilit:
             self.durum.v["izlenen"]["m_x"] = {"sid": asid, "mid": 61, "mesaj_id": "m_x", "basla": time.time()}
         self.bot.son_yanit(62)
@@ -687,8 +659,8 @@ class DurTest(Ortam6):
         self.bot._isleri_yokla()
         self.bot._takip_yokla()
         self.bekle()
-        self.assertEqual(len(self.oc.gonderilen), n_oc)  # İŞ SONUCU asistana gitmedi
-        self.assertEqual(len(self.tg.giden), n_tg + 1)  # yalnız "Durduruldu"
+        self.assertEqual(len(self.oc.gonderilen), n_oc)
+        self.assertEqual(len(self.tg.giden), n_tg + 1)
         self.assertFalse(any(h == asid and "İŞ SONUCU" in m for h, m in self.oc.gonderilen[n_oc - 0:]))
 
     def test_b6_asistan_oc_durdur_kuyruga_yazar_bot_isi_kapatir_bildirim_yapmaz(self):
@@ -704,7 +676,7 @@ class DurTest(Ortam6):
         self.bekle()
         self.assertNotIn("ses_is", self.durum.v.get("isler") or {})
         self.assertEqual(len(self.oc.gonderilen), n_oc)
-        self.assertEqual(len(self.tg.giden), n_tg)  # durdurmayı asistan bildirir, bot değil
+        self.assertEqual(len(self.tg.giden), n_tg)
 
     def test_b6_baska_yerden_kesilen_is_bir_kez_iletilir_takibe_alinmaz(self):
         self.asistan_kur()
@@ -716,13 +688,12 @@ class DurTest(Ortam6):
         self.assertNotIn("ses_is", self.durum.v.get("isler") or {})
 
 
-# ---------------------------------------------------------------- C6 güvenli metin taşıma
 class MetinTasimaTest(Ortam6):
     HAM = "Şunu düzelt: if a > b && $(x) then echo 'tırnak' \"çift\" `ters` \\ son"
 
     def test_bot_kullanici_metnini_ham_saklar(self):
         self.asistan_kur()
-        self.bot._izleyici_baslat = lambda kayit: None  # yanıt izlenmesin: tur sürüyor gibi
+        self.bot._izleyici_baslat = lambda kayit: None
         self.msj(self.HAM, mid=9, yanit=None)
         iz = [k for k in self.durum.v["izlenen"].values() if k.get("mid") == 9]
         self.assertEqual(iz[0].get("ham"), self.HAM)
@@ -749,7 +720,6 @@ class MetinTasimaTest(Ortam6):
         self.assertEqual(self.oc.acilan[1:], [])
 
 
-# ---------------------------------------------------------------- D: düğmeler yanlış oturuma bağlanmasın
 class DugmeBaglamaTest(Ortam6):
     def _bekleyen(self, tur):
         return [v for v in self.durum.v["bekleyen"].values() if v.get("tur") == tur]
@@ -787,14 +757,13 @@ class DugmeBaglamaTest(Ortam6):
         self.assertEqual([t["oturum"] for t in ty], ["ses_is"])
 
 
-# ---------------------------------------------------------------- D: kuyruk yarışları
 class KuyrukTest(Ortam6):
     def test_is_mid_asistanin_o_anki_turundan_alinir(self):
         asid = self.asistan_kur()
         with self.durum.kilit:
             self.durum.v["izlenen"]["m_tur"] = {"sid": asid, "mid": 7, "mesaj_id": "m_tur", "basla": time.time() - 5,
                                                 "metin": "x", "gonderim_ms": 0, "ham": "x"}
-            self.durum.v["asistan_mid"] = 99  # kullanıcı bu arada yeni mesaj yazdı
+            self.durum.v["asistan_mid"] = 99
             self.durum.kaydet()
         self.cli_sessiz("gonder", "ses_is", "--metin", "iş")
         self.bot._isler_oku()
@@ -841,7 +810,6 @@ class KuyrukTest(Ortam6):
         self.assertIn(self.oc.liste[0]["id"], err)
 
 
-# ---------------------------------------------------------------- D: sonuç iletim hataları, bekleme uyarısı
 class IletimTest(Ortam6):
     def test_asistana_iletilemeyen_sonuc_birkac_denemeden_sonra_dogrudan_gelir(self):
         asid = self.asistan_kur()
@@ -860,7 +828,7 @@ class IletimTest(Ortam6):
         yeni = self.tg.giden[n:]
         self.assertEqual(len(yeni), 1, yeni)
         self.assertIn("yanıt: rapor", yeni[0]["metin"])
-        self.assertEqual(self.durum.v["isler"]["ses_is"]["evre"], "takip")  # teslim edildi; arka plan sonucu izlenir
+        self.assertEqual(self.durum.v["isler"]["ses_is"]["evre"], "takip")
 
     def test_asistan_oturumuna_erisilemezse_her_yoklamada_uyari_yagmaz(self):
         asid = self.asistan_kur()
@@ -882,7 +850,7 @@ class IletimTest(Ortam6):
         self.asistan_kur()
         self.cli_sessiz("gonder", "ses_is", "--metin", "uzun")
         self.ayar["izleme_azami_sn"] = 10 ** 6
-        del self.oc.msj["ses_is"][:2]  # idle ve yanıt yok: tur sürüyor
+        del self.oc.msj["ses_is"][:2]
         self.bot._isler_oku()
         self.durum.v["isler"]["ses_is"]["basla"] = time.time() - self.ayar["bekleme_uyari_sn"] - 5
         n = len(self.tg.giden)
@@ -895,7 +863,6 @@ class IletimTest(Ortam6):
 C_DENEME = 3
 
 
-# ---------------------------------------------------------------- D: takip penceresi
 class TakipPenceresiTest(Ortam6):
     def test_100_mesajdan_uzun_arka_plan_turu_kaybolmaz(self):
         asid = self.asistan_kur()
@@ -912,7 +879,6 @@ class TakipPenceresiTest(Ortam6):
         self.assertTrue(any("9/9" in m for _, m in self.oc.gonderilen[n:]), self.oc.gonderilen[n:])
 
 
-# ---------------------------------------------------------------- D: liste
 class ListeTest(Ortam6):
     def test_ara_sinirdan_once_suzer(self):
         self.oc.liste = [oturum(f"ses_{i:02d}", f"iş {i}", i) for i in range(20)] + [oturum("ses_hedef", "Aranan iş", 30)]
@@ -929,11 +895,10 @@ class ListeTest(Ortam6):
         self.assertIn("ses_eski | çalışıyor", out)
 
 
-# ---------------------------------------------------------------- D: opencode.py
 class OpenCodeHataYoluTest(unittest.TestCase):
     def test_once_maskele_sonra_kisalt(self):
         sir = "sk-ant-" + "A" * 40
-        err = "x" * 183 + " " + sir  # 200. karakterde kesilince "sk-ant-" + 9 harf kalır: desen tutmaz
+        err = "x" * 183 + " " + sir
 
         def calistir(arglar, sure):
             return 1, "", err
@@ -946,7 +911,6 @@ class OpenCodeHataYoluTest(unittest.TestCase):
             OpenCode(lambda a, s: (0, '{"data": []}', "")).calisanlar()
 
 
-# ---------------------------------------------------------------- D: durum şeması
 class DurumSemaTest(unittest.TestCase):
     def test_isler_takip_bozuksa_dogrulama_yakalar(self):
         for alan, deger in (("isler", []), ("takip", {"s": 3}), ("isler_ofset", "x"), ("asistan_mid", "x")):

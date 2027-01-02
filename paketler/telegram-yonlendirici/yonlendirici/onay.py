@@ -1,10 +1,3 @@
-"""Onay soruları: her düğme, "Yanıtla" ile yazılan ya da düz yazılan evet/hayır hangi soruya ait?
-
-Soru, `durum.json`daki `bekleyen` kaydıdır; anahtarı kalıcı kimliğidir. Kayıt sorunun metnini, saatini, ilgili işi ve
-bağlı iletileri taşır (yeniden başlatmada kaybolmaz). Karar verilince kayıt `kararlar`a geçer: ikinci basış işi yeniden
-başlatmaz, verilmiş kararı söyler. Bot belirsiz bir "evet"i tahmin etmez, düğmeyle sorar.
-"""
-
 from __future__ import annotations
 
 import re
@@ -16,7 +9,6 @@ from .telegram import TelegramHata, bol, telegram_duz
 KARAR_AZAMI = 300
 SORU_AZAMI = 700
 HANGI_AZAMI = 8
-# tür → (düğme öneki, evet seçimi, hayır seçimi)
 _SECIM = {"evet": ("v", "e", "h"), "komut": ("c", "e", "h"), "onay": ("y", "b", "x"), "tam_yetki": ("ty", "v", "x"),
           "izin": ("p", "once", "reject"), "oneri": ("o", "a", "r")}
 SORU_TURLERI = frozenset(_SECIM)
@@ -36,7 +28,6 @@ _DOLGU = frozenset("efendim lutfen et edin edebilirsin tabii tabi veriyorum ediy
 
 
 def evet_hayir(metin: str) -> str | None:
-    """Metnin TAMAMI evet ya da hayırdan mı oluşuyor? 'e' / 'h'; başka söz varsa ("evet ama önce…") None."""
     if not isinstance(metin, str) or len(metin) > 60 or "?" in metin:
         return None
     sozler = re.sub(r"[.,!;:\s\ufe0f]+", " ", metin.translate(_KATLA).lower()).split()
@@ -47,14 +38,13 @@ def evet_hayir(metin: str) -> str | None:
 
 
 def soru_metni(cevap: str) -> str:
-    """Yanıtın soruyu taşıyan sonu (soru sonda olur; önceki satırlar neyin sorulduğunu anlatır)."""
     s = _maskele(telegram_duz(cevap or "").strip())
     return s if len(s) <= SORU_AZAMI else "…" + s[-(SORU_AZAMI - 1):]
 
 
 def _tek_satir(s: str, n: int) -> str:
     s = " ".join((s or "").split())
-    return s if len(s) <= n else "…" + s[-(n - 1):]  # soru sondadır
+    return s if len(s) <= n else "…" + s[-(n - 1):]
 
 
 def _saat(t) -> str:
@@ -69,17 +59,13 @@ class Onaylar:
     def durum(self):
         return self.bot.durum
 
-    # ------------------------------------------------------------------ kayıt
     def is_bagi(self, sid: str | None) -> dict:
-        """Kayda yazılacak ilgili iş (asistan oturumunun kendisi iş değildir)."""
         if not sid or self.bot._asistan_mi(sid):
             return {}
         return {"is_sid": sid, "is_baslik": self.bot.baslik(sid)}
 
     @staticmethod
     def ileti_bagla(kayit: dict, idler: list[int], metin: str, dugmeler) -> None:
-        """Gönderilen iletiyi kayda bağlar (durum kilidi altında): karar iletide gösterilir, uzun metnin her parçasına ve
-        ses kaydına yazılan yanıt da bu soruya bağlanır."""
         if kayit.get("tur") in SORU_TURLERI:
             kayit["ileti"], kayit["dugmeler"], kayit["yanit_mid"] = bol(metin)[-1], dugmeler, list(idler[:-1])
 
@@ -96,7 +82,6 @@ class Onaylar:
                 self.durum.kaydet()
 
     def not_eklendi(self, bid: str, mid: int, metin: str) -> None:
-        """/bekleyen notu: aynı düğmeler bu iletiden de çalışır."""
         with self.durum.kilit:
             k = self.durum.v["bekleyen"].get(bid)
             if k:
@@ -120,7 +105,6 @@ class Onaylar:
         return self.bot.baslik(k["oturum"]) if isinstance(k.get("oturum"), str) else str(k.get("id") or "")
 
     def baglam(self, bid: str, k: dict, karar: str = "") -> str:
-        """Oturuma giden metne eklenen soru kimliği: hangi soru, ne zaman, hangi iş."""
         satirlar = [f"[Onay kaydı #{bid} — bot ekledi. " + (
             f"Kullanıcının kararı: {karar}. Karar YALNIZ aşağıdaki soruya aittir; başka işe ya da soruya uygulama."
             if karar else "Kullanıcı yukarıdakini aşağıdaki soruya yanıt olarak yazdı; açık bir evet/hayır değil.")]
@@ -132,9 +116,7 @@ class Onaylar:
         satirlar.append(f"Soru: «{soru[-SORU_AZAMI:]}»]" if soru else "Soru metni kayıtlı değil (eski sürümden kalan soru).]")
         return "\n\n" + "\n".join(satirlar)
 
-    # ------------------------------------------------------------------ karar
     def kapat(self, bid: str, k: dict, secim: str) -> None:
-        """Durum kilidi altında: soru bekleyenlerden kararlara geçer (çağıran diske yazar)."""
         self.durum.v["bekleyen"].pop(bid, None)
         if k.get("tur") not in SORU_TURLERI:
             return
@@ -142,7 +124,7 @@ class Onaylar:
         kararlar[bid] = {"karar": _KARAR_ADI[k["tur"]].get(secim, secim), "t": time.time(),
                          "iletiler": [m for m in self._iletiler(k) if m], "soru": self.soru(k)[-300:]}
         if (k["tur"] == "evet" or (k["tur"] == "komut" and not self.bot._komut_dogrudan())
-                or (k["tur"] == "tam_yetki" and k.get("kaynak") == "istek")):  # kararı oturuma ileti olarak gider
+                or (k["tur"] == "tam_yetki" and k.get("kaynak") == "istek")):
             kararlar[bid]["iletildi"] = False
         for eski in list(kararlar)[:-KARAR_AZAMI]:
             del kararlar[eski]
@@ -155,7 +137,6 @@ class Onaylar:
                 self.durum.kaydet()
 
     def karar_notu(self, bid: str | None = None, mid=None) -> str | None:
-        """Yanıtlanmış sorunun kararı (kimliğiyle ya da iletisiyle); soru yanıtlanmamışsa None."""
         with self.durum.kilit:
             kararlar = self.durum.v.get("kararlar") or {}
             r = kararlar.get(bid) if bid else next((x for x in kararlar.values() if mid in (x.get("iletiler") or [])), None)
@@ -167,13 +148,12 @@ class Onaylar:
                     else " Yeniden işlenmedi.")
 
     def isaretle(self, k: dict, secim: str) -> None:
-        """Yanıtlanan iletide (ve /bekleyen notlarında) kararı gösterir, düğmeleri kaldırır."""
         tur = k.get("tur")
         if tur not in SORU_TURLERI:
             return
         ek = f"\n\n→ {_KARAR_ADI[tur].get(secim, secim)} · {_saat(time.time())[-5:]}"
         iletiler = [(n["mid"], n["metin"]) for n in k.get("notlar") or []]
-        if tur not in ("izin", "oneri"):  # bu ikisi asıl iletiye sonucu kendisi yazar
+        if tur not in ("izin", "oneri"):
             iletiler.insert(0, (k.get("mesaj_id"), k.get("ileti")))
         for mid, metin in iletiler:
             if not mid:
@@ -189,9 +169,7 @@ class Onaylar:
             except TelegramHata:
                 pass
 
-    # ------------------------------------------------------------------ yazılı evet / hayır
     def _uygula(self, bid: str, k: dict, karar: str, cq_id, kim, ileti: str = "") -> None:
-        """Yazılı kararı düğmeye basılmış gibi işler: tek yol, aynı denetimler."""
         onek, evet, hayir = _SECIM[k["tur"]]
         if k["tur"] == "komut" and self.bot._komut_dogrudan():
             evet, hayir = "r", "x"
@@ -199,10 +177,8 @@ class Onaylar:
                              "message": {"message_id": k.get("mesaj_id"), "text": ileti}})
 
     def yazili(self, metin: str, mid: int, rt: dict | None, kim, sesli: bool = False) -> str | None:
-        """Yazılan (ya da sesten çözülen) iletiyi açık sorulara bağlar. None: işlendi, asistana gitmez. Metin: iletiye
-        eklenecek bağlam (boş olabilir). Düz evet yalnız tek açık soru varsa ve o son sorulansa kendiliğinden bağlanır."""
         karar = evet_hayir(metin)
-        if karar == "h":  # araya giren kullanıcı reddi: bekleyen otomatik onay kesilsin
+        if karar == "h":
             with self.durum.kilit:
                 self.durum.v["oto_onay_sayisi"] = 0
                 self.durum.v["son_ileti"] = time.time()
@@ -218,7 +194,7 @@ class Onaylar:
         if len(acik) == 1 and not motor and acik[0][1]["tur"] == "evet":
             bid, k = acik[0]
             son = self.durum.v.get("son_yanit_ileti")
-            araya = self.durum.v.get("araya_giren_t")  # sorudan sonra bot da kullanıcıya bir şey sordu (bitince.py)
+            araya = self.durum.v.get("araya_giren_t")
             if (self.soru(k) and (not isinstance(son, int) or son <= k["mesaj_id"])
                     and not (isinstance(araya, (int, float)) and araya >= k.get("t", 0))):
                 self._uygula(bid, k, karar, ("yazi", mid), kim)
@@ -238,14 +214,14 @@ class Onaylar:
         if k:
             if not karar:
                 return self.baglam(bid, k)
-            if sesli and k["tur"] != "evet":  # ses yanlış çözülebilir: komut, izin ve yetki düğmeyle doğrulanır
+            if sesli and k["tur"] != "evet":
                 self._hangi_sor([(bid, k)], [], karar, metin, mid, sesli)
             else:
                 self._uygula(bid, k, karar, ("yazi", mid), kim, str(rt.get("text") or ""))
             return None
         if not karar:
             return ""
-        if karar == "h":  # kendiliğinden verilmiş onaya "hayır / iptal / vazgeç": işi durdurabilsin diye asistana gider
+        if karar == "h":
             with self.durum.kilit:
                 oto = next(((b, dict(x)) for b, x in (self.durum.v.get("kararlar") or {}).items()
                             if x.get("oto") and rt_mid in (x.get("iletiler") or [])), None)
@@ -257,7 +233,7 @@ class Onaylar:
         if notu:
             self.bot._yaz_sessiz(notu, mid)
             return None
-        return ""  # hangi ileti olduğunu isaret.py ekler
+        return ""
 
     def _hangi_sor(self, acik, motor, karar, metin, mid, sesli) -> None:
         acik = acik[-HANGI_AZAMI:]

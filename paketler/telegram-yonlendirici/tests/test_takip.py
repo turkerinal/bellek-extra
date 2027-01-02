@@ -1,10 +1,3 @@
-"""Devam yanıtı takibi ve /calisan'da agy süreçleri (2026-12-07).
-
-Hata: bot, mesajdan sonraki ilk `idle`da yanıtı iletip izlemeyi bırakıyordu. Ajan "arka planda sürüyor" deyip
-durduktan sonra arka plan işi bitince (synthetic <background-result> mesajı) yeni bir tur açıp sonucu yazıyordu;
-bu ikinci yanıt Telegram'a hiç ulaşmıyordu.
-"""
-
 import unittest
 
 from test_denetim import Ortam
@@ -38,7 +31,7 @@ class DevamTakipTest(Ortam):
         yan = self.yanitlar()
         self.assertEqual(len(yan), 2, self.tg.giden)
         self.assertIn("22/22", yan[1])
-        self.assertEqual(self.tg.giden[-1]["yanitla"], 5)  # aynı Telegram mesajına yanıt olarak
+        self.assertEqual(self.tg.giden[-1]["yanitla"], 5)
 
     def test_devam_yaniti_bir_kez_iletilir(self):
         self._ilk_tur()
@@ -85,7 +78,7 @@ class AgyCalisanTest(Ortam):
         self.assertIn("gemini-4-neon-xhigh", satirlar[0])
         self.assertIn("proje", satirlar[0])
         self.assertIn("1 dk", satirlar[0])
-        self.assertNotIn("görev metni", satirlar[0])  # görev metni (gizli olabilir) gösterilmez
+        self.assertNotIn("görev metni", satirlar[0])
 
     def test_dogrudan_agy_sureci(self):
         satirlar = [str(i) for i in B.agy_isleri("  300  130 /usr/bin/agy --sandbox -p x\n")[1]]

@@ -1,5 +1,3 @@
-"""Yerel denetim: ss ayrıştırma, dinleyen bulguları, güvenlik duvarı durumu, uçtan uca sahte araçlar."""
-
 import contextlib
 import io
 import json
@@ -37,8 +35,6 @@ warning[]=TIME-3185|systemd-timesyncd did not synchronized the time recently.|-|
 
 
 class YerelTemel(Temel):
-    """Gerçek makinenin duvarı, saati, lynis kaynağı ve profili testlere karışmaz."""
-
     def setUp(self):
         super().setUp()
         self.etc = self.ev / "etc"
@@ -108,7 +104,7 @@ tcp   ESTAB  0      0      192.168.1.5:50000  1.2.3.4:443   users:(("firefox",pi
 tcp6  LISTEN 0      128             [::]:80           [::]:*    users:(("nginx",pid=4,fd=6))
 """
         d = yerel.ss_ayristir(metin)
-        self.assertEqual(len(d), 4)  # ESTAB satırı atlanır; localhost dinleyeni ayrıştırıcıda kalır
+        self.assertEqual(len(d), 4)
         self.assertEqual(d[0], {"proto": "tcp", "adres": "0.0.0.0", "port": 22, "surec": "sshd"})
         self.assertEqual(d[1]["adres"], "127.0.0.1")
         self.assertEqual(d[2]["proto"], "udp")
@@ -155,7 +151,6 @@ class DinleyenBulgulari(Temel):
 
 class Duvar(YerelTemel):
     def test_systemctl_okunamazsa(self):
-        """systemctl hiç yoksa durum okunamaz; sahte PATH ile yokluk taklit edilir."""
         self.betik("ss", "pass\n")
         os.environ["PATH"] = str(self.ev / "bin")
         self.assertFalse(yerel.duvar_durumu()["okunabildi"])
@@ -383,7 +378,7 @@ class DuvarVarsayilani(YerelTemel):
         servisler = self.etc / "firewalld" / "services"
         self.yaz(servisler / "a.xml", '<service><include service="b"/><port port="138" protocol="udp"/></service>')
         bolge = '<zone><service name="a"/></zone>'
-        self.assertEqual(self.bolge("public", bolge), "okunamadi")  # b tanımsız
+        self.assertEqual(self.bolge("public", bolge), "okunamadi")
         self.yaz(servisler / "b.xml", '<service><include service="a"/><port port="137" protocol="udp"/></service>')
         self.assertEqual(self.bolge("public", bolge), "kapali")
         self.yaz(servisler / "b.xml", '<service><port port="1-65535" protocol="tcp"/></service>')
@@ -456,7 +451,7 @@ class DuvarVarsayilani(YerelTemel):
 
     def test_kosu_adimi(self):
         self.birimler("ufw")
-        bilgi = yerel.tara()  # dosyalar yok: temiz sayılmaz
+        bilgi = yerel.tara()
         self.assertEqual(self.durum(bilgi)["guvenlik-duvari-varsayilan"], "atlandi")
         self.ufw()
         acik = yerel.tara()
@@ -467,7 +462,7 @@ class DuvarVarsayilani(YerelTemel):
         duzelen = yerel.tara()
         self.assertNotIn("guvenlik-duvari-gelen", self.kurallar(duzelen))
         self.assertTrue(karsilastir.bakildi_mi(acik, duzelen, b))
-        self.birimler()  # duvar tümden kapatıldı: düzelme değil
+        self.birimler()
         self.assertFalse(karsilastir.bakildi_mi(acik, yerel.tara(), b))
 
 
@@ -497,7 +492,7 @@ class Lynis(YerelTemel):
 
     def test_saat_dogrulanmazsa_kalir(self):
         self.lynis()
-        self.assertIn("TIME-3185", self.kurallar(yerel.tara()))  # timedatectl yok
+        self.assertIn("TIME-3185", self.kurallar(yerel.tara()))
         for metin in ("NTP=yes\nNTPSynchronized=no", "NTP=no\nNTPSynchronized=yes"):
             self.saat(metin)
             self.assertIn("TIME-3185", self.kurallar(yerel.tara()))
@@ -593,8 +588,8 @@ class Lynis(YerelTemel):
         self.assertTrue(yerelde("hosts: files dns", "127.0.1.1 makine.ev Makine # not\n"))
         self.assertFalse(yerelde("hosts: files dns", "127.0.1.1 baska # makine\n"))
         self.assertFalse(yerelde("hosts: dns files", "127.0.1.1 makine\n"))
-        self.assertTrue(yerelde("hosts: dns", ad="makine.example.com"))  # lynis -f çağırmaz
-        self.assertFalse(yerelde("hosts: resolve [!UNAVAIL=return] dns"))  # resolved çalışmıyor
+        self.assertTrue(yerelde("hosts: dns", ad="makine.example.com"))
+        self.assertFalse(yerelde("hosts: resolve [!UNAVAIL=return] dns"))
         self.yaz(self.ev / "resolved", "")
         self.assertTrue(yerelde("hosts: resolve [!UNAVAIL=return] dns"))
 
@@ -609,11 +604,10 @@ class Lynis(YerelTemel):
         eskiler = [auth, bul("PKGS-7312|x"), bul(surum), bul("LYNIS|Check your hostname configuration")]
         eski = {**yeni, "ad": "eski", "ek": {}}
         self.assertIn("pwck", karsilastir.yanlis_uyari(eski, yeni, auth))
-        self.assertFalse(karsilastir.bakildi_mi(eski, yeni, auth))  # "düzeldi" denmez
+        self.assertFalse(karsilastir.bakildi_mi(eski, yeni, auth))
         kalan = karsilastir.guncel([(yeni, []), (eski, eskiler)])[1][1]
         self.assertEqual([b["kural"] for b in kalan], ["PKGS-7312|x", surum])
         self.assertTrue(all("güncel durumu bilinmiyor" in b["durum_notu"] for b in kalan))
-        # 0.4 koşusundaki AUTH-9228 gerçek bulgudur.
         for ek in ({"root": True}, {"root": False}):
             self.assertIsNone(karsilastir.yanlis_uyari({**eski, "ek": ek}, yeni, auth))
         self.assertIsNone(karsilastir.yanlis_uyari(eski, {**yeni, "ek": {}}, auth))
@@ -622,10 +616,10 @@ class Lynis(YerelTemel):
     def test_yeniden_eski_yanlis_uyariyi_kapatir_ama_gizlemez(self):
         self.lynis()
         with mock.patch.object(yerel, "_golge_okunamaz", return_value=False):
-            eski = yerel.tara()  # uyarı bulgu olarak duruyor
+            eski = yerel.tara()
         d = Path(eski["dizin"])
         bilgi = json.loads((d / "kosu.json").read_text(encoding="utf-8"))
-        bilgi["ek"].pop("root")  # 0.3 koşusu bu alanı yazmazdı
+        bilgi["ek"].pop("root")
         ayar.json_yaz(d / "kosu.json", bilgi)
         cikti = io.StringIO()
         with contextlib.redirect_stdout(cikti), contextlib.redirect_stderr(io.StringIO()):
@@ -633,12 +627,11 @@ class Lynis(YerelTemel):
         sonuc = json.loads(cikti.getvalue())
         self.assertEqual(len(sonuc["yanlis_uyari"]), 1)
         self.assertNotIn(sonuc["yanlis_uyari"][0], sonuc["duzelen"])
-        with mock.patch.object(yerel, "_golge_okunamaz", return_value=False):  # sonradan gerçekten bakılabildi
+        with mock.patch.object(yerel, "_golge_okunamaz", return_value=False):
             yeni = kosu.bulgular_oku(Path(yerel.tara()["dizin"]))
         gercek = [b for b in yeni if b["kural"].startswith("AUTH-9228")]
         self.assertEqual([b["durum"] for b in gercek], ["acik"])
         self.assertNotIn("durum_notu", gercek[0])
-        # Bakabilen koşu bulguyu gösterdi: eski koşu yeniden çalıştırılınca "yanlış uyarı" denmez.
         cikti = io.StringIO()
         with contextlib.redirect_stdout(cikti), contextlib.redirect_stderr(io.StringIO()):
             cli.ana(["yeniden", eski["ad"], "--json"])

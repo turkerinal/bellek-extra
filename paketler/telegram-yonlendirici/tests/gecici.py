@@ -1,5 +1,3 @@
-"""Testlerin geçici klasörü. Botun arka plan işleri test bittikten sonra da bir an buraya yazabilir ve `rmtree` "klasör boş değil" ile
-düşerdi; silme kısa süre yinelenir. Yalnız bu hata yinelenir, süre dolarsa hata yine çıkar. Ürünün kendi klasörlerini etkilemez."""
 import errno
 import tempfile
 import time

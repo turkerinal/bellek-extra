@@ -1,5 +1,3 @@
-"""CLI: deney, yeniden-test, gurultu ve kanit paketle/paket-dogrula akışları."""
-
 import contextlib
 import io
 import json

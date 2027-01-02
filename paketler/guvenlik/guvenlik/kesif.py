@@ -1,9 +1,3 @@
-"""Denetim için deterministik keşif: dosyalar, diller, alt sistemler, yüzey ipuçları, riskli çağrılar, alan ekleri.
-
-Bu bir başlangıç haritasıdır, kanıt değildir: ipuçları avcılara başlangıç yolu verir; alan eki seçimi ancak ajan ekin
-"Ne zaman" bölümündeki güven sınırını kaynakta bulunca kesinleşir (yoksa birim gerekçeyle `uygulanamaz` yapılır).
-"""
-
 import hashlib
 import os
 import re
@@ -12,8 +6,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 AZAMI_DOSYA = 30000
-AZAMI_OKUMA = 512 * 1024          # dosya başına okunan bayt
-AZAMI_TOPLAM = 64 * 1024 * 1024   # toplam okunan bayt
+AZAMI_OKUMA = 512 * 1024
+AZAMI_TOPLAM = 64 * 1024 * 1024
 AZAMI_RISKLI = 300
 
 ATLANAN_DIZINLER = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".tox", ".mypy_cache",
@@ -36,7 +30,6 @@ OZEL_ADLAR = {"Dockerfile", "Containerfile", "Makefile", "Jenkinsfile", "Procfil
               "Cargo.toml", "go.mod", "Gemfile", "pom.xml", "build.gradle", "wrangler.toml", "serverless.yml",
               "Chart.yaml", "PKGBUILD", ".gitlab-ci.yml", "netlify.toml", "vercel.json", "fly.toml"}
 
-# Yüzey ipuçları: ad -> (içerik desenleri, yol desenleri)
 YUZEYLER = {
     "http": (r"@app\.(route|get|post|put|delete)|FastAPI\(|flask|django|express\(\)|router\.(get|post|put|delete)"
              r"|http\.HandleFunc|gin\.Default|echo\.New|actix_web|axum::|aiohttp\.web|Starlette|koa|hono|"
@@ -67,7 +60,6 @@ YUZEYLER = {
                r"rate.?limit|quota|max_size|MAX_", r""),
 }
 
-# Yüzey -> alan eki
 ALAN_ESLEME = {
     "llm": "alan/yapay-zeka.md", "http": "alan/web-protokol-kimlik.md", "kimlik": "alan/web-protokol-kimlik.md",
     "istemci": "alan/istemci.md", "tedarik": "alan/tedarik-zinciri.md", "bulut": "alan/bulut-dagitim.md",
@@ -76,7 +68,6 @@ ALAN_ESLEME = {
 }
 YEREL_KOD_DILLERI = {"c", "c++", "rust", "zig", "objective-c"}
 
-# Riskli çağrılar ("bariz şeyler" avcısı ve genel başlangıç noktaları için)
 RISKLI = [
     ("kod-yurutme", r"\beval\(|\bexec\(|new Function\(|vm\.runIn|child_process|execSync|spawnSync"),
     ("kabuk", r"shell\s*=\s*True|os\.system\(|os\.popen\(|subprocess\.(call|run|Popen)\([^)]*\+|Runtime\.getRuntime"),
@@ -228,7 +219,6 @@ def kesfet(hedef: Path, kapsam_yollari: list[str] | None = None) -> dict:
             for p in yuzey_dosya[yz][:5]:
                 if p not in a["ornek_yollar"]:
                     a["ornek_yollar"].append(p)
-    # Kaynak tüketimi: paylaşılan servis yüzeyi (http/mesajlaşma) varsa önerilir.
     if yuzey_dosya.get("http") or yuzey_dosya.get("mesajlasma"):
         alt = yuzey_alt["http"] | yuzey_alt["mesajlasma"]
         alanlar["alan/kaynak-tuketimi.md"] = {"alan": "alan/kaynak-tuketimi.md", "yuzeyler": ["http/mesajlasma"],

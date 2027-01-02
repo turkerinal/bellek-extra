@@ -1,5 +1,3 @@
-"""Tur 2 sentez (A1, A2, A3, A5, A6) gerçek hata yolu regresyon testleri."""
-
 import http.server
 import json
 import os
@@ -22,8 +20,6 @@ from yonlendirici.telegram import Telegram, TelegramHata
 
 
 class _YerelTG:
-    """Gerçek yerel HTTP sunucusu (ThreadingHTTPServer) ile sahte Telegram Bot API."""
-
     def __init__(self, handler_fn):
         self._handler_fn = handler_fn
         self.istekler: list[tuple[str, dict]] = []
@@ -64,7 +60,7 @@ class A1CalistirVeMaskeleTest(Ortam):
 
     def setUp(self):
         super().setUp()
-        self.ayar["komut_dogrudan_calistir"] = True  # bu sınıf eski doğrudan çalıştırma yolunu sınar
+        self.ayar["komut_dogrudan_calistir"] = True
         self.vault = Path(self.tmp.name) / "bellek_vault"
         self.vault.mkdir()
         self.proje = Path(self.tmp.name) / "proje-x"
@@ -83,7 +79,6 @@ class A1CalistirVeMaskeleTest(Ortam):
                 t.join(0.1)
 
     def test_a1_yanlis_veya_eksik_dizin_fail_closed_vaulta_dusmez(self):
-        # 1) Var olmayan dizin: komut_calistir asla çağrılmaz ve dizinler[0] (vault) kullanılmaz
         self.oc.oturum("ses_cat")["location"] = {"directory": "/tmp/yok-dizin-9999"}
         kayit = {"sid": "ses_cat", "mesaj_id": "m1", "metin": "x", "mid": 5, "durum_mid": None,
                  "gonderim_ms": 0, "basla": time.time()}
@@ -96,7 +91,6 @@ class A1CalistirVeMaskeleTest(Ortam):
         self.assertEqual(self.calisan, [])
         self.assertTrue(any("doğrulanamadı" in g["metin"] for g in self.tg.giden))
 
-        # 2) Düğme oluşturulurken oc.oturum hata verirse de fail-closed (dizinler[0]'a düşmez)
         self.oc.oturum = lambda sid: (_ for _ in ()).throw(OpenCodeHata("kapali"))
         kayit2 = {"sid": "ses_cat", "mesaj_id": "m2", "metin": "x", "mid": 6, "durum_mid": None,
                   "gonderim_ms": 0, "basla": time.time()}
@@ -115,7 +109,6 @@ class A1CalistirVeMaskeleTest(Ortam):
         m = self.tg.giden[-1]
         self.assertEqual(m["dugmeler"][0][0]["text"], "▶ Çalıştır (proje-x)")
 
-        # Tıklama anında oc.oturum hata verse bile düğme anında sabitlenen proje-x kullanılır (vault değil)
         eski_oturum = self.oc.oturum
         self.oc.oturum = lambda sid: (_ for _ in ()).throw(OpenCodeHata("geçici hata"))
         try:
@@ -133,7 +126,6 @@ class A1CalistirVeMaskeleTest(Ortam):
                              "message": {"message_id": 50, "chat": {"id": 42}}})
         self._bekle_hepsi()
         self.assertEqual(self.calisan, [])
-        # Kimliksiz kayıt hâlâ reddedilir (fail-closed); agy #4a: kullanıcıya "yeniden dokunun" denir, kayıt kalır.
         self.assertIn("Düğme hazırlanıyor; bir saniye sonra yeniden dokunun.", self.cevaplar)
         self.assertIn(bid, self.durum.v["bekleyen"])
 
@@ -146,7 +138,6 @@ class A1CalistirVeMaskeleTest(Ortam):
         self.assertEqual(son_komut("```bash\necho a\n\techo b\n```"), "echo a\n\techo b")
 
     def test_a1_sinirli_okuyucu_20mb_ve_surec_grubu_oldurme(self):
-        # Gerçek 20 MB çıktı bombası: 64 KiB + başlık sınırında kalır ve son kısım (TAIL_OK) korunur
         kod, cikti = komut_calistir(
             'python3 -c \'import sys; sys.stdout.write("A"*20_000_000); sys.stdout.write("TAIL_OK")\'',
             str(self.proje), 20,
@@ -156,7 +147,6 @@ class A1CalistirVeMaskeleTest(Ortam):
         self.assertIn("TAIL_OK", cikti)
         self.assertIn("64 KB", cikti)
 
-        # Zaman aşımında arka plandaki alt süreçle birlikte süreç grubu öldürülür
         kod2, cikti2 = komut_calistir("sleep 30 & echo $!; wait", str(self.proje), 0.3)
         self.assertIsNone(kod2)
         self.assertIn("zaman aşımı", cikti2)
@@ -171,7 +161,6 @@ class A1CalistirVeMaskeleTest(Ortam):
                 st = Path(f"/proc/{p}/status").read_text(encoding="utf-8")
             except OSError:
                 return True
-            # PID 1'in zombi toplamadığı konteyner/sandbox ad alanlarında öldürülen süreç Z (zombie) olur
             return "\nState:\tZ" in st or st.startswith("State:\tZ")
 
         olu = False
@@ -229,7 +218,6 @@ class A1CalistirVeMaskeleTest(Ortam):
         for sir in sirlar:
             self.assertNotIn(sir, tum_tg, f"Telegram çıktısına sızdı: {sir}")
             self.assertNotIn(sir, tum_oc, f"OpenCode çıktısına sızdı: {sir}")
-        # Yalnız sayısal değerler gizli sayılmaz
         self.assertIn("TOKEN_LIMIT=128000", tum_tg)
         self.assertIn("TOKEN_LIMIT=128000", tum_oc)
         self.assertEqual(_maskele("MAX_TOKENS=4096"), "MAX_TOKENS=4096")
@@ -248,7 +236,6 @@ class A2TelegramAkisTest(unittest.TestCase):
             u2 = {"update_id": 11, "message": {"message_id": 2, "chat": {"id": 42, "type": "private"},
                                                "from": {"id": 7}, "text": "/aktif"}}
 
-            # 1) isle(u1) sırasında çökme (SystemExit): offset ilerlememiş olmalı
             class TG1(SahteTG):
                 def guncellemeler(self, offset):
                     return [u1, u2]
@@ -259,8 +246,6 @@ class A2TelegramAkisTest(unittest.TestCase):
                 bot1.calistir()
             self.assertEqual(A.Durum(yol).v["offset"], 0)
 
-            # 2) isle(u1) normal Exception fırlatırsa yakalanır, offset ilerler (zehirli döngü olmaz);
-            #    bu arada dur_istegi set edilirse u2 işlenmez.
             durum2 = A.Durum(yol)
             tg2 = TG1()
             bot2 = Bot(tg2, SahteOC([]), ayar(dizinler=[td]), durum2, uyku=lambda s: None, izleme_aralik=0)
@@ -296,7 +281,6 @@ class A2TelegramAkisTest(unittest.TestCase):
             self.assertEqual(durum.v["islenen_guncellemeler"][-1], 205)
 
             onceki_giden = len(tg.giden)
-            # 205 zaten işlendi → yinelenen teslim atlanır
             bot.isle({"update_id": 205, "message": {"message_id": 205, "chat": {"id": 42, "type": "private"},
                                                     "from": {"id": 7}, "text": "/aktif"}})
             self.assertEqual(len(tg.giden), onceki_giden)
@@ -337,7 +321,6 @@ class A2TelegramAkisTest(unittest.TestCase):
             dur = threading.Event()
             tg = Telegram("123456:ABCDEF_ghijklm", dur_istegi=dur, taban=srv.taban)
 
-            # 1) HTTP 429 retry_after=0.15 iki kez, 3. denemede 200 OK
             t0 = time.monotonic()
             idler = tg.gonder(42, "merhaba")
             gecen = time.monotonic() - t0
@@ -345,7 +328,6 @@ class A2TelegramAkisTest(unittest.TestCase):
             self.assertEqual(durum_map["sayac"], 3)
             self.assertGreaterEqual(gecen, 0.25)
 
-            # 2) retry_after > 15 sn → beklemeden TelegramHata(retry_after=25.0)
             durum_map["mod"] = "429_uzun"
             durum_map["sayac"] = 0
             t0 = time.monotonic()
@@ -355,7 +337,6 @@ class A2TelegramAkisTest(unittest.TestCase):
             self.assertEqual(c.exception.retry_after, 25.0)
             self.assertEqual(durum_map["sayac"], 1)
 
-            # 3) HTTP 429 beklemesi dur_istegi ile hemen kesilir
             durum_map["mod"] = "429_kes"
             durum_map["sayac"] = 0
             z = threading.Timer(0.1, dur.set)
@@ -369,7 +350,6 @@ class A2TelegramAkisTest(unittest.TestCase):
             self.assertLess(time.monotonic() - t0, 1.0)
             self.assertEqual(c2.exception.retry_after, 10.0)
 
-            # 4) İki eşzamanlı 3 parçalı gönderim birbirine karışmaz (giden kilidi)
             dur.clear()
             durum_map["mod"] = "es_zamanli"
             durum_map["sirali"] = []
@@ -381,7 +361,6 @@ class A2TelegramAkisTest(unittest.TestCase):
             t2.join(5)
             self.assertIn(durum_map["sirali"], [["A", "A", "A", "B", "B", "B"], ["B", "B", "B", "A", "A", "A"]])
 
-            # 5) duzenle() 6000 karakterlik metni ≤4000 UTF-16 birimine kesip "… (kısaltıldı)" ekler
             tg.duzenle(42, 1, "X" * 6000)
             duz_istek = [v for y, v in srv.istekler if y == "editMessageText"][-1]
             self.assertLessEqual(len(duz_istek["text"].encode("utf-16-le")) // 2, 4000)
@@ -417,7 +396,6 @@ class A3DurumDayaniklilikTest(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(bak.stat().st_mode), 0o600)
             self.assertEqual(json.loads(bak.read_text(encoding="utf-8"))["offset"], 10)
 
-            # (a) Kesik JSON, (b) iç içe şema hataları: hepsinde çökmeden .bak'ten kurtarır
             bozuklar = [
                 "{",
                 json.dumps({"mesaj_oturum": {"bad": "s1"}, "bekleyen": None, "sayac": "x"}),
@@ -432,7 +410,6 @@ class A3DurumDayaniklilikTest(unittest.TestCase):
                 self.assertIsNotNone(kurt.kurtarma_notu)
                 self.assertTrue(list(Path(td).glob("durum.json.bozuk-*")))
 
-            # Bot açılınca sahibe kurtarma bildirimini YALNIZ BİR KEZ gönderir
             tg = SahteTG()
             sayac = {"n": 0}
 
@@ -451,7 +428,6 @@ class A3DurumDayaniklilikTest(unittest.TestCase):
             self.assertEqual(sum("kurtarıldı" in g["metin"] for g in tg.giden), 1)
             self.assertIsNone(kurt.kurtarma_notu)
 
-            # Hem durum.json hem durum.json.bak bozuksa boş durumla başlar
             yol.write_text('{"offset": "bad"}', encoding="utf-8")
             bak.write_text('{"mesaj_oturum": {"x": 1}}', encoding="utf-8")
             bos = A.Durum(yol)
@@ -468,7 +444,6 @@ class A5KapanisVeKomutTest(Ortam):
 
         bot = Bot(DaimaBozukTG(), self.oc, self.ayar, self.durum)
         bot.izlemeleri_surdur = lambda: 0
-        # 60 sn geri çekilme adımına hızlı ulaş, o adımda gerçek dur_istegi.wait(60) çalışsın
         gercek_bekle = bot._bekle
         girildi = threading.Event()
 
@@ -556,7 +531,6 @@ class A5KapanisVeKomutTest(Ortam):
 
         bot = Bot(BaslangicBozukTG(), self.oc, self.ayar, self.durum, uyku=lambda s: None, izleme_aralik=0)
         bot.calistir()
-        # 1. başlangıç başarısız, 2. ilk başarılı getUpdates sonrası başarılı, 3. poll'da tekrar çağrılmaz
         self.assertEqual(set_sayisi[0], 2)
 
 

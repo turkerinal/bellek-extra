@@ -1,5 +1,3 @@
-"""Yeniden test kaydı, negatif kontrol değerlendirmesi, rapor ve eşzamanlı yazım."""
-
 import json
 import stat
 import threading
@@ -165,7 +163,7 @@ class KaydetTest(Temel):
         def yaz(i):
             try:
                 yeniden_test.kaydet("G-es-zaman", "belirsiz", ozet=f"thread-{i}")
-            except BaseException as e:  # pragma: no cover - test başarısızlığı
+            except BaseException as e:
                 hatalar.append(e)
 
         thread_listesi = [threading.Thread(target=yaz, args=(i,)) for i in range(5)]

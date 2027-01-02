@@ -1,12 +1,3 @@
-"""İşaretlenen ileti: "Yanıtla", seçilen bölüm (alıntı), emoji tepkisi ve sabitleme asistana bağlam olarak gider.
-
-İşaretlenen metin güvenilmez VERİDİR: asistana JSON içinde, sınırları belli bir blokta verilir; onay kararı sayılmaz
-(kararı yalnız onay.py ve uzak_onay.py verir). Sır, PIN ve kod burada gizlenir. Tepki ve sabitleme tek başına tur açmaz;
-sonraki mesaja eklenir. Telegram tepkide iletinin metnini, sesli iletide de metin karşılığını vermez: son iletilerin
-kısaltılmış, maskelenmiş metni `cache/isaret.json`da (0600) tutulur. Dizinin adı bilerek `cache`: bellek'in cihaz yedeği
-durum dizinini kasayla GitHub'a yollar, bu adı atlar (cihazyedek.ATLANAN_DIZIN). `durum.json`a ileti metni yazılmaz.
-"""
-
 from __future__ import annotations
 
 import json
@@ -38,7 +29,6 @@ _BLOK_RE = re.compile(r"\s*" + re.escape(BAS) + r".*?" + re.escape(SON), re.S)
 
 
 def ayikla(metin: str) -> str:
-    """Asistana giden metnin alıntı bloğu çıkarılmış hali: `durum.json`daki izleme kaydına yalnız bu yazılır."""
     return _BLOK_RE.sub("", metin)
 
 
@@ -47,15 +37,12 @@ def _kodlu(s: str) -> bool:
 
 
 def gizle(s: str) -> str:
-    """Sırları maskeler; PIN ya da onay kodu taşıyan metinde kod olabilecek rakam dizilerini de gizler."""
     kodlu = _kodlu(s)
     s = _maskele(s)
     return _KOD_RE.sub("****", s) if kodlu else s
 
 
 def secileni_gizle(secilen: str, kaynak: str) -> str:
-    """Seçilen bölüm bir sırrın ya da kodun parçası olabilir ve tek başına tanınmaz: kaynağın gizlenmiş halinde
-    bulunmayan sözler gizlenir."""
     s = gizle(secilen)
     if not kaynak:
         return s
@@ -88,11 +75,10 @@ class Isaretler:
         self.yol = bot.durum.yol.parent / "cache" / "isaret.json"
         try:
             v = json.loads(self.yol.read_text(encoding="utf-8"))
-        except (OSError, ValueError):  # yok ya da bozuk: yalnız bağlam kaybolur
+        except (OSError, ValueError):
             v = {}
         self.v: dict = v if isinstance(v, dict) else {}
 
-    # ------------------------------------------------------------------ son iletilerin metni
     def _alan(self, ad: str, tur: type):
         v = self.v.get(ad)
         if not isinstance(v, tur):
@@ -103,7 +89,7 @@ class Isaretler:
         try:
             self.yol.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             A._atomik_yaz(self.yol, json.dumps(self.v, ensure_ascii=False))
-        except OSError as e:  # bağlam kaydı mesajı düşürmesin
+        except OSError as e:
             self.bot.gunluk("ileti kaydı yazılamadı:", type(e).__name__)
 
     def kaydet(self, mid, metin: str, kimden: str | None = None) -> None:
@@ -121,7 +107,6 @@ class Isaretler:
             k = self._alan("ileti_metni", dict).get(str(mid))
             return dict(k) if isinstance(k, dict) else {}
 
-    # ------------------------------------------------------------------ alıntı
     def _is(self, mid) -> dict | None:
         sid = self.bot.durum.v["mesaj_oturum"].get(str(mid))
         if not sid or self.bot._asistan_mi(sid):
@@ -172,21 +157,18 @@ class Isaretler:
         return f"\n\n{BAS}\n{json.dumps(veri, ensure_ascii=False)}\n{SON}"
 
     def yanit(self, msg: dict) -> str:
-        """Kullanıcının "Yanıtla" ile ya da bölüm seçerek yazdığı mesajın bağlamı; yanıt değilse boş."""
         rt, dis = msg.get("reply_to_message"), msg.get("external_reply")
         q = msg.get("quote") if isinstance(msg.get("quote"), dict) else {}
         secilen = str(q.get("text") or "")
         if isinstance(rt, dict) and rt:
-            # is_manual yoksa alıntıyı kullanıcı seçmedi, Telegram kendisi ekledi.
             return self._blok({"isaret": "yanıtladı", **self._alinti(rt, secilen if q.get("is_manual") else "")})
-        if isinstance(dis, dict) and dis:  # başka sohbetteki ileti: Telegram yalnız seçilen bölümü verir
+        if isinstance(dis, dict) and dis:
             tur = next((_EKLER[k] for k in _EKLER if dis.get(k)), None)
             v = {"isaret": "yanıtladı", "kimden": "başka sohbetteki ileti", "ek": tur, "secilen_bolum": gizle(secilen),
                  "saat": _saat((dis.get("origin") or {}).get("date"))}
             return self._blok({k: x for k, x in v.items() if x})
         return ""
 
-    # ------------------------------------------------------------------ tepki ve sabitleme (sonraki mesaja eklenir)
     def _beklet(self, mid, tur: str, v: dict | None) -> None:
         with self.bot.durum.kilit:
             liste = [x for x in self._alan("isaretler", list) if (x.get("mid"), x.get("tur")) != (mid, tur)]
@@ -196,11 +178,10 @@ class Isaretler:
             self._yaz()
 
     def tepki(self, r: dict) -> None:
-        """Telegram `message_reaction`. Yalnız not alınır: tur açmaz, hiçbir soruyu yanıtlamaz."""
         mid = r.get("message_id")
         if not self.bot.chat or (r.get("chat") or {}).get("id") != self.bot.chat or not self.bot._yetkili(r.get("user")):
             return
-        self.bot.gunluk("emoji tepkisi alındı: ileti", mid, "·", len(r.get("new_reaction") or []), "tepki")  # metin yazılmaz
+        self.bot.gunluk("emoji tepkisi alındı: ileti", mid, "·", len(r.get("new_reaction") or []), "tepki")
         adlar = " ".join(filter(None, (_tepki_adi(x) for x in r.get("new_reaction") or [] if isinstance(x, dict))))
         v = {"isaret": f"{adlar} tepkisi koydu (onay sayılmaz)", **self._alinti({"message_id": mid})} if adlar else None
         self._not_al(mid, "tepki", v)
@@ -223,7 +204,6 @@ class Isaretler:
         return [x for x in liste if time.time() - x.get("t", 0) <= ISARET_OMRU_SN]
 
     def geri_koy(self, liste: list[dict]) -> None:
-        """Mesaj asistana gidemedi: işaretler sonraki mesajı bekler."""
         if liste:
             with self.bot.durum.kilit:
                 self.v["isaretler"] = (liste + self._alan("isaretler", list))[-ISARET_AZAMI:]

@@ -1,9 +1,3 @@
-"""Web görevlerinin adres kuralları: alan adı, URL, açık/yerel IP, site listesi ve finans siteleri (yalnız stdlib).
-
-`SiteListesi` / `url_ayir`: adres kuralları. Yalnız http(s); tam alan adı ya da onun alt alanı; IP adresi, tek parçalı
-ad, kullanıcı bilgisi (`iyi.com@example.com`), ters eğik çizgi ve belirsiz IDN harfleri reddedilir.
-"""
-
 from __future__ import annotations
 
 import ipaddress
@@ -11,18 +5,15 @@ import re
 import socket
 import sys
 import unicodedata
-from urllib.parse import parse_qsl, quote, unquote, urljoin, urlsplit  # noqa: F401 — öteki modüller de kullanır
+from urllib.parse import parse_qsl, quote, unquote, urljoin, urlsplit
 
 from .hatalar import SiteIzinYok
 
 URL_TAVANI = 4096
 _ETIKET = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\Z")
-# IDNA2003 (Python) ile tarayıcıların UTS-46'sı bu harflerde ayrılır: aynı yazı iki ayrı siteye gidebilir.
 _BELIRSIZ_IDN = frozenset("ßẞς\u200c\u200d")
 _YEREL_SON = ("localhost", "local", "internal", "intranet", "lan", "home", "corp", "home.arpa", "onion")
 
-# Alt alanlar kendiliğinden açıldığı için herkese ad veren bir uzantı (com.tr, github.io) listeye giremez. Stdlib'de
-# genel uzantı listesi (Public Suffix List) yok; bu küçük tablo EKSİKTİR: burada olmayan bir uzantı kabul edilir.
 _ULKE_IKINCI = frozenset("com net org gov gob gouv govt edu ac co mil or ne go gen sch nhs ltd plc nom ind firm".split())
 _TR_IKINCI = frozenset("bel pol av dr biz info k12 kep name tel tsk tv web bbs nc".split())
 _GENEL_SON = frozenset("""
@@ -38,11 +29,10 @@ ngrok.io ngrok.app ngrok-free.app trycloudflare.com loca.lt duckdns.org ddns.net
 
 
 class AdresHatasi(ValueError):
-    """Adres kurala uymuyor (biçim, şema, yerel ad)."""
+    pass
 
 
 def alan_adi(ham: str) -> str:
-    """Alan adını küçük harfli ASCII (punycode) biçime getirir; IP, yerel ad ve bozuk biçim `AdresHatasi` verir."""
     ad = str(ham or "")
     if any(c in _BELIRSIZ_IDN for c in ad):
         raise AdresHatasi("alan adında tarayıcıya göre değişen bir harf var; punycode (xn--…) yazın")
@@ -57,7 +47,6 @@ def alan_adi(ham: str) -> str:
     parca = ad.split(".")
     if not ad or len(ad) > 253 or not all(_ETIKET.match(p) for p in parca):
         raise AdresHatasi("alan adı geçersiz")
-    # Son etiket sayıysa tarayıcı bunu IPv4 sayar (127.1, 0x7f.1, 2130706433).
     if re.fullmatch(r"\d+|0x[0-9a-f]*", parca[-1]):
         raise AdresHatasi("IP adresi kullanılamaz, alan adı yazın")
     if len(parca) < 2:
@@ -68,7 +57,6 @@ def alan_adi(ham: str) -> str:
 
 
 def genel_uzanti(ad: str) -> bool:
-    """Ad, altında başkalarının da ad aldığı bilinen bir uzantı mı? (Eksik tablo; bilinmeyen uzantı False.)"""
     parca = ad.split(".")
     if ad in _GENEL_SON or len(parca) < 2:
         return True
@@ -85,7 +73,6 @@ def _port(ham: str) -> int:
 
 
 def url_ayir(url: str) -> tuple[str, str, int, str]:
-    """(şema, alan adı, kapı, düzeltilmiş adres). Tarayıcı ile Python'un farklı okuyabileceği her biçim reddedilir."""
     ham = str(url or "").strip(" \t\r\n")
     if len(ham) > URL_TAVANI:
         raise AdresHatasi("adres çok uzun")
@@ -114,7 +101,6 @@ _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
 def _gomulu_v4(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
-    """IPv6 içine gömülü IPv4 adresi (eşlenmiş, 6to4, NAT64); yoksa None."""
     if ip.version != 6:
         return None
     ic = ip.ipv4_mapped or ip.sixtofour
@@ -124,7 +110,6 @@ def _gomulu_v4(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> ipaddress.I
 
 
 def ip_acik(ham: str) -> bool:
-    """Adres açık internet adresi mi? Gömülü IPv4 taşıyan IPv6 biçimleri (eşlenmiş, 6to4, NAT64, Teredo) da açılır."""
     try:
         ip = ipaddress.ip_address(str(ham).partition("%")[0])
     except ValueError:
@@ -140,8 +125,6 @@ def ip_acik(ham: str) -> bool:
 
 
 def yerel_aglar(kok: str = "/proc/net") -> list:
-    """Bu makinenin doğrudan bağlı olduğu genel adresli ağlar (Linux). Ev ağındaki cihazların IPv6 adresi genel
-    aralıktadır; yalnız adrese bakılsa internet sanılırdı. Çok geniş yollar (tünelin bütün interneti) ağ sayılmaz."""
     aglar = []
     try:
         with open(f"{kok}/ipv6_route", encoding="ascii") as f:
@@ -162,7 +145,6 @@ def yerel_aglar(kok: str = "/proc/net") -> list:
 
 
 def ip_disari(ham: str) -> bool:
-    """`ip_acik` ve bu makinenin kendi ağında değil (eşlenmiş, NAT64 ve 6to4 içine gömülü IPv4 dahil)."""
     if not ip_acik(ham):
         return False
     ip = ipaddress.ip_address(str(ham).partition("%")[0])
@@ -175,16 +157,11 @@ def ip_disari(ham: str) -> bool:
 
 
 def dns_coz(host: str, port: int) -> list[tuple[str, int]]:
-    """Sistem DNS'i. Dönen adresler `Vekil` tarafından denetlenir; bu işlev karar vermez."""
     bulunan = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     return list(dict.fromkeys((b[4][0], port) for b in bulunan))
 
 
 class SiteListesi:
-    """`["ornek.com", "ornek.org:8443"]`: her kayıt kendisini ve alt alanlarını açar. Kapı yazılmazsa yalnız 80 ve 443.
-    `"*"` (kullanıcı site yazmadıysa): finans siteleri dışında her açık alan adı, yalnız 80 ve 443. Yerel ad, IP ve özel ağ
-    yine kapalıdır."""
-
     def __init__(self, siteler):
         if isinstance(siteler, str):
             siteler = [siteler]
@@ -215,7 +192,6 @@ class SiteListesi:
 
     @property
     def kayitlar(self) -> list[str]:
-        """Listeyi yeniden kurmaya yeten metin biçimi."""
         return [x for ad, kapilar in sorted(self._kayit.items())
                 for x in ([ad] if {80, 443} <= kapilar else []) + [f"{ad}:{p}" for p in sorted(kapilar)
                                                                   if not ({80, 443} <= kapilar and p in (80, 443))]]
@@ -230,15 +206,12 @@ class SiteListesi:
         return any((host == ad or host.endswith("." + ad)) and port in kapilar for ad, kapilar in self._kayit.items())
 
     def alt_kume(self, oteki: "SiteListesi") -> bool:
-        """Bu listedeki her kayıt `oteki` listenin içinde mi?"""
         if "*" in self._kayit:
             return "*" in oteki._kayit
         return all(oteki.izinli(ad, p) for ad, kapilar in self._kayit.items() for p in kapilar)
 
 
 def site_dogrula(ad: str) -> str:
-    """Site listesine yazılacak adı düzeltir (`Ornek.COM.` -> `ornek.com`, varsa `:kapı` kalır); uygun değilse Türkçe
-    açıklamalı `SiteIzinYok`. İş kaydı oluşturulurken CLI'lar bunu çağırır; kurucu aynı kuralı yeniden uygular."""
     try:
         liste = SiteListesi([ad])
     except AdresHatasi as e:
@@ -247,8 +220,6 @@ def site_dogrula(ad: str) -> str:
     return liste.adlar[0] + (f":{int(kapi)}" if kapi else "")
 
 
-# Banka, yatırım ve ödeme siteleri. Liste ve sözcük kuralı EKSİKTİR (adı bunları çağrıştırmayan bir site yakalanmaz);
-# asıl sınır kullanıcının yazdığı site listesidir.
 _FINANS_SITE = frozenset("""
 ziraatbank.com.tr isbank.com.tr garantibbva.com.tr akbank.com yapikredi.com.tr halkbank.com.tr vakifbank.com.tr
 qnb.com.tr qnbfinansbank.com denizbank.com teb.com.tr ing.com.tr enpara.com kuveytturk.com.tr albaraka.com.tr

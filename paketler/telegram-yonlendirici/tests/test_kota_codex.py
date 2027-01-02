@@ -1,10 +1,3 @@
-"""/kota Codex kapsamı (2026-12-20).
-
-Kök neden: kota.py'de Codex okuyucusu yoktu ve `kota_kaynaklari` varsayılanı ayar.py'de dört kaynakla sabitlenmişti;
-bağlı olmayan kaynak (Yapilandirilmamis) mesajda hiç görünmüyordu. Codex limitleri Codex CLI'nin kendi app-server
-arayüzündeki `account/rateLimits/read` ile okunur (model çağrısı yok, kota harcamaz).
-"""
-
 import copy
 import time
 import unittest
@@ -43,7 +36,7 @@ class CodexOkuyucuTest(unittest.TestCase):
 
     def test_opencode_openai_ayni_hesapsa_tek_havuz(self):
         k = K.codex(cagir=lambda: yanit(hesap="acct-1"), openai_hesap=lambda: ("oauth", "acct-1"))
-        self.assertIn("OpenCode openai", k.ad)  # aynı havuz: ayrı kaynak olarak çoğaltılmaz
+        self.assertIn("OpenCode openai", k.ad)
         self.assertEqual(len([p for p in k.pencereler if p.yuzde is not None]), 2)
 
     def test_opencode_openai_farkli_hesap_gorunur(self):
@@ -63,7 +56,6 @@ class CodexOkuyucuTest(unittest.TestCase):
         self.assertIn("olağan kullanım kapalı", m)
 
     def test_sinira_ulasildi_yalniz_dolu_pencereye_yazilir(self):
-        # Kök neden: kova düzeyindeki rateLimitReachedType %43 olan haftalık pencereye de yapıştırılıyordu.
         k = K.codex(cagir=lambda: yanit(birincil=(100, 300, SIMDI + 60), ikincil=(43, 10080, SIMDI + 86400),
                                         ulasildi="rate_limit_reached"), openai_hesap=lambda: None)
         adlar = {p.ad: p for p in k.pencereler}
@@ -73,7 +65,6 @@ class CodexOkuyucuTest(unittest.TestCase):
         self.assertIn("5 saat: %100 (sınıra ulaşıldı)", m)
         self.assertNotIn("hafta: %43 (sınıra ulaşıldı)", m)
 
-        # Hiçbir pencere %100 değilse (ör. harcama/kredi sınırı) ayrı durum satırına yazılır.
         k2 = K.codex(cagir=lambda: yanit(birincil=(40, 300, SIMDI + 60), ikincil=(43, 10080, SIMDI + 86400),
                                          ulasildi="workspace_member_credits_depleted"), openai_hesap=lambda: None)
         adlar2 = {p.ad: p for p in k2.pencereler}
@@ -88,7 +79,6 @@ class CodexOkuyucuTest(unittest.TestCase):
 
 class KotaKapsamTest(unittest.TestCase):
     def test_varsayilan_ayarda_codex_okunur(self):
-        # Kök neden: VARSAYILAN["kota_kaynaklari"] dört kaynakla sabitti; Codex hiç sorulmuyordu.
         okunan = []
         eski = K.codex
         K.codex = lambda: (okunan.append(1), K.Kaynak("OpenAI Codex (plus)", [K.Pencere("5 saat", 1, None)]))[1]
@@ -96,9 +86,7 @@ class KotaKapsamTest(unittest.TestCase):
             ayar = copy.deepcopy(A.VARSAYILAN)
             sira = K.kaynak_sirasi(ayar)
             self.assertIn("codex", sira)
-            # eski varsayılanı aynen yazmış kullanıcı da yeni kaynakları alır
             self.assertIn("codex", K.kaynak_sirasi({"kota_kaynaklari": ["claude", "opencode-go", "evren", "agy"]}))
-            # bilerek daraltılmış liste korunur
             self.assertEqual(K.kaynak_sirasi({"kota_kaynaklari": ["claude"]}), ["claude"])
             m = K.kota_metni({"codex": K.codex}, ["codex"], SIMDI)
             self.assertIn("OpenAI Codex", m)

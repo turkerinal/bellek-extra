@@ -1,5 +1,3 @@
-"""nmap XML çıktısı (-oX). Bulgu değil, cihaz/port envanteri döner."""
-
 import xml.etree.ElementTree as ET
 
 
@@ -12,7 +10,6 @@ def gecerli(metin) -> bool:
 
 
 def _bakilamayan(h, onceki: set[int], acik: set[int]) -> list[int]:
-    """Önceden açık olup şimdi ne açık ne kapalı yanıtı veren TCP portları. nmap çoğunluğu `extraports`ta toplar."""
     durum = {int(p.get("portid", "0")): p.find("state").get("state") for p in h.findall("ports/port")
              if p.get("protocol", "tcp") == "tcp" and p.find("state") is not None}
     toplu = [(e.get("state"), [r.get("ports") for r in e.findall("extrareasons")])
@@ -25,17 +22,11 @@ def _bakilamayan(h, onceki: set[int], acik: set[int]) -> list[int]:
             if any(int(a) <= port <= int(b or a) for x in listeler for a, _, b in (
                     y.partition("-") for y in (x or "").split(",") if y)):
                 return d != "closed"
-        # Eski nmap toplu portların numarasını yazmaz: yanıtsız kalan varsa hangisi olduğu bilinmez.
         return any(d != "closed" and not (listeler and all(listeler)) for d, listeler in toplu)
     return sorted(p for p in onceki - acik if yanitsiz(p))
 
 
 def envanter(metin, onceki: dict[str, set[int]] | None = None):
-    """Dönüş: [{"ip", "mac", "uretici", "ad", "durum", "portlar": [{"port", "proto", "durum", "servis",
-    "urun", "surum", "betikler": {id: çıktı}}], "betikler": {id: çıktı}}]. Ana makine düzeyindeki SMB betikleri
-    (hostscript) 445'e, o kapalıysa 139'a bağlanır; öteki ana makine betikleri cihazın kendi `betikler`inde kalır.
-    TLS içindeki serviste portta `tunel: "ssl"` da olur. `onceki` (ip -> önceden açık portlar) verilirse cihaza
-    `bakilamayan_port` eklenir."""
     try:
         kok = ET.fromstring(metin)
     except (ET.ParseError, TypeError, ValueError):
@@ -44,7 +35,6 @@ def envanter(metin, onceki: dict[str, set[int]] | None = None):
     for h in kok.iter("host"):
         durum = (h.find("status").get("state") if h.find("status") is not None else "up")
         c = {"ip": "", "mac": "", "uretici": "", "ad": "", "durum": durum, "portlar": [], "yanit": False}
-        # -Pn ile kapalı cihaz da "up" görünür: açık ya da kapalı en az bir port yanıt vermiş olmalı.
         c["yanit"] = any(e.get("state") in ("open", "closed")
                          for e in (*h.findall("ports/port/state"), *h.findall("ports/extraports")))
         for a in h.findall("address"):

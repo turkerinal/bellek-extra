@@ -1,5 +1,3 @@
-"""Test yardımcıları: geçici GUVENLIK_EV, paket yolunu sys.path'e ekleme, sahte araç üretimi."""
-
 import json
 import os
 import re
@@ -17,10 +15,9 @@ if str(KOK) not in sys.path:
 
 
 def _ag_kilidi(olay, args):
-    """Testler yalnız bu makineyle konuşur: yamalanmamış bir çağrı gerçek ağa istek göndermeden burada düşer."""
     if olay in ("socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr"):
         if olay != "socket.gethostbyaddr" and re.fullmatch(r"[0-9.]+|[0-9a-f]*:[0-9a-f:.%]*", str(args[0])):
-            return  # sayısal adres DNS'e sorulmaz
+            return
         adres = (args[0], "ad çözme")
     elif olay in ("socket.connect", "socket.sendto"):
         adres = args[-1]
@@ -35,12 +32,10 @@ def _ag_kilidi(olay, args):
 
 sys.addaudithook(_ag_kilidi)
 
-PORT = 8765  # kullanılmıyor; testler dinamik port alır
+PORT = 8765
 
 
 class Temel(unittest.TestCase):
-    """Her test kendi geçici kökünde çalışır; gerçek ~/.config, ~/.local/share ve vault'a dokunulmaz."""
-
     ORTAM = ("GUVENLIK_EV", "GUVENLIK_BELLEK", "GUVENLIK_DIZIN", "PATH")
 
     def setUp(self):
@@ -48,7 +43,6 @@ class Temel(unittest.TestCase):
         self.ev = Path(self._tmp.name)
         self._eski = {k: os.environ.get(k) for k in self.ORTAM}
         os.environ["GUVENLIK_EV"] = str(self.ev)
-        # Yalnız temel sistem komutları: kurulu güvenlik araçları birim testlerini etkilemesin.
         temel_bin = self.ev / "temel-bin"
         temel_bin.mkdir()
         for ad in ("sh", "env", "python3", "git"):
@@ -59,7 +53,7 @@ class Temel(unittest.TestCase):
         os.environ.pop("GUVENLIK_BELLEK", None)
         os.environ.pop("GUVENLIK_DIZIN", None)
         from guvenlik import bekci, izin, sinir
-        izin._onbellek.update(zaman=None, gecit=frozenset())  # komşu tablosu testler arasında taşınmasın
+        izin._onbellek.update(zaman=None, gecit=frozenset())
         bekci._HIZ = sinir.Hiz(10_000)
 
     def tearDown(self):
@@ -71,7 +65,6 @@ class Temel(unittest.TestCase):
         self._tmp.cleanup()
 
     def betik(self, ad: str, govde: str, klasor: Path | None = None) -> Path:
-        """PATH'e eklenecek çalıştırılabilir Python betiği yazar."""
         klasor = klasor or (self.ev / "bin")
         klasor.mkdir(parents=True, exist_ok=True)
         yol = klasor / ad
@@ -83,7 +76,6 @@ class Temel(unittest.TestCase):
         os.environ["PATH"] = f"{klasor}{os.pathsep}{os.environ.get('PATH', '')}"
 
     def motor(self, karar="True"):
-        """Onayı `karar` ifadesiyle yanıtlayan sahte bellek motoru; sorulanlar `self.sorulan()`da."""
         kasa = self.ev / "kasa"
         paket = kasa / ".bellek" / "motor" / "bellek"
         paket.mkdir(parents=True, exist_ok=True)
@@ -105,7 +97,6 @@ def ask_consent(baslik, metin, timeout=None, *, baglam=None, root=None):
         return [json.loads(x) for x in yol.read_text(encoding="utf-8").splitlines()] if yol.exists() else []
 
     def cihaz(self, ad="Kutu", sinif="sunucu", kimlik="yerel", servisler=(), turler=()):
-        """Onay sormadan kayıt ve yetki kurar (onay yolunun kendisi test_izin/test_onay'da)."""
         from guvenlik import cihaz, yetki
         k = cihaz.ekle(cihaz.hazirla(ad, sinif, kimlik, servisler))
         for t in turler:

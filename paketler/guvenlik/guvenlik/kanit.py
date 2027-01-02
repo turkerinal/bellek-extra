@@ -1,9 +1,3 @@
-"""Kanıt deposu: dosya ekleri, kanit.json kaydı, indeks ve rapor bölümü.
-
-Veri: <veri>/kanit/<K-xxxxxxxxxx>/ içinde kanit.json ve ek dosyalar;
-indeks: <veri>/kanit/kanitlar.json (en yeniden eskiye sıralanır).
-"""
-
 import hashlib
 import json
 import os
@@ -29,7 +23,7 @@ _EXOK = object()
 
 
 class KanitHata(Exception):
-    """Kanıt okuma/yazma/doğrulama hatası."""
+    pass
 
 
 def kanit_dizini() -> Path:
@@ -52,7 +46,6 @@ def _indeks_oku(zorunlu: bool) -> list[dict]:
 
 
 def _dosya_adi(ad, sira: int) -> str:
-    """Güvenli tek dosya adı; yol ayırıcı, `..` ve kontrol karakteri reddedilir."""
     ham = "" if ad is None else str(ad)
     if _KONTROL.search(ham) or "/" in ham or "\\" in ham or ".." in ham or ham == ".":
         raise KanitHata(f"güvensiz dosya adı: {temiz.metin(ham, 80) or '(boş)'}")
@@ -65,7 +58,6 @@ def _dosya_adi(ad, sira: int) -> str:
 
 
 def _yaz_dosya(yol: Path, veri, sinir: int) -> tuple[str, int]:
-    """Yeni dosyayı 0600 izinle yazar; içerik türüne göre akıtır, sha256 ve boyut döner."""
     fd = os.open(yol, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     h = hashlib.sha256()
     boyut = 0
@@ -146,7 +138,6 @@ def _istek_temizle(istek):
 def kaydet(tur: str, hedef: str, aciklama: str, dosyalar, bulgu_id: str | None = None,
            ozet: str = "", arac: str = "", kosu: str | None = None, rol: str = "proof",
            alintilar=None, istek: dict | None = None) -> dict:
-    """Yeni kanıt kaydı oluşturur; dosyaları kopyalar, kanit.json ve indeksi günceller."""
     if not dosyalar:
         raise KanitHata("kanıt için en az bir dosya gerekli")
     rol_temiz = _rol_temizle(rol)
@@ -235,7 +226,6 @@ def kaydet(tur: str, hedef: str, aciklama: str, dosyalar, bulgu_id: str | None =
 
 
 def liste(tur: str | None = None, bulgu_id: str | None = None, kosu: str | None = None) -> list[dict]:
-    """İndeksteki kayıtlar; en yeniden eskiye sıralı, ölçüt verilirse süzülür."""
     kayitlar = _indeks_oku(zorunlu=True)
     sirali = [k for _, k in sorted(enumerate(kayitlar),
                                    key=lambda p: (str(p[1].get("zaman") or ""), p[0]), reverse=True)]
@@ -249,14 +239,12 @@ def liste(tur: str | None = None, bulgu_id: str | None = None, kosu: str | None 
 
 
 def kosu_kanitlari(kosu: str) -> list[dict]:
-    """Bir koşuya bağlı kanıtlar; indeks yoksa boş."""
     if not kosu or not indeks_yolu().exists():
         return []
     return liste(kosu=kosu)
 
 
 def oku(kimlik: str) -> dict | None:
-    """Tam kimlik ya da tekil önekle kaydı bulur; bulamazsa None."""
     if not indeks_yolu().exists():
         return None
     anahtar = str(kimlik or "").strip().lower()
@@ -283,7 +271,6 @@ def _sha256_dosya(yol: Path) -> str:
 
 
 def dogrula(kayit: dict) -> list[str]:
-    """Dosyaların varlığını, boyut ve sha256 eşleşmesini denetler; sorun listesi döner."""
     if not isinstance(kayit, dict) or not isinstance(kayit.get("dosyalar"), list):
         return ["kanıt kaydı geçersiz"]
     kok = kanit_dizini().resolve()
@@ -333,7 +320,6 @@ def dogrula(kayit: dict) -> list[str]:
 
 
 def alinti_dogrula(kayit: dict) -> list[str]:
-    """Kanıt kaydındaki alıntıların ekli dosyalardan birebir geldiğini denetler (boşluk sadeleştirilir)."""
     if not isinstance(kayit, dict):
         return ["kanıt kaydı geçersiz"]
     alintilar = kayit.get("alintilar") or []
@@ -373,7 +359,6 @@ def _kanitlar_veya_bos(kanitlar: list[dict] | None) -> list[dict]:
 
 
 def rapor_bolumu(kanitlar: list[dict] | None = None) -> list[str]:
-    """Markdown raporuna eklenecek '## Kanıtlar' bölümü; düzeltme/öneri içermez."""
     kayitlar = _kanitlar_veya_bos(kanitlar)
     if not kayitlar:
         return ["## Kanıtlar", "", "- Bu koşuda kanıt toplanmadı.", ""]
@@ -407,10 +392,6 @@ def _guvenli_zip_yol(ad: str) -> bool:
 
 
 def paketle(kimlikler: list[str] | None = None, hedef=None) -> dict:
-    """Seçilen kanıt kayıtlarını tek ZIP paketine koyar; manifest dosya sha256/boyut alıntı ve istek bilgisini taşır.
-
-    Paket çevrimdışı doğrulanabilir (`paket_dogrula`); dosyalar depodan okunur, değiştirilmez.
-    """
     if kimlikler:
         kayitlar = []
         for kid in kimlikler:
@@ -477,7 +458,6 @@ def paketle(kimlikler: list[str] | None = None, hedef=None) -> dict:
 
 
 def paket_dogrula(yol) -> dict:
-    """ZIP kanıt paketini açmadan doğrular: manifest, dosya varlığı, boyut, sha256 ve arşiv CRC."""
     p = Path(str(yol)).expanduser()
     if not p.is_file():
         raise KanitHata(f"paket bulunamadı: {temiz.metin(yol, 200)}")
@@ -553,7 +533,6 @@ def paket_dogrula(yol) -> dict:
 
 
 def satirlar(kanitlar: list[dict] | None = None, en_cok: int = 10) -> list[str]:
-    """Kısa CLI özeti; en çok `en_cok` kayıt."""
     kayitlar = _kanitlar_veya_bos(kanitlar)
     if not kayitlar:
         return ["kanıt yok (guvenlik kanit liste)"]
@@ -569,7 +548,6 @@ def satirlar(kanitlar: list[dict] | None = None, en_cok: int = 10) -> list[str]:
 
 
 def ozet_metni(kayit: dict) -> str:
-    """Tek satırlık 'K-xxx tur: hedef — açıklama' özeti."""
     kimlik = temiz.metin(kayit.get("id"), 60)
     tur = temiz.metin(kayit.get("tur"), 60)
     hedef = temiz.metin(kayit.get("hedef"), HEDEF_AZAMI)

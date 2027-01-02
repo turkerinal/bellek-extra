@@ -1,13 +1,3 @@
-"""Claude Code izin sorusu köprüsü (`--permission-prompt-tool mcp__tyizin__izin`), yalnız standart kütüphane.
-
-Claude Code bir araç için izin gerektiğinde bu MCP aracını çağırır. Sunucu isteği oturum dizinine bekleyen izin
-olarak yazar (`izin/<id>.json`), bot onu Telegram'da düğmeyle sorar ve yanıtı `yanit/<id>.json`a yazar; sunucu
-yanıtı Claude Code'a döndürür. "Her zaman" seçilen araç adı oturumun `meta.json`ındaki izinli listeye girer ve o
-araç bu oturumda bir daha sorulmaz. Yanıt gelmezse (ya da oturum durdurulursa) istek reddedilir.
-
-Kullanım: python -m yonlendirici.izin_mcp <oturum dizini>
-"""
-
 from __future__ import annotations
 
 import json
@@ -63,8 +53,6 @@ _KABUK_OZEL = re.compile(r"[;&|`$()<>\\\n]")
 
 
 def her_zaman_anahtari(arac: str, girdi: dict) -> str | None:
-    """"Her zaman" kapsamı: Bash'te komut öneki (ilk sözcük + alt komut, ör. `git status`), dosya araçlarında tam
-    yol, öteki araçlarda tam hedef. Kabuk zinciri/yönlendirme/alt kabuk içeren komutta kapsam yok (hep sorulur)."""
     hedef = hedefler(arac, girdi)
     if not hedef:
         return None
@@ -140,7 +128,7 @@ def _her_zaman_ekle(dizin: Path, arac: str) -> None:
 
 def isle(istek: dict, dizin: Path, uyu=time.sleep) -> dict | None:
     yontem, kimlik = istek.get("method"), istek.get("id")
-    if kimlik is None:  # bildirim (notifications/initialized …)
+    if kimlik is None:
         return None
     if yontem == "initialize":
         surum = (istek.get("params") or {}).get("protocolVersion") or "2024-11-05"

@@ -1,10 +1,3 @@
-"""Bilgisayar ve Android cihaz kanıtı: açık servislerin gerçekten erişilebilir olduğunu ve cihazın duruşunu
-salt-okunur kanıtlarla gösterir.
-
-Bu modül dosyaya yazmaz; kanıt kaydını çağıran `kanit.kaydet` yapar. Parola denenmez, veri değiştirilmez,
-hedef çalıştırılmaz. Ağ bağlantıları yalnız `bekci.baglan` / `bekci.http_istek` üzerinden açılır.
-"""
-
 import base64
 import ftplib
 import hashlib
@@ -31,10 +24,6 @@ APK_AZAMI_KANIT = 10 * 1024 * 1024
 IZINLI_YUKLEYICI = frozenset(("com.android.vending", "com.google.android.packageinstaller"))
 PNG_IMZA = b"\x89PNG\r\n\x1a\n"
 
-
-# ---------------------------------------------------------------------------
-# Ortak küçük yardımcılar
-# ---------------------------------------------------------------------------
 
 def _kanit(tur: str, hedef: str, aciklama: str, ozet: str, arac: str, dosyalar: list) -> dict:
     return {
@@ -88,12 +77,7 @@ def _gonder(s: socket.socket, veri: bytes) -> None:
     s.sendall(veri)
 
 
-# ---------------------------------------------------------------------------
-# (A) Bilgisayar: VNC anonim framebuffer → PNG (saf stdlib)
-# ---------------------------------------------------------------------------
-
 def _png_yaz(width: int, height: int, rgb: bytes) -> bytes:
-    """RGB (satır satır 3 bayt piksel) → PNG baytları; yalnız zlib + struct."""
     def parca(tur: bytes, veri: bytes) -> bytes:
         return struct.pack(">I", len(veri)) + tur + veri + struct.pack(">I", zlib.crc32(tur + veri) & 0xFFFFFFFF)
 
@@ -107,7 +91,6 @@ def _png_yaz(width: int, height: int, rgb: bytes) -> bytes:
 
 
 def vnc_kaniti(ip: str, port: int = 5900, seviye: str = "kesif", zaman_asimi: float = 5.0) -> list[dict]:
-    """Anonim VNC erişimini kanıtlar: RFB el sıkışması + Raw framebuffer → `ekran.png` (veya yalnız `vnc.txt`)."""
     hedef = f"{ip}:{port}"
     s = None
     try:
@@ -131,7 +114,7 @@ def vnc_kaniti(ip: str, port: int = 5900, seviye: str = "kesif", zaman_asimi: fl
             if sayi == 0:
                 return []
             turler = _oku_tam(s, sayi, bitis)
-            if 1 not in turler:  # 1 = None / anonim; 2 = VNC auth (parola denenmez)
+            if 1 not in turler:
                 return []
             _gonder(s, b"\x01")
             sonuc = _oku_tam(s, 4, bitis)
@@ -142,7 +125,7 @@ def vnc_kaniti(ip: str, port: int = 5900, seviye: str = "kesif", zaman_asimi: fl
             if guvenlik != 1:
                 return []
 
-        _gonder(s, b"\x01")  # ClientInit: shared=1
+        _gonder(s, b"\x01")
         bas = _oku_tam(s, 24, bitis)
         width, height = struct.unpack(">HH", bas[:4])
         ad_uzunluk = struct.unpack(">I", bas[20:24])[0]
@@ -173,12 +156,9 @@ def vnc_kaniti(ip: str, port: int = 5900, seviye: str = "kesif", zaman_asimi: fl
                 [("vnc.txt", veri, "text/plain")],
             )]
 
-        # SetPixelFormat: 32-bpp little-endian true-colour, 8/8/8, shifts 16/8/0.
         pf = struct.pack(">BBBBHHHBBB3x", 32, 24, 0, 1, 255, 255, 255, 16, 8, 0)
         _gonder(s, b"\x00\x00\x00\x00" + pf)
-        # SetEncodings: yalnız Raw (0).
         _gonder(s, struct.pack(">BBHi", 2, 0, 1, 0))
-        # FramebufferUpdateRequest: incremental=0, tüm ekran.
         _gonder(s, struct.pack(">BBHHHH", 3, 0, 0, 0, width, height))
 
         rgb = bytearray(width * height * 3)
@@ -210,13 +190,13 @@ def vnc_kaniti(ip: str, port: int = 5900, seviye: str = "kesif", zaman_asimi: fl
                             rgb[p + 2] = b
                 kare_alindi = True
                 break
-            if tip == 1:  # SetColourMapEntries
+            if tip == 1:
                 baslik = _oku_tam(s, 5, bitis)
                 renk_sayisi = struct.unpack(">H", baslik[3:5])[0]
                 _oku_tam(s, renk_sayisi * 6, bitis)
-            elif tip == 2:  # Bell
+            elif tip == 2:
                 continue
-            elif tip == 3:  # ServerCutText
+            elif tip == 3:
                 _oku_tam(s, 3, bitis)
                 uzunluk = struct.unpack(">I", _oku_tam(s, 4, bitis))[0]
                 if uzunluk > 1_000_000:
@@ -249,13 +229,7 @@ def vnc_kaniti(ip: str, port: int = 5900, seviye: str = "kesif", zaman_asimi: fl
                 pass
 
 
-# ---------------------------------------------------------------------------
-# (A) Bilgisayar: FTP anonim
-# ---------------------------------------------------------------------------
-
 class _FTP(ftplib.FTP):
-    """Bağlantı soketi `bekci.baglan` ile açılmış FTP istemcisi; yeniden soket açmaz."""
-
     def __init__(self, soket: socket.socket, host: str):
         super().__init__()
         self.host = host
@@ -298,7 +272,6 @@ def _ftp_indir(ftp: ftplib.FTP, ad: str, azami: int) -> bytes | None:
 
 
 def ftp_anon_kaniti(ip: str, port: int = 21, seviye: str = "kesif", zaman_asimi: float = 5.0) -> list[dict]:
-    """Anonim FTP paylaşımında dosya listesini ve en küçük küçük dosyanın örneğini kanıtlar."""
     hedef = f"{ip}:{port}"
     s = None
     ftp = None
@@ -339,7 +312,6 @@ def ftp_anon_kaniti(ip: str, port: int = 21, seviye: str = "kesif", zaman_asimi:
             except ftplib.all_errors:
                 boyut = None
             guvenliler.append((boyut, ad))
-        # Bilinen boyutlar içinde en küçükten başla; boyutu bilinmeyenler sona.
         guvenliler.sort(key=lambda x: (x[0] is None, x[0] if x[0] is not None else 0, x[1]))
 
         for boyut, ad in guvenliler[:100]:
@@ -377,10 +349,6 @@ def ftp_anon_kaniti(ip: str, port: int = 21, seviye: str = "kesif", zaman_asimi:
                 pass
 
 
-# ---------------------------------------------------------------------------
-# (A) Bilgisayar: SMB anonim (smbclient)
-# ---------------------------------------------------------------------------
-
 def _smb_paylasimlari(metin: str) -> list[str]:
     paylasimlar = []
     for satir in metin.splitlines():
@@ -399,7 +367,6 @@ def _smb_paylasimlari(metin: str) -> list[str]:
                 ad = parcalar[0].strip()
                 if ad and ad.upper() != "IPC$" and not set(ad) <= set("-"):
                     paylasimlar.append(ad)
-    # Tekrarları sırayı koruyarak at.
     return list(dict.fromkeys(paylasimlar))
 
 
@@ -425,7 +392,6 @@ def _smb_dosya_adaylari(liste: str) -> list[tuple[str, int | None]]:
 
 
 def smb_anon_kaniti(ip: str, port: int = 445, seviye: str = "kesif", zaman_asimi: float = 15.0) -> list[dict]:
-    """Anonim SMB paylaşımlarında listeleme ve küçük bir dosya indirmeyi smbclient ile kanıtlar."""
     izin.host_dogrula(ip, port, seviye)
     yol = araclar.bul("smbclient")
     if not yol:
@@ -492,12 +458,7 @@ def smb_anon_kaniti(ip: str, port: int = 445, seviye: str = "kesif", zaman_asimi
         return []
 
 
-# ---------------------------------------------------------------------------
-# (A) Bilgisayar: açık HTTP sayfası
-# ---------------------------------------------------------------------------
-
 def http_acik_kaniti(url: str, seviye: str = "kesif", zaman_asimi: float = 5.0) -> list[dict]:
-    """Açık HTTP sayfasının 200 ile erişilebilir olduğunu başlık + kısa metin kanıtıyla gösterir."""
     try:
         yanit = bekci.http_istek(url, seviye, zaman=zaman_asimi, azami_govde=200_000)
     except kapsam.KapsamHata:
@@ -519,15 +480,7 @@ def http_acik_kaniti(url: str, seviye: str = "kesif", zaman_asimi: float = 5.0) 
     return [_kanit("servis-erisimi", url, aciklama, ozet[:200], "yerlesik", dosyalar)]
 
 
-# ---------------------------------------------------------------------------
-# (B) Android: adb ile yama ve kurulu APK kanıtı
-# ---------------------------------------------------------------------------
-
 def _varsayilan_adb(serial: str):
-    """adb çağrılarını `araclar.calistir` kapısından geçiren sarmalayıcı.
-
-    İkili çıktı (`exec-out screencap/cat`) cihazda base64'e çevrilerek metin güvenli biçimde taşınır.
-    """
     def calistir(argv: list[str], zaman_asimi: float = 15) -> dict:
         yol = araclar.bul("adb")
         if not yol:
@@ -557,7 +510,6 @@ def _varsayilan_adb(serial: str):
 
 
 def _adb_cagir(adb_fn, argv: list[str], zaman_asimi: float = 15):
-    """adb_fn'yi çağırır; hata/olmayan sonuçta None, başarıda stdout (str ya da bytes)."""
     try:
         try:
             yanit = adb_fn(list(argv), zaman_asimi=zaman_asimi)
@@ -578,7 +530,6 @@ def _adb_metin(adb_fn, argv: list[str], zaman_asimi: float = 15) -> str:
 
 
 def telefon_yama_kaniti(serial: str, adb_fn=None, screencap: bool = True) -> list[dict]:
-    """Android cihazın model/sürüm/güvenlik yamasını ve isteğe bağlı ekran görüntüsünü kanıtlar."""
     if adb_fn is None:
         if not araclar.bul("adb"):
             return []
@@ -630,7 +581,6 @@ def telefon_yama_kaniti(serial: str, adb_fn=None, screencap: bool = True) -> lis
 
 
 def _pm_paketleri(metin: str) -> dict[str, str]:
-    """`pm list packages -3 -f` → {paket: apk_yolu}."""
     sonuc = {}
     for satir in metin.splitlines():
         satir = satir.strip()
@@ -648,7 +598,6 @@ def _pm_paketleri(metin: str) -> dict[str, str]:
 
 
 def _pm_yukleyiciler(metin: str) -> dict[str, str]:
-    """`pm list packages -3 -i` → {paket: yükleyici}."""
     sonuc = {}
     for satir in metin.splitlines():
         satir = satir.strip()
@@ -687,7 +636,6 @@ def _yonetici_paketleri(metin: str) -> set[str]:
 
 
 def kurulu_apk_kaniti(serial: str, adb_fn=None) -> list[dict]:
-    """Kurulu üçüncü taraf uygulamalardaki şüpheli işaretleri ve APK sha256 örneğini kanıtlar."""
     if adb_fn is None:
         if not araclar.bul("adb"):
             return []

@@ -1,5 +1,3 @@
-"""İşlem sınıflandırma, gizli alan denetimi, giriş sayfası algılama ve arama formu kuralları (sezgisel; bilinmeyen = geri alınamaz)."""
-
 from __future__ import annotations
 
 import re
@@ -8,7 +6,6 @@ from .adres import parse_qsl, quote, unquote, urljoin, urlsplit
 from .hatalar import EylemYasak, OnayGerek
 from .html_dom import _Belge, _Dugum, _duz, _form, _form_ogeleri, _gonderen, _tur, temizle
 
-# Doldurulmayan alanlar: parola, kart/hesap numarası, tek kullanımlık kod, dosya.
 _GIZLI_ALAN = re.compile(
     r"\b(sifre\w*|parola\w*|pass(?:word|wd|code|phrase)?|pwd|pin|pin kodu|otp|totp|2fa|mfa|one time|tek kullanimlik|"
     r"(?:dogrulama|onay|guvenlik|sms|aktivasyon) kodu|(?:verification|security|auth\w*|sms) code|"
@@ -31,8 +28,6 @@ def _gizli_alan(d: _Dugum, ad: str = "") -> bool:
                (d.oz.get("name"), d.oz.get("id"), d.oz.get("placeholder"), d.oz.get("aria-label"), ad) if x)
 
 
-# --- işlem sınıflandırma (sezgisel; bilinmeyen = geri alınamaz) ---------------------------------------------------------
-
 _ISARETLER = [(ad, re.compile(r"\b(?:" + desen + r")\b")) for ad, desen in (
     ("ödeme/sipariş", r"ode|oden\w*|odeme\w*|odeyin|odeyerek|satin al\w*|siparis\w*|sepet\w*|abone\w*|bagis\w*|rezerv\w*|kirala\w*|"
                       r"teklif ver\w*|havale|eft|transfer\w*|para (?:gonder|yatir|cek)\w*|pay|pays|payment\w*|checkout|purchase\w*|"
@@ -50,7 +45,6 @@ _ISARETLER = [(ad, re.compile(r"\b(?:" + desen + r")\b")) for ad, desen in (
 
 
 def _isaret(yer: str, *metinler, adlar=None) -> tuple[str, str] | None:
-    """Metinlerden birinde geri alınamaz iş işareti varsa ("geri_alinamaz", neden). `adlar`: yalnız bu işaretler."""
     for m in metinler:
         duz = _duz(str(m or "")[:4000])
         for ad, desen in _ISARETLER:
@@ -68,15 +62,12 @@ _SIRADAN = re.compile(
     r"tumunu (?:gor|goster)|genislet|daralt|kapat|vazgec|temizle|sifirla|yenile|uygula|hesapla|sec|ac|menu|"
     r"next|previous|prev|back|continue|search|find|filter|sort|show(?: more| all)?|view(?: more| all)?|load more|more|"
     r"expand|collapse|close|clear|reset|refresh|apply filters?|go)\Z")
-# Oturumluyken adres açmak da işlem yapabilir (/logout, ?action=delete). Yalnız bütün parça bir eylem adıysa sayılır;
-# haber başlığı gibi uzun parçalar sayılmaz.
 _EYLEM_SOZ = frozenset("""logout signout logoff cikis delete remove destroy sil kaldir unsubscribe cancel iptal approve onayla
 confirm buy purchase satinal pay ode send gonder publish yayinla vote oyla like follow unfollow join leave accept reject revoke
 disable enable activate deactivate reset add ekle""".split())
 
 
 def _adres_eylemi(url: str) -> str:
-    """Adres, açılması durum değiştirebilecek bir eylem adresine benziyorsa o sözcük; yoksa boş."""
     u = urlsplit(url)
     for parca in u.path.split("/"):
         soz = _duz(unquote(parca).rpartition(".")[0] or unquote(parca)).split()
@@ -90,14 +81,12 @@ def _adres_eylemi(url: str) -> str:
     return ""
 
 
-# Oturumun düştüğünü anlama (sezgisel; `OturumSuresiDoldu` belgesine bakın).
 _GIRIS_PARCA = frozenset("""login signin logon wplogin userlogin girisyap uyegirisi uyegiris kullanicigirisi kullanicigiris
 oturumac""".split())
 _GIRIS_METIN = re.compile(r"\b(?:giris yap\w*|(?:uye|kullanici|musteri) giris\w*|oturum ac\w*|log ?in|sign ?in|log ?on)\b|^giris\b")
 
 
 def _giris_adresi(url: str) -> str:
-    """"kesin" (`/login` gibi), "belki" (`/giris`) ya da boş."""
     u = urlsplit(url)
     parcalar = [_duz(re.sub(r"\.(?:php|aspx?|jsp|html?|do)\Z", "", unquote(x), flags=re.I)).replace(" ", "")
                 for x in [x for x in u.path.split("/") if x][-2:]]
@@ -107,7 +96,6 @@ def _giris_adresi(url: str) -> str:
 
 
 def _giris_sayfasi(belge: _Belge, baslik: str, adres: str = "") -> bool:
-    """Sayfa esasen tek parola alanlı bir giriş formu mu? (Menüdeki küçük giriş formu değil.)"""
     def gorunmez(d):
         for x in (d, *d.atalar()):
             if (x.ad in ("header", "nav", "footer", "aside", "template", "noscript") or "hidden" in x.oz
@@ -128,15 +116,12 @@ def _giris_sayfasi(belge: _Belge, baslik: str, adres: str = "") -> bool:
     return bool(_GIRIS_METIN.search(_duz(ic))) and disi < 200
 
 
-# --- form özeti, arama formu ve öğe sınıflandırma -----------------------------------------------------------------------
-
 def _form_adresi(d: _Dugum, form: _Dugum, belge: _Belge, sayfa_url: str) -> str:
     taban = next((b.oz.get("href", "") for b in belge.bul(lambda x: x.ad == "base" and "href" in x.oz)), "")
     return urljoin(urljoin(sayfa_url, taban), d.oz.get("formaction") or form.oz.get("action", ""))
 
 
 def _form_ozeti(d: _Dugum, belge: _Belge, sayfa_url: str) -> str:
-    """Düğmenin göndereceği formun hedefi ve gizli alanlarının ADLARI (değerleri jeton olabilir, gösterilmez)."""
     form = _form(d, belge) or belge.aday(d)
     if form is None or not _gonderen(d):
         return ""
@@ -156,7 +141,7 @@ def _alan_sinifi(oge: dict, belge: _Belge, dugumler: list[_Dugum], metin: str | 
         return "yasak", "alana yazılacak metin verilmedi"
     for d in dugumler:
         bulgu = _isaret("alan", *_betik(d))
-        if d.ad == "select" and not bulgu:  # seçim kutusu düğme gibi iş yapabilir: seçince form gönderilir
+        if d.ad == "select" and not bulgu:
             secilen = [x for x in d.gez() if x.ad == "option" and metin in (x.oz.get("value"), x.metin(), x.oz.get("label"))]
             bulgu = _isaret("seçenek", oge["ad"], metin, d.oz.get("name"), d.oz.get("id"),
                             *(y for x in secilen for y in (x.metin(), x.oz.get("value"), x.oz.get("label"))))
@@ -173,7 +158,6 @@ _KARDES_SINIR = frozenset(("form", "section", "article", "dialog", "nav", "heade
 
 
 def _kapsayici_metni(kok: _Dugum, tavan: int = 2000) -> str:
-    """Kapsayıcının metni; başka `<form>` alt ağaçları karıştırılmaz."""
     cikti, yigin, n = [], [kok], 0
     while yigin and n < tavan:
         d = yigin.pop()
@@ -213,7 +197,6 @@ def _onceki_kardesler(hedef: _Dugum, tavan: int = 2000) -> str:
 
 
 def _yakin_baglam(d: _Dugum, form: _Dugum | None) -> list[str]:
-    """Form/düğme dışındaki yakın bağlam: önceki kardeşler (`h2`/`h3`, uyarı metni) ve saran kapsayıcılar."""
     out: list[str] = []
     k = form or d
     onceki = _onceki_kardesler(k)
@@ -249,8 +232,6 @@ def _yakin_baglam(d: _Dugum, form: _Dugum | None) -> list[str]:
 
 
 def _tek_dugme(oge: dict, belge: _Belge, d: _Dugum, form: _Dugum | None, *, sayfa_url: str, izinli) -> tuple[str, str]:
-    """Tek düğme eşleşmesinin sınıfı.
-    Sınır: DOM'a betikle (`addEventListener`) sonradan bağlanan olay dinleyicileri HTML dökümünden görülemez."""
     alanlar = _form_ogeleri(form, belge) if form is not None else belge.bul(
         lambda x: x.ad == "input" and _form(x, belge) is None)
     duz_alanlar = (form.gez() if form is not None
@@ -291,7 +272,7 @@ def _tek_dugme(oge: dict, belge: _Belge, d: _Dugum, form: _Dugum | None, *, sayf
     siradan = all(_SIRADAN.match(_duz(x)) for x in (oge["ad"], d.metin() or d.oz.get("value", "")) if _duz(x))
     if not siradan or not _duz(oge["ad"]):
         return "geri_alinamaz", "düğmenin ne yaptığı belirsiz"
-    if not (gonderir and yontem != "post"):  # GET formu yalnız sayfa açar; sayfa başlığı onu değiştirmez
+    if not (gonderir and yontem != "post"):
         basliklar = [x.metin(300) for x in belge.bul(lambda x: x.ad in ("h1", "title"))[:4]]
         yakin = _yakin_baglam(d, form)
         bulgu = _isaret("sayfa", *yakin, *basliklar, unquote(urlsplit(sayfa_url).path))
@@ -301,7 +282,6 @@ def _tek_dugme(oge: dict, belge: _Belge, d: _Dugum, form: _Dugum | None, *, sayf
 
 
 def _dugme_sinifi(oge: dict, belge: _Belge, dugumler: list[_Dugum], *, sayfa_url: str, izinli) -> tuple[str, str]:
-    """Düğme, onay kutusu, menü ve betikli bağlantı. Birden çok eş varsa en kötü sınıf geçerlidir."""
     if not dugumler:
         return "geri_alinamaz", "öğenin bağlamı görülemiyor (gölge DOM olabilir)"
     sonuc = ("form", "sıradan düğme")
@@ -315,7 +295,6 @@ def _dugme_sinifi(oge: dict, belge: _Belge, dugumler: list[_Dugum], *, sayfa_url
 
 
 def _yetki_denetle(s: dict, *, yetki: str, finans: bool, onayli: bool) -> None:
-    """Yetki tablosu. Çağıranın sözüne değil, kodun verdiği sınıfa bakar."""
     ad = f"\"{s['etiket']}\" ({s['neden']})"
     if s["tur"] == "yasak":
         raise EylemYasak(f"İşlem yapılmaz: {ad}.")
@@ -341,7 +320,6 @@ def _arama_formu_denetle(oge: dict, belge: _Belge, dugumler: list[_Dugum], *, sa
         if d.ad not in ("input", "textarea") or not aranir or form is None or _gizli_alan(d, oge["ad"]):
             raise hata
         alanlar = _form_ogeleri(form, belge)
-        # Enter formun ilk gönderme düğmesine basar: onun yaptığı iş ve taşıdığı değer de denetlenir.
         dugme = next((x for x in alanlar if _gonderen(x) and "disabled" not in x.oz), None)
         veri = [x for x in alanlar if _tur(x) == "hidden"] + ([dugme] if dugme else [])
         if _adres_eylemi("https://x.com/?" + "&".join(f"{quote(x.oz.get('name', ''))}={quote(x.oz.get('value', ''))}" for x in veri)) or (

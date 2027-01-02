@@ -1,18 +1,9 @@
-"""Varlık keşfi: bu makinenin ayarlarında geçen uzak sunucu/alan adı adaylarını (VPS, kendi alan adlarınız) bulur.
-
-Ağa çıkmaz, kimlik doğrulamaya kalkışmaz, dışarıya tek istek göndermez: yalnız yerel dosyaları okur
-(~/.ssh/known_hosts, ~/.ssh/config, git uzak adresleri, /etc/hosts). Bulgular yalnız **aday**dır; kapsama
-eklenmeleri ve taranmaları kullanıcının onayına tabidir. `kapsam ekle` kuralı aynen geçerlidir: genel hedef
-`--genel` sahiplik beyanı ve bellek onayı ister; bu modül kendiliğinden kapsam eklemez.
-"""
-
 import re
 import time
 from pathlib import Path
 
 from . import ayar, temiz
 
-# Genel SaaS barındırma adları: kullanıcının kendi sunucusu değildir, aday sayılmaz.
 _HARIC = ("github.com", "gitlab.com", "bitbucket.org", "pypi.org", "npmjs.org", "raw.githubusercontent.com",
           "crates.io", "hub.docker.com", "ghcr.io", "archive.org", "google.com", "cloudflare.com")
 _YEREL_UZANTI = (".local", ".lan", ".home", ".internal", ".localhost", ".arpa", ".invalid")
@@ -45,7 +36,7 @@ def _aday(host: str) -> str | None:
         return None
     if _IP.match(h):
         return h
-    if ":" in h:  # IPv6 adayı değil
+    if ":" in h:
         return None
     return h if _AD.match(h) else None
 
@@ -108,7 +99,6 @@ def _git_uzaklar(dizinler: list[str]) -> list[tuple[str, str]]:
                 continue
             for m in re.finditer(r"url\s*=\s*(\S+)", metin):
                 url = m.group(1)
-                # git@host:yol ya da https://host/yol
                 m2 = re.match(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)", url)
                 if m2:
                     a = _aday(m2.group(1))
@@ -137,7 +127,6 @@ def _etc_hosts() -> list[tuple[str, str]]:
 
 
 def kesfet(ek_dizinler: list[str] | None = None, ev: Path | None = None) -> dict:
-    """Aday uzak hedefleri listeler (kaynaklarıyla birlikte); ağa istek atmaz, kapsama eklemez."""
     ev = Path(ev) if ev is not None else Path.home()
     ham = _known_hosts(ev) + _ssh_config(ev) + _git_uzaklar(ek_dizinler or []) + _etc_hosts()
     adaylar: dict[str, dict] = {}

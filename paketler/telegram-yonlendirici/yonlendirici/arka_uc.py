@@ -1,11 +1,3 @@
-"""Birleşik arka uç: OpenCode, Claude Code ve agy oturumlarını tek arayüzde toplar.
-
-Oturum kimliği hangi arka uca gittiğini söyler (`cc_…` Claude Code, `agy_…` agy, gerisi OpenCode). Yeni oturum
-model sağlayıcısına göre açılır: `claude-code/<model>` Claude Code CLI'si, `agy/<model>` Antigravity CLI'si, öteki
-her sağlayıcı OpenCode. OpenCode kurulu değilse ya da `arka_uclar` ayarında yoksa yalnız CLI'ler kullanılır; böylece
-yalnız Claude Code ya da yalnız agy kullanan biri de bot ile asistanı çalıştırabilir.
-"""
-
 from __future__ import annotations
 
 import shutil
@@ -17,17 +9,14 @@ ARKA_UCLAR = ("opencode", "claude-code", "agy")
 
 
 def arka_uc_adi(saglayici_id: str | None) -> str:
-    """Sağlayıcı kimliğinin arka ucu: 'claude-code', 'agy' ya da 'opencode'."""
     return saglayici_id if saglayici_id in ONEK else "opencode"
 
 
 def oturum_arka_ucu(sid: str | None) -> str:
-    """Oturum kimliğinin arka ucu: 'claude-code', 'agy' ya da 'opencode'."""
     return saglayici(sid or "") or "opencode"
 
 
 def etkin_arka_uclar(ayar: dict) -> list[str]:
-    """Ayardaki `arka_uclar` (yoksa kurulu CLI'ler): sırası önemsizdir; yalnız hangilerinin açık olduğunu söyler."""
     liste = ayar.get("arka_uclar")
     if isinstance(liste, list) and liste:
         return [a for a in liste if a in ARKA_UCLAR]
@@ -36,13 +25,10 @@ def etkin_arka_uclar(ayar: dict) -> list[str]:
 
 
 def sohbet_modeli(m: dict) -> bool:
-    """Botun /model'i ve asistan-oc ile aynı süzgeç: yalnız açık sohbet modelleri."""
     return isinstance(m, dict) and m.get("type", "chat") == "chat" and m.get("enabled", True) is not False
 
 
 def asistan_modeli(ayar: dict, etkin: list[str]) -> dict | None:
-    """Ayardaki asistan modeli; arka ucu kapalıysa kurulu CLI'ye düşer (yalnız Claude Code ya da yalnız agy kullanan
-    biri ayarı değiştirmeden başlayabilsin): önce Claude Code sonnet, sonra agy gemini-4-neon-low."""
     m = ayar.get("asistan_model")
     sag = (m or {}).get("providerID")
     if sag in ONEK and sag in etkin:
@@ -57,7 +43,6 @@ def asistan_modeli(ayar: dict, etkin: list[str]) -> dict | None:
 
 
 def agy_suz(uc, liste: list[dict]) -> tuple[list[dict], str | None]:
-    """agy'nin artık vermediği modeli listeden çıkarır; sessizce düşmesin diye uyarı metni de döner."""
     yok = uc.agy_listede_yok() if hasattr(uc, "agy_listede_yok") else []
     if not yok:
         return liste, None
@@ -68,7 +53,6 @@ def agy_suz(uc, liste: list[dict]) -> tuple[list[dict], str | None]:
 
 class Bilesik:
     def __init__(self, ayar: dict, oc: OpenCode | None = None, cli: CliArkaUc | None = None, isci: bool = False):
-        """`isci=True` yalnız botta: CLI turlarının işçi süreçlerini bot başlatır (asistan-oc yalnız kuyruğa yazar)."""
         self.ayar = ayar
         self.etkin = etkin_arka_uclar(ayar)
         self.oc = oc if oc is not None else (OpenCode() if "opencode" in self.etkin else None)
@@ -80,7 +64,6 @@ class Bilesik:
     def uyandir(self) -> list[str]:
         return self.cli.uyandir()
 
-    # --- yönlendirme
     def _hedef(self, sid: str):
         if saglayici(sid):
             return self.cli
@@ -93,7 +76,6 @@ class Bilesik:
             raise OpenCodeHata("OpenCode arka ucu kapalı (arka_uclar ayarı ya da opencode kurulu değil)")
         return self.oc
 
-    # --- oturumlar
     def oturumlar(self, dizin: str, sinir: int = 40) -> list[dict]:
         liste: list[dict] = []
         if self.oc is not None:
@@ -127,9 +109,6 @@ class Bilesik:
         return liste
 
     def modeller_ayrintili(self, dizin: str) -> tuple[list[dict], list[str]]:
-        """Modeller + katalog uyarıları. Bir arka ucun kataloğu okunamaz ya da boş dönerse öteki arka uçların
-        modelleri yine listelenir ve eksiklik uyarı olarak söylenir (sessizce eksilmez). Açılıştan hemen sonra
-        OpenCode `/api/model` hata vermeden boş liste dönebiliyor (2026-12-20: menüde yalnız agy ve claude-code)."""
         liste: list[dict] = []
         uyarilar: list[str] = []
         if self.oc is not None:
@@ -154,7 +133,6 @@ class Bilesik:
         return self.cli.agy_listede_yok() if "agy" in self.etkin else []
 
     def gecis_engeli(self, sid: str, saglayici_id: str) -> str | None:
-        """Süren `sid` oturumu `saglayici_id` modeline geçemiyorsa nedeni; geçebiliyorsa None (model_degistir kuralı)."""
         kendi = saglayici(sid)
         if kendi:
             if saglayici_id != kendi:
@@ -192,22 +170,16 @@ class Bilesik:
         return kume
 
     def calisiyor(self, sid: str) -> bool:
-        """Tek oturum çalışıyor mu? Yalnız o oturumun arka ucuna sorar: OpenCode erişilemezken CLI oturumu yine
-        yanıtlanır (calisanlar() bütün arka uçlara sorar, biri düşünce hepsi düşer)."""
         h = self._hedef(sid)
         return h.calisiyor(sid) if h is self.cli else sid in h.calisanlar()
 
     def servis_aktif(self) -> list[dict]:
-        """OpenCode servisindeki çalışan oturumlar + çalışan CLI oturumları. OpenCode kapalıysa yalnız CLI'ler
-        (uyarısız); OpenCode etkin ama erişilemiyorsa ServisHata (panel uyarı gösterir)."""
         cli = self.cli.servis_aktif()
         if self.oc is None:
             return cli
         return self.oc.servis_aktif() + cli
 
     def calisan_oturumlar(self) -> tuple[list[dict], str]:
-        """Tüm etkin arka uçlardan (OpenCode, Claude Code, agy) ortak çalışan oturum listesi + olası uyarı.
-        OpenCode servisine erişilemezse çalışan CLI oturumları korunur ve tek satır uyarı döner."""
         sonuc: list[dict] = []
         uyari = ""
         if self.oc is not None:
@@ -236,7 +208,6 @@ class Bilesik:
         self._hedef(sid).form_yanitla(sid, form_id, yanit)
 
     def bekleyen_formlar(self, dizinler) -> list[dict]:
-        """OpenCode'un formları ve CLI oturumlarının tur sonu soruları."""
         return (self.oc.bekleyen_formlar(dizinler) if self.oc is not None else []) + self.cli.bekleyen_formlar(dizinler)
 
     def durdur(self, sid: str) -> bool:
@@ -266,7 +237,7 @@ def _tek_arka_uc_calisanlar(arka_uc) -> tuple[list[dict] | None, str]:
             liste = fn()
         except ServisHata:
             return None, "⚠️ OpenCode servisine ulaşılamadı; yalnız botun izlediği işler gösteriliyor."
-        except Exception:  # noqa: BLE001 — panel hiçbir koşulda düşmesin
+        except Exception:
             return None, "⚠️ OpenCode servisi okunamadı; yalnız botun izlediği işler gösteriliyor."
         if not isinstance(liste, list):
             return None, "⚠️ OpenCode servisi beklenmeyen yanıt verdi; yalnız botun izlediği işler gösteriliyor."
@@ -288,11 +259,6 @@ def _tek_arka_uc_calisanlar(arka_uc) -> tuple[list[dict] | None, str]:
 
 
 def calisan_oturumlar(oc) -> tuple[list[dict] | None, str]:
-    """Telegram /calisan ile asistan-oc (liste/durum) için ortak çalışan oturum kaynağı.
-
-    Bilesik, OpenCode, CliArkaUc ya da test sarmalayıcıları ile çalışır. Dönen ilk değer oturum sözlükleri
-    listesi (servis okunamadıysa None), ikinci değer olası tek satır uyarıdır.
-    """
     fn = getattr(oc, "calisan_oturumlar", None)
     if callable(fn):
         return fn()

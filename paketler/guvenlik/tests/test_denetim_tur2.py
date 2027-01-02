@@ -1,5 +1,3 @@
-"""Gece denetimi Tur 2 (2026-12-28) guvenlik regresyon testleri."""
-
 from __future__ import annotations
 
 import unittest

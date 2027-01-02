@@ -1,6 +1,3 @@
-"""İzin sorusunun üç düğmesi (Bir kez, Her zaman, İzin ver + tam yetki) bekleyen aracı gerçekten sürdürür ve
-modelin devam yanıtı Telegram'a gelir: Claude Code (izin_mcp), agy ve OpenCode yolları."""
-
 import json
 import threading
 import time
@@ -66,7 +63,7 @@ class IzinDugmeleriTest(unittest.TestCase):
         self.bot.dur_istegi.set()
         for t in self.bot.izleyiciler:
             t.join(2)
-        for t in self.isciler:  # işçi yanıttan sonra da oturum klasörüne yazar; bitmeden silmek yarıştır
+        for t in self.isciler:
             t.join(10)
         self.assertFalse([t for t in self.isciler if t.is_alive()], "işçi bitmedi")
         self._home.stop()
@@ -127,7 +124,6 @@ class IzinDugmeleriTest(unittest.TestCase):
             self.assertTrue(kosul_bekle(lambda: any("🔐" in g["metin"] for g in self.tg.giden)), self.tg.giden)
             self.bas(secim)
             self.assertTrue(self.yanit_geldi("izinle devam ettim"), [g["metin"] for g in self.tg.giden])
-        # bellek'in tests/test_bot_is_sonucu.py dosyasındaki metinle birebir: işaret en başta ve kendi satırında
         self.assertEqual(self.sahte.komutlar[1][2], "[İZİN YANITI — bunu bot iletti]\n"
                                                     "Kullanıcı istediğin izni verdi. Kaldığın yerden devam et.")
         self.assertNotIn("[İZİN YANITI", self.sahte.komutlar[0][2])
@@ -146,12 +142,10 @@ if __name__ == "__main__":
     unittest.main()
 
 
-from test_denetim import Ortam as OcOrtam  # noqa: E402
+from test_denetim import Ortam as OcOrtam
 
 
 class OpenCodeIzinDugmeleriTest(OcOrtam):
-    """OpenCode yolu: her düğme izni OpenCode'a doğru kararla yanıtlar (tam yetki: bu izin bir kez + süreli yetki)."""
-
     def _bas(self, secim, beklenen):
         self.tg.cevapla = lambda cid, metin=None: None
         self.bot._izin_sor("ses_cat", {"id": "per_9", "action": "bash"}, 5)
@@ -177,8 +171,6 @@ class OpenCodeIzinDugmeleriTest(OcOrtam):
 
 
 class IzinSonrasiBilgiTest(OcOrtam):
-    """Onaydan sonra düzenlenen soru, izlenen oturumda modelin sürdüğünü ve yanıtın geleceğini söyler."""
-
     def _duzenleme(self, secim, izlenen=True):
         self.tg.cevapla = lambda cid, metin=None: None
         if izlenen:

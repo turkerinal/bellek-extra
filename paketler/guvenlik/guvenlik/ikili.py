@@ -1,13 +1,3 @@
-"""İkili dosya, mobil uygulama ve firmware imajı denetimi (guvenlik ikili <dosya>).
-
-Ağa çıkmaz, onay istemez (yalnız kullanıcının verdiği dosyayı okur). Hiçbir araç zorunlu değildir:
-- Yerleşik (araçsız): ELF güvenlik özellikleri (PIE, NX, RELRO, BIND_NOW, canary, RWX segment), ikili içinde
-  gömülü sır/anahtar desenleri (değer raporlanmaz), APK zip içeriğinde sır desenleri, dosya türü.
-- İsteğe bağlı resmi depo araçları: `rizin` (başlık/ithal özeti), `binwalk` (firmware imza taraması, salt okunur),
-  `jadx` (APK manifest + decompile edilmiş kaynakta sır/endpoint taraması; geçici klasöre yazar, silinir).
-Sömürme yoktur, hedef çalıştırılmaz; binwalk çıkarma (-e) ve jadx dışında hiçbir yazma yapılmaz.
-"""
-
 import json
 import re
 import shutil
@@ -22,11 +12,10 @@ from . import araclar, bulgu, kosu
 from .kosu import Kosu
 
 HEDEF_TUR = "ikili"
-AZAMI_DOSYA = 200 * 1024 * 1024  # 200 MB üstü dosyada içerik taraması kısmi kalır
-AZAMI_STR = 3_000_000            # taranacak en fazla bayt (strings/desen)
+AZAMI_DOSYA = 200 * 1024 * 1024
+AZAMI_STR = 3_000_000
 _ANDROID = "{http://schemas.android.com/apk/res/android}"
 
-# Gömülü sır biçimleri: değer ASLA raporlanmaz; yalnız tür ve eşleşme sayısı.
 _SIR_DESENLERI = (
     ("github", "yuksek", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{40,}\b")),
     ("aws", "yuksek", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
@@ -43,10 +32,7 @@ _URL = re.compile(rb"https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]{8,}")
 _METIN_DESENI = re.compile(rb"[\x20-\x7e]{8,}")
 
 
-# --- dosya türü -----------------------------------------------------------------------------------------
-
 def dosya_turu(yol: Path) -> str:
-    """elf, apk, pe, macho ya da bilinmiyor. Zip içinde AndroidManifest.xml/classes.dex varsa apk."""
     try:
         with yol.open("rb") as f:
             bas = f.read(64)
@@ -59,7 +45,6 @@ def dosya_turu(yol: Path) -> str:
     maho = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
             b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca")
     if bas[:4] in maho:
-        # Java sınıf dosyası da cafebabe; sınıfları android sanma: Mach-O çoğunlukla fat/64-bit.
         return "macho"
     if bas.startswith(b"PK\x03\x04") and zipfile.is_zipfile(yol):
         try:
@@ -72,8 +57,6 @@ def dosya_turu(yol: Path) -> str:
     return "bilinmiyor"
 
 
-# --- ELF güvenlik özellikleri (saf Python) --------------------------------------------------------------
-
 def _u(fmt: str, veri: bytes, ofs: int):
     boy = struct.calcsize(fmt)
     if ofs + boy > len(veri):
@@ -82,7 +65,6 @@ def _u(fmt: str, veri: bytes, ofs: int):
 
 
 def elf_incele(veri: bytes) -> dict | None:
-    """ELF başlıklarından güvenlik özellikleri: pie, nx, relro, bind_now, canary, rwx_segment."""
     if len(veri) < 64 or not veri.startswith(b"\x7fELF"):
         return None
     try:
@@ -116,7 +98,7 @@ def elf_incele(veri: bytes) -> dict | None:
     PT_LOAD, PT_DYNAMIC, PT_INTERP, PT_GNU_STACK, PT_GNU_RELRO = 1, 2, 3, 0x6474E551, 0x6474E552
     gnu_stack = [p for p in prog if p["type"] == PT_GNU_STACK]
     relro = any(p["type"] == PT_GNU_RELRO for p in prog)
-    rwx = any(p["type"] == PT_LOAD and (p["flags"] & 0x3) == 3 for p in prog)  # W=2, X=1
+    rwx = any(p["type"] == PT_LOAD and (p["flags"] & 0x3) == 3 for p in prog)
     interp = any(p["type"] == PT_INTERP for p in prog)
     calistirilabilir = e_type == 2 or (e_type == 3 and interp)
 
@@ -134,7 +116,7 @@ def elf_incele(veri: bytes) -> dict | None:
                 break
             if tag == 0:
                 break
-            if tag == 24 or (tag == 30 and val & 0x8) or (tag == 0x6FFFFFFB and val & 0x1):  # BIND_NOW / DF_BIND_NOW / DF_1_NOW
+            if tag == 24 or (tag == 30 and val & 0x8) or (tag == 0x6FFFFFFB and val & 0x1):
                 bind_now = True
             o += adim
     canary = b"__stack_chk_fail" in veri
@@ -152,7 +134,6 @@ def elf_incele(veri: bytes) -> dict | None:
 
 
 def elf_bulgular(ozellik: dict | None, konum: str) -> list[dict]:
-    """ELF özelliklerinden açık bulgular (oneri yok; rapor yalnız bulgu)."""
     if not ozellik:
         return []
     b = []
@@ -185,12 +166,8 @@ def elf_bulgular(ozellik: dict | None, konum: str) -> list[dict]:
     return b
 
 
-# --- gömülü sır ve URL taraması --------------------------------------------------------------------------
-
 def gomulu_sirlar(veri: bytes, konum: str, arac: str = "yerlesik") -> tuple[list[dict], list[str]]:
-    """İkili içerikte bilinen sır/anahtar desenlerini arar (değer raporlanmaz). (bulgular, urller) döner."""
     metin = b"\n".join(_METIN_DESENI.findall(veri[:AZAMI_STR]))
-    # Dizgiler arasındaki bölünmeyi azaltmak için ham bayt yedeği:
     ham = veri[:AZAMI_STR]
     b, gorulen = [], set()
     for ad, ciddiyet, desen in _SIR_DESENLERI:
@@ -220,13 +197,9 @@ def gomulu_sirlar(veri: bytes, konum: str, arac: str = "yerlesik") -> tuple[list
     return b, urller
 
 
-# --- yardımcı: geçici dizin temizliği --------------------------------------------------------------------
-
-def _gecici_kok():  # testlerde yamalanabilir
+def _gecici_kok():
     return tempfile.mkdtemp(prefix="guvenlik-ikili-")
 
-
-# --- APK --------------------------------------------------------------------------------------------------
 
 def _zip_tara(yol: Path, konum: str) -> tuple[list[dict], dict]:
     b, urller, okunan = [], [], 0
@@ -256,7 +229,6 @@ _EXPORTED_BILESEN = ("activity", "service", "receiver", "provider")
 
 
 def manifest_bulgular(manifest: Path, konum: str) -> list[dict]:
-    """Düz XML AndroidManifest.xml: debuggable, cleartext, allowBackup, dışa açık bileşenler."""
     b = []
     try:
         kok = ET.parse(manifest).getroot()
@@ -293,7 +265,6 @@ def manifest_bulgular(manifest: Path, konum: str) -> list[dict]:
 
 
 def jadx_denetle(hedef: Path, kosu_bilgi: Kosu, konum: str) -> tuple[list[dict], list[str]]:
-    """jadx varsa APK'yı geçici dizine açar: manifest ve decompile edilmiş kaynakta sır taraması."""
     jadx = araclar.bul("jadx")
     if not jadx:
         kosu_bilgi.atla("jadx", "jadx yok")
@@ -331,8 +302,6 @@ def jadx_denetle(hedef: Path, kosu_bilgi: Kosu, konum: str) -> tuple[list[dict],
     finally:
         shutil.rmtree(gecici, ignore_errors=True)
 
-
-# --- dış araç: rizin ve binwalk ---------------------------------------------------------------------------
 
 _TEHLIKELI_ITHAL = {"gets", "strcpy", "strcat", "sprintf", "vsprintf", "system", "popen", "scanf", "sscanf"}
 
@@ -406,8 +375,6 @@ def binwalk_denetle(hedef: Path, kosu_bilgi: Kosu, konum: str) -> list[dict]:
     kosu_bilgi.ek["binwalk_imza"] = len(imzalar)
     return b
 
-
-# --- ana giriş --------------------------------------------------------------------------------------------
 
 def tara(dosya: str, firmware: bool = False, argv: list[str] | None = None) -> dict:
     yol = Path(dosya).expanduser().resolve()

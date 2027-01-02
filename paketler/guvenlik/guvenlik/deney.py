@@ -1,10 +1,3 @@
-"""Deterministik enjeksiyon oracle'ları: sınırlı, GET, kapsam bekçisinden geçen denemeler.
-
-Bu modül dış araç (sqlmap vb.) çağırmaz; yalnız sabit, zararsız yükleri `bekci.http_istek` üzerinden dener.
-Veri değiştiren yöntem yoktur, yönlendirme izlenmez, istek sayısı sabitlerle sınırlıdır. Kanıt metnine yalnız
-yöntem, hedef URL, yük, durum ve temizlenmiş gövde parçası girer; bilinen belirteçler maskelenir.
-"""
-
 import html
 import http.client
 import re
@@ -30,15 +23,14 @@ _SAYISAL = re.compile(r"-?\d+(?:\.\d+)?")
 
 
 class DeneyHata(ValueError):
-    """Geçersiz parametre adı, eksik parametre ya da hatalı deneme girdisi."""
+    pass
 
 
 class _AgHatasi(Exception):
-    """İç kullanım: `_istek` sonucu None olduğunda yalnız akış denetimi için."""
+    pass
 
 
 def _url_deger(url: str, parametre: str) -> str | None:
-    """Query'de `parametre` varsa ilk değerini (çözülmüş hâlde) döner; yoksa None."""
     sorgu = urlsplit(url).query
     if not sorgu:
         return None
@@ -52,7 +44,6 @@ def _url_deger(url: str, parametre: str) -> str | None:
 
 
 def _url_kur(url: str, parametre: str, deger: str) -> str:
-    """Diğer sorgu parametrelerini korur; hedef parametreyi `quote` ile değiştirir, `#` parçasını atar."""
     p = urlsplit(url)
     parcalar = []
     bulundu = False
@@ -65,7 +56,6 @@ def _url_kur(url: str, parametre: str, deger: str) -> str:
                 if not bulundu:
                     parcalar.append(f"{quote(parametre, safe='')}={quote(deger, safe='')}")
                     bulundu = True
-                # aynı adın yinelenen kopyaları düşürülür: hedef tek değer taşısın
                 continue
             parcalar.append(parca)
     if not bulundu:
@@ -80,7 +70,6 @@ def _parametre_denetle(parametre) -> str:
 
 
 def _istek(url: str, zaman_asimi: float, yontem: str = "GET", basliklar: dict | None = None) -> dict | None:
-    """`bekci.http_istek` sarmalı; yanıtı sade özet sözlüğe indirger, ağ hatalarında None döner."""
     bas = time.monotonic()
     try:
         yanit = bekci.http_istek(url, seviye="aktif", yontem=yontem, basliklar=basliklar,
@@ -112,7 +101,6 @@ def _istek(url: str, zaman_asimi: float, yontem: str = "GET", basliklar: dict | 
 
 
 def _temiz_kanit_govde(govde) -> str:
-    """Kanıt için gövde: önce bilinen sırlar, sonra kaçış/control temizliği, sonra yeniden sır maskeleme."""
     ham = str(govde or "")[:_KANIT_GOVDE_AZAMI]
     return bulgu.bilinen_sirlari_maskele(temiz.metin(bulgu.bilinen_sirlari_maskele(ham)))
 
@@ -179,7 +167,6 @@ def _yansidi_mi(govde: str, deger: str) -> bool:
 
 
 def _yalniz_yansima(govde: str, temel_govde: str, payload: str, deger: str) -> bool:
-    """Gövde yalnızca temel gövdeye yükün yansıması eklenmiş hâli mi? Öyleyse fark sayılmaz."""
     for bicim in _kacisli_bicimler(payload):
         if bicim and bicim in govde:
             for yeni in (deger, ""):
@@ -221,7 +208,6 @@ def _sql_yukleri(deger: str) -> list[str]:
 
 
 def sqli_dene(url: str, parametre: str, zaman_asimi: float = 5.0, en_cok: int = SINIR_DENEME) -> dict:
-    """Deterministik, zararsız SQLi hata/fark oracle'ı. `kanitlandi`, `yok` ya da `belirsiz` döner."""
     izin.aktif_dogrula(url, "web-enjeksiyon")
     _parametre_denetle(parametre)
     deger = _url_deger(url, parametre)
@@ -260,7 +246,6 @@ def sqli_dene(url: str, parametre: str, zaman_asimi: float = 5.0, en_cok: int = 
                                   f"{parametre} parametresinde SQL hata imzası", "SQLi hata imzası")
             return _sonuc("kanitlandi", hedef, parametre, denenen, "SQL hata imzası", bulgu_, kanit)
         if _fark_denetle(ilk, yanit, payload, deger):
-            # ikinci temel istekle doğrula: temel kararsızsa sonuç belirsiz kalır
             dogrulama = _istek(temel_url, zaman_asimi)
             if dogrulama is None:
                 ag_hatasi = True
@@ -284,7 +269,6 @@ def sqli_dene(url: str, parametre: str, zaman_asimi: float = 5.0, en_cok: int = 
 
 
 def _zamanlama_yukleri(gecikme: float) -> list[tuple[str, str, str]]:
-    """(gecikmeli, kontrol, etiket) üçlüleri."""
     d = f"{gecikme:g}" if isinstance(gecikme, (int, float)) else str(gecikme)
     return [
         (f"' AND SLEEP({d})-- -", "' AND SLEEP(0)-- -", "sleep"),
@@ -303,7 +287,6 @@ def _sure_olc(hedef: str, zaman_asimi: float, saat) -> tuple[dict | None, float]
 
 def zamanlama_dene(url: str, parametre: str, gecikme: float = 1.0, zaman_asimi: float = 8.0,
                    saat=None, en_cok: int = SINIR_ZAMANLAMA) -> dict:
-    """Kör/zaman tabanlı enjeksiyon oracle'ı; `saat` verilirse sahte saat kullanılır."""
     izin.aktif_dogrula(url, "web-enjeksiyon")
     _parametre_denetle(parametre)
     deger = _url_deger(url, parametre)
@@ -368,7 +351,6 @@ def zamanlama_dene(url: str, parametre: str, gecikme: float = 1.0, zaman_asimi: 
 
 def batch_probe(url: str, parametre: str, degerler=("{{7*7}}", "${7*7}", "<x>", "\"'"),
                 zaman_asimi: float = 5.0) -> dict:
-    """Sabit değer listesini dener; yalnız durum/boyut/yansıma ölçer, bulgu üretmez."""
     izin.aktif_dogrula(url, "web-enjeksiyon")
     _parametre_denetle(parametre)
     if _url_deger(url, parametre) is None:
@@ -398,7 +380,6 @@ def batch_probe(url: str, parametre: str, degerler=("{{7*7}}", "${7*7}", "<x>", 
 
 
 def kanit_yuku(sonuc: dict) -> dict | None:
-    """Sonuç sözlüğündeki kanıt yükünü döner; yoksa None."""
     if not isinstance(sonuc, dict):
         return None
     return sonuc.get("kanit")

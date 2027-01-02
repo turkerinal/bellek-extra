@@ -1,11 +1,3 @@
-"""OpenCode formlarını (soru aracı dahil) Telegram'a iletme ve yanıtlama.
-
-Hangi form Telegram'a gelir: oturum (alt ajansa kök oturumu) Telegram'dan açıldıysa ya da son kullanıcı iletisini
-bot Telegram adına gönderdiyse. Kullanıcının OpenChamber'da kendi yazdığı sohbetin soruları orada kalır.
-Yanıtı yalnız eşleşmiş kullanıcının düğmesi ya da form iletisine "Yanıtla" ile yazdığı metin verir; asistanın ve
-iş oturumlarının form yanıtlayacak bir yolu yoktur.
-"""
-
 from __future__ import annotations
 
 import math
@@ -21,12 +13,11 @@ from .telegram import TelegramHata
 
 OTURUM_AZAMI = 300
 KAYIT_AZAMI = 200
-MESAJ_AZAMI = 3600  # düzenlenen ileti tek parça kalmalı (iki cihaz öneki için de pay)
+MESAJ_AZAMI = 3600
 _KAPANMIS = ("formalreadysettlederror", "formnotfounderror", "sessionnotfounderror")
 
 
 def alanlar_yap(sorular: list) -> list[dict]:
-    """bellek'in yapılı soruları (`bellek soru`, `kutu` işi sonucu) → form alanları."""
     return [{"key": f"q{i}", "title": str(s["soru"]), "required": True, "custom": True,
              "type": "multiselect" if s.get("coklu") else "string",
              "options": [{"value": x, "label": x} for x in s.get("secenekler") or []]}
@@ -42,7 +33,6 @@ def _metin(v) -> str:
 
 
 def _gorunur(alanlar: list[dict], yanit: dict) -> list[dict]:
-    """`hidden` olmayan ve `when` koşulları tutan alanlar (koşul yalnız görünür bir önceki alana bakabilir)."""
     sonuc, gorulen = [], {}
     for a in alanlar:
         if a.get("hidden"):
@@ -92,33 +82,30 @@ def _ad(a: dict) -> str:
 class FormIletici:
     def __init__(self, bot):
         self.bot = bot
-        self.kilit = threading.RLock()  # form kayıtları: yoklama iş parçacığı ile düğme/mesaj işleme
+        self.kilit = threading.RLock()
 
     @property
     def durum(self):
         return self.bot.durum
 
-    # ------------------------------------------------------------------ Telegram kaynağı
     def kaynak_kaydet(self, sid: str, mesaj_id: str | None = None, acan: bool = False) -> None:
-        """Telegram adına yazılan iletiyi (ve Telegram'dan açılan oturumu) kalıcı olarak işaretler."""
         with self.durum.kilit:
             t = self.durum.v.setdefault("tg_oturum", {})
             r = t.pop(sid, None) or {"acan": False, "m": []}
             r["acan"] = bool(r.get("acan") or acan)
             if mesaj_id and mesaj_id not in r["m"]:
                 r["m"] = (r["m"] + [mesaj_id])[-20:]
-            t[sid] = r  # sona: en eski kullanılan düşer
+            t[sid] = r
             while len(t) > OTURUM_AZAMI:
                 del t[next(iter(t))]
             self.durum.kaydet()
 
     def tohumla(self) -> None:
-        """Güncellemeden önce başlamış işler ve yarım kalmış gönderimler."""
         with self.durum.kilit:
             isler = [dict(v) for v in (self.durum.v.get("isler") or {}).values() if isinstance(v, dict)]
             izlenen = [dict(v) for v in (self.durum.v.get("izlenen") or {}).values() if isinstance(v, dict)]
             for r in (self.durum.v.get("formlar") or {}).values():
-                if r.get("durum") == "gonderiliyor":  # süreç POST sırasında kesildi; sunucu ikinci yanıtı reddeder
+                if r.get("durum") == "gonderiliyor":
                     r["durum"] = "acik"
         for k in isler + izlenen:
             for j in [k] + [s for s in k.get("sonraki") or [] if isinstance(s, dict)]:
@@ -154,7 +141,6 @@ class FormIletici:
             return next((k.get("mid") for k in (self.durum.v.get("izlenen") or {}).values()
                          if isinstance(k, dict) and k.get("sid") == sid), None)
 
-    # ------------------------------------------------------------------ kayıtlar
     @staticmethod
     def _oturum(r: dict):
         return None if r.get("is") else r["sid"]
@@ -167,15 +153,12 @@ class FormIletici:
             return [dict(r) for r in (self.durum.v.get("formlar") or {}).values() if r.get("durum") != "kapandi"]
 
     def acik_sorular(self) -> list[tuple[None, dict]]:
-        """Açık formlar, bot'un öteki açık sorularıyla aynı biçimde."""
         with self.durum.kilit:
             return [(None, {"tur": "form", "fid": f, "oturum": r["sid"], "is_baslik": r.get("baslik"), "mesaj_id": r["mid"],
                             "t": r.get("t", time.time()), "soru": "; ".join(_ad(a) for a in r.get("alanlar") or [])})
                     for f, r in (self.durum.v.get("formlar") or {}).items() if r.get("durum") != "kapandi" and r.get("mid")]
 
     def yeniden_goster(self, fid: str) -> bool:
-        """Açık formu güncel adımı ve düğmeleriyle sohbetin sonuna taşır; eski ileti düğmesiz kalır, ona yazılan yanıt da
-        geçerlidir."""
         with self.kilit:
             r = self._kayitlar().get(fid)
             if not r or r.get("durum") != "acik" or not r.get("mid"):
@@ -210,7 +193,6 @@ class FormIletici:
         return None, None
 
     def _mesajdan(self, tg_mid) -> tuple[str, dict, int] | None:
-        """Telegram iletisi açık bir forma mı ait? (form, kayıt, iletinin ait olduğu adım sürümü)"""
         with self.durum.kilit:
             for fid, r in self._kayitlar().items():
                 if r.get("durum") == "kapandi" or r.get("bilgi"):
@@ -221,7 +203,6 @@ class FormIletici:
                     return fid, r, r["ek"][str(tg_mid)]
         return None
 
-    # ------------------------------------------------------------------ yoklama
     def tik(self) -> None:
         if not self.bot.chat:
             return
@@ -242,7 +223,7 @@ class FormIletici:
                 kok = self._kok(f["sessionID"])
                 if self._telegramdan_mi(kok):
                     self._sor(fid, f, kok)
-            except OpenCodeHata as e:  # sonraki yoklamada yeniden
+            except OpenCodeHata as e:
                 self.bot.gunluk("form yoklaması:", f["sessionID"], e)
 
     def _kapandi_mi(self, fid: str, sid: str) -> None:
@@ -274,7 +255,6 @@ class FormIletici:
         self._yayinla(fid, r, self._telegram_mid(kok), sid)
 
     def is_sor(self, is_kaydi: dict, yanitla) -> None:
-        """Öteki cihazda biten işin soruları; yanıt aynı işi sürdürür."""
         fid = f"is:{is_kaydi['id']}"
         alanlar = alanlar_yap(is_kaydi.get("sorular") or [])
         with self.durum.kilit:
@@ -304,7 +284,6 @@ class FormIletici:
         self.bot.bot_sesi(oturum, self._ses_metni(r), r["mid"], lambda m: self._ses_eklendi(fid, m))
 
     def _ses_metni(self, r: dict) -> str:
-        """Seslendirilecek metin: ilk iletide görünen bütün sorular ve seçenek adları (sonraki adımlar aynı iletide)."""
         satirlar = [f"{self._ust(r)}."]
         for a in r["alanlar"] if r.get("bilgi") else _gorunur(r["alanlar"], r["yanit"]):
             satirlar += [_metin(a[k]) for k in ("title", "description") if a.get(k)]
@@ -313,14 +292,12 @@ class FormIletici:
         return "\n".join(satirlar)
 
     def _ses_eklendi(self, fid: str, ses_mid: int) -> None:
-        """Ses kaydına "Yanıtla" ile yazılan metin de formu yanıtlasın."""
         with self.kilit:
             r = self._kayitlar().get(fid)
             if r and r.get("durum") != "kapandi":
                 r["ek"][str(ses_mid)] = 0
                 self._kaydet()
 
-    # ------------------------------------------------------------------ çizim
     def _sira(self, r: dict) -> tuple[list[dict], dict | None]:
         gorunur = _gorunur(r["alanlar"], r["yanit"])
         return gorunur, next((a for a in gorunur if a["key"] not in r["gecilen"]), None)
@@ -403,7 +380,6 @@ class FormIletici:
         self.bot._duzenle_sessiz(r["mid"], metin, dugmeler)
 
     def _kapat(self, fid: str, sonuc: str) -> None:
-        """self.kilit altında: iletiyi düğmesiz bırakır, yanıt metinlerini durum dosyasından siler."""
         r = self._kayitlar()[fid]
         ozet = ""
         for a in r.get("alanlar") or []:
@@ -418,7 +394,6 @@ class FormIletici:
         if mid:
             self.bot._duzenle_sessiz(mid, metin)
 
-    # ------------------------------------------------------------------ kullanıcı girdisi
     def geri_cagri(self, cq: dict) -> None:
         _, anahtar, islem = ((cq.get("data") or "").split("|") + ["", ""])[:3]
         adim, _, islem = islem.partition(".")
@@ -482,7 +457,6 @@ class FormIletici:
                 self.bot._cevapla(cq["id"], "Geçersiz seçim.")
 
     def metin_yaniti(self, rt_mid, metin: str, mid: int) -> bool:
-        """Bir form iletisine "Yanıtla" ile yazılan metin. Açık bir forma ait değilse False (normal yönlendirme)."""
         with self.kilit:
             bulunan = self._mesajdan(rt_mid)
             if not bulunan:
@@ -552,8 +526,6 @@ class FormIletici:
         self._yenile(r)
 
     def _ilet(self, fid: str, r: dict, yanit: dict) -> None:
-        """Bekleyen formda (OpenCode) yanıt forma yazılır. Tur sonu sorusunda (CLI oturumu, öteki cihaz işi) form
-        yoktur: yanıt aynı oturuma ya da işe yeni ileti olarak gider ve sonucu olağan biçimde izlenir."""
         if not (r.get("is") or fid.startswith(CLI_FORM)):
             self.bot.oc.form_yanitla(r["sid"], fid, yanit)
             return
@@ -569,7 +541,6 @@ class FormIletici:
             raise OpenCodeHata("oturuma gönderilemedi")
 
     def _gonder(self, fid: str, r: dict, cq: dict | None, mid: int | None = None) -> None:
-        """self.kilit altında: yanıt tek kez gönderilir; kapanmış forma ikinci yanıtı sunucu da reddeder."""
         yanit = {a["key"]: r["yanit"][a["key"]] for a in _gorunur(r["alanlar"], r["yanit"]) if a["key"] in r["yanit"]}
         r["durum"] = "gonderiliyor"
         r["denendi"] = True
@@ -587,7 +558,7 @@ class FormIletici:
             r["durum"] = "acik"
             r["adim"] += 1
             if r["gecilen"] and (len(_gorunur(r["alanlar"], r["yanit"])) <= 1):
-                r["gecilen"].pop()  # tek soru: yeniden yanıtlanabilsin
+                r["gecilen"].pop()
             self._kaydet()
             if cq:
                 self.bot._cevapla(cq["id"], "Gönderilemedi")

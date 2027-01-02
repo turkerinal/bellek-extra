@@ -1,5 +1,3 @@
-"""İzin kararı ve onay isteyen CLI akışları uçtan uca (sahte motorla)."""
-
 import contextlib
 import io
 import unittest

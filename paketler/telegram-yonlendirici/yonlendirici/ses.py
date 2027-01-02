@@ -1,5 +1,3 @@
-"""Sesli mesaj desteği (yalnız stdlib): gelen STT işçisi ve giden yerel TTS + OGG/Opus dönüşümü."""
-
 from __future__ import annotations
 
 import http.client
@@ -25,12 +23,12 @@ STT_ISCI = Path(__file__).resolve().with_name("stt_isci.py")
 VARSAYILAN_STT_MODEL = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
 VARSAYILAN_TTS_URL = "http://127.0.0.1:8890/v1/audio/speech"
 VARSAYILAN_FFMPEG = "/usr/bin/ffmpeg"
-TTS_AZAMI_WAV_BAYT = 30 * 1024 * 1024  # 30 MB güvenlik sınırı
+TTS_AZAMI_WAV_BAYT = 30 * 1024 * 1024
 _STT_CIKTI_SINIRI = 512 * 1024
 
 
 class SesHatasi(Exception):
-    """STT veya TTS işlemi başarısız oldu."""
+    pass
 
 
 class _YonlendirmeYok(urllib.request.HTTPRedirectHandler):
@@ -42,7 +40,6 @@ _YEREL_ACICI = urllib.request.build_opener(_YonlendirmeYok)
 
 
 def gecici_dizin_hazirla(durum_dizini: Path) -> Path:
-    """Botun durum dizini altında yalnız sahibe açık (0700) geçici ses klasörü döndürür (/tmp kullanılmaz)."""
     d = Path(durum_dizini) / "ses_tmp"
     d.mkdir(parents=True, exist_ok=True)
     try:
@@ -53,13 +50,8 @@ def gecici_dizin_hazirla(durum_dizini: Path) -> Path:
 
 
 def stt_komutu(dosya: str | Path, ayar: dict, systemd_var: bool | None = None) -> list[str]:
-    """STT işçisini çalıştıracak komut dizisini oluşturur.
-
-    Bot servisinin MemoryMax=300M sınırı olduğundan, `stt_systemd_run` açık ve `systemd-run` varsa işçi
-    4G bellek sınırlı kendi transient systemd biriminde çalıştırılır.
-    """
     py = os.path.expanduser(str(ayar.get("stt_python") or A.VARSAYILAN["stt_python"]))
-    cmd = [py, "-I", str(STT_ISCI), str(dosya)]  # -I: betik klasöründeki modüller kütüphaneleri gölgelemesin
+    cmd = [py, "-I", str(STT_ISCI), str(dosya)]
     model = ayar.get("stt_model")
     if model and model != VARSAYILAN_STT_MODEL:
         cmd += ["--model", str(model)]
@@ -77,7 +69,6 @@ def stt_komutu(dosya: str | Path, ayar: dict, systemd_var: bool | None = None) -
 
 
 def _surec_durdur(p: subprocess.Popen) -> None:
-    """Önce SIGTERM (systemd-run transient birimi temizce kapatsın), sonra gerekirse süreç grubuna SIGKILL."""
     try:
         p.terminate()
     except OSError:
@@ -102,7 +93,6 @@ def _surec_durdur(p: subprocess.Popen) -> None:
 
 def _alt_surec_calistir(cmd: list[str], sure: float,
                         dur_istegi: threading.Event | None = None) -> tuple[int, str, str]:
-    """Alt süreci süre sınırı ve dur_istegi ile çalıştırır; zaman aşımında öldürür."""
     try:
         p = subprocess.Popen(
             cmd,
@@ -162,7 +152,6 @@ def _alt_surec_calistir(cmd: list[str], sure: float,
 
 
 def _json_nesne_oku(cikti: str) -> dict | None:
-    """İşçi stdout'undan JSON sözlüğünü okur (önünde uyarı satırı varsa son JSON satırını bulur)."""
     temiz = (cikti or "").strip()
     if not temiz:
         return None
@@ -186,7 +175,6 @@ def _json_nesne_oku(cikti: str) -> dict | None:
 
 def stt_coz(dosya: str | Path, ayar: dict, dur_istegi: threading.Event | None = None,
             calistir=None, systemd_var: bool | None = None) -> dict:
-    """Ses dosyasını STT işçisine çözdürür; {"text": str, "duration": float} döner."""
     cmd = stt_komutu(dosya, ayar, systemd_var=systemd_var)
     sure = float(ayar.get("stt_azami_sn", 300))
     kos = calistir or _alt_surec_calistir
@@ -205,7 +193,6 @@ def stt_coz(dosya: str | Path, ayar: dict, dur_istegi: threading.Event | None = 
     return {"text": veri["text"].strip(), "duration": ses_suresi}
 
 
-# ------------------------------------------------------------------ TTS metin temizleme
 _MD_BAGLANTI_RE = re.compile(r"!?\[([^\]\n]*)\]\((?:https?|ftp|file|ssh)://[^)\s]+\)")
 _URL_RE = re.compile(
     r"(?:(?:https?|ftp|file|ssh)://|www\.|git@[A-Za-z0-9._-]+:)[^\s<>()]+?(?=[.,;:!?)'\"]*(?:\s|$))",
@@ -260,7 +247,6 @@ _YALIN_PIN_RE = re.compile(r"^\s*\d{4,12}\s*$")
 
 
 def pin_iceriyor(metin: str) -> bool:
-    """Metin sesle gönderilmemesi gereken bir PIN ya da 4-12 haneli onay/doğrulama kodu içeriyor mu?"""
     if not metin or not isinstance(metin, str):
         return False
     if _YALIN_PIN_RE.match(metin):
@@ -288,7 +274,6 @@ def _satir_ici_kod_temizle(m: re.Match) -> str:
 
 
 def _emoji_ve_sembol_temizle(s: str) -> str:
-    """Emoji ve görsel sembolleri (Unicode So + varyasyon seçiciler) temizler; Türkçe harf ve noktalamayı korur."""
     parcalar = []
     for c in s:
         if c in ("\ufe0f", "\ufe0e", "\u200d", "\u20e3"):
@@ -302,15 +287,6 @@ def _emoji_ve_sembol_temizle(s: str) -> str:
 
 
 def tts_metin_temizle(metin: str, azami: int = 1500) -> str:
-    """Oturum yanıtını TTS için okunur düz Türkçe metne sadeleştirir.
-
-    - PIN / onay kodu içeren metinleri hiç seslendirmez (boş döner).
-    - Çitli kod bloklarını (```...``` ve sondaki bash bloğu dahil), PEM bloklarını ve kod/komut içeren satır içi
-      kod parçalarını düşürür.
-    - URL'leri, uzun dosya yollarını, anahtar/belirteçleri, parmak izlerini, Markdown işaretlerini, yatay çizgileri
-      ve yalnız emoji/sembol içeren satırları çıkarır.
-    - `azami` karakter sınırında mümkünse cümle sonundan keser.
-    """
     if not metin or pin_iceriyor(metin):
         return ""
     metin = _PEM_BLOK_RE.sub("", metin)
@@ -332,14 +308,11 @@ def tts_metin_temizle(metin: str, azami: int = 1500) -> str:
             continue
         if _TABLO_AYRAC_RE.match(cit) or _YATAY_CIZGI_RE.match(cit):
             continue
-        # Başlık, alıntı, madde işareti
         s = re.sub(r"^\s*#{1,6}\s+", "", s)
         s = re.sub(r"^\s*>\s*", "", s)
         s = re.sub(r"^\s*[-*+•]\s+", "", s)
-        # Tablo satırı: hücreleri virgülle birleştir
         if cit.startswith("|"):
             s = ", ".join(h.strip() for h in cit.strip("|").split("|") if h.strip())
-        # Bağlantılar, URL'ler, uzun yollar, anahtarlar ve parmak izleri
         s = _MD_BAGLANTI_RE.sub(r"\1", s)
         s = _URL_RE.sub("", s)
         s = _SATIR_ICI_KOD_RE.sub(_satir_ici_kod_temizle, s)
@@ -347,12 +320,10 @@ def tts_metin_temizle(metin: str, azami: int = 1500) -> str:
         s = _ANAHTAR_RE.sub("", s)
         s = _PARMAK_IZI_RE.sub("", s)
         s = _OPAK_BELIRTEC_RE.sub(_opak_belirtec_sil, s)
-        # Vurgular
         s = _KALIN_YILDIZ_RE.sub(r"\1", s)
         s = _ITALIK_YILDIZ_RE.sub(r"\1", s)
         s = _ITALIK_ALT_RE.sub(r"\1", s)
         s = _USTU_CIZILI_RE.sub(r"\1", s)
-        # Kalan saf Markdown işaretleri ve emojiler
         s = re.sub(r"[`*~]+", "", s)
         s = re.sub(r"(?<!\w)#+(?!\w)", "", s)
         s = _emoji_ve_sembol_temizle(s)
@@ -390,8 +361,6 @@ _BOT_KOMUT_RE = re.compile(
 
 
 def bot_metni(metin: str) -> str:
-    """Botun kendi yazdığı iletinin seslendirilecek hâli. Kod ya da PIN olabilecek ileti hiç okunmaz, komut geçen satır
-    okunmaz. Şüphede susar: ayrıntı yazılı iletide zaten vardır."""
     katli = metin.replace("\u0307", "").translate(_TR_SES_KATLA).lower()
     if (pin_iceriyor(metin) or _BOT_YALIN_RAKAM_RE.search(katli)
             or (_BOT_KOD_RE.search(katli) and _BOT_RAKAM_RE.search(katli))):
@@ -409,7 +378,6 @@ def bot_metni(metin: str) -> str:
     return "\n".join(cikti)
 
 
-# ------------------------------------------------------------------ TTS istemci + OGG/Opus
 def _yerel_url_dogrula(url: str) -> None:
     u = urllib.parse.urlparse(url)
     if u.scheme not in ("http", "https") or u.hostname not in ("127.0.0.1", "localhost", "::1"):
@@ -417,7 +385,6 @@ def _yerel_url_dogrula(url: str) -> None:
 
 
 def tts_wav_uret(metin: str, url: str = VARSAYILAN_TTS_URL, sure: float = 120.0, opener=None) -> bytes:
-    """Yerel EMA Lightning OpenAI-uyumlu uçtan WAV ses baytları alır."""
     _yerel_url_dogrula(url)
     govde = json.dumps({"input": metin, "speed": 1.0, "response_format": "wav"}, ensure_ascii=False).encode("utf-8")
     istek = urllib.request.Request(url, data=govde, method="POST", headers={"Content-Type": "application/json"})
@@ -433,7 +400,7 @@ def tts_wav_uret(metin: str, url: str = VARSAYILAN_TTS_URL, sure: float = 120.0,
     except urllib.error.HTTPError as e:
         try:
             e.close()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         raise SesHatasi(f"TTS HTTP {e.code}") from None
     except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException, ValueError) as e:
@@ -446,7 +413,6 @@ def tts_wav_uret(metin: str, url: str = VARSAYILAN_TTS_URL, sure: float = 120.0,
 
 
 def wav_opus_cevir(wav: bytes, gecici_kok: Path, ffmpeg: str = VARSAYILAN_FFMPEG, sure: float = 60.0) -> bytes:
-    """WAV baytlarını özel geçici dizinde ffmpeg ile mono 32k OGG/Opus'a çevirir; geçici dosyaları siler."""
     gecici_kok.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=gecici_kok, prefix="tts-") as td:
         in_wav = Path(td) / "girdi.wav"
@@ -476,7 +442,6 @@ def wav_opus_cevir(wav: bytes, gecici_kok: Path, ffmpeg: str = VARSAYILAN_FFMPEG
 
 
 def tts_uret(metin: str, ayar: dict, durum_dizini: Path, opener=None, cevir=None) -> bytes | None:
-    """Metni temizler, yerel TTS'ten WAV alır ve OGG/Opus baytları döner. Konuşulacak metin yoksa None."""
     azami = int(ayar.get("tts_azami_karakter", 1500))
     temiz = tts_metin_temizle(metin, azami=azami)
     if not temiz:
@@ -489,7 +454,6 @@ def tts_uret(metin: str, ayar: dict, durum_dizini: Path, opener=None, cevir=None
     return cevirici(wav, gecici_dizin_hazirla(durum_dizini), ffmpeg=ffmpeg, sure=min(60.0, sure))
 
 
-# ------------------------------------------------------------------ Yazılı mesajda sesli yanıt isteği
 _TR_SES_KATLA = str.maketrans({
     "ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u",
     "Ç": "c", "Ğ": "g", "I": "i", "İ": "i", "Ö": "o", "Ş": "s", "Ü": "u",
@@ -500,8 +464,6 @@ _ALINTI_RE = re.compile(r'"[^"\n]+"|“[^”\n]+”|«[^»\n]+»')
 
 
 def _istek_fiil_deseni(fiiller: tuple[tuple[str, str, bool, bool, bool], ...]) -> str:
-    """Türkçe fiil köklerinden yalnız açık istek kiplerini (emir, -r misin, -ebilir misin, -sana, -rsan, -iver,
-    -mani istiyorum) üretir. Olumsuz (-ma/-me), geçmiş (-di), yeterlik sorusu (-ebiliyor musun) ve mastar dışlanır."""
     parcalar: list[str] = []
     for kok, genis, kalin, unlu_sonu, yuvarlak in fiiller:
         y = "y" if unlu_sonu else ""
@@ -527,7 +489,6 @@ def _istek_fiil_deseni(fiiller: tuple[tuple[str, str, bool, bool, bool], ...]) -
     return "(?:" + "|".join(parcalar) + ")"
 
 
-# (kök, geniş zaman eki, kalın ünlü mü, ünlüyle mi biter, yuvarlak ünlü mü)
 _KONUSMA_FIILLERI = (
     ("ozetle", "r", False, True, False),
     ("anlat", "ir", True, False, False),
@@ -575,8 +536,6 @@ _YAP_RE_S = _istek_fiil_deseni(_YAP_FIILLERI)
 _SES_TESLIM_RE_S = _istek_fiil_deseni(_SES_TESLIM_FIILLERI)
 _SESLENDIR_RE_S = _istek_fiil_deseni(_SESLENDIR_FIILLERI)
 
-# Yalnız güvenli zarf/zamir dolguları `sesli` ile fiil arasına girebilir: "sesli mesaj akışını anlat" gibi
-# sistem/konu tamlamaları bu listede olmadığı için yanlış tetiklemez.
 _DOLGU_S = (
     r"(?:de|da|bana|bize|bunu|sunu|onu|bunlari|sunlari|hepsini|tamamini|"
     r"kisaca|kisa|hizlica|hizli|detayli|ayrintili|hemen|simdi|tekrar|yeniden|"
@@ -613,9 +572,6 @@ _ISTEK_HAL_S = (
     r"lazim(?!\s*mi\b)|gerek(?:iyor)?(?!\s*m[iu]\b))"
 )
 
-# Olumsuz / vazgeçme kalıpları önce kontrol edilir (fail-closed).
-# Not: `aciklama` aynı zamanda isimdir ("sesli açıklama yap"), bu yüzden yalın olumsuz fiil listesinde yoktur;
-# tek başına "sesli açıklama" zaten pozitif kalıplarla eşleşmez, "sesli açıklama yapma/istemiyorum" ise yakalanır.
 _OLUMSUZ_FIIL_S = (
     r"(?:yaz|at|gonder|yolla|ver|ozetle|anlat|oku|yanitla|cevapla|soyle|"
     r"aktar|bildir|ilet|don|yap|cikar|hazirla|konus|seslendir|gec|raporla)"
@@ -632,39 +588,31 @@ _SESLI_OLUMSUZ_RE = re.compile(
 )
 
 _SESLI_POZITIF_RELER = (
-    # 1) "sesli özetle", "sesli olarak anlatır mısın", "sesle oku", "sesli mesajla özetle"
     re.compile(
         r"(?<!\w)" + _BICIM_S + r"(?:\s+" + _DOLGU_S + r"){0,4}\s+"
         + _KONUSMA_RE_S + r"(?!\w)" + _META_SONRASI_S
     ),
-    # 2) "sesli özet ver", "sesli yanıt istiyorum", "ses kaydı gönderir misin", "sesli özet geç"
     re.compile(
         r"(?<!\w)" + _AD_S + r"(?:\s+" + _DOLGU_S + r"){0,3}\s+"
         r"(?:" + _TESLIM_RE_S + r"|" + _ISTEK_HAL_S + r")(?!\w)" + _META_SONRASI_S
     ),
-    # 2b) "sesli özet yap", "sesli açıklama yap", "sesli dönüş yapar mısın"
     re.compile(
         r"(?<!\w)" + _YAP_AD_S + r"(?:\s+" + _DOLGU_S + r"){0,3}\s+"
         + _YAP_RE_S + r"(?!\w)" + _META_SONRASI_S
     ),
-    # 3) "yanıt sesli olsun", "sesli gelsin", "cevabı sesli istiyorum", "sesli alabilir miyim", "sesli lütfen"
     re.compile(
         r"(?<!\w)" + _BICIM_S + r"(?:\s+(?:de|da|bana|bize|hemen|simdi|buraya)){0,2}\s+"
         r"(?:" + _ISTEK_HAL_S + r"|gonderilsin|atilsin|yollansin|verilsin)(?!\w)" + _META_SONRASI_S
     ),
-    # 4) "ses at", "bana bir ses atar mısın", "ses de gönder", "ses yollar mısın"
     re.compile(
         r"(?<!\w)ses(?:\s+(?:de|da|bana|bize|hemen|simdi|lutfen|tekrar|yeniden|buraya)){0,2}\s+"
         + _SES_TESLIM_RE_S + r"(?!\w)" + _META_SONRASI_S
     ),
-    # 5) Fiil önde: "özetle sesli", "bugünü anlat, sesli olarak", "oku bunu sesli"
     re.compile(
         r"(?<!\w)" + _KONUSMA_RE_S + r"(?:[,\s]+(?:bunu|sunu|onu|bana|bize|de|da|ama|kisa|kisaca)){0,3}"
         r"[,\s]+sesli(?:\s+(?:olarak|(?:bir\s+)?sekilde|bicimde|halde|lutfen))?(?=[.!?\s]*$)"
     ),
-    # 6) Karşıt kısa ifade: "yazıyla değil, sesli"
     re.compile(r"(?<!\w)(?:yazili|yaziyla|metin\w*)\s+degil\s*,?\s*sesli(?:\s+olarak)?(?=[.!\s]*$)"),
-    # 7) Kısa başlık biçiminde yalın istek (soru işareti olmadan): "sesli özet", "günün sesli özeti", "sesli yanıt"
     re.compile(
         r"^\s*(?:(?:bana|bize|bir|bi|kisa|kisaca|hizli|bugunun|gunun|bunun|sunun|onun|"
         r"durumun|sonucun|raporun|islerin|hepsinin|de|da|lutfen|ama)\s+)*"
@@ -689,13 +637,6 @@ def _ses_metni_hazirla(metin: str) -> str:
 
 
 def sesli_yanit_istegi(metin: str) -> bool:
-    """Yazılı kullanıcı mesajında bu turun yanıtının sesli de gönderilmesi açıkça isteniyor mu?
-
-    - Türkçe çekimleri ve doğal söyleyişleri kapsar ("sesli özetle", "sesli olarak anlatır mısın", "sesli oku",
-      "ses at", "ses kaydı gönder", "yanıt sesli olsun", "özeti seslendir" vb.).
-    - Olumsuz/vazgeçme ("sesli istemiyorum", "sesli yazma", "ses atma", "sesli değil") ve ses sistemi/özelliği
-      hakkındaki soruları, kod/alıntı içi geçişleri ve yeterlik sorularını ("ses atabiliyor musun?") reddeder.
-    """
     if not metin or not isinstance(metin, str):
         return False
     katli = _ses_metni_hazirla(metin)
@@ -711,7 +652,6 @@ def sesli_yanit_istegi(metin: str) -> bool:
 
 
 def sesli_yanit_reddi(metin: str) -> bool:
-    """Kullanıcı bu turda sesli yanıt istemediğini açıkça söyledi mi ("bu sefer sesli istemiyorum", "sesli yazma")?"""
     if not metin or not isinstance(metin, str):
         return False
     katli = _ses_metni_hazirla(metin)
@@ -720,7 +660,6 @@ def sesli_yanit_reddi(metin: str) -> bool:
     return bool(_SESLI_OLUMSUZ_RE.search(katli))
 
 
-# ------------------------------------------------------------------ Kalıcı sesli yanıt modu (doğal dil)
 _KALICI_META_SONRASI_S = (
     r"(?!\s+(?:degil|diyene|deyinceye|demeden|deyince|dedigimde|dersem|yazana|yazinca|yazdigimda|yazarsam|"
     r"isteyince|istedigimde|istersem|gibi|ifade\w*|kelime\w*|komut\w*|kadar)\b)"
@@ -751,13 +690,11 @@ _KALICI_KAPAT_FIIL_S = _istek_fiil_deseni((
 ))
 
 _KALICI_AC_RELER = (
-    # "kalıcı sesli yanıtı aç", "sesli yanıt modunu aç", "sesli modu aç", "sesli yanıtı aç"
     re.compile(
         r"(?<!\w)(?:(?:kalici|surekli|otomatik)\s+)?sesli(?:\s+(?:yanit\w*|cevap\w*|cevab\w*|mod\w*))+"
         r"(?:\s+(?:de|da|bana|simdi|hemen|lutfen)){0,2}\s+"
         r"(?:" + _KALICI_AC_FIIL_S + r"|acik\s+(?:olsun|kalsin)(?!\s*m[iu]\b))(?!\w)" + _KALICI_META_SONRASI_S
     ),
-    # "kalıcı sesli yanıt olsun/gelsin/istiyorum"
     re.compile(
         r"(?<!\w)(?:kalici|surekli|otomatik)\s+sesli(?:\s+(?:yanit\w*|cevap\w*|mesaj\w*|mod\w*))?"
         r"(?:\s+(?:de|da|bana|simdi|hemen|lutfen)){0,2}\s+"
@@ -766,7 +703,6 @@ _KALICI_AC_RELER = (
 )
 
 _KALICI_KAPAT_RELER = (
-    # "sesli yanıt vermeyi kes/bırak/durdur", "ses kaydı göndermeyi kes/bırak/durdur", "ses göndermeyi kes"
     re.compile(
         r"(?<!\w)(?:(?:kalici|surekli|otomatik)\s+)?"
         r"(?:sesli(?:\s+(?:yanit|cevap|mesaj|olarak))?|ses(?:\s+(?:kaydi|mesaji|yaniti))?)"
@@ -774,13 +710,11 @@ _KALICI_KAPAT_RELER = (
         r"(?:vermeyi|gondermeyi|yollamayi|atmayi|okumayi|konusmayi|iletmeyi)\s+"
         + _KALICI_KAPAT_FIIL_S + r"(?!\w)" + _KALICI_META_SONRASI_S
     ),
-    # "sesli yanıtı kapat/kes/durdur", "sesli modu kapat", "kalıcı sesli yanıtı kapat"
     re.compile(
         r"(?<!\w)(?:(?:kalici|surekli|otomatik)\s+)?sesli(?:\s+(?:yanit\w*|cevap\w*|cevab\w*|mod\w*))+"
         r"(?:\s+(?:de|da|artik|simdi|hemen|lutfen)){0,2}\s+"
         r"(?:" + _KALICI_KAPAT_FIIL_S + r"|kapali\s+(?:olsun|kalsin)(?!\s*m[iu]\b))(?!\w)" + _KALICI_META_SONRASI_S
     ),
-    # "artık sesli yanıt verme", "bundan sonra ses gönderme", "artık sesli istemiyorum", "bundan sonra sesli olmasın"
     re.compile(
         r"(?<!\w)(?:artik|bundan\s+sonra)\s+(?:[^\n.,;!?]{0,30}?\s+)?"
         r"(?:sesli(?:\s+(?:yanit\w*|cevap\w*|mesaj\w*|olarak))?|ses(?:\s+(?:kayd\w*|mesaj\w*|yanit\w*))?)"
@@ -788,7 +722,6 @@ _KALICI_KAPAT_RELER = (
         r"(?:istem(?:iyorum|em|ez|iyoruz|eyiz|e|eyin(?:iz)?)|"
         r"olmasin|gelmesin|gerek(?:miyor|mez|\s+yok)|" + _OLUMSUZ_FIIL_S + r")(?!\w)" + _KALICI_META_SONRASI_S
     ),
-    # "sesli yanıt artık olmasın / gelmesin / verme"
     re.compile(
         r"(?<!\w)(?:sesli(?:\s+(?:yanit\w*|cevap\w*|mesaj\w*|olarak))?|ses(?:\s+(?:kayd\w*|mesaj\w*))?)\s+"
         r"(?:artik|bundan\s+sonra)(?:\s+" + _OLUMSUZ_DOLGU_S + r"){0,2}\s+"
@@ -807,17 +740,11 @@ _KALICI_AC_SES_RE = re.compile(
 
 
 def kalici_sesli_mod_istegi(metin: str) -> str | None:
-    """Doğal dilde kalıcı sesli yanıt modunu açma ('ac') ya da kapatma ('kapat') isteği var mı?
-
-    Tek seferlik istekler ("sesli özetle", "bu sefer sesli istemiyorum") ve meta sorular
-    ("sesli yanıt vermeyi kes deyince ne olur?", "kalıcı sesli yanıt nasıl açılır?") için None döner.
-    """
     if not metin or not isinstance(metin, str):
         return None
     katli = _ses_metni_hazirla(metin)
     if "ses" not in katli:
         return None
-    # "ben sesli yanıt vermeyi kes diyene kadar ..." içindeki koşul yan cümlesini kapatma sayma
     kosulsuz = _DIYENE_KADAR_RE.sub(" ", katli)
     if any(r.search(kosulsuz) for r in _KALICI_KAPAT_RELER):
         return "kapat"
@@ -836,7 +763,6 @@ _SAF_EK_KUYRUK_RE = re.compile(
 
 
 def sadece_kalici_ses_komutu_mu(metin: str) -> bool:
-    """Mesaj yalnız kalıcı sesli modu açıp kapatma isteğinden mi oluşuyor (başka iş/soru yok)?"""
     if not metin or not isinstance(metin, str):
         return False
     satirlar = [s.strip() for s in metin.splitlines() if s.strip()]
@@ -845,7 +771,6 @@ def sadece_kalici_ses_komutu_mu(metin: str) -> bool:
     katli = _ses_metni_hazirla(satirlar[0]).strip()
     if "?" in katli and not _KIBAR_SORU_SONU_RE.search(katli):
         return False
-    # Başka bir cümle ya da ek istek ("... kes, bugünkü işleri listele", "... aç ve duruma bak") varsa asistana da gitsin.
     for ayrac in (r"[.;!]\s+", r",\s+", r"\s+(?:ve|bir\s+de|ayrica|simdi\s+de)\s+"):
         parcalar = re.split(ayrac, katli)
         if len(parcalar) > 1:

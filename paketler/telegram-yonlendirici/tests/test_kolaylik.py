@@ -1,5 +1,3 @@
-"""Kullanım kolaylığı: Türkçe harfli komutlar, yazım hatası önerisi, konulu yardım, /bekleyen, kontrol ve durum."""
-
 import json
 import os
 import time
@@ -20,8 +18,6 @@ from test_yonlendirici import SahteOC, SahteTG, ayar, oturum
 
 
 class _BotTaban(unittest.TestCase):
-    """test_yonlendirici.BotTest ile aynı kurulum (o sınıfı buraya almak testlerini iki kez koştururdu)."""
-
     def setUp(self):
         self.tmp = gecici.Klasor()
         self.eski_ayar = A.AYAR_DIZINI
@@ -60,7 +56,6 @@ class KomutAdiTest(unittest.TestCase):
         self.assertEqual(benzer_komut("/calsan"), "calisan")
         self.assertEqual(benzer_komut("/bek"), "bekleyen")
         self.assertEqual(benzer_komut("/aktf"), "aktif")
-        # kısa ya da uzak adlar önerilmez; asistana gider
         for ad in ("/so", "/durum", "/liste", "/kilit", "/serbest", "/gizle", "/ozet", "/merhaba"):
             self.assertIsNone(benzer_komut(ad), ad)
 
@@ -71,13 +66,12 @@ class KomutAdiTest(unittest.TestCase):
         self.assertNotIn("dur", adlar)
         for ad in adlar:
             self.assertIn(f"/{ad}", YARDIM)
-            self.assertTrue(ad.isascii() and ad.islower())  # Telegram menüsü yalnız a-z0-9_ kabul eder
+            self.assertTrue(ad.isascii() and ad.islower())
         self.assertNotIn("/yeni", YARDIM)
         self.assertNotIn("/dur", YARDIM)
         self.assertIn('"dur"', YARDIM)
         for konu in YARDIM_KONULARI:
             self.assertIn(f"/yardim {konu}", YARDIM)
-        # Yardım bir telefon ekranına sığacak kadar kısa kalsın (eskisi ~1900 karakterdi)
         self.assertLess(len(YARDIM), 1500)
 
 
@@ -139,7 +133,6 @@ class KolaylikBotTest(_BotTaban):
         self.assertTrue(ilk.startswith(KARSILAMA))
         self.assertIn("/yardim izin", ilk)
 
-    # ---------------- /bekleyen ----------------
     def izin_sor(self):
         self.oc.izin["ses_cat"] = [{"id": "per_1", "action": "bash", "resources": ["make test"]}]
         self.bot.teslim("ses_cat", "derle", 50, Karar("ses_cat", 1.0, "komut"))
@@ -163,7 +156,6 @@ class KolaylikBotTest(_BotTaban):
         self.assertIn("İzin isteği", notlar[0]["metin"])
         self.assertIn("CatBoost panel", notlar[0]["metin"])
         self.assertTrue(any("1 soru yanıt bekliyor" in g["metin"] for g in self.tg.giden))
-        # not düştükten sonra özgün düğme hâlâ çalışır
         bir_kez = izin["dugmeler"][0][0]["callback_data"]
         self.bot.isle({"update_id": 90, "callback_query": {"id": "c", "from": {"id": 7}, "data": bir_kez,
                                                            "message": {"message_id": izin["id"], "chat": {"id": 42}}}})
@@ -175,7 +167,7 @@ class KolaylikBotTest(_BotTaban):
     def test_bekleyen_opencodeda_kapanan_izni_ayiklar(self):
         self.esle()
         self.izin_sor()
-        self.oc.izin["ses_cat"] = []  # izin OpenChamber'dan yanıtlandı
+        self.oc.izin["ses_cat"] = []
         self.bot.isle(self.msj("/bekleyen", mid=43))
         self.bekle()
         self.assertEqual(self.son(), "✓ Yanıt bekleyen soru yok.")
@@ -194,7 +186,7 @@ class KolaylikBotTest(_BotTaban):
 
     def test_bekleyen_model_secimini_saymaz_ve_azami_sinir(self):
         self.esle()
-        self.bot.isle(self.msj("/model", mid=45))  # model düğmeleri yanıt bekleyen soru sayılmaz
+        self.bot.isle(self.msj("/model", mid=45))
         for i in range(10):
             bid = self.bot.bekleyen_ekle({"tur": "evet", "oturum": "ses_mid"})
             with self.durum.kilit:
@@ -205,7 +197,7 @@ class KolaylikBotTest(_BotTaban):
         self.bekle()
         notlar = [g for g in self.tg.giden if g["metin"].startswith("⬆️")]
         self.assertEqual(len(notlar), Bot.BEKLEYEN_AZAMI)
-        self.assertEqual([n["yanitla"] for n in notlar], list(range(502, 510)))  # en yeniler, eskiden yeniye
+        self.assertEqual([n["yanitla"] for n in notlar], list(range(502, 510)))
         self.assertTrue(any("10 soru yanıt bekliyor. En yeni 8" in g["metin"] for g in self.tg.giden))
 
     def test_bekleyen_gonderim_hatasi_ana_donguyu_dusurmez(self):
@@ -234,7 +226,7 @@ class DurumOzetiTest(unittest.TestCase):
             self.assertIn("Eşleşme: var", ozet)
             self.assertIn("Asistan oturumu: ses_x", ozet)
             self.assertIn("Tam yetkili sohbet: 1", ozet)
-            self.assertNotIn("42", ozet)  # sohbet kimliği yazdırılmaz
+            self.assertNotIn("42", ozet)
 
 
 class KontrolTest(unittest.TestCase):

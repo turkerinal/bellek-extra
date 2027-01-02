@@ -1,5 +1,3 @@
-"""adim: olmayan araç atlanır, başarısız ya da kanıtsız adım "temiz" sayılmaz, yarım bulgu korunur."""
-
 import json
 import unittest
 from unittest import mock
@@ -20,7 +18,6 @@ class SahteArac(Temel):
         self.cikti = self.kosu.ham_yol("a.json")
 
     def sahte(self, metin="[]", **sonuc):
-        """Kurulu görünen araç: `metin`i çıktı dosyasına yazar, SONUC'u `sonuc` ile değiştirip döner."""
         def calistir(argv, **k):
             self.cikti.write_text(metin, encoding="utf-8")
             return {**SONUC, **sonuc}

@@ -1,6 +1,3 @@
-"""agy incelemesinin (2026-12-07) ikinci tur düzeltmeleri: açık kalan maddeler. Her test düzeltmeden önce başarısız
-oldu (ya da düzeltilen davranışı sabitler)."""
-
 import errno
 import json
 import threading
@@ -28,9 +25,7 @@ def veri_bul(mesaj, son_ek):
     return next(d["callback_data"] for s in mesaj["dugmeler"] for d in s if d["callback_data"].endswith(son_ek))
 
 
-# ------------------------------------------------------------------ güvenlik
 class OneriFailClosedTest(Ortam):
-    # #18: öneri düğmesi mesaj kimliği kaydedilmeden (ya da başka mesajdan) karar çalıştırmamalı.
     def setUp(self):
         super().setUp()
         self.cagrilar = []
@@ -50,11 +45,10 @@ class OneriFailClosedTest(Ortam):
         bid = self.bot.bekleyen_ekle({"tur": "oneri", "id": "dup-1", "metin": "x", "tg_mesaj": 500})
         dokun(self.bot, f"o|{bid}|a", 501)
         self.assertEqual(self.cagrilar, [])
-        self.assertIn(bid, self.durum.v["bekleyen"])  # yanlış mesajdan dokunuş doğru düğmeyi yakmaz
+        self.assertIn(bid, self.durum.v["bekleyen"])
 
 
 class YetimKayitTest(Ortam):
-    # #18: düğmeli mesaj gidemezse bekleyen kayıt yetim kalmamalı.
     def test_onay_sorusu_gidemezse_kayit_silinir(self):
         self.tg = BozukTG()
         self.bot = self.yeni_bot()
@@ -81,14 +75,13 @@ class YetimKayitTest(Ortam):
 
 
 class GeriCagriAgHatasiTest(Ortam):
-    # #4b-c: cevapla() kilit altında çağrılıyor; "query is too old" seçimi kalıcı düşürüyordu.
     def test_cevapla_hatasi_secimi_dusurmez(self):
         def eski(cid, metin=None):
             raise TelegramHata("answerCallbackQuery: Bad Request: query is too old")
         self.tg.cevapla = eski
         self.tg.dugme_kaldir = lambda chat, mid: None
         bid = self.bot.bekleyen_ekle({"tur": "evet", "oturum": "ses_cat"})
-        dokun(self.bot, f"v|{bid}|e", 50)  # ✅ Onayla
+        dokun(self.bot, f"v|{bid}|e", 50)
         self.assertEqual(self.oc.gonderilen[-1][0], "ses_cat")
         self.assertTrue(self.oc.gonderilen[-1][1].startswith("Evet, onaylıyorum; devam et."))
 
@@ -119,13 +112,12 @@ class GeriCagriAgHatasiTest(Ortam):
         self.tg.cevapla = cevapla
         self.tg.dugme_kaldir = lambda chat, mid: None
         bid = self.bot.bekleyen_ekle({"tur": "komut", "oturum": "ses_cat", "komut": "ls", "dizin": "/"})
-        dokun(self.bot, f"c|{bid}|r", 999)  # kimliksiz kayıt: reddedilir
-        dokun(self.bot, "c|yok|r", 999)  # kayıt yok
+        dokun(self.bot, f"c|{bid}|r", 999)
+        dokun(self.bot, "c|yok|r", 999)
         self.assertEqual(kilit_serbest, [True, True])
 
 
 class MaskeleTest(unittest.TestCase):
-    # #20c
     def test_tireli_baslik_cerez_ve_tirnakli_parola(self):
         for ham, sir in (("curl -H 'X-API-Key: abcd1234efgh'", "abcd1234efgh"),
                          ("X-Auth-Token: qwerty98765", "qwerty98765"),
@@ -139,7 +131,6 @@ class MaskeleTest(unittest.TestCase):
         self.assertEqual(_maskele('TOKEN="true"'), 'TOKEN="true"')
 
     def test_agy_hata_iletisi_maskelenir(self):
-        # #20b
         class P:
             returncode, stdout, stderr = 1, "", "hata: API_KEY=sk-gizligizligizli123456 geçersiz"
         eski = K.subprocess.run
@@ -155,14 +146,12 @@ class MaskeleTest(unittest.TestCase):
 
 
 class KimlikSertlestirmeTest(Ortam):
-    # #23a: bool kimlik (True == 1) yetkili sayılmamalı.
     def test_bool_kimlik_reddedilir(self):
         self.durum.v["user_id"] = 1
         self.assertFalse(self.bot._yetkili({"id": True}))
         self.assertTrue(self.bot._yetkili({"id": 1}))
 
     def test_yanlis_deneme_yeni_kodu_ezmez(self):
-        # #23b: yanlış deneme sayacı yazılırken bu arada `eslestir` yeni kod ürettiyse o ezilmemeli.
         self.durum.v.update(chat_id=None, user_id=None)
         eslestirme_kodu_olustur(self.durum)
         p = self.yol.with_name("eslestirme.json")
@@ -171,7 +160,7 @@ class KimlikSertlestirmeTest(Ortam):
 
         def oku(yol, *a, **k):
             metin = eski_oku(yol, *a, **k)
-            if yol == p and not yeni_kod:  # ilk okumadan hemen sonra CLI yeni kod yazar
+            if yol == p and not yeni_kod:
                 yeni_kod["kod"] = eslestirme_kodu_olustur(self.durum)
             return metin
         Path.read_text = oku
@@ -187,14 +176,12 @@ class KimlikSertlestirmeTest(Ortam):
 
 class OpenCodeYolTest(unittest.TestCase):
     def test_kimlikler_yolda_kodlanir(self):
-        # #23c
         giden = []
         oc = OpenCode(calistir=lambda a, z: (giden.append(a), (0, '{"data": []}', ""))[1])
         oc.izin_yanitla("ses_a/../b", "per?x", "once")
         self.assertEqual(giden[0][1], "/api/session/ses_a%2F..%2Fb/permission/per%3Fx/reply")
 
     def test_e2big_ayri_raporlanir(self):
-        # #21: çok büyük gövde "servis PATH'ini denetleyin" diye yanlış raporlanıyordu.
         def calistir(a, z):
             raise OSError(errno.E2BIG, "Argument list too long")
         with self.assertRaises(OpenCodeHata) as c:
@@ -202,27 +189,23 @@ class OpenCodeYolTest(unittest.TestCase):
         self.assertIn("çok büyük", str(c.exception))
 
     def test_gecersiz_utf8_cokertmez(self):
-        # #12a
         with gecici.Klasor() as t:
             ikili = Path(t) / "opencode"
             ikili.write_text("#!/bin/sh\nprintf '\\377{\"data\": []}'\n")
             ikili.chmod(0o755)
-            with self.assertRaises(OpenCodeHata):  # bozuk bayt JSON'u bozar: UnicodeDecodeError değil OpenCodeHata
+            with self.assertRaises(OpenCodeHata):
                 OpenCode(ikili=str(ikili)).oturumlar("/d")
 
 
 class KotaSayiTest(unittest.TestCase):
     def test_inf_ve_bool_reddedilir(self):
-        # #12d
         for v in (float("inf"), "inf", True, False, float("nan"), -1):
             self.assertIsNone(K._sayi(v), v)
         self.assertEqual(K._sayi("12.5"), 12.5)
 
 
-# ------------------------------------------------------------------ doğruluk
 class DurdurPenceresiTest(unittest.TestCase):
     def test_sinyal_bayraktan_once_gelirse_yoklamaya_girilmez(self):
-        # #8b: SIGTERM döngü denetimiyle `_yoklamada = True` arasında gelirse 50 sn'lik getUpdates'e giriliyordu.
         from yonlendirici import ayar as A
         from yonlendirici.bot import Bot
         from test_yonlendirici import SahteOC
@@ -232,7 +215,7 @@ class DurdurPenceresiTest(unittest.TestCase):
 
             def is_set(self):
                 GecOlay.n += 1
-                return GecOlay.n > 1  # döngü denetimi geçer; sinyal hemen ardından gelmiş gibi
+                return GecOlay.n > 1
 
         class TG(SahteTG):
             yoklama = 0
@@ -251,7 +234,6 @@ class DurdurPenceresiTest(unittest.TestCase):
 
 class KomutAyristirmaTest(Ortam):
     def test_satir_sonuyla_ayrilan_komut(self):
-        # #9b: telefonda "/yeni⏎metin" komut sayılmıyordu.
         self.bot.komut("/yeni\nmerhaba dünya", {"message_id": 9})
         sid, metin = self.oc.gonderilen[-1]
         self.assertEqual(sid, self.durum.v["asistan_sid"])
@@ -260,7 +242,6 @@ class KomutAyristirmaTest(Ortam):
 
 class AyarDogrulamaTest(unittest.TestCase):
     def test_dizinler_dize_ise_reddedilir(self):
-        # #12b
         from yonlendirici import ayar as A
         with self.assertRaises(SystemExit):
             A.ayar_dogrula({"dizinler": "/tek/proje"})
@@ -269,7 +250,6 @@ class AyarDogrulamaTest(unittest.TestCase):
         A.ayar_dogrula({"dizinler": ["/tek/proje"]})
 
     def test_bozuk_asistan_sid_reddedilir(self):
-        # #12c (asistan kipine uyarlandı): bozuk tipte oturum kimliği yüklenip sonra çökertmesin.
         from yonlendirici import ayar as A
         for kotu in (12, 1.5, True, ["ses_x"]):
             with self.assertRaises(TypeError):
@@ -280,7 +260,6 @@ class AyarDogrulamaTest(unittest.TestCase):
 
 class ArkaPlanTest(Ortam):
     def test_kota_ana_dongude_calismaz(self):
-        # #13b (eski /durum yerine /kota): yavaş iş ana döngüyü bekletmesin
         isler = []
         self.bot.kota_metni = lambda: (isler.append(threading.current_thread().name), "kota")[1]
         self.bot.komut("/kota", {"message_id": 9})
@@ -290,7 +269,6 @@ class ArkaPlanTest(Ortam):
         self.assertNotEqual(isler[0], threading.main_thread().name)
 
     def test_yenile_ayni_anda_tek_is(self):
-        # #13c: hızlı Yenile dokunuşları sınırsız iş parçacığı/agy süreci doğuruyordu.
         kapi, sayac = threading.Event(), []
         self.bot.kota_metni = lambda: (sayac.append(1), kapi.wait(2), "kota")[2]
         for _ in range(5):
@@ -304,19 +282,17 @@ class ArkaPlanTest(Ortam):
                              "message": {"message_id": 50, "chat": {"id": 42}}})
         for t in list(self.bot.izleyiciler):
             t.join(2)
-        self.assertEqual(len(sayac), 2)  # bitince yeniden yenilenebilir
+        self.assertEqual(len(sayac), 2)
 
 
 class DugmeSiniriTest(Ortam):
     def test_cok_modelli_saglayici_100_dugmeyi_asmaz(self):
-        # #14b
         self.oc.MODELLER = [{"providerID": "p", "id": f"m{i}", "type": "chat"} for i in range(150)]
         self.bot.komut("/model", {"message_id": 9})
         m = self.tg.giden[-1]
         dokun(self.bot, veri_bul(m, "|0"), m["id"])
         _, metin, dugmeler = self.tg.duzenlenen[-1]
         self.assertLessEqual(sum(len(s) for s in dugmeler), 100)
-        # 2026-12-20: kesilmez, sayfalanır (eskiden "+N model daha" ile 98'den sonrası menüde yoktu)
         self.assertIn("150 model", metin)
         self.assertIn("sayfa 1/", metin)
         self.assertNotIn("model daha", metin)
@@ -324,12 +300,10 @@ class DugmeSiniriTest(Ortam):
 
 class JsoncTest(unittest.TestCase):
     def test_dize_icindeki_virgul_korunur(self):
-        # #14d
         import json as J
         from yonlendirici.kota import _yorumsuz
         self.assertEqual(J.loads(_yorumsuz('{"a": "x,}", "b": [1, 2,], // y\n}')), {"a": "x,}", "b": [1, 2]})
 
-# ------------------------------------------------------------------ kullanım (UX)
 def bekle_kosul(kosul, sn=3.0):
     son = time.time() + sn
     while time.time() < son:
@@ -353,7 +327,6 @@ class UxOrtam(Ortam):
 
 
 class YetkiSureTest(UxOrtam):
-    # #24
     def test_sure_ayristir(self):
         from yonlendirici.bot import sure_ayristir
         self.assertEqual(sure_ayristir("30dk"), 0.5)
@@ -396,7 +369,6 @@ class YetkiSureTest(UxOrtam):
         self.assertIn("🔓 Tam yetki", self.tg.giden[-1]["metin"])
 
     def test_otomatik_izin_bildiriminde_kapat_dugmesi(self):
-        # #24 + #28: bildirimde bağlam ve tek dokunuşla acil kapatma
         self.bot.tam_yetki_ver("ses_cat")
         self.bot._izin_otomatik("ses_cat", {"id": "per_9", "action": "bash", "resources": ["make build"]}, 5)
         bildirim = self.tg.giden[-1]
@@ -406,7 +378,6 @@ class YetkiSureTest(UxOrtam):
 
 
 class YetkiIzleyiciTest(UxOrtam):
-    # #31: bot o oturumda yanıt beklemiyorken (OpenChamber'dan başlatılan iş) tam yetki etkisiz kalıyordu.
     def test_izleyicisiz_oturumun_izni_onaylanir(self):
         from yonlendirici import bot as B
         eski, B.YETKI_YOKLAMA_SN = B.YETKI_YOKLAMA_SN, 0.01
@@ -420,7 +391,6 @@ class YetkiIzleyiciTest(UxOrtam):
 
 
 class EkVeServisMesajiTest(UxOrtam):
-    # #26
     def test_servis_mesajina_yanit_verilmez(self):
         self.mesaj(pinned_message={"message_id": 3})
         self.assertEqual(self.tg.giden, [])
@@ -437,7 +407,6 @@ class EkVeServisMesajiTest(UxOrtam):
 
 
 class KomutKolayliklariTest(UxOrtam):
-    # #27
     def test_komut_durdur_dugmesi(self):
         from yonlendirici import bot as B
         eski, B.KOMUT_DUR_GECIKME = B.KOMUT_DUR_GECIKME, 0.0
@@ -464,7 +433,6 @@ class KomutKolayliklariTest(UxOrtam):
             {"metin": d[1]} for d in self.tg.duzenlenen]))
 
     def test_son_yanit(self):
-        # #29
         self.durum.v["asistan_sid"] = "ses_cat"
         self.oc.msj["ses_cat"] = [{"id": "a1", "type": "assistant", "content": [{"type": "text", "text": "bitti"}]}]
         self.bot.komut("/son", {"message_id": 9})
@@ -472,7 +440,6 @@ class KomutKolayliklariTest(UxOrtam):
 
 
 class EvrenParalelTest(unittest.TestCase):
-    # #30: bir hesabın beklenmedik hatası diğerlerini düşürmemeli; hesaplar paralel okunur.
     def test_bir_hesap_hatasi_digerini_dusurmez(self):
         def ag(url, basliklar):
             if basliklar["Authorization"].endswith("k1"):
