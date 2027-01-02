@@ -52,6 +52,11 @@ def izlenen_dosyalar():
 
 
 class KatalogTestleri(unittest.TestCase):
+    def test_kademe_motor_gereksinimi(self):
+        bot = next(p for p in self.katalog["paketler"] if p["ad"] == "telegram-yonlendirici")
+        self.assertEqual([g for g in bot["gerekenler"] if "/kademe" in g],
+                         ["bellek >= 0.148.0 (optional, /kademe)"])
+
     @classmethod
     def setUpClass(cls):
         cls.katalog = katalog_oku()

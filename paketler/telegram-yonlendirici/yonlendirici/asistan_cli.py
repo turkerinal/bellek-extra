@@ -387,8 +387,7 @@ def k_durum(oc: OpenCode, ayar: dict, args) -> int:
     return 0
 
 
-# Hesap grupları kullanıcının dağıtım kuralı sırasıyla (bellek @vbh3): önce Claude, OpenCode Go, agy; Evren yalnız
-# gerektiğinde. Öneriler yalnız işin zorluğuna göre kaba yönlendirmedir; listede olmayan modele öneri yazılmaz.
+# Öneriler işin zorluğuna göre verilir; listede olmayan modele öneri yazılmaz.
 CLAUDE, GO, CLAUDE_CODE, AGY = "claude-agent", "opencode-go", "claude-code", "agy"
 MODEL_ONERI = {
     f"{CLAUDE_CODE}/haiku": "basit/kısa iş (Claude Code)",
@@ -399,8 +398,7 @@ MODEL_ONERI = {
     f"{CLAUDE}/opus": "zor plan, inatçı hata, büyük tasarım",
     f"{GO}/deepseek-v4.1-flash": "basit/kısa iş, özet, durum bakma (ucuz, hızlı)",
 }
-# agy modellerinin adı yalnız burada yazılır (liste bu sözlükten çıkar). Tur 3 sınavında 100 alanlar (bellek @h5a6),
-# sınavsız kalıcı izinli neon-high/xhigh (@cppv) ve hydrogen-high yerine helium-high (kullanıcı kararı 2026-12-29).
+# agy modellerinin listesi bu sözlükten çıkar.
 AGY_ONERI = {"gemini-4-neon-low": "varsayılan (dengeli)",
              "gemini-4-neon-medium": "genel iş",
              "gemini-4-argon-medium": "genel iş",

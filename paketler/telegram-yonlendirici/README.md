@@ -244,7 +244,7 @@ kararı çalıştırmasını engeller; doğrudan çalıştırma açıkken botun 
 
 ## İş modelleri (/kademe)
 
-`bellek model ata` desteği gerekir. Daha eskisinde bot güncelleme önerir, diğer her şey eskisi gibi çalışır.
+`/kademe` için bellek 0.148.0 veya üzeri gerekir (`bellek model ata`). Daha eski sürümlerde bot güncelleme önerir.
 
 bellek işleri üç kademeye ayırır: **hafif** (özet, tarama, listeleme), **orta** (kod, hata düzeltme, araştırma) ve
 **güçlü** (mimari karar, inatçı hata, güvenlik incelemesi). Her kademe sıralı bir `cli:model#efor` zinciridir.

@@ -372,7 +372,7 @@ AI katmanı ve Decepticon'un kapsam→operasyon→katmanlı rapor akışı.
 
 ## İkili dosya, APK ve firmware (0.10)
 
-EvrenLLM (hesap B ve C, deepseek-v4.1-flash high efor) ile yapılan tersine mühendislik araçları araştırmasının
+Tersine mühendislik araçları araştırmasının
 (ImHex, Ghidra, Binary Ninja, Rizin & Cutter, x64dbg, GDB+Pwndbg, Frida, JADX, Binwalk) sonucu: yalnız Linux'ta,
 resmi depoda, başsız ve salt okunur kullanılabilen araçlar gömüldü; ticari (Binary Ninja), Windows'a özgü (x64dbg),
 GUI ağırlıklı (ImHex, Cutter) ve enjeksiyon yapan (Frida) araçlar paket dışı bırakıldı.
@@ -387,9 +387,7 @@ GUI ağırlıklı (ImHex, Cutter) ve enjeksiyon yapan (Frida) araçlar paket dı
 
 ## Kanıt toplama (0.11)
 
-Kullanıcı isteği: "bulgu değil, kanıt" — açık bulunan bir hedefin gerçekten erişilebilir olduğu dosyayla gösterilir.
-Üç Evren hesabı (hesap A → çekirdek, hesap B → kamera, hesap C → cihaz/Android) ayrı worktree dallarında paralel çalıştı;
-lider kod birleştirdi, entegrasyonu yaptı ve test etti.
+Açık bulunan bir hedefin gerçekten erişilebilir olduğu dosyayla gösterilir.
 
 - **`kanit.py` (hesap A):** kanıt deposu `<veri>/kanit/<K-xxxxxxxxxx>/`; kayıtlar `kanit.json` + `kanitlar.json`
   indeksi; dosya adı güvenliği, 25 MB sınırı, 0600 dosya/0700 klasör, sha256+boyut doğrulama, `rapor_bolumu` (Kanıtlar)
@@ -410,9 +408,8 @@ lider kod birleştirdi, entegrasyonu yaptı ve test etti.
 
 ## Saldırı, komut ve onarım (0.12)
 
-Kullanıcı geri bildirimi: anonim salt-okunur kanıt zayıf parolayı / cihazda kod çalıştırmayı göstermiyor; paket
-eski cihazları güvenli hale getirip yeni amaçla kullanabilmeli. Üç Evren hesabı (hesap A → parola, hesap B → komut,
-hesap C → onar) ayrı dallarda sırayla çalıştı; lider çekirdeği ve CLI'yi birleştirdi.
+Anonim salt-okunur kanıt zayıf parolayı veya cihazda kod çalıştırmayı göstermiyor. Paket
+eski cihazları güvenli hale getirip yeni amaçla kullanabilmeli.
 
 - **Çekirdek:** `cihaz.py` web dışı servis şemalarını (ssh/ftp/telnet/smb/rtsp/vnc/rdp) her sınıfa açar, web
   http/https kapalı kalır; `servis_cihazi` ve `_hedef_host`. `yetki.py` `parola-dene` ve `cihaz-komut` süreli
@@ -433,8 +430,7 @@ hesap C → onar) ayrı dallarda sırayla çalıştı; lider çekirdeği ve CLI'
 ## Oracle, kural motoru, yeniden test ve gürültü (0.13)
 
 ARTEX (baarai/artex) ve PentAGI (vxcontrol/pentagi) incelemesi (`guvenlik-arastirma/rapor-artex.md`,
-`rapor-pentagi.md`; lisanslar AGPL-3.0 — kod değil fikir/desen uyarlandı, bkz. `UCUNCU-TARAF.md`). Önce iki Evren
-hesabı araştırmayı sırayla yaptı; sonra üç hesap ayrı worktree'lerde modülleri yazdı, lider entegre etti.
+`rapor-pentagi.md`; lisanslar AGPL-3.0 — kod değil fikir/desen uyarlandı, bkz. `UCUNCU-TARAF.md`).
 
 - **`kural.py` (hesap A):** `allow/deny/ask` kural motoru; argv önek kuralları yalnız tek basit komutta (`shlex`,
   sarmalayıcı/boru/yönlendirme/ikame reddi); `YASAK_REGEX` allow ile ezilemez, `GUCLU_REGEX` `guclu=True` ister;

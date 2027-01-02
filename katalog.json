@@ -124,7 +124,7 @@
     "OpenChamber (sessions visible in the sidebar)",
     "Telegram bot token (@BotFather)",
     "Trusted bellek_vault with dashboard support in bellek status --json (optional, /pano)",
-    "bellek >= 0.145.0 (optional, /kademe)",
+    "bellek >= 0.148.0 (optional, /kademe)",
     "OpenCode agent 'asistan' and asistan-oc on PATH (templates in sablon/)",
     "Linux systemd user service (optional)",
     "ses package (TinyASR STT and local OpenAI-compatible TTS server) and ffmpeg, faster-whisper in a separate Python env as STT fallback (optional, voice messages)"
