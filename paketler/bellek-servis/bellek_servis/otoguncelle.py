@@ -1,12 +1,3 @@
-"""Yayımlanmış yeni motor sürümüne otomatik geçiş.
-
-Karar ve uygulama motorundur: `bellek guncelleme kontrol --oto` etiketleri denetler, yalnız resmi depodaki sürümü
-kurar, duman testi düşerse geri alır, aynı anda tek güncelleme çalıştırır. Burada yalnız tetik ve ileti vardır:
-
-- en çok `otomatik_guncelleme_aralik_saat` (6 sa) arayla; ağ hatasında ya da başka bir güncelleme sürerken 1 saat sonra;
-- başarıda ve başarısızlıkta sürüm başına tek kısa ileti; güncel, kapalı, uydu, süren ve ertelenen durumda sessiz
-  (ertelenen sürümü ajan sohbette önerir)."""
-
 from __future__ import annotations
 
 import json
@@ -18,7 +9,7 @@ HATA_BEKLEME = 3600.0
 
 def _sayilar(s) -> tuple[int, int, int] | None:
     m = _SURUM.match(s) if isinstance(s, str) else None
-    return tuple(int(x) for x in m.groups()) if m else None  # type: ignore[return-value]
+    return tuple(int(x) for x in m.groups()) if m else None
 
 
 def _json(metin: str):
@@ -30,7 +21,6 @@ def _json(metin: str):
 
 
 def calistir(durum: dict, ayar: dict, calis, canli_surum, saat: float, motor_olc=None) -> None:
-    """`calis(arglar, cwd, sure)` -> (rc, out, err); `canli_surum()` -> canlı motor VERSION metni ya da None."""
     if not ayar.get("otomatik_guncelleme", False):
         return
     kayit = durum.setdefault("otoguncelle", {})
@@ -46,7 +36,7 @@ def calistir(durum: dict, ayar: dict, calis, canli_surum, saat: float, motor_olc
     rc, out, _ = calis([bellek, "guncelleme", "kontrol", "--oto", "--json"], vault, 1500)
     v = _json(out) if rc == 0 else None
     if not v or not v.get("yapildi") or not v.get("en_yeni"):
-        kayit["sonraki"] = saat + HATA_BEKLEME  # ağ yok/kapalı/etiket yok: sessiz, mevcut sürüm bozulmaz
+        kayit["sonraki"] = saat + HATA_BEKLEME
         return
     oto = v.get("oto") if isinstance(v.get("oto"), dict) else {}
     sonuc, yeni = oto.get("durum"), oto.get("surum") or v["en_yeni"]
@@ -61,11 +51,11 @@ def calistir(durum: dict, ayar: dict, calis, canli_surum, saat: float, motor_olc
                                + (" (doctor sorun bildirdi: `./bellek doctor`)." if oto.get("neden") else " (doctor tamam)."))
         taban = durum.get("surumler", {})
         if motor_olc and taban.get("motor"):
-            try:  # aynı değişikliği sürüm izleyici ikinci kez haber vermesin
+            try:
                 m = motor_olc()
                 if m.get("surum") == yeni and m.get("kimlik"):
                     taban["motor"] = {"surum": m["surum"], "kimlik": m["kimlik"]}
-            except Exception:  # noqa: BLE001 - yalnız tekrar haberi engeli; başarısız olursa izleyici haber verir
+            except Exception:
                 pass
         return
     if sonuc != "basarisiz" or kayit.get("basarisiz") == yeni:
@@ -78,10 +68,6 @@ def calistir(durum: dict, ayar: dict, calis, canli_surum, saat: float, motor_olc
 
 
 def ek_paketler(durum: dict, ayar: dict, calis, saat: float) -> None:
-    """Yüklü ek paketlerin kendiliğinden güncellenmesi: karar, yedek, geri alma, servis yeniden başlatma ve ileti
-    sürümü motorun `bellek extra otomatik` komutundadır; burada yalnız tetik vardır (en çok `ek_paket_aralik_saat`,
-    varsayılan 1 sa; ağ yoksa motor sessiz atlar). Motorun döndürdüğü iletiler (sürüm başına bir kez) kuyruğa girer.
-    Başarısızlıkta motor çıkış 1 verir ama iletiyi yine döndürür; bu yüzden çıktı çıkış koduna bakılmadan okunur."""
     if not ayar.get("ek_paket_guncelleme", True):
         return
     kayit = durum.setdefault("otoguncelle", {})

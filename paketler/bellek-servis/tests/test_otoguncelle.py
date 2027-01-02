@@ -1,5 +1,3 @@
-"""Yayımlanmış yeni motor sürümüne otomatik geçiş: tetik kuralı, sessizlik ve hata davranışı."""
-
 import json
 import os
 import tempfile
@@ -8,15 +6,13 @@ import unittest
 _ILK = tempfile.TemporaryDirectory()
 os.environ.setdefault("BELLEK_SERVIS_DURUM", _ILK.name)
 
-from bellek_servis import otoguncelle  # noqa: E402
+from bellek_servis import otoguncelle
 
 AYAR = {"vault": "/v", "otomatik_guncelleme": True, "otomatik_guncelleme_aralik_saat": 6}
 SAAT = 1_800_000_000.0
 
 
 class Calis:
-    """Sahte motor: `guncelleme kontrol --oto` çıktısı ayarlanır (karar motorundur)."""
-
     def __init__(self, sonuc="guncel", surum="0.94.0", rc=0, yapildi=True, en_yeni="0.94.0", **oto):
         self.rc, self.cagrilar = rc, []
         self.cikti = {"yapildi": yapildi, "en_yeni": en_yeni, "oto": {"durum": sonuc, "surum": surum, **oto}}
@@ -34,7 +30,6 @@ def kos(calis, durum=None, canli="0.93.1", ayar=None, saat=SAAT):
 
 class Tetik(unittest.TestCase):
     def test_karar_motorundur_uygula_dogrudan_cagrilmaz(self):
-        """Elle kullanılan `uygula` başka depodan da kurar; servis onu asla çağırmaz."""
         c = Calis("tamam")
         kos(c)
         self.assertEqual([x[1:] for x in c.cagrilar], [["guncelleme", "kontrol", "--oto", "--json"]])
@@ -101,8 +96,6 @@ if __name__ == "__main__":
 
 
 class EkPaket(unittest.TestCase):
-    """Yüklü ek paketlerin otomatik güncellenmesi: motorun `extra otomatik` komutu çağrılır, ileti kuyruğa girer."""
-
     def kos(self, cikti, rc=0, ayar=None, durum=None, saat=SAAT):
         self.cagrilar = []
 

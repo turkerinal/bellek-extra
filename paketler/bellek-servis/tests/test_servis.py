@@ -13,11 +13,11 @@ from unittest import mock
 _ILK_DURUM = tempfile.TemporaryDirectory()
 os.environ["BELLEK_SERVIS_DURUM"] = _ILK_DURUM.name
 
-from bellek_servis import ayar as A, eylem  # noqa: E402
-from bellek_servis.denetim import Denetci  # noqa: E402
-from bellek_servis.servis import birim_metinleri, tur  # noqa: E402
+from bellek_servis import ayar as A, eylem
+from bellek_servis.denetim import Denetci
+from bellek_servis.servis import birim_metinleri, tur
 
-ZINCIR = ["opencode", "claude:sonnet", "agy"]  # teşhis varsayılan kapalı; onu sınayan testler açar
+ZINCIR = ["opencode", "claude:sonnet", "agy"]
 SIMDI = datetime(2026, 1, 2, tzinfo=timezone.utc)
 
 
@@ -81,7 +81,6 @@ class Tur(unittest.TestCase):
         self.assertEqual(sum("restart" in c for c in self.s.cagrilar), 1)
         self.s.aktif = "active"
         self.kos(1002700)
-        # 2 turluk düzelme histerezisi: ilk sağlıklı turda henüz "Düzeldi" gitmez.
         self.assertEqual(len(self.giden), 2)
         self.kos(1003600)
         self.assertIn("Düzeldi", self.giden[-1])
@@ -227,7 +226,6 @@ class DenetimDuzeltmeleri(unittest.TestCase):
                     return (0, "", "") if canary_ok else (12, "", "doctor failed")
                 return 0, "{}", ""
 
-            # UTC'de hâlâ 2026-01-02 22:00 iken yerel gün 2026-01-03
             d = self._denetci(calis, simdi=datetime(2026, 1, 2, 22, 0, tzinfo=timezone.utc), yedek_adet=7)
             self.assertIsNone(eylem.yedekle(d, gun="2026-01-03"))
             hedef = Path(td) / "yedek" / "bellek-20260103.tar.gz"
@@ -291,7 +289,6 @@ class DenetimDuzeltmeleri(unittest.TestCase):
             self.assertTrue(all(len(x) <= 3900 for x in gonderilen))
             self.assertEqual("\n".join(gonderilen), uzun)
 
-            # Yönlendirme işleyicisi token sızıntısını engellemek için None döndürür.
             yon = eylem._YonlendirmeYok()
             self.assertIsNone(yon.redirect_request(None, None, 302, "Found", {}, "https://evil.example/"))
 
@@ -306,14 +303,13 @@ class DenetimDuzeltmeleri(unittest.TestCase):
 
             def kismi_bildir(m):
                 giden.append(m)
-                return len(giden) == 1  # İlk parça gider, ikinci başarısız olur
+                return len(giden) == 1
 
             tur(d, durum, kismi_bildir, saat=1000000.0, yerel_saat=0)
             self.assertEqual(len(giden), 2)
             self.assertIn("A" * 2000, giden[0])
             self.assertEqual(durum["kuyruk"], ["B" * 2000, "C" * 2000])
 
-            # Sonraki turda yalnız B ve C gider; A tekrar gönderilmez.
             giden2 = []
             tur(d, durum, lambda m: giden2.append(m) or True, saat=1000900.0, yerel_saat=0)
             self.assertEqual(len(giden2), 2)
@@ -403,7 +399,6 @@ class SentezRegresyonTest(unittest.TestCase):
                 ayar["telegram_durum"] = str(p / "durum.json")
                 taban = f"http://127.0.0.1:{port}"
 
-                # 2 kez HTTP 429 (retry_after=0.15), 3. denemede 200 OK
                 durum_sayac["yanitlar"] = [
                     (429, {"ok": False, "parameters": {"retry_after": 0.15}}),
                     (429, {"ok": False, "parameters": {"retry_after": 0.15}}),
@@ -415,7 +410,6 @@ class SentezRegresyonTest(unittest.TestCase):
                 self.assertEqual(durum_sayac["istekler"], 3)
                 self.assertGreaterEqual(gecen, 0.25)
 
-                # retry_after > 15 sn ise beklemeden False döner
                 durum_sayac["istekler"] = 0
                 durum_sayac["yanitlar"] = [
                     (429, {"ok": False, "parameters": {"retry_after": 25}}),
@@ -425,7 +419,6 @@ class SentezRegresyonTest(unittest.TestCase):
                 self.assertLess(time.monotonic() - t0, 1.0)
                 self.assertEqual(durum_sayac["istekler"], 1)
 
-                # 3 kez üst üste 429 → en çok 2 yeniden deneme (toplam 3 istek) sonra False
                 durum_sayac["istekler"] = 0
                 durum_sayac["yanitlar"] = [
                     (429, {"ok": False, "parameters": {"retry_after": 0.05}}),
@@ -464,7 +457,6 @@ class SentezRegresyonTest(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(bak.stat().st_mode), 0o600)
                 self.assertEqual(json.loads(bak.read_text(encoding="utf-8"))["onarimlar"]["senkron"], 100.0)
 
-                # İç içe şema bozulması: sorunlar dict değil, teshisler string, kuyruk int
                 (p / "durum.json").write_text(
                     json.dumps({"sorunlar": {"k": "bad"}, "teshisler": ["nan"], "kuyruk": [42]}),
                     encoding="utf-8",
@@ -475,7 +467,6 @@ class SentezRegresyonTest(unittest.TestCase):
                 self.assertTrue(list(p.glob("durum.json.bozuk-*")))
                 self.assertTrue(any("yedekten (.bak) kurtarıldı" in m for m in kurt["kuyruk"]))
 
-                # Sonlu olmayan onarimlar / bool değerler de reddedilir; .bak de bozuksa temiz başlar
                 (p / "durum.json").write_text('{"onarimlar": {"a": true}}', encoding="utf-8")
                 (p / "durum.json.bak").write_text('{"teshisler": [NaN]}', encoding="utf-8")
                 temiz = A.durum_oku()
@@ -501,14 +492,12 @@ class SentezRegresyonTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 tur(d, durum, coken_bildir, saat=1000000.0, yerel_saat=0, kaydet=lambda: A.durum_yaz(durum))
 
-            # Diskten yeniden yükle: yedek, onarım soğuma süresi ve 1. parti düşümü korunmuş olmalı
             yeniden = A.durum_oku()
             self.assertEqual(yeniden["gunluk"], time.strftime("%Y-%m-%d", time.localtime(1000000.0)))
             self.assertIn("birim:x.service", yeniden["onarimlar"])
             self.assertNotIn("A" * 2000, yeniden["kuyruk"])
             self.assertIn("B" * 2000, yeniden["kuyruk"])
 
-            # İkinci turda onarım tekrarlanmaz, 1. parti tekrar gitmez, 2. parti gider
             giden2 = []
             tur(d, yeniden, lambda m: giden2.append(m) or True, saat=1000900.0, yerel_saat=0,
                 kaydet=lambda: A.durum_yaz(yeniden))
@@ -541,7 +530,6 @@ class SentezRegresyonTest(unittest.TestCase):
             def kos(t):
                 tur(d, durum, lambda m: giden.append(m) or True, saat=t, yerel_saat=0)
 
-            # 6 tur boyunca failed / active salınımı: yalnız 1 Sorun, 0 Düzeldi, 2. arıza turunda Teşhis
             for i, st in enumerate(["failed", "active", "failed", "active", "failed", "active"]):
                 s.aktif = st
                 kos(1000000.0 + i * 900)
@@ -549,12 +537,10 @@ class SentezRegresyonTest(unittest.TestCase):
             self.assertEqual(sum("Düzeldi:" in m for m in giden), 0)
             self.assertEqual(sum("Teşhis (" in m for m in giden), 1)
 
-            # 2. ardışık sağlıklı turda Düzeldi gider
             s.aktif = "active"
             kos(1000000.0 + 6 * 900)
             self.assertEqual(sum("Düzeldi:" in m for m in giden), 1)
 
-            # Kötüleşme bildirimi (sayı artışı + saatte en çok 1 hız sınırı + daralmada sessiz)
             motor_sayisi = [1]
 
             def motor_sahte(a, cwd=None, sure=0):
@@ -573,21 +559,17 @@ class SentezRegresyonTest(unittest.TestCase):
             tur(d2, durum2, lambda m: giden2.append(m) or True, saat=1000900.0, yerel_saat=0)
             self.assertEqual(sum("Güncelleme:" in m and "5 açık" in m for m in giden2), 1)
 
-            # 1 saat dolmadan 8'e çıksa da hız sınırına takılır
             motor_sayisi[0] = 8
             tur(d2, durum2, lambda m: giden2.append(m) or True, saat=1001800.0, yerel_saat=0)
             self.assertEqual(sum("Güncelleme:" in m for m in giden2), 1)
 
-            # 1 saat sonra hâlâ 8 (>5): güncelleme gider
             tur(d2, durum2, lambda m: giden2.append(m) or True, saat=1004600.0, yerel_saat=0)
             self.assertEqual(sum("Güncelleme:" in m and "8 açık" in m for m in giden2), 1)
 
-            # 1 saat sonra 3'e düşerse (iyileşme): güncelleme gitmez
             motor_sayisi[0] = 3
             tur(d2, durum2, lambda m: giden2.append(m) or True, saat=1009000.0, yerel_saat=0)
             self.assertEqual(sum("Güncelleme:" in m for m in giden2), 2)
 
-            # Ayrıntı kötüleşmesi (doktor yeni dosya hatası eklendi → Güncelleme; azalınca sessiz)
             s_dok = Sahte()
             s_dok.doktor = {"errors": ["doğrulanmamış not: a.md"], "warnings": []}
             d3 = self._denetci(s_dok)
@@ -630,7 +612,6 @@ class SentezRegresyonTest(unittest.TestCase):
     def test_a4_kuyruk_tekillestirme_basi_koruyan_sinir_birim_ve_onfailure(self):
         from bellek_servis.servis import _cikis_kodu, _tur_komutu
 
-        # Birim metinlerinde After=network-online.target ve Wants=network-online.target
         svc = birim_metinleri(A.VARSAYILAN, Path("/tmp/kok"))["bellek-servis.service"]
         self.assertIn("After=network-online.target", svc)
         self.assertIn("Wants=network-online.target", svc)
@@ -647,19 +628,16 @@ class SentezRegresyonTest(unittest.TestCase):
             self.assertEqual(durum["kuyruk"][1], "Tekrar (×3)")
             self.assertEqual(durum["kuyruk"][-1], "olay-33")
 
-            # Uyku/suspend koruması: 1. hata t=0, 2. hata t=7200 → gonderim_hata_turu=2 < 4 → çıkış 0
             tur(d, durum, lambda m: False, saat=1007200.0, yerel_saat=0)
             self.assertEqual(durum["gonderim_hata_turu"], 2)
             self.assertEqual(_cikis_kodu(durum, 1007200.0), 0)
 
-            # 3. hata → çıkış hâlâ 0; 4. hata (>3600 sn ve >=4 tur) → çıkış 1
             tur(d, durum, lambda m: False, saat=1008100.0, yerel_saat=0)
             self.assertEqual(_cikis_kodu(durum, 1008100.0), 0)
             tur(d, durum, lambda m: False, saat=1009000.0, yerel_saat=0)
             self.assertEqual(durum["gonderim_hata_turu"], 4)
             self.assertEqual(_cikis_kodu(durum, 1009000.0), 1)
 
-            # 4 ardışık hata 1 saat dolmadan olursa yine 0
             durum_kisa = A.durum_oku()
             durum_kisa["gunluk"] = time.strftime("%Y-%m-%d", time.localtime(1000000.0))
             durum_kisa["kuyruk"] = ["uyari"]
@@ -668,7 +646,6 @@ class SentezRegresyonTest(unittest.TestCase):
             self.assertEqual(durum_kisa["gonderim_hata_turu"], 4)
             self.assertEqual(_cikis_kodu(durum_kisa, 1001800.0), 0)
 
-            # _tur_komutu uçtan uca çıkış kodu doğrulaması
             A.durum_yaz(durum)
             ayar = {**copy.deepcopy(A.VARSAYILAN), "teshis_zinciri": list(ZINCIR)}
             ayar["birimler"] = ["x.service"]
@@ -685,15 +662,12 @@ class SentezRegresyonTest(unittest.TestCase):
             ayar_dir.mkdir(parents=True)
             with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(xdg)}), \
                  mock.patch.object(A, "AYAR_DIZINI", ayar_dir):
-                # config.json yokken ~/bellek-vault
                 self.assertEqual(A.yukle()["vault"], str(Path.home() / "bellek-vault"))
-                # config.json varken onun vault alanı
                 (xdg / "bellek").mkdir(parents=True)
                 (xdg / "bellek" / "config.json").write_text(
                     json.dumps({"vault": "/ozel/kasa"}), encoding="utf-8"
                 )
                 self.assertEqual(A.yukle()["vault"], "/ozel/kasa")
-                # servis ayar.json kendi vault alanıyla üstüne yazar
                 (ayar_dir / "ayar.json").write_text(
                     json.dumps({"vault": "/servis/kasa"}), encoding="utf-8"
                 )
@@ -710,28 +684,23 @@ class SentezRegresyonTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             ayar_dir = Path(td)
             with mock.patch.object(A, "AYAR_DIZINI", ayar_dir):
-                # ayar.json yokken tüm varsayılanlar
                 self.assertEqual(A.yukle()["birimler"], beklenen)
 
-                # Eski/eksik liste varsayılanı ezmez
                 (ayar_dir / "ayar.json").write_text(
                     json.dumps({"birimler": ["bellek-gece.timer"]}), encoding="utf-8"
                 )
                 self.assertEqual(A.yukle()["birimler"], beklenen)
 
-                # Ek birim tekrar etmeden ve boşlukları temizlenerek eklenir
                 (ayar_dir / "ayar.json").write_text(
                     json.dumps({"birimler": ["bellek-gece.timer", " ozel.service ", "ozel.service", ""]}),
                     encoding="utf-8",
                 )
                 self.assertEqual(A.yukle()["birimler"], [*beklenen, "ozel.service"])
 
-                # Boş liste veya null varsayılanı silmez
                 for deger in ([], None):
                     (ayar_dir / "ayar.json").write_text(json.dumps({"birimler": deger}), encoding="utf-8")
                     self.assertEqual(A.yukle()["birimler"], beklenen)
 
-                # Geçersiz tipler reddedilir
                 for bozuk in ("tek-metin", [123]):
                     (ayar_dir / "ayar.json").write_text(json.dumps({"birimler": bozuk}), encoding="utf-8")
                     with self.assertRaises(ValueError):
@@ -750,7 +719,6 @@ class SentezRegresyonTest(unittest.TestCase):
                 okunan = A.durum_oku()
                 self.assertEqual(okunan["izlenen_birimler"], A.VARSAYILAN["birimler"])
 
-                # Şema bozulması: izlenen_birimler metin listesi değilse reddedilir
                 (p / "durum.json").write_text(json.dumps({"izlenen_birimler": [123]}), encoding="utf-8")
                 (p / "durum.json.bak").unlink(missing_ok=True)
                 kurt = A.durum_oku()
@@ -778,12 +746,10 @@ class SentezRegresyonTest(unittest.TestCase):
             durum["gunluk"] = time.strftime("%Y-%m-%d", time.localtime(1000000.0))
             giden = []
 
-            # 1. tur (3 art arda): tek Sorun bildirimi
             tur(d, durum, lambda m: giden.append(m) or True, saat=1000000.0, yerel_saat=0)
             self.assertEqual(sum("Sorun:" in m for m in giden), 1)
             self.assertEqual(sum("Güncelleme:" in m for m in giden), 0)
 
-            # 2. tur (15 dk sonra, aynı hata 5 art arda) ve 3. tur (2 saat sonra, 20 art arda): yeni Güncelleme yok
             senkron_veri["art_arda_hata"] = 5
             tur(d, durum, lambda m: giden.append(m) or True, saat=1000900.0, yerel_saat=0)
             senkron_veri["art_arda_hata"] = 20
@@ -791,13 +757,11 @@ class SentezRegresyonTest(unittest.TestCase):
             self.assertEqual(sum("Sorun:" in m for m in giden), 1)
             self.assertEqual(sum("Güncelleme:" in m for m in giden), 0)
 
-            # Hata nedeni değişirse (ör. anahtarlık kilitli): Güncelleme gider
             senkron_veri["art_arda_hata"] = 21
             senkron_veri["son"]["hata"] = "fetch zaman aşımı (origin): anahtarlık kilitli?"
             tur(d, durum, lambda m: giden.append(m) or True, saat=1012000.0, yerel_saat=0)
             self.assertEqual(sum("Güncelleme:" in m and "anahtarlık kilitli" in m for m in giden), 1)
 
-            # 2 ardışık sağlıklı tur: tek Düzeldi bildirimi
             senkron_veri.clear()
             senkron_veri.update({"otomatik": True, "art_arda_hata": 0, "son": {"ok": True}})
             tur(d, durum, lambda m: giden.append(m) or True, saat=1012900.0, yerel_saat=0)

@@ -1,8 +1,3 @@
-"""Canlı motorun ve ÇALIŞAN botun sürümünü ölçer; değişince kuyruğa tek ileti koyar. Salt okunur.
-
-Python sürecinin belleğindeki sürüm dışarıdan okunamaz. Diskteki sürüm yalnız süreç başladıktan sonra hiçbir
-kaynak dosya değişmemişse çalışan sürüm sayılır; aynı süreç için o ölçüm sonradan disk değişse de geçerlidir."""
-
 from __future__ import annotations
 
 import hashlib
@@ -29,7 +24,7 @@ def motor_olc(ayar: dict) -> dict:
         surum = (kok / "VERSION").read_text(encoding="utf-8").strip()
         dosyalar = [f for f in kok.rglob("*") if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"]
         return {"surum": surum or None, "kimlik": _ozet(kok, dosyalar) if surum else None}
-    except OSError:  # güncelleme sırasında dizin yer değiştiriyor olabilir
+    except OSError:
         return {"surum": None, "kimlik": None}
 
 
@@ -38,13 +33,11 @@ def _baslangic_tiki(pid: int, proc: Path) -> int:
 
 
 def surec_baslangici(pid: int, proc: Path = Path("/proc")) -> float:
-    """Sürecin başladığı an (epoch). /proc başlangıcı açılıştan beri (uyku dahil) sayar."""
     gecen = time.clock_gettime(time.CLOCK_BOOTTIME) - _baslangic_tiki(pid, proc) / os.sysconf("SC_CLK_TCK")
     return time.time() - gecen
 
 
 def bot_olc(ayar: dict, calis, onceki: dict | None = None, proc: Path = Path("/proc")) -> dict:
-    """`onceki`: daha önce güvenle ölçülmüş çalışan süreç."""
     sonuc = {"surum": None, "kimlik": None, "surec": None, "aktif": None, "neden": None}
     rc, out, _ = calis(["systemctl", "--user", "show", ayar["bot_birimi"], "-p", "MainPID", "-p", "ActiveState"])
     alan = dict(s.split("=", 1) for s in out.splitlines() if "=" in s)
@@ -67,7 +60,6 @@ def bot_olc(ayar: dict, calis, onceki: dict | None = None, proc: Path = Path("/p
         kok = (proc / str(pid) / "cwd").resolve() / "yonlendirici"
         baslangic = surec_baslangici(pid, proc)
         dosyalar = list(kok.rglob("*.py"))
-        # ctime: zamanı koruyan kopyalar (cp -p, rsync) mtime'ı geri alır, ctime'ı alamaz.
         if any(max(s.st_mtime, s.st_ctime) > baslangic for s in (f.stat() for f in dosyalar)):
             sonuc["neden"] = "süreç başlangıcı dosyalardan eski (yeniden başlatma bekliyor olabilir)"
             return sonuc
@@ -95,7 +87,6 @@ def _fark(ad: str, eski: dict, yeni: dict) -> str | None:
 
 
 def _degerlendir(taban: dict, olcum: dict) -> tuple[dict, dict[str, str]]:
-    """(tabana yazılacaklar, aynı anahtarlarla ileti satırları). Tabanı değiştirmez."""
     yaz, satirlar = {}, {}
     for alan, ad in (("motor", "Motor"), ("bot", "Çalışan bot")):
         eski, yeni = taban.get(alan), olcum[alan]
@@ -114,8 +105,6 @@ def _degerlendir(taban: dict, olcum: dict) -> tuple[dict, dict[str, str]]:
 
 
 def izle(durum: dict, olc, doktor, uyku=time.sleep, bekleme: float = 30) -> None:
-    """İlk ölçüm sessiz tabandır. Fark, kısa beklemeden sonra aynı çıkarsa tabana yazılır ve bir kez kuyruğa girer;
-    taban ile kuyruk aynı durum dosyasındadır, gönderilemeyen ileti kaybolmaz."""
     taban = durum.setdefault("surumler", {})
     olcum = olc()
     if olcum["bot"]["surum"]:
@@ -125,7 +114,6 @@ def izle(durum: dict, olc, doktor, uyku=time.sleep, bekleme: float = 30) -> None
         uyku(bekleme)
         olcum = olc()
         ikinci = _degerlendir(taban, olcum)[0]
-        # Yalnız iki ölçümde aynı çıkan bileşen kabul edilir; ötekisi sonraki tura kalır.
         yaz = {k: v for k, v in yaz.items() if ikinci.get(k) == v}
         satirlar = {k: s for k, s in satirlar.items() if k in yaz}
     taban.update(yaz)
@@ -133,7 +121,7 @@ def izle(durum: dict, olc, doktor, uyku=time.sleep, bekleme: float = 30) -> None
         return
     try:
         saglik = doktor()
-    except Exception:  # noqa: BLE001 - doctor düşse de sürüm haberi gider
+    except Exception:
         saglik = "ölçülemedi"
     durum["kuyruk"].append("\n".join(
         [ONEK, *satirlar.values(), f"Doctor: {saglik}", f"Bot servisi: {olcum['bot']['aktif'] or 'ölçülemedi'}"]))
@@ -146,7 +134,6 @@ def doktor_ozeti(d) -> str:
 
 
 def gercek(ayar: dict, d):
-    """Turun çağırdığı gerçek ölçüm."""
     def calistir(durum: dict) -> None:
         def olc():
             onceki = durum.get("surumler", {}).get("calisan")

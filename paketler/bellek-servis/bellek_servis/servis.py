@@ -1,5 +1,3 @@
-"""Tur akışı ve komutlar: tur | durum | kur | kaldir."""
-
 from __future__ import annotations
 
 import argparse
@@ -26,10 +24,8 @@ def _detay_parcalari(metin: str) -> set[str]:
 
 
 def _kotulesti_mi(eski_metin: str, yeni_metin: str) -> bool:
-    """Önceden bildirilen sorun sayıca ya da ayrıntıca kötüleştiyse True; aynıysa ya da daraldıysa False."""
     if not eski_metin or yeni_metin == eski_metin:
         return False
-    # Aynı senkron hatasında yalnız ardışık sayaç (`(3 art arda)` → `(5 art arda)`) artışı yeni sorun değildir.
     eski_norm = _ART_ARDA_RE.sub("(art arda)", eski_metin)
     yeni_norm = _ART_ARDA_RE.sub("(art arda)", yeni_metin)
     if yeni_norm == eski_norm:
@@ -50,7 +46,6 @@ def _kotulesti_mi(eski_metin: str, yeni_metin: str) -> bool:
 
 
 def _kuyruk_sikistir(kuyruk: list[str], bas: int = 5, son: int = 25) -> list[str]:
-    """Ardışık aynı iletileri `(×N)` ile birleştirir; 30'u aşarsa ilk 5 + son 25 öğeyi korur."""
     if not kuyruk:
         return []
     birlesik: list[tuple[str, int]] = []
@@ -66,13 +61,11 @@ def _kuyruk_sikistir(kuyruk: list[str], bas: int = 5, son: int = 25) -> list[str
             birlesik.append((kok, adet))
     out = [f"{kok} (×{adet})" if adet > 1 else kok for kok, adet in birlesik]
     if len(out) > bas + son:
-        # Sürüm haberi bir kez üretilir: araya sıkışsa da atılmaz.
         out = out[:bas] + [x for x in out[bas:-son] if x.startswith(surum.ONEK)] + out[-son:]
     return out
 
 
 def _cikis_kodu(durum: dict, saat: float | None = None) -> int:
-    """Bildirim 1 saatten uzun süredir VE en az 4 ardışık turda gidemiyorsa 1 (OnFailure)."""
     saat = time.time() if saat is None else saat
     ilk = durum.get("gonderim_hatasi")
     turlar = int(durum.get("gonderim_hata_turu", 0))
@@ -83,7 +76,6 @@ def _cikis_kodu(durum: dict, saat: float | None = None) -> int:
 
 def tur(d: Denetci, durum: dict, bildir, saat: float | None = None, yerel_saat: int | None = None,
         kaydet=None, surum_izle=None, oto_guncelle=None, ek_guncelle=None) -> list[dict]:
-    """`bildir` None ise bildirim kanalı yoktur: iletiler günlüğe (journal) yazılır, kuyrukta birikmez."""
     saat = time.time() if saat is None else saat
     yerel_saat = time.localtime(saat).tm_hour if yerel_saat is None else yerel_saat
     kaydet = (lambda: None) if kaydet is None else kaydet
@@ -108,7 +100,6 @@ def tur(d: Denetci, durum: dict, bildir, saat: float | None = None, yerel_saat: 
 
     hatalar = {s["anahtar"]: s for s in sorunlar if s["ciddiyet"] == "hata"}
     eski = durum["sorunlar"]
-    # Düzelenler: 2 ardışık sağlıklı turdan sonra "Düzeldi" (tek turluk salınımda sayaç sıfırlanmaz).
     for k in [k for k in eski if k not in hatalar]:
         kayit = eski[k]
         kayit["duzelme_tur"] = int(kayit.get("duzelme_tur", 0)) + 1
@@ -140,7 +131,6 @@ def tur(d: Denetci, durum: dict, bildir, saat: float | None = None, yerel_saat: 
                 durum["kuyruk"].append("Güncelleme: " + s["metin"])
                 kayit["son_guncelleme"] = saat
                 kayit["son_bildirilen_metin"] = s["metin"]
-        # İkinci turda da süren hata (onarım yetmedi) bir kez teşhise gider.
         if kayit["tur"] >= 2 and not kayit.get("teshis"):
             teshise.append((kayit, s))
 
@@ -156,21 +146,21 @@ def tur(d: Denetci, durum: dict, bildir, saat: float | None = None, yerel_saat: 
         try:
             oto_guncelle(durum, saat)
             kaydet()
-        except Exception as e:  # noqa: BLE001 - otomatik geçiş düşerse tur sürer, düşen raporlanır
+        except Exception as e:
             sorunlar.append(sorun("denetim:oto_guncelle", f"otomatik güncelleme çalışmadı: {type(e).__name__}: {e}", "uyari"))
 
     if ek_guncelle:
         try:
             ek_guncelle(durum, saat)
             kaydet()
-        except Exception as e:  # noqa: BLE001 - ek paket güncellemesi düşerse tur sürer, düşen raporlanır
+        except Exception as e:
             sorunlar.append(sorun("denetim:ek_paket", f"ek paket güncellemesi çalışmadı: {type(e).__name__}: {e}", "uyari"))
 
     if surum_izle:
         try:
             surum_izle(durum)
             kaydet()
-        except Exception as e:  # noqa: BLE001 - ölçüm düşerse tur sürer, düşen raporlanır
+        except Exception as e:
             sorunlar.append(sorun("denetim:surum", f"sürüm ölçümü yapılamadı: {type(e).__name__}: {e}", "uyari"))
 
     durum["uyarilar"] = [s["metin"] for s in sorunlar if s["ciddiyet"] == "uyari"]
@@ -190,8 +180,6 @@ def tur(d: Denetci, durum: dict, bildir, saat: float | None = None, yerel_saat: 
         durum.pop("gonderim_hata_turu", None)
     elif durum["kuyruk"]:
         durum["kuyruk"] = _kuyruk_sikistir(durum["kuyruk"])
-        # Kuyruk 3800 karakteri aşarsa parçalara bölünerek gönderilir; her başarılı parça hemen kuyruktan düşer
-        # ve ara kayıt alınır (sessiz kesme ve kısmi başarıda çift gönderim olmaz).
         baslik = "bellek servisi\n\n"
         basarisiz = False
         while durum["kuyruk"]:
@@ -240,7 +228,6 @@ def _tur_komutu(ayar: dict) -> int:
     for s in sorunlar:
         print(f"{s['ciddiyet']}: {s['metin']}")
     print(f"tur bitti: {len(sorunlar)} bulgu, bekleyen bildirim {len(durum['kuyruk'])}")
-    # Bildirim 1 saattir ve 4 ardışık turdur gidemiyorsa birim başarısız olsun: OnFailure masaüstünden haber verir.
     return _cikis_kodu(durum)
 
 
@@ -265,7 +252,6 @@ def _birim_dizini() -> Path:
 
 
 def birim_metinleri(ayar: dict, kok: Path) -> dict[str, str]:
-    # `hata-bildir@` paketin parçası değildir; kullanıcı kendi şablonunu kurmuşsa kullanılır.
     hata_satiri = "OnFailure=hata-bildir@%n.service\n" if (_birim_dizini() / "hata-bildir@.service").is_file() else ""
     return {
         BIRIM + ".service": f"""[Unit]

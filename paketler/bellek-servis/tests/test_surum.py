@@ -1,5 +1,3 @@
-"""Motor ve çalışan bot sürümünün ölçümü ve tek seferlik bildirimi."""
-
 import copy
 import os
 import tempfile
@@ -11,7 +9,7 @@ from unittest import mock
 _ILK = tempfile.TemporaryDirectory()
 os.environ.setdefault("BELLEK_SERVIS_DURUM", _ILK.name)
 
-from bellek_servis import ayar as A, surum  # noqa: E402
+from bellek_servis import ayar as A, surum
 
 
 def motor(surum_="0.91.0", ozet="aaaa1111"):
@@ -212,8 +210,6 @@ class Olcum(unittest.TestCase):
 
 
 class TurIcinde(unittest.TestCase):
-    """Tur: gönderilemeyen sürüm iletisi kuyrukta kalır; durum dosyası şeması yeni alanı taşır."""
-
     def test_gonderilemezse_kalir_bozuk_alan_reddedilir(self):
         from bellek_servis.denetim import Denetci
         from bellek_servis.servis import tur

@@ -1,7 +1,3 @@
-"""Kendiliğinden kurulan paketin varsayılanları: Telegram yokken sessiz ve hatasız, teşhis ve motor güncellemesi kapalı.
-
-Uçtan uca testler geçici HOME, sahte `systemctl` ve sahte kasa ile koşar; gerçek servise ve ağa dokunmaz."""
-
 import json
 import os
 import subprocess
@@ -55,7 +51,7 @@ class IlkKurulum(unittest.TestCase):
         return json.loads((self.durum_dizini / "durum.json").read_text(encoding="utf-8"))
 
     def test_telegram_yokken_tur_basarili_ve_kuyruk_bos(self):
-        for _ in range(6):  # 4 turu aşan gönderim hatası birimi düşürürdü; kanal yokluğu düşürmez
+        for _ in range(6):
             r = self.kos("tur")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         d = self.durum()
@@ -63,8 +59,8 @@ class IlkKurulum(unittest.TestCase):
         self.assertNotIn("gonderim_hatasi", d)
         self.assertIn("indeks bozuk", self.kos("durum").stdout)
         cagrilar = (self.ev / "bellek.log").read_text(encoding="utf-8")
-        self.assertNotIn("devret", cagrilar)  # yapay zekâ teşhisi kapalı
-        self.assertNotIn("guncelleme", cagrilar)  # motor güncellemesi kapalı
+        self.assertNotIn("devret", cagrilar)
+        self.assertNotIn("guncelleme", cagrilar)
 
     def test_eslesmemis_bot_kanal_sayilmaz_bozuk_durum_sayilir(self):
         from bellek_servis import eylem

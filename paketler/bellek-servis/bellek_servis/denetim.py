@@ -1,6 +1,3 @@
-"""LLM'siz denetimler. Her sorun: anahtar, ciddiyet (hata|uyari), metin, onarım (ya da None).
-Denetimin kendisi çalışamazsa bu da bir hatadır: sessiz geçilmez."""
-
 from __future__ import annotations
 
 import json
@@ -58,7 +55,7 @@ class Denetci:
                 metin = f"Doktor hatası ({len(msjlar)}): " + " | ".join(msjlar)
             liste.append(sorun("doktor:" + kok, metin))
         liste += [sorun("doktor:" + _kok(m), "Doktor uyarısı: " + str(m), "uyari") for m in v.get("warnings") or []
-                  if not str(m).endswith("['log/counters.jsonl']")]  # sayaç dosyası her turda kirlenir: gürültü
+                  if not str(m).endswith("['log/counters.jsonl']")]
         return liste
 
     def senkron(self) -> list[dict]:
@@ -128,11 +125,10 @@ class Denetci:
         for ad in ("doktor", "senkron", "gece", "motor_hatalari", "birimler"):
             try:
                 liste += getattr(self, ad)()
-            except Exception as e:  # noqa: BLE001 - bir denetim düşerse ötekiler sürer, düşen raporlanır
+            except Exception as e:
                 liste.append(sorun("denetim:" + ad, f"'{ad}' denetimi yapılamadı: {type(e).__name__}: {e}"))
         return liste
 
 
 def _kok(metin) -> str:
-    """Sayı ve liste içeriği değişince aynı uyarı yeni sayılmasın."""
     return re.sub(r"\d+([.,]\d+)?", "N", re.split(r"[:\[(]", str(metin))[0]).strip()[:80]

@@ -1,5 +1,3 @@
-"""Güvenli onarımlar, salt okunur LLM teşhisi, günlük yedek ve bildirim. notes/ altına elle yazılmaz."""
-
 from __future__ import annotations
 
 import json
@@ -15,7 +13,7 @@ from . import ayar as A
 
 
 class _YonlendirmeYok(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):  # bot token'ı URL'dedir; başka adrese taşınmasın
+    def redirect_request(self, *a, **k):
         return None
 
 
@@ -24,7 +22,6 @@ _ACICI = urllib.request.build_opener(_YonlendirmeYok)
 
 def onar(d, kod: str) -> tuple[bool, str]:
     if kod == "senkron":
-        # --otomatik şart: systemd altında TTY olmadığı için düz `bellek sync` push etmez ve hata sayacını sıfırlamaz.
         rc, out, err = d.bellek("sync", "--otomatik", sure=300)
         ad = "senkron yeniden denendi"
     elif kod == "gece":
@@ -41,7 +38,6 @@ def onar(d, kod: str) -> tuple[bool, str]:
 
 
 def teshis(d, sorunlar: list[dict]) -> str:
-    """Zincirdeki ilk çalışan CLI'den salt okunur teşhis. Hepsi düşerse nedenleriyle döner."""
     gorev = ("bellek hafıza servisi onarımdan sonra süren şu sorunları buldu. Vault dosyalarını, log/ ve .index/ "
              "içeriğini okuyarak kök nedeni bul. Hiçbir şeyi değiştirme. En çok 4 kısa Türkçe cümleyle neden ve "
              "önerilen adımı yaz.\n" + "\n".join("- " + s["metin"] for s in sorunlar))
@@ -77,8 +73,6 @@ def _canary_hatasi(out: str) -> str:
 
 
 def _az_kayit(rc: int, out: str) -> bool:
-    """Yeni kasa: canary arşivi açtı, özetleri, dizini ve doktoru geçti, düşen denetim yok; yalnız arama
-    denetimlerine yetecek kayıt yok (çıkış 14). Yedek sağlamdır. Düşen tek denetim bile varsa hata kalır."""
     v = _canary_sonucu(out)
     spotlar = v.get("spots")
     if rc != 14 or v.get("exit_code") != 14 or not isinstance(spotlar, list) or not spotlar:
@@ -87,10 +81,6 @@ def _az_kayit(rc: int, out: str) -> bool:
 
 
 def yedekle(d, gun: str | None = None) -> str | None:
-    """Yedek al, boş dizine açıp doğrula, eskileri buda. Sorun metni ya da None.
-
-    Önce geçici dosyaya alınır ve canary doğrulanınca yerine konur: başarısız yedek var olan sağlam arşivi ezmez.
-    `gun` (yerel YYYY-MM-DD) verilince arşiv adı yerel günle uyumlu olur (00:00-03:00 UTC farkında dünü ezmez)."""
     hedef = A.DURUM_DIZINI / "yedek"
     hedef.mkdir(parents=True, exist_ok=True, mode=0o700)
     damga = gun.replace("-", "") if gun else f"{d.simdi:%Y%m%d}"
@@ -159,8 +149,6 @@ def _retry_after_oku(veri, basliklar=None) -> float | None:
 
 
 def telegram_kurulu(ayar: dict) -> bool:
-    """Yönlendirici botu kurulu ve bir sohbetle eşleşmiş mi? Değilse bildirim kanalı yoktur; bu bir hata değildir.
-    Dosyalar varken okunamıyorsa kurulu sayılır: gönderim düşer ve görünür olur."""
     durum = Path(ayar["telegram_durum"])
     if not (Path(ayar["telegram_ayar"]) / "token").is_file() or not durum.is_file():
         return False
@@ -172,8 +160,6 @@ def telegram_kurulu(ayar: dict) -> bool:
 
 
 def telegram(ayar: dict, metin: str, ac=None, uyku=time.sleep, taban: str = "https://api.telegram.org") -> bool:
-    """Uzun bildirimi parçalar; herhangi bir parça gidemezse False. HTTP 429'da retry_after (≤15 sn) ile en çok 2
-    kez yeniden dener. Token hiçbir çıktıya yazılmaz."""
     ac = _ACICI.open if ac is None else ac
     try:
         token = (Path(ayar["telegram_ayar"]) / "token").read_text(encoding="utf-8").strip()
@@ -193,12 +179,12 @@ def telegram(ayar: dict, metin: str, ac=None, uyku=time.sleep, taban: str = "htt
                     veri = None
                     try:
                         veri = json.load(e)
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         pass
                     finally:
                         try:
                             e.close()
-                        except Exception:  # noqa: BLE001
+                        except Exception:
                             pass
                     if e.code == 429 and deneme < 2:
                         ra = _retry_after_oku(veri, e.headers)
@@ -222,6 +208,6 @@ def telegram(ayar: dict, metin: str, ac=None, uyku=time.sleep, taban: str = "htt
             if not gitti:
                 return False
         return True
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"telegram gönderilemedi: {type(e).__name__}", flush=True)
         return False

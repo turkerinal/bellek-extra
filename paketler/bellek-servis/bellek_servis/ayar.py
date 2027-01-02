@@ -1,5 +1,3 @@
-"""Ayar, durum dosyası ve yollar. Ayar: ~/.config/bellek-servis/ayar.json (eksik alan varsayılandan)."""
-
 from __future__ import annotations
 
 import copy
@@ -32,7 +30,6 @@ def _varsayilan_kasa() -> str:
 VARSAYILAN = {
     "vault": str(Path.home() / "bellek-vault"),
     "aralik_dk": 15,
-    # Etkin (enabled) olduğu hâlde çalışmayan birim yeniden başlatılır; devre dışı birime dokunulmaz.
     "birimler": [
         "bellek-gece.timer",
         "telegram-yonlendirici.service",
@@ -40,25 +37,19 @@ VARSAYILAN = {
         "bellek-servis.timer",
     ],
     "gece_birimi": "bellek-gece.service",
-    # Çalışan sürümü ölçülen bot (salt okunur).
     "bot_birimi": "telegram-yonlendirici.service",
     "gece_azami_saat": 36,
     "onarim_bekleme_saat": 6,
-    # Salt okunur yapay zekâ teşhisi (cli veya cli:model), sırayla; biri düşerse sonraki. Boş liste: kapalı (varsayılan).
-    # Açmak için ör. ["opencode", "claude:sonnet", "agy"]: sorun metinleri o CLI'nin modeline gider ve kota harcar.
     "teshis_zinciri": [],
     "teshis_gunluk_azami": 3,
     "teshis_sure_sn": 300,
     "ozet_saati": 9,
-    # Yayımlanmış (vX.Y.Z) yeni motor sürümüne sormadan geçiş; varsayılan kapalı. Ağ denetimi en çok bu aralıkla.
     "otomatik_guncelleme": False,
     "otomatik_guncelleme_aralik_saat": 6,
-    # Yüklü ek paketlerin kendiliğinden güncellenmesi (motor: `bellek extra otomatik`); false ile kapatılır.
     "ek_paket_guncelleme": True,
     "ek_paket_aralik_saat": 1,
     "yedek_adet": 7,
     "yedek_bekleme_saat": 2,
-    # Telegram: yönlendirici botunun token'ı ve eşleşmiş sohbeti salt okunur kullanılır.
     "telegram_ayar": str(Path.home() / ".config/telegram-yonlendirici"),
     "telegram_durum": str(Path.home() / ".local/state/telegram-yonlendirici/durum.json"),
 }
